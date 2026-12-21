@@ -576,6 +576,18 @@ set(SCENARIO_FILES
     ${PROJECT_SOURCE_DIR}/src/scenario/event/condition_handler.c
     ${PROJECT_SOURCE_DIR}/src/scenario/event/condition_types.c
 )
+# Online cities: the simulation driven from the outside, shared by the client and the server worker
+set(ONLINE_FILES
+    ${PROJECT_SOURCE_DIR}/src/online/city_command.c
+    ${PROJECT_SOURCE_DIR}/src/online/command.c
+    ${PROJECT_SOURCE_DIR}/src/online/economy.c
+    ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
+    ${PROJECT_SOURCE_DIR}/src/online/sim.c
+    ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
+    ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
+    ${PROJECT_SOURCE_DIR}/src/online/war.c
+)
+
 set(GRAPHICS_FILES
     ${PROJECT_SOURCE_DIR}/src/graphics/arrow_button.c
     ${PROJECT_SOURCE_DIR}/src/graphics/button.c
@@ -837,6 +849,7 @@ set(SOURCE_FILES
     ${MAP_FILES}
     ${ASSETS_FILES}
     ${SCENARIO_FILES}
+    ${ONLINE_FILES}
     ${GRAPHICS_FILES}
     ${SOUND_FILES}
     ${WIDGET_FILES}

@@ -1998,3 +1998,67 @@ int game_file_io_delete_saved_game(const char *filename)
     }
     return result;
 }
+
+int game_file_io_write_state_to_buffer(uint8_t **out, size_t *out_size)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    savegame_save_to_state(&savegame_data.state);
+
+    size_t total = 0;
+    for (int i = 0; i < savegame_data.num_pieces; i++) {
+        total += sizeof(uint32_t) + savegame_data.pieces[i].buf.size;
+    }
+    uint8_t *data = malloc(total);
+    if (!data) {
+        clear_savegame_pieces();
+        return 0;
+    }
+    buffer buf;
+    buffer_init(&buf, data, total);
+    for (int i = 0; i < savegame_data.num_pieces; i++) {
+        buffer_write_u32(&buf, (uint32_t) savegame_data.pieces[i].buf.size);
+        buffer_write_raw(&buf, savegame_data.pieces[i].buf.data, savegame_data.pieces[i].buf.size);
+    }
+    clear_savegame_pieces();
+    *out = data;
+    *out_size = total;
+    return 1;
+}
+
+int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    size_t offset = 0;
+    for (int i = 0; i < savegame_data.num_pieces; i++) {
+        file_piece *piece = &savegame_data.pieces[i];
+        if (size - offset < sizeof(uint32_t)) {
+            clear_savegame_pieces();
+            return 0;
+        }
+        uint32_t piece_size = data[offset] | (uint32_t) data[offset + 1] << 8 |
+            (uint32_t) data[offset + 2] << 16 | (uint32_t) data[offset + 3] << 24;
+        offset += sizeof(uint32_t);
+        if (piece_size > size - offset || (!piece->dynamic && piece_size != piece->buf.size)) {
+            clear_savegame_pieces();
+            return 0;
+        }
+        if (piece->dynamic) {
+            uint8_t *piece_data = piece_size ? malloc(piece_size) : 0;
+            if (piece_size && !piece_data) {
+                clear_savegame_pieces();
+                return 0;
+            }
+            free(piece->buf.data);
+            buffer_init(&piece->buf, piece_data, piece_size);
+        }
+        if (piece_size) {
+            memcpy(piece->buf.data, data + offset, piece_size);
+        }
+        offset += piece_size;
+    }
+    savegame_load_from_state(&savegame_data.state, SAVE_GAME_CURRENT_VERSION);
+    clear_savegame_pieces();
+    return offset == size;
+}

@@ -148,6 +148,17 @@ typedef enum {
 } config_string_key;
 
 /**
+ * Online cities: the server decides the `gameplay_*` settings. While they are imposed `config_get` returns the imposed
+ * values, and the player's own settings are neither changed nor saved.
+ */
+void config_impose_gameplay_defaults(void);
+int config_impose_gameplay_value(const char *name, int value);
+void config_stop_imposing_gameplay(void);
+
+/** @return Name of a `gameplay_*` setting, or 0 if the key is not one */
+const char *config_get_gameplay_name(config_key key);
+
+/**
  * Get an integer config value
  * @param key Integer key
  * @return Config value

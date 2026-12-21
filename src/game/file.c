@@ -336,16 +336,12 @@ static void initialize_saved_game(void)
     weather_reset();
 }
 
-static int start_scenario(const uint8_t *scenario_name, const char *scenario_file)
+static int start_scenario_at_path(const uint8_t *scenario_name, const char *full_scenario_file)
 {
     int mission = scenario_campaign_mission();
     int rank = scenario_campaign_rank();
     map_bookmarks_clear();
     int is_save_game = 0;
-    const char *full_scenario_file = dir_get_file_at_location(scenario_file, PATH_LOCATION_SCENARIO);
-    if (!full_scenario_file) {
-        return 0;
-    }
     if (!load_custom_scenario(scenario_name, full_scenario_file)) {
         uint8_t scenario_mapx_name[FILE_NAME_MAX];
         string_copy(scenario_name, scenario_mapx_name, FILE_NAME_MAX);
@@ -383,6 +379,12 @@ static const char *get_scenario_filename(const uint8_t *scenario_name, const cha
         file_append_extension(filename, extension, FILE_NAME_MAX);
     }
     return filename;
+}
+
+static int start_scenario(const uint8_t *scenario_name, const char *scenario_file)
+{
+    const char *full_scenario_file = dir_get_file_at_location(scenario_file, PATH_LOCATION_SCENARIO);
+    return full_scenario_file ? start_scenario_at_path(scenario_name, full_scenario_file) : 0;
 }
 
 int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_game)
@@ -478,6 +480,23 @@ int game_file_load_saved_game(const char *filename)
 
     sound_music_update(1);
     return 1;
+}
+
+int game_file_load_state(const uint8_t *data, size_t size)
+{
+    if (!game_file_io_read_state_from_buffer(data, size)) {
+        return 0;
+    }
+    game_campaign_clear();
+    check_backward_compatibility();
+    initialize_saved_game();
+    building_storage_reset_building_ids();
+    return 1;
+}
+
+int game_file_start_scenario_from_path(const uint8_t *scenario_name, const char *path)
+{
+    return start_scenario_at_path(scenario_name, path);
 }
 
 int game_file_write_saved_game(const char *filename)

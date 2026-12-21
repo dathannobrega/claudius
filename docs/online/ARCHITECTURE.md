@@ -1,0 +1,88 @@
+# Claudius Online — architecture
+
+A persistent empire where every city is a real Augustus city. This branch is the upstream `Keriew/augustus` plus the online
+layer. Nothing of the previous `src/network` and `src/multiplayer` code is reused.
+
+```
+ desktop client                               server (Linux)
+ ┌───────────────────────────┐               ┌──────────────────────────────────────────────┐
+ │ Augustus UI (C, SDL)      │               │ claudius-world (Rust, tokio)                 │
+ │   │ command_send()        │               │  sessions · market · marches · supervisor    │
+ │ src/online/sim.c  ◄─ same C code ─►       │   │ stdin/stdout, postcard     │ SQL         │
+ │   │                       │               │ claudius-sim-worker × N        Postgres      │
+ │ src/online/client (C)     │   QUIC or     │   (Rust main + the C engine)   ledger,       │
+ │ libclaudius_net (Rust) ◄──┼── TLS/TCP ───►│   one city or battle each      journal, …    │
+ └───────────────────────────┘               └──────────────────────────────────────────────┘
+```
+
+## Rules that keep it correct
+
+1. **The server decides.** The worker's copy of a city is the truth. The client simulates a mirror to draw it. Cheating on the
+   client only breaks the cheater's mirror.
+2. **Lockstep.** A city advances only by `sim_step()`. Everything that changes it from outside is a `sim_input` applied right
+   before a given tick, in the same order everywhere. The client may only simulate ticks the server has already allowed.
+3. **Determinism.** Same snapshot + same inputs at the same ticks = same `sim_hash()` on Linux, macOS and Windows, x86-64 and ARM.
+   The simulation must not read: the wall clock, `rand()`, the camera or its orientation, open windows, the player's own config,
+   image ids, uninitialized memory, or addresses.
+4. **Save/load is exact.** `sim_load(sim_save())` followed by N ticks gives the same hash as not reloading. Recovery, resync,
+   hibernation and battles all depend on it.
+5. **Durable before visible.** An input is written to the journal before the worker applies it and before any client sees it.
+   A city is recovered by loading its last snapshot and running the journal again.
+6. **Exactly once.** Whatever crosses between a city and the empire carries a unique `ref`. A city ignores a ref it has already
+   applied. Events are identified by `(city, tick, seq)`, so a replay that produces them again changes nothing.
+7. **Single player is untouched.** Without an online city the game behaves as upstream does.
+
+## Where things live
+
+| Path | Contents |
+| :--- | :--- |
+| `src/online/sim_types.h`, `sim.h` | Contract of the simulation. Plain data only |
+| `src/online/sim*.c` | Snapshot envelope, hash, rules, events |
+| `src/online/command.{c,h}` | Everything a player can do to a city, as data |
+| `src/online/city_command.{c,h}` | Commands of the governor
+| `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city
+| `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome
+| `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
+| `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
+| `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
+| `src/window/online/` | Screens of the online game |
+| `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
+| `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
+| `online/crates/protocol` | Messages between client and world, limits, framing |
+| `online/crates/ipc` | Messages between world and worker |
+| `online/crates/worker` | `claudius-sim-worker` |
+| `online/crates/transport` | QUIC, TLS over TCP, server identity |
+| `online/crates/world` | `claudius-world`, the server |
+| `online/crates/net` | `libclaudius_net`, implements `src/online/client/net.h` |
+| `online/crates/loadtest` | Simulated players, fault injection |
+
+## Time
+
+- A city runs at 20 ticks per second. A day has 50 ticks, a month 800, a year 9600 (8 real minutes).
+- A city without its governor online is hibernated after a grace period: a snapshot is stored and the worker ends. Its clock
+  stops. Shipments wait at its gates and are delivered when it wakes up.
+- The empire (market, shipments, marches, sieges) runs on real time, always.
+
+## Money and goods
+
+Denarii and goods live inside the cities. The empire only holds them while in transit, in a double-entry ledger in Postgres.
+
+- Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market.
+- Buy order: `SIM_SYS_TREASURY_DEBIT` takes the denarii out when the order is placed; they are held in escrow.
+- Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
+- Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again.
+- Cancel or expiry returns what is held.
+- Rome trades at bad prices with a monthly quota per resource, so nobody gets stuck. Rome is the only source and sink of denarii
+  besides the cities' own economy.
+
+## War
+
+1. The governor sends legions. `SIM_SYS_LEGION_DISPATCH` marches them out of the city; `SIM_EVT_LEGION_DEPARTED` tells who left.
+2. The march takes real time. The defender is warned. It waits outside if the siege window is closed.
+3. The siege freezes the defender's city: its worker saves and stops. A battle worker loads that snapshot, then
+   `SIM_SYS_BATTLE_BEGIN` and one `SIM_SYS_BATTLE_ADD_LEGION` per legion.
+4. Both players mirror the battle, each one with its faction. Whoever is offline is played by the AI, and may join at any time.
+   Civil construction is refused during a siege.
+5. `SIM_EVT_BATTLE_ENDED`, then `SIM_SYS_BATTLE_FINISH` takes the loot and removes the invaders. **The city as it is after that
+   becomes the defender's city.** Since it was frozen there is nothing to merge.
+6. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.

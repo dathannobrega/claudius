@@ -896,6 +896,9 @@ static void fix_animation_offsets(void)
 
 int image_load_climate(int climate_id, int is_editor, int force_reload, int keep_atlas_buffers)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return 1;
+#endif
     if (climate_id == data.current_climate && is_editor == data.is_editor && !force_reload &&
         graphics_renderer()->has_image_atlas(ATLAS_MAIN)) {
         return 1;
@@ -1347,6 +1350,9 @@ static int load_multibyte_font(multibyte_font_type type)
 
 int image_load_fonts(encoding_type encoding)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return 1;
+#endif
     graphics_renderer()->get_max_image_size(&data.max_image_width, &data.max_image_height);
 
     if (encoding == ENCODING_CYRILLIC) {
@@ -1369,6 +1375,9 @@ int image_load_fonts(encoding_type encoding)
 
 int image_load_enemy(int enemy_id)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return 1;
+#endif
     if (enemy_id == data.current_enemy && graphics_renderer()->has_image_atlas(ATLAS_ENEMY)) {
         return 1;
     }

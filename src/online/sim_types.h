@@ -1,0 +1,148 @@
+#ifndef ONLINE_SIM_TYPES_H
+#define ONLINE_SIM_TYPES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/**
+ * @file
+ * Types that cross the boundary between the simulation (C) and the network/world layer (Rust).
+ * Everything here is plain data. No game struct may ever cross this boundary.
+ *
+ * Mirrored in online/crates/sim-sys/src/types.rs. A change here must bump SIM_ABI_VERSION.
+ */
+
+#define SIM_ABI_VERSION 1
+#define SIM_MAX_ARGS 16
+
+/** Everything that changes a city from the outside enters as a sim_input, applied at a tick boundary. */
+typedef struct {
+    uint16_t type;    /**< sim_input_type */
+    uint8_t faction;  /**< Who issued it: SIM_FACTION_* */
+    uint8_t argc;
+    int32_t args[SIM_MAX_ARGS];
+} sim_input;
+
+/** Everything the outside needs to know about a city leaves as a sim_event. (tick, seq) is unique and deterministic. */
+typedef struct {
+    uint32_t tick;
+    uint32_t seq;     /**< Index of the event within the tick */
+    uint16_t type;    /**< sim_event_type */
+    uint16_t argc;
+    int32_t args[SIM_MAX_ARGS];
+} sim_event;
+
+enum {
+    SIM_FACTION_NONE = 0,
+    SIM_FACTION_CITY = 1,      /**< The governor of the city, the defender in a battle */
+    SIM_FACTION_ATTACKER = 2   /**< The invading player in a battle */
+};
+
+/* 64-bit references (shipment, order, march and battle ids) travel as two args: low, high. */
+#define SIM_REF_LO(ref) ((int32_t) (uint32_t) ((uint64_t) (ref) & 0xffffffffu))
+#define SIM_REF_HI(ref) ((int32_t) (uint32_t) ((uint64_t) (ref) >> 32))
+#define SIM_REF(lo, hi) (((uint64_t) (uint32_t) (hi) << 32) | (uint32_t) (lo))
+
+/**
+ * Input type ranges:
+ *   0x0001 - 0x3fff  city commands, sent by the governor (see online/command.h)
+ *   0x4000 - 0x4fff  military commands, sent by the governor, or by either side in a battle
+ *   0x8000 - 0xffff  system inputs, only ever created by the server
+ */
+#define SIM_INPUT_CITY_FIRST 0x0001
+#define SIM_INPUT_MILITARY_FIRST 0x4000
+#define SIM_INPUT_SYSTEM_FIRST 0x8000
+
+typedef enum {
+    /* Military: accepted from the governor in peace and from both factions in a battle.
+     * The formation must belong to the faction that sent the input. */
+    SIM_CMD_LEGION_MOVE = 0x4000,      /**< formation_id, x, y */
+    SIM_CMD_LEGION_LAYOUT,             /**< formation_id, layout (FORMATION_*) */
+    SIM_CMD_LEGION_RETURN,             /**< formation_id: back to the fort, or to the retreat point for the attacker */
+    SIM_CMD_BATTLE_RETREAT_ALL,        /**< ordered retreat of the whole faction; attacker only */
+    SIM_CMD_LEGION_RALLY,              /**< formation_id, x, y, layout: where the legion stands when the AI defends */
+    SIM_CMD_DEFENSE_DOCTRINE,          /**< doctrine (SIM_DOCTRINE_*) */
+
+    /* System: economy. `ref` is unique, the same ref is never applied twice. */
+    SIM_SYS_TREASURY_CREDIT = 0x8000,  /**< ref_lo, ref_hi, amount */
+    SIM_SYS_TREASURY_DEBIT,            /**< ref_lo, ref_hi, amount -> SIM_EVT_TREASURY_DEBITED */
+    SIM_SYS_EXPORT,                    /**< ref_lo, ref_hi, resource, amount, by_sea -> SIM_EVT_EXPORTED */
+    SIM_SYS_IMPORT,                    /**< ref_lo, ref_hi, resource, amount, by_sea -> SIM_EVT_IMPORTED */
+
+    /* System: war */
+    SIM_SYS_LEGION_DISPATCH = 0x8100,  /**< march_lo, march_hi, formation_id -> SIM_EVT_LEGION_DEPARTED */
+    SIM_SYS_LEGION_RETURN,             /**< march_lo, march_hi, formation_id, alive, morale: the survivors come home */
+    SIM_SYS_BATTLE_BEGIN,              /**< battle_lo, battle_hi, duration_ticks, damage_cap_percent, defender_control, attacker_control */
+    SIM_SYS_BATTLE_ADD_LEGION,         /**< battle_lo, battle_hi, slot, figure_type, alive, max, morale, has_military_training */
+    SIM_SYS_BATTLE_CONTROL,            /**< faction, control (SIM_CONTROL_*) */
+    SIM_SYS_BATTLE_FINISH,             /**< battle_lo, battle_hi, loot_resources_percent, loot_treasury_percent: cleans up after SIM_EVT_BATTLE_ENDED */
+    SIM_SYS_SET_SHIELD                 /**< shield_active: only informs the city, protection is enforced by the server */
+} sim_input_type;
+
+enum { SIM_CONTROL_HUMAN = 0, SIM_CONTROL_AI = 1 };
+enum { SIM_DOCTRINE_DEFEND_GATES = 0, SIM_DOCTRINE_HOLD_CENTER = 1, SIM_DOCTRINE_AGGRESSIVE_SALLY = 2 };
+
+typedef enum {
+    SIM_EVT_NONE = 0,
+    SIM_EVT_CITY_REPORT,         /**< monthly: year, month, population, treasury, culture, prosperity, peace, favor, unemployment_percent, food_months, wages, num_legions */
+    SIM_EVT_CITY_LOST,           /**< reason: the scenario would have ended. The city is never deleted online */
+
+    SIM_EVT_TREASURY_DEBITED = 0x100,   /**< ref_lo, ref_hi, requested, taken (all or nothing) */
+    SIM_EVT_EXPORTED,            /**< ref_lo, ref_hi, resource, requested, removed (may be partial) */
+    SIM_EVT_IMPORTED,            /**< ref_lo, ref_hi, resource, requested, stored (may be partial) */
+
+    SIM_EVT_LEGION_DEPARTED = 0x200,    /**< march_lo, march_hi, formation_id, figure_type, alive, max, morale, has_military_training. alive = 0 if it could not leave */
+    SIM_EVT_LEGION_HOME,         /**< march_lo, march_hi, formation_id, alive */
+    SIM_EVT_BATTLE_LEGION,       /**< battle_lo, battle_hi, faction, slot_or_formation, figure_type, initial, alive, morale: one per legion, right before SIM_EVT_BATTLE_ENDED */
+    SIM_EVT_BATTLE_ENDED,        /**< battle_lo, battle_hi, winner (SIM_FACTION_*), reason (SIM_BATTLE_END_*), buildings_destroyed, buildings_before */
+    SIM_EVT_BATTLE_LOOT          /**< battle_lo, battle_hi, resource (0 = denarii), amount: one per resource, after SIM_SYS_BATTLE_FINISH */
+} sim_event_type;
+
+enum {
+    SIM_BATTLE_END_ATTACKER_DEFEATED = 0,
+    SIM_BATTLE_END_ATTACKER_RETREATED = 1,
+    SIM_BATTLE_END_TIMEOUT = 2,
+    SIM_BATTLE_END_OBJECTIVE_CAPTURED = 3,
+    SIM_BATTLE_END_GARRISON_DEFEATED = 4
+};
+
+typedef enum {
+    SIM_OK = 0,
+    SIM_ERR_UNKNOWN_INPUT = 1,
+    SIM_ERR_BAD_ARGS = 2,
+    SIM_ERR_NOT_ALLOWED = 3,     /**< e.g. construction during a siege, or a formation of the other faction */
+    SIM_ERR_REJECTED = 4,        /**< the game rules refused it: no money, blocked terrain... */
+    SIM_ERR_DUPLICATE_REF = 5,
+    SIM_ERR_BAD_SNAPSHOT = 6,
+    SIM_ERR_VERSION = 7,
+    SIM_ERR_NO_CITY = 8,
+    SIM_ERR_BAD_MAP = 9
+} sim_result;
+
+typedef struct {
+    uint32_t tick;
+    int32_t year, month, day;
+    int32_t population;
+    int32_t treasury;
+    int32_t culture, prosperity, peace, favor;
+    int32_t unemployment_percent;
+    int32_t num_legions;
+    int32_t in_battle;
+    int32_t resource_count;          /**< entries used in the arrays below, indexed by resource_type */
+    int32_t stored[64];              /**< units in warehouses and granaries */
+    int32_t produces[64];            /**< 1 if this land can produce the raw material */
+} sim_summary;
+
+typedef struct {
+    int32_t formation_id;
+    int32_t faction;
+    int32_t figure_type;
+    int32_t alive, max;
+    int32_t morale;
+    int32_t x, y;                    /**< standard position */
+    int32_t layout;
+    int32_t in_city;                 /**< 0 while on a march */
+    int32_t has_military_training;
+} sim_legion;
+
+#endif // ONLINE_SIM_TYPES_H

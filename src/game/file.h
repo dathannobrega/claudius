@@ -1,6 +1,7 @@
 #ifndef GAME_FILE_H
 #define GAME_FILE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -33,6 +34,16 @@ int game_file_start_scenario_by_name(const uint8_t *scenario_name);
  * @return 1, 0 for "file does not exist", -1 for "incompatible version", -2 for "invalid file format"
  */
 int game_file_load_saved_game(const char *filename);
+
+/**
+ * Loads the state written by `game_file_io_write_state_to_buffer`
+ */
+int game_file_load_state(const uint8_t *data, size_t size);
+
+/**
+ * Starts a scenario from any map or save file
+ */
+int game_file_start_scenario_from_path(const uint8_t *scenario_name, const char *path);
 
 /**
  * Write saved game to disk

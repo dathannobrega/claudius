@@ -1,0 +1,30 @@
+#ifndef ONLINE_SIM_RULES_H
+#define ONLINE_SIM_RULES_H
+
+#include <stddef.h>
+
+/**
+ * @file
+ * The rules of an online city: every setting that influences the simulation, imposed by the server.
+ *
+ * Format: text, one `key=value` per line, integers only, `#` starts a comment.
+ * Keys are the `gameplay_*` names of augustus.ini plus:
+ *   difficulty        0 (very easy) to 4 (very hard)
+ *   gods_enabled      0 or 1
+ *   npc_trade         0 or 1: whether the cities of the scenario's empire map still trade
+ *   scenario_invasions 0 or 1: whether the scenario's own invasions happen
+ *   starting_treasury initial denarii, -1 keeps the value of the map
+ * Unknown keys are ignored with a warning, missing keys use the default.
+ */
+
+/** Replaces the current rules. NULL or empty selects the defaults. @return 1 if the text is valid */
+int sim_rules_set(const char *text);
+
+/** Writes the current rules in canonical form (every key, fixed order), so equal rules give equal bytes. */
+size_t sim_rules_write(char *out, size_t max);
+
+int sim_rules_npc_trade(void);
+int sim_rules_scenario_invasions(void);
+int sim_rules_starting_treasury(void);
+
+#endif // ONLINE_SIM_RULES_H

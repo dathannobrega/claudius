@@ -1,0 +1,251 @@
+#ifndef ONLINE_CLIENT_NET_H
+#define ONLINE_CLIENT_NET_H
+
+#include "online/sim_types.h"
+
+/**
+ * @file
+ * The network of the desktop client. Implemented in Rust, in online/crates/net, and linked as a static library.
+ *
+ * Contract:
+ *  - No function blocks: the network runs in its own thread. Call all of them from the main thread.
+ *  - Strings are UTF-8, NUL terminated, and fit in the given arrays.
+ *  - The library keeps the state of the empire. Read it with the cn_*_get functions, by index, any time. The contents only
+ *    change inside cn_poll(), so indexes stay valid between two calls.
+ *  - Requests return a number > 0; the answer arrives as a CN_EVENT_REPLY with the same number.
+ *  - Times are milliseconds since the Unix epoch in the server's clock, see cn_server_time().
+ */
+
+#define CN_NAME_SIZE 132
+#define CN_TEXT_SIZE 1204
+
+typedef enum {
+    CN_STATE_OFFLINE = 0,
+    CN_STATE_CONNECTING,
+    CN_STATE_CONFIRM_SERVER,   /**< First visit: show cn_server_fingerprint() and call cn_confirm_server() */
+    CN_STATE_LOGGING_IN,
+    CN_STATE_ONLINE,           /**< The state of the empire is complete */
+    CN_STATE_FAILED            /**< See cn_error(). Call cn_connect() to try again */
+} cn_state;
+
+typedef enum {
+    CN_ERROR_NONE = 0,
+    CN_ERROR_BAD_ADDRESS,
+    CN_ERROR_UNREACHABLE,
+    CN_ERROR_SERVER_CHANGED,   /**< The server's identity is not the one we know: possible attack */
+    CN_ERROR_UPDATE_NEEDED,    /**< Protocol or simulation differ */
+    CN_ERROR_NAME_INVALID,
+    CN_ERROR_NAME_TAKEN,
+    CN_ERROR_SERVER_FULL,
+    CN_ERROR_REPLACED,
+    CN_ERROR_KICKED,
+    CN_ERROR_LOST
+} cn_error_code;
+
+typedef enum {
+    CN_EVENT_NONE = 0,
+    CN_EVENT_STATE_CHANGED,    /**< value: cn_state */
+    CN_EVENT_WORLD_CHANGED,    /**< something in the empire changed */
+    CN_EVENT_REPLY,            /**< request, value: cn_reply_code, id: of what was created */
+    CN_EVENT_SNAPSHOT,         /**< the city or battle to load. id, value: 1 if battle, data, size. Then call cn_snapshot_loaded() */
+    CN_EVENT_COMMAND_REFUSED,  /**< value: cn_reply_code */
+    CN_EVENT_STREAM_CLOSED,    /**< value: cn_close_reason, id: battle to enter for CN_CLOSE_BESIEGED */
+    CN_EVENT_CHAT,             /**< name, text */
+    CN_EVENT_ARMY_APPROACHING, /**< id: march, city, time: arrival, value: soldiers */
+    CN_EVENT_SIEGE_STARTED,    /**< id: battle, city */
+    CN_EVENT_BATTLE_OVER,      /**< id: battle, city. Details with cn_battle_get() */
+    CN_EVENT_TRADE_DONE,       /**< city, value: quantity, id: unit price, resource, side */
+    CN_EVENT_WAREHOUSES_FULL,  /**< city, resource, value: waiting */
+    CN_EVENT_SERVER_RESTART    /**< time */
+} cn_event_type;
+
+typedef enum {
+    CN_REPLY_OK = 0,
+    CN_REPLY_NOT_FOUND,
+    CN_REPLY_NOT_YOURS,
+    CN_REPLY_TAKEN,
+    CN_REPLY_INVALID,
+    CN_REPLY_NO_MONEY,
+    CN_REPLY_NO_GOODS,
+    CN_REPLY_QUOTA_EXCEEDED,
+    CN_REPLY_LIMIT_REACHED,
+    CN_REPLY_RATE_LIMITED,
+    CN_REPLY_SHIELDED,
+    CN_REPLY_BESIEGED,
+    CN_REPLY_NO_LEGIONS,
+    CN_REPLY_COOLDOWN,
+    CN_REPLY_NOT_IN_CITY,
+    CN_REPLY_REFUSED,
+    CN_REPLY_INTERNAL
+} cn_reply_code;
+
+typedef enum {
+    CN_CLOSE_LEFT = 0,
+    CN_CLOSE_BESIEGED,
+    CN_CLOSE_BATTLE_OVER,
+    CN_CLOSE_SERVER_ERROR
+} cn_close_reason;
+
+typedef struct {
+    int32_t type;            /**< cn_event_type */
+    int32_t request;
+    int32_t value;
+    int32_t resource;
+    int32_t side;            /**< 0 = buy, 1 = sell */
+    int64_t id;
+    int64_t city;
+    int64_t time;
+    const uint8_t *data;     /**< valid until the next cn_poll() */
+    uint64_t size;
+    char name[CN_NAME_SIZE];
+    char text[CN_TEXT_SIZE];
+} cn_event;
+
+typedef struct {
+    int32_t id;
+    int32_t x, y;            /**< thousandths of the empire map */
+    int32_t coastal;
+    int64_t city;            /**< 0 if free */
+    int64_t produces;        /**< bit set of resources */
+    char name[CN_NAME_SIZE];
+} cn_slot;
+
+typedef struct {
+    int64_t id;
+    int32_t slot;
+    int32_t mine;
+    int32_t online;
+    int32_t population;
+    int64_t shield_until;    /**< 0 if none */
+    int32_t siege_window_start, siege_window_minutes;
+    int64_t escrow;          /**< only for own cities */
+    char name[CN_NAME_SIZE];
+    char owner[CN_NAME_SIZE];
+} cn_city;
+
+typedef struct {
+    int64_t id;
+    int64_t city;
+    int32_t mine;
+    int32_t side;
+    int32_t resource;
+    int32_t remaining;
+    int32_t unit_price;
+} cn_order;
+
+typedef struct {
+    int64_t id;
+    int64_t from, to;        /**< 0 = Rome */
+    int32_t resource;
+    int32_t quantity;
+    int32_t by_sea;
+    int64_t departed, arrives;
+} cn_shipment;
+
+typedef enum {
+    CN_MARCH_MOBILIZING = 0,
+    CN_MARCH_MARCHING,
+    CN_MARCH_WAITING,
+    CN_MARCH_FIGHTING,
+    CN_MARCH_RETURNING
+} cn_march_state;
+
+typedef struct {
+    int64_t id;
+    int64_t from, to;
+    int32_t mine;
+    int32_t state;           /**< cn_march_state */
+    int32_t soldiers;
+    int64_t battle;
+    int64_t departed, arrives;
+} cn_march;
+
+typedef struct {
+    int64_t id;
+    int64_t city;
+    int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved */
+    int32_t is_over;
+    int64_t started, ends;
+    int32_t attacker_won;
+    int32_t reason;          /**< SIM_BATTLE_END_* */
+    int32_t attacker_losses, defender_losses, buildings_destroyed;
+    int32_t loot[64];        /**< by resource, index 0 = denarii */
+} cn_battle;
+
+typedef struct {
+    int32_t resource;
+    int32_t buys_at, sells_at;
+    int32_t buys_left, sells_left;
+    int64_t renews;
+} cn_rome_quota;
+
+typedef struct {
+    int32_t rtt_ms;
+    int32_t is_quic;         /**< 0 = fallback over TCP */
+    int32_t buffered_ticks;  /**< permitted by the server and not yet simulated */
+    int32_t desyncs;         /**< since cn_connect() */
+} cn_stats;
+
+/** @param data_dir Where the player's key and the known servers are kept. @return 1 on success */
+int cn_init(const char *data_dir, const char *sim_build_id);
+void cn_shutdown(void);
+
+/** @param address `host`, `host:port` or `claudius://host:port#spki=...`. @param name Used if the account is new */
+void cn_connect(const char *address, const char *name);
+void cn_disconnect(void);
+void cn_confirm_server(int accept);
+const char *cn_server_fingerprint(void);
+const char *cn_server_name(void);
+int cn_get_state(void);
+int cn_error(void);
+void cn_get_stats(cn_stats *stats);
+int64_t cn_server_time(void);
+
+/** Call every frame until it returns 0. */
+int cn_poll(cn_event *event);
+
+/* ---- the city or battle being played ---- */
+int cn_enter_city(int64_t city);
+int cn_enter_battle(int64_t battle);
+void cn_leave(void);
+/** The snapshot of CN_EVENT_SNAPSHOT was loaded, at the given tick. A failed load is reported with ok = 0. */
+void cn_snapshot_loaded(int ok, uint32_t tick);
+void cn_send_input(const sim_input *input);
+/**
+ * Asks for the next tick to simulate. When it returns 1: apply the inputs from cn_next_input(), step, then call
+ * cn_tick_done(). Returns 0 while the server has not allowed the tick.
+ */
+int cn_can_step(uint32_t next_tick);
+int cn_next_input(uint32_t tick, sim_input *input);
+/** @return 1 if the hash of this tick is wanted: call cn_report_hash() */
+int cn_tick_done(uint32_t tick);
+/** Asks for a new snapshot by itself if the hash differs from the server's. */
+void cn_report_hash(uint32_t tick, uint64_t hash);
+
+/* ---- the empire ---- */
+int cn_slot_count(void);
+int cn_slot_get(int index, cn_slot *out);
+int cn_city_count(void);
+int cn_city_get(int index, cn_city *out);
+int cn_order_count(void);
+int cn_order_get(int index, cn_order *out);
+int cn_shipment_count(void);
+int cn_shipment_get(int index, cn_shipment *out);
+int cn_march_count(void);
+int cn_march_get(int index, cn_march *out);
+int cn_battle_count(void);
+int cn_battle_get(int index, cn_battle *out);
+int cn_rome_count(void);
+int cn_rome_get(int index, cn_rome_quota *out);
+
+/* ---- requests ---- */
+int cn_found_city(int32_t slot, const char *name);
+int cn_place_order(int64_t city, int32_t side, int32_t resource, int32_t quantity, int32_t unit_price);
+int cn_cancel_order(int64_t order);
+int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity);
+int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count);
+int cn_recall_march(int64_t march);
+int cn_set_siege_window(int64_t city, int32_t start_minute);
+void cn_send_chat(const char *text);
+
+#endif // ONLINE_CLIENT_NET_H

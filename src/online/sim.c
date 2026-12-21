@@ -1,0 +1,346 @@
+#include "sim.h"
+
+#include "city/finance.h"
+#include "city/labor.h"
+#include "city/population.h"
+#include "city/ratings.h"
+#include "city/resource.h"
+#include "core/buffer.h"
+#include "core/config.h"
+#include "core/log.h"
+#include "core/random.h"
+#include "empire/city.h"
+#include "figure/formation.h"
+#include "game/file.h"
+#include "game/file_io.h"
+#include "game/resource.h"
+#include "game/settings.h"
+#include "game/tick.h"
+#include "game/time.h"
+#include "online/command.h"
+#include "online/economy.h"
+#include "online/extra_state.h"
+#include "online/sim_rules.h"
+#include "online/war.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define SNAPSHOT_MAGIC 0x4e534c43 // "CLSN"
+#define SNAPSHOT_VERSION 1
+#define MAX_RULES_SIZE 8192
+#define MAX_EVENTS 4096
+
+#ifndef SIM_BUILD_ID
+#define SIM_BUILD_ID "dev"
+#endif
+
+static struct {
+    int online;
+    int has_city;
+    int is_stepping;
+    uint32_t tick;
+    struct {
+        sim_event items[MAX_EVENTS];
+        unsigned int first;
+        unsigned int count;
+        uint32_t seq;
+    } events;
+} data;
+
+/* Saved after the state of the game, in this order */
+static const struct {
+    void (*reset)(void);
+    void (*save)(buffer *buf);  /**< must allocate the buffer with buffer_init_dynamic() */
+    int (*load)(buffer *buf);   /**< @return 0 if the data is invalid. It may come from the network */
+} SECTIONS[] = {
+    { extra_state_reset, extra_state_save_state, extra_state_load_state },
+    { economy_reset, economy_save_state, economy_load_state },
+    { war_reset, war_save_state, war_load_state },
+};
+
+#define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
+
+const char *sim_build_id(void)
+{
+    return SIM_BUILD_ID;
+}
+
+int sim_is_online(void)
+{
+    return data.online;
+}
+
+void sim_set_online(int online)
+{
+    data.online = online;
+    if (!online) {
+        config_stop_imposing_gameplay();
+        setting_stop_imposing_rules();
+    }
+}
+
+static void reset_sections(void)
+{
+    for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        SECTIONS[i].reset();
+    }
+}
+
+static int load_sections(const uint8_t *bytes, size_t size)
+{
+    for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        if (size < sizeof(uint32_t)) {
+            return 0;
+        }
+        buffer buf;
+        buffer_init(&buf, (void *) bytes, size);
+        uint32_t section_size = buffer_read_u32(&buf); // includes itself
+        if (section_size < sizeof(uint32_t) || section_size > size) {
+            return 0;
+        }
+        // same bytes that `save` produced, so buffer_load_dynamic() works
+        buffer_init(&buf, (void *) bytes, section_size);
+        if (!SECTIONS[i].load(&buf)) {
+            return 0;
+        }
+        bytes += section_size;
+        size -= section_size;
+    }
+    return size == 0;
+}
+
+static void clear_events(void)
+{
+    data.events.first = 0;
+    data.events.count = 0;
+    data.events.seq = 0;
+}
+
+int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
+{
+    static const uint8_t NAME[] = "Online";
+    data.online = 1;
+    data.has_city = 0;
+    clear_events();
+    if (!sim_rules_set(rules)) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    reset_sections();
+    random_init();
+    if (!game_file_start_scenario_from_path(NAME, map_path)) {
+        return SIM_ERR_BAD_MAP;
+    }
+    random_seed(seed);
+    if (sim_rules_starting_treasury() >= 0) {
+        city_finance_treasury_add(sim_rules_starting_treasury() - city_finance_treasury());
+    }
+    data.tick = 0;
+    data.has_city = 1;
+    return SIM_OK;
+}
+
+int sim_save(uint8_t **out, size_t *out_size)
+{
+    if (!data.has_city) {
+        return SIM_ERR_NO_CITY;
+    }
+    static char rules[MAX_RULES_SIZE];
+    size_t rules_size = sim_rules_write(rules, sizeof(rules));
+
+    uint8_t *state;
+    size_t state_size;
+    if (!game_file_io_write_state_to_buffer(&state, &state_size)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    buffer sections[NUM_SECTIONS];
+    size_t size = 5 * sizeof(uint32_t) + rules_size + state_size;
+    for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        SECTIONS[i].save(&sections[i]);
+        size += sections[i].size;
+    }
+    uint8_t *result = malloc(size);
+    if (!result) {
+        for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+            free(sections[i].data);
+        }
+        free(state);
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    buffer buf;
+    buffer_init(&buf, result, size);
+    buffer_write_u32(&buf, SNAPSHOT_MAGIC);
+    buffer_write_u32(&buf, SNAPSHOT_VERSION);
+    buffer_write_u32(&buf, data.tick);
+    buffer_write_u32(&buf, (uint32_t) rules_size);
+    buffer_write_raw(&buf, rules, rules_size);
+    buffer_write_u32(&buf, (uint32_t) state_size);
+    buffer_write_raw(&buf, state, state_size);
+    free(state);
+    for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        buffer_write_raw(&buf, sections[i].data, sections[i].size);
+        free(sections[i].data);
+    }
+    *out = result;
+    *out_size = size;
+    return SIM_OK;
+}
+
+int sim_load(const uint8_t *snapshot, size_t size)
+{
+    static char rules[MAX_RULES_SIZE + 1];
+    data.has_city = 0;
+    data.online = 1;
+    clear_events();
+    if (size < 5 * sizeof(uint32_t)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    buffer buf;
+    buffer_init(&buf, (void *) snapshot, size);
+    if (buffer_read_u32(&buf) != SNAPSHOT_MAGIC) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    if (buffer_read_u32(&buf) != SNAPSHOT_VERSION) {
+        return SIM_ERR_VERSION;
+    }
+    uint32_t tick = buffer_read_u32(&buf);
+    uint32_t rules_size = buffer_read_u32(&buf);
+    if (rules_size > MAX_RULES_SIZE || rules_size > size - 5 * sizeof(uint32_t)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    buffer_read_raw(&buf, rules, rules_size);
+    rules[rules_size] = 0;
+    uint32_t state_size = buffer_read_u32(&buf);
+    size_t header_size = 5 * sizeof(uint32_t) + rules_size;
+    if (state_size > size - header_size) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    if (!sim_rules_set(rules)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    reset_sections();
+    if (!game_file_load_state(snapshot + header_size, state_size)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    if (!load_sections(snapshot + header_size + state_size, size - header_size - state_size)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
+    data.tick = tick;
+    data.has_city = 1;
+    return SIM_OK;
+}
+
+void sim_free(void *ptr)
+{
+    free(ptr);
+}
+
+int sim_apply(const sim_input *input)
+{
+    if (!data.has_city) {
+        return SIM_ERR_NO_CITY;
+    }
+    if (input->argc > SIM_MAX_ARGS) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    return command_apply(input);
+}
+
+void sim_step(void)
+{
+    if (!data.has_city) {
+        return;
+    }
+    data.tick++;
+    data.is_stepping = 1;
+    game_tick_run();
+    data.is_stepping = 0;
+    data.events.seq = 0;
+}
+
+uint32_t sim_tick(void)
+{
+    return data.tick;
+}
+
+void sim_emit(uint16_t type, int argc, const int32_t *args)
+{
+    if (!data.online) {
+        return;
+    }
+    if (data.events.count >= MAX_EVENTS) {
+        log_error("Event queue is full, dropping event", 0, type);
+        return;
+    }
+    sim_event *event = &data.events.items[(data.events.first + data.events.count++) % MAX_EVENTS];
+    memset(event, 0, sizeof(sim_event));
+    // inputs are applied before the tick they belong to
+    event->tick = data.is_stepping ? data.tick : data.tick + 1;
+    event->seq = data.events.seq++;
+    event->type = type;
+    event->argc = argc > SIM_MAX_ARGS ? SIM_MAX_ARGS : argc;
+    memcpy(event->args, args, event->argc * sizeof(int32_t));
+}
+
+int sim_poll_event(sim_event *out)
+{
+    if (!data.events.count) {
+        return 0;
+    }
+    *out = data.events.items[data.events.first];
+    data.events.first = (data.events.first + 1) % MAX_EVENTS;
+    data.events.count--;
+    return 1;
+}
+
+int sim_get_summary(sim_summary *out)
+{
+    memset(out, 0, sizeof(sim_summary));
+    if (!data.has_city) {
+        return SIM_ERR_NO_CITY;
+    }
+    out->tick = data.tick;
+    out->year = game_time_year();
+    out->month = game_time_month();
+    out->day = game_time_day();
+    out->population = city_population();
+    out->treasury = city_finance_treasury();
+    out->culture = city_rating_culture();
+    out->prosperity = city_rating_prosperity();
+    out->peace = city_rating_peace();
+    out->favor = city_rating_favor();
+    out->unemployment_percent = city_labor_unemployment_percentage();
+    out->num_legions = formation_get_num_legions();
+    out->in_battle = war_in_battle();
+    out->resource_count = RESOURCE_MAX;
+    for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        out->stored[r] = city_resource_get_total_amount(r, 0);
+        out->produces[r] = empire_can_produce_resource_naturally(r);
+    }
+    return SIM_OK;
+}
+
+int sim_get_legions(sim_legion *out, int max)
+{
+    int total = 0;
+    for (int i = 1; i < formation_count() && total < max; i++) {
+        const formation *m = formation_get(i);
+        if (!m->in_use || !m->is_legion) {
+            continue;
+        }
+        sim_legion *legion = &out[total++];
+        memset(legion, 0, sizeof(sim_legion));
+        legion->formation_id = m->id;
+        legion->faction = m->faction_id;
+        legion->figure_type = m->figure_type;
+        legion->alive = m->num_figures;
+        legion->max = m->max_figures;
+        legion->morale = m->morale;
+        legion->x = m->standard_x;
+        legion->y = m->standard_y;
+        legion->layout = m->layout;
+        legion->in_city = !m->in_distant_battle;
+        legion->has_military_training = m->has_military_training;
+    }
+    return total;
+}

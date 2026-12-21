@@ -1,0 +1,11 @@
+[package]
+name = "claudius-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+claudius-protocol.workspace = true
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true

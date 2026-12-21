@@ -232,9 +232,51 @@ static int default_values[CONFIG_MAX_ENTRIES] = {
 
 static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX] = { 0 };
 
+static struct {
+    int active;
+    int values[CONFIG_MAX_ENTRIES];
+} imposed;
+
+static int is_gameplay_key(config_key key)
+{
+    return ini_keys[key] && strncmp(ini_keys[key], "gameplay_", 9) == 0;
+}
+
 int config_get(config_key key)
 {
+    if (imposed.active && is_gameplay_key(key)) {
+        return imposed.values[key];
+    }
     return values[key];
+}
+
+void config_impose_gameplay_defaults(void)
+{
+    for (int i = 0; i < CONFIG_MAX_ENTRIES; i++) {
+        imposed.values[i] = default_values[i];
+    }
+    imposed.active = 1;
+}
+
+int config_impose_gameplay_value(const char *name, int value)
+{
+    for (int i = 0; i < CONFIG_MAX_ENTRIES; i++) {
+        if (is_gameplay_key(i) && strcmp(ini_keys[i], name) == 0) {
+            imposed.values[i] = value;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void config_stop_imposing_gameplay(void)
+{
+    imposed.active = 0;
+}
+
+const char *config_get_gameplay_name(config_key key)
+{
+    return is_gameplay_key(key) ? ini_keys[key] : 0;
 }
 
 void config_set(config_key key, int value)

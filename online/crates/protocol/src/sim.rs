@@ -1,0 +1,76 @@
+use serde::{Deserialize, Serialize};
+
+pub const MAX_ARGS: usize = 16;
+
+/// A change to a city, see `src/online/sim_types.h`. `kind` is a `sim_input_type`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimInput {
+    pub kind: u16,
+    pub faction: u8,
+    pub args: Vec<i32>,
+}
+
+/// Something that happened in a city. `(tick, seq)` identifies it within the city.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimEvent {
+    pub tick: u32,
+    pub seq: u32,
+    pub kind: u16,
+    pub args: Vec<i32>,
+}
+
+impl SimInput {
+    pub fn new(kind: u16, faction: u8, args: impl Into<Vec<i32>>) -> Self {
+        SimInput { kind, faction, args: args.into() }
+    }
+
+    /// Only the server may create these.
+    pub fn is_system(&self) -> bool {
+        self.kind >= kinds::SYSTEM_FIRST
+    }
+
+    pub fn is_military(&self) -> bool {
+        (kinds::MILITARY_FIRST..0x5000).contains(&self.kind)
+    }
+}
+
+/// `sim_input_type` and `sim_event_type`. City commands (below 0x4000) are opaque to the server.
+pub mod kinds {
+    pub const MILITARY_FIRST: u16 = 0x4000;
+    pub const SYSTEM_FIRST: u16 = 0x8000;
+
+    pub const CMD_LEGION_MOVE: u16 = 0x4000;
+    pub const CMD_LEGION_LAYOUT: u16 = 0x4001;
+    pub const CMD_LEGION_RETURN: u16 = 0x4002;
+    pub const CMD_BATTLE_RETREAT_ALL: u16 = 0x4003;
+    pub const CMD_LEGION_RALLY: u16 = 0x4004;
+    pub const CMD_DEFENSE_DOCTRINE: u16 = 0x4005;
+
+    pub const SYS_TREASURY_CREDIT: u16 = 0x8000;
+    pub const SYS_TREASURY_DEBIT: u16 = 0x8001;
+    pub const SYS_EXPORT: u16 = 0x8002;
+    pub const SYS_IMPORT: u16 = 0x8003;
+    pub const SYS_LEGION_DISPATCH: u16 = 0x8100;
+    pub const SYS_LEGION_RETURN: u16 = 0x8101;
+    pub const SYS_BATTLE_BEGIN: u16 = 0x8102;
+    pub const SYS_BATTLE_ADD_LEGION: u16 = 0x8103;
+    pub const SYS_BATTLE_CONTROL: u16 = 0x8104;
+    pub const SYS_BATTLE_FINISH: u16 = 0x8105;
+    pub const SYS_SET_SHIELD: u16 = 0x8106;
+
+    pub const EVT_CITY_REPORT: u16 = 1;
+    pub const EVT_CITY_LOST: u16 = 2;
+    pub const EVT_TREASURY_DEBITED: u16 = 0x100;
+    pub const EVT_EXPORTED: u16 = 0x101;
+    pub const EVT_IMPORTED: u16 = 0x102;
+    pub const EVT_LEGION_DEPARTED: u16 = 0x200;
+    pub const EVT_LEGION_HOME: u16 = 0x201;
+    pub const EVT_BATTLE_LEGION: u16 = 0x202;
+    pub const EVT_BATTLE_ENDED: u16 = 0x203;
+    pub const EVT_BATTLE_LOOT: u16 = 0x204;
+
+    pub const FACTION_CITY: u8 = 1;
+    pub const FACTION_ATTACKER: u8 = 2;
+    pub const CONTROL_HUMAN: i32 = 0;
+    pub const CONTROL_AI: i32 = 1;
+}

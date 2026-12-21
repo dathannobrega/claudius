@@ -16,6 +16,12 @@
 void random_init(void);
 
 /**
+ * Starts a new random sequence
+ * @param seed Equal seeds give equal sequences
+ */
+void random_seed(uint32_t seed);
+
+/**
  * Generates the next pseudo-random random_byte
  */
 void random_generate_next(void);

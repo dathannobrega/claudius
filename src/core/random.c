@@ -26,6 +26,14 @@ void random_init(void)
     data.iv2 = 0x72641663;
 }
 
+void random_seed(uint32_t seed)
+{
+    // the registers are 31 bits wide and must not be zero
+    data.iv1 = ((seed * 2654435761u) & 0x7fffffff) | 1;
+    data.iv2 = (((seed ^ 0x9e3779b9u) * 2246822519u) & 0x7fffffff) | 1;
+    random_generate_pool();
+}
+
 void random_generate_next(void)
 {
     data.pool[data.pool_index++] = data.random1_7bit;

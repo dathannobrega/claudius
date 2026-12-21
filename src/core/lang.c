@@ -42,6 +42,8 @@ static struct {
 
     lang_message message_entries[MAX_MESSAGE_ENTRIES];
     uint8_t message_data[MAX_MESSAGE_DATA];
+
+    int is_loaded;
 } data;
 
 static int file_exists_in_dir(const char *dir, const char *file)
@@ -363,6 +365,7 @@ static int load_files(const char *text_filename, const char *message_filename, i
     }
     int success = load_text(text_filename, localizable, buf) && load_message(message_filename, localizable, buf);
     free(buf);
+    data.is_loaded |= success;
     return success;
 }
 
@@ -777,6 +780,9 @@ const uint8_t *lang_get_string(int group, int index)
         }
     }
 
+    if (!data.is_loaded) { // the city worker runs without the original text files
+        return (const uint8_t *) "";
+    }
     const uint8_t *str = &data.text_data[data.text_entries[group].offset];
     uint8_t prev = 0;
     while (index > 0) {

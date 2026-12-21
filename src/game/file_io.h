@@ -53,6 +53,16 @@ int game_file_io_read_saved_game_info_from_buffer(buffer *buf, saved_game_info *
 
 int game_file_io_write_saved_game(const char *filename);
 
+/**
+ * Writes the whole game state to memory, uncompressed. The caller must free `out`.
+ */
+int game_file_io_write_state_to_buffer(uint8_t **out, size_t *out_size);
+
+/**
+ * Reads the state written by `game_file_io_write_state_to_buffer`. Every size is checked, the data may come from the network.
+ */
+int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size);
+
 int game_file_io_delete_saved_game(const char *filename);
 
 #endif // GAME_FILE_IO_H

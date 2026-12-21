@@ -1,0 +1,11 @@
+[package]
+name = "claudius-sim-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+claudius-ipc.workspace = true
+claudius-protocol.workspace = true
+claudius-sim-sys.workspace = true

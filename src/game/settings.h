@@ -57,6 +57,10 @@ void setting_toggle_warnings(void);
 int setting_monthly_autosave(void);
 void setting_toggle_monthly_autosave(void);
 
+/** Online cities: the server decides these, the player's own settings are kept */
+void setting_impose_rules(int difficulty, int gods_enabled);
+void setting_stop_imposing_rules(void);
+
 int setting_gods_enabled(void);
 void setting_toggle_gods_enabled(void);
 

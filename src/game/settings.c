@@ -40,6 +40,24 @@ static struct {
     uint8_t inf_file[INF_SIZE];
 } data;
 
+static struct {
+    int active;
+    set_difficulty difficulty;
+    int gods_enabled;
+} imposed;
+
+void setting_impose_rules(int difficulty, int gods_enabled)
+{
+    imposed.active = 1;
+    imposed.difficulty = difficulty;
+    imposed.gods_enabled = gods_enabled;
+}
+
+void setting_stop_imposing_rules(void)
+{
+    imposed.active = 0;
+}
+
 static void load_default_settings(void)
 {
     data.fullscreen = 1;
@@ -353,6 +371,9 @@ void setting_toggle_monthly_autosave(void)
 
 int setting_gods_enabled(void)
 {
+    if (imposed.active) {
+        return imposed.gods_enabled;
+    }
     return data.gods_enabled;
 }
 
@@ -363,6 +384,9 @@ void setting_toggle_gods_enabled(void)
 
 set_difficulty setting_difficulty(void)
 {
+    if (imposed.active) {
+        return imposed.difficulty;
+    }
     return data.difficulty;
 }
 
