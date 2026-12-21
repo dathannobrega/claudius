@@ -39,9 +39,9 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/sim_types.h`, `sim.h` | Contract of the simulation. Plain data only |
 | `src/online/sim*.c` | Snapshot envelope, hash, rules, events |
 | `src/online/command.{c,h}` | Everything a player can do to a city, as data |
-| `src/online/city_command.{c,h}` | Commands of the governor
-| `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city
-| `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome
+| `src/online/city_command.{c,h}` | Commands of the governor |
+| `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city |
+| `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
@@ -80,9 +80,36 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 1. The governor sends legions. `SIM_SYS_LEGION_DISPATCH` marches them out of the city; `SIM_EVT_LEGION_DEPARTED` tells who left.
 2. The march takes real time. The defender is warned. It waits outside if the siege window is closed.
 3. The siege freezes the defender's city: its worker saves and stops. A battle worker loads that snapshot, then
-   `SIM_SYS_BATTLE_BEGIN` and one `SIM_SYS_BATTLE_ADD_LEGION` per legion.
+   `SIM_SYS_BATTLE_BEGIN` and one `SIM_SYS_BATTLE_ADD_LEGION` per legion. Ticks go on from those of the snapshot.
 4. Both players mirror the battle, each one with its faction. Whoever is offline is played by the AI, and may join at any time.
    Civil construction is refused during a siege.
-5. `SIM_EVT_BATTLE_ENDED`, then `SIM_SYS_BATTLE_FINISH` takes the loot and removes the invaders. **The city as it is after that
+5. `SIM_EVT_BATTLE_ENDED`, then `SIM_SYS_BATTLE_FINISH` takes the loot and removes the invaders, and the battle says goodbye with
+   `SIM_EVT_BATTLE_FINISHED`. **The city as it is after that
    becomes the defender's city.** Since it was frozen there is nothing to merge.
 6. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
+
+## The world server
+
+- A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
+  every input a tick, writes the journal and sends the turns to whoever is watching.
+- The **empire** is the shared state: market, ledger, marches. It changes only through `empire::Unit`, one at a time.
+- They talk through the database, so a crash at any point loses nothing:
+
+```
+  rules ── Unit::push_input() ──► inbox ── stage gives it a tick (same transaction) ──► journal ──► worker
+  rules ◄── on_event(), in one Unit together with seen_events and confirmed_tick ◄────── events ◄──┘
+```
+
+- Recovery of a stage: load its last snapshot, run the journal, and go on at least until `confirmed_tick`, dropping the events
+  that are already in `seen_events`. A snapshot at tick T is only stored after the effects of all events up to T were
+  committed; then the journal and the events up to T can be deleted.
+- A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
+  whole empire. Playing a city does not use units.
+
+## Testing
+
+- `online/target/release/examples/simtool <map or .clsn> <ticks> [--reload-at N] [--out FILE] [--report]` runs a city.
+- Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
+  and create a database of their own. Start one with
+  `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.
+- The client runs without a screen with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SDL_RENDER_DRIVER=software`.

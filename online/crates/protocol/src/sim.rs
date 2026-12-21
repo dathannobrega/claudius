@@ -34,6 +34,15 @@ impl SimInput {
     }
 }
 
+/// A 64-bit reference as two arguments: low, high.
+pub fn ref_args(reference: i64) -> [i32; 2] {
+    [reference as i32, (reference >> 32) as i32]
+}
+
+pub fn ref_from_args(low: i32, high: i32) -> i64 {
+    (i64::from(high) << 32) | i64::from(low as u32)
+}
+
 /// `sim_input_type` and `sim_event_type`. City commands (below 0x4000) are opaque to the server.
 pub mod kinds {
     pub const MILITARY_FIRST: u16 = 0x4000;
@@ -68,9 +77,23 @@ pub mod kinds {
     pub const EVT_BATTLE_LEGION: u16 = 0x202;
     pub const EVT_BATTLE_ENDED: u16 = 0x203;
     pub const EVT_BATTLE_LOOT: u16 = 0x204;
+    pub const EVT_BATTLE_FINISHED: u16 = 0x205;
 
     pub const FACTION_CITY: u8 = 1;
     pub const FACTION_ATTACKER: u8 = 2;
     pub const CONTROL_HUMAN: i32 = 0;
     pub const CONTROL_AI: i32 = 1;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_survive_the_trip() {
+        for reference in [0, 1, 0x7fff_ffff, 0x8000_0000, 0xffff_ffff, 0x1_0000_0000, i64::MAX, -1] {
+            let [low, high] = ref_args(reference);
+            assert_eq!(ref_from_args(low, high), reference);
+        }
+    }
 }

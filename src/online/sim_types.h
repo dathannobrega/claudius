@@ -95,7 +95,8 @@ typedef enum {
     SIM_EVT_LEGION_HOME,         /**< march_lo, march_hi, formation_id, alive */
     SIM_EVT_BATTLE_LEGION,       /**< battle_lo, battle_hi, faction, slot_or_formation, figure_type, initial, alive, morale: one per legion, right before SIM_EVT_BATTLE_ENDED */
     SIM_EVT_BATTLE_ENDED,        /**< battle_lo, battle_hi, winner (SIM_FACTION_*), reason (SIM_BATTLE_END_*), buildings_destroyed, buildings_before */
-    SIM_EVT_BATTLE_LOOT          /**< battle_lo, battle_hi, resource (0 = denarii), amount: one per resource, after SIM_SYS_BATTLE_FINISH */
+    SIM_EVT_BATTLE_LOOT,         /**< battle_lo, battle_hi, resource (0 = denarii), amount: one per resource taken, after SIM_SYS_BATTLE_FINISH */
+    SIM_EVT_BATTLE_FINISHED      /**< battle_lo, battle_hi: always the last one. No trace of the battle is left but the damage */
 } sim_event_type;
 
 enum {

@@ -9,7 +9,7 @@ mod sim;
 
 pub use codec::{decode, encode, frame, CodecError, FrameDecoder, MAX_BULK_FRAME, MAX_FRAME};
 pub use messages::*;
-pub use sim::{kinds, SimEvent, SimInput, MAX_ARGS};
+pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
 
 /// Bumped on any change of the messages. Client and server must match exactly.
 pub const PROTOCOL_VERSION: u16 = 1;
