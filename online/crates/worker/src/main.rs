@@ -61,7 +61,12 @@ fn run(sim: &mut Sim, until: u32, inputs: &[(u32, SimInput)], want_hash: bool) -
 }
 
 fn raw_input(input: &SimInput) -> RawInput {
-    let mut raw = RawInput { kind: input.kind, faction: input.faction, argc: input.args.len().min(16) as u8, ..Default::default() };
+    let mut raw = RawInput {
+        kind: input.kind,
+        faction: input.faction,
+        argc: input.args.len().min(16) as u8,
+        ..Default::default()
+    };
     for (to, from) in raw.args.iter_mut().zip(&input.args) {
         *to = *from;
     }

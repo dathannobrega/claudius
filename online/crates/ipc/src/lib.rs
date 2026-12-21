@@ -13,11 +13,21 @@ pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     /// Founds a city from a map file.
-    New { map_path: String, rules: String, seed: u32 },
-    Load { snapshot: Vec<u8> },
+    New {
+        map_path: String,
+        rules: String,
+        seed: u32,
+    },
+    Load {
+        snapshot: Vec<u8>,
+    },
     /// Applies the inputs and simulates one tick each, until the city is at `until`. `inputs` is sorted by tick; the
     /// inputs of tick T are applied right before simulating T.
-    Run { until: u32, inputs: Vec<(u32, SimInput)>, want_hash: bool },
+    Run {
+        until: u32,
+        inputs: Vec<(u32, SimInput)>,
+        want_hash: bool,
+    },
     Save,
     Summary,
     Legions,
@@ -26,7 +36,10 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     /// Answer to `New` and `Load`.
-    Ready { tick: u32, sim_build: String },
+    Ready {
+        tick: u32,
+        sim_build: String,
+    },
     Ran {
         tick: u32,
         /// One entry per input, `sim_result`: 0 is success.
@@ -34,10 +47,16 @@ pub enum Response {
         events: Vec<SimEvent>,
         hash: Option<u64>,
     },
-    Saved { tick: u32, snapshot: Vec<u8> },
+    Saved {
+        tick: u32,
+        snapshot: Vec<u8>,
+    },
     Summary(Summary),
     Legions(Vec<Legion>),
-    Failed { code: i32, message: String },
+    Failed {
+        code: i32,
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

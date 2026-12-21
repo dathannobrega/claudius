@@ -32,8 +32,18 @@ fn main() {
     }
     let elapsed = start.elapsed();
     let summary = sim.summary().expect("summary");
-    println!("tick={} hash={:016x} population={} treasury={}", sim.tick(), sim.hash(), summary.population, summary.treasury);
-    eprintln!("{:.4} ms per tick, build {}", elapsed.as_secs_f64() * 1e3 / f64::from(ticks.max(1)), claudius_sim_sys::build_id());
+    println!(
+        "tick={} hash={:016x} population={} treasury={}",
+        sim.tick(),
+        sim.hash(),
+        summary.population,
+        summary.treasury
+    );
+    eprintln!(
+        "{:.4} ms per tick, build {}",
+        elapsed.as_secs_f64() * 1e3 / f64::from(ticks.max(1)),
+        claudius_sim_sys::build_id()
+    );
     if args.iter().any(|a| a == "--report") {
         print!("{}", sim.hash_report());
     }

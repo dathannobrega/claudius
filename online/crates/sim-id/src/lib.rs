@@ -6,9 +6,8 @@
 use std::path::{Path, PathBuf};
 
 /// Directories of `src/` that can change what a city does.
-const SIMULATION_DIRS: [&str; 10] = [
-    "building", "city", "core", "empire", "figure", "figuretype", "game", "map", "online", "scenario",
-];
+const SIMULATION_DIRS: [&str; 10] =
+    ["building", "city", "core", "empire", "figure", "figuretype", "game", "map", "online", "scenario"];
 
 /// Root of the C repository, given the manifest dir of a crate in `online/crates/*`.
 pub fn repository_root(manifest_dir: &Path) -> PathBuf {

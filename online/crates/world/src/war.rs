@@ -2,7 +2,9 @@
 
 use crate::empire::Unit;
 use anyhow::Result;
-use claudius_protocol::{AccountId, BattleId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate};
+use claudius_protocol::{
+    AccountId, BattleId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate,
+};
 
 /// `SendMarch`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
 pub async fn handle_request(

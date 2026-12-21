@@ -39,34 +39,84 @@ pub struct Hello {
 pub enum ClientMessage {
     Hello(Hello),
     /// Ed25519 signature over [`auth_transcript`], in two halves because serde stops at arrays of 32.
-    Auth { signature: ([u8; 32], [u8; 32]) },
+    Auth {
+        signature: ([u8; 32], [u8; 32]),
+    },
     /// Every request that expects an answer carries a `request` number echoed in [`ServerMessage::Reply`].
-    FoundCity { request: u32, slot: SlotId, name: String },
+    FoundCity {
+        request: u32,
+        slot: SlotId,
+        name: String,
+    },
     /// Starts receiving the city: a snapshot on a bulk stream and then turns.
-    EnterCity { request: u32, city: CityId },
+    EnterCity {
+        request: u32,
+        city: CityId,
+    },
     LeaveCity,
     /// Input for the city or battle the client is in. `seq` grows by one per command and is echoed in the turn.
-    Command { seq: u32, input: SimInput },
+    Command {
+        seq: u32,
+        input: SimInput,
+    },
     /// The client's copy diverged, or its hash did not match.
     Resync,
     /// Answer to a turn that carried a hash.
-    HashReport { tick: u32, hash: u64 },
+    HashReport {
+        tick: u32,
+        hash: u64,
+    },
 
-    PlaceOrder { request: u32, city: CityId, side: Side, resource: Resource, quantity: i32, unit_price: i32 },
-    CancelOrder { request: u32, order: OrderId },
+    PlaceOrder {
+        request: u32,
+        city: CityId,
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+        unit_price: i32,
+    },
+    CancelOrder {
+        request: u32,
+        order: OrderId,
+    },
     /// Trades with Rome at its fixed price, within the monthly quota.
-    TradeWithRome { request: u32, city: CityId, side: Side, resource: Resource, quantity: i32 },
+    TradeWithRome {
+        request: u32,
+        city: CityId,
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+    },
 
-    SendMarch { request: u32, from: CityId, to: CityId, formations: Vec<i32> },
+    SendMarch {
+        request: u32,
+        from: CityId,
+        to: CityId,
+        formations: Vec<i32>,
+    },
     /// Turns the march around while it is still on the road.
-    RecallMarch { request: u32, march: MarchId },
+    RecallMarch {
+        request: u32,
+        march: MarchId,
+    },
     /// Joins a battle as the side that the account belongs to. Same flow as `EnterCity`.
-    EnterBattle { request: u32, battle: BattleId },
+    EnterBattle {
+        request: u32,
+        battle: BattleId,
+    },
     /// Daily hours, in UTC, in which the city may be besieged.
-    SetSiegeWindow { request: u32, city: CityId, start_minute: u16 },
+    SetSiegeWindow {
+        request: u32,
+        city: CityId,
+        start_minute: u16,
+    },
 
-    Chat { text: String },
-    Ping { nonce: u32 },
+    Chat {
+        text: String,
+    },
+    Ping {
+        nonce: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -79,24 +129,49 @@ pub enum Side {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServerMessage {
-    Challenge { nonce: [u8; 32] },
+    Challenge {
+        nonce: [u8; 32],
+    },
     Welcome(Welcome),
     /// The connection ends after this message.
-    Goodbye { reason: GoodbyeReason, detail: String },
-    Reply { request: u32, result: Result<ReplyValue, RequestError> },
+    Goodbye {
+        reason: GoodbyeReason,
+        detail: String,
+    },
+    Reply {
+        request: u32,
+        result: Result<ReplyValue, RequestError>,
+    },
 
     /// A snapshot is on its way on a bulk stream. Turns that arrive meanwhile must be kept, they start at `tick`.
-    SnapshotComing { stream: StreamKey, tick: u32, bulk: u32 },
+    SnapshotComing {
+        stream: StreamKey,
+        tick: u32,
+        bulk: u32,
+    },
     Turn(Turn),
     /// Why a command of this client did nothing. Accepted commands are only seen in the turns.
-    CommandRefused { seq: u32, reason: RequestError },
+    CommandRefused {
+        seq: u32,
+        reason: RequestError,
+    },
     /// The city or battle stopped: no more turns will come.
-    StreamClosed { stream: StreamKey, reason: CloseReason },
+    StreamClosed {
+        stream: StreamKey,
+        reason: CloseReason,
+    },
 
     World(Vec<WorldUpdate>),
     Notice(Notice),
-    Chat { from: String, text: String, at: Millis },
-    Pong { nonce: u32, server_time: Millis },
+    Chat {
+        from: String,
+        text: String,
+        at: Millis,
+    },
+    Pong {
+        nonce: u32,
+        server_time: Millis,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,7 +294,10 @@ pub enum WorldUpdate {
     BattleGone(BattleId),
     Rome(RomeQuota),
     /// Denarii of the city held in escrow by its open buy orders.
-    Escrow { city: CityId, denarii: i64 },
+    Escrow {
+        city: CityId,
+        denarii: i64,
+    },
     SyncDone,
 }
 
@@ -336,13 +414,37 @@ pub struct RomeQuota {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {
     /// Scouts saw an army coming.
-    ArmyApproaching { march: MarchId, city: CityId, arrives: Millis, soldiers: i32 },
-    SiegeStarted { battle: BattleId, city: CityId },
-    BattleOver { battle: BattleId, city: CityId, outcome: BattleOutcome },
-    TradeDone { city: CityId, side: Side, resource: Resource, quantity: i32, unit_price: i32 },
+    ArmyApproaching {
+        march: MarchId,
+        city: CityId,
+        arrives: Millis,
+        soldiers: i32,
+    },
+    SiegeStarted {
+        battle: BattleId,
+        city: CityId,
+    },
+    BattleOver {
+        battle: BattleId,
+        city: CityId,
+        outcome: BattleOutcome,
+    },
+    TradeDone {
+        city: CityId,
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+        unit_price: i32,
+    },
     /// The goods arrived but the warehouses are full. They wait at the gates.
-    WarehousesFull { city: CityId, resource: Resource, waiting: i32 },
-    ServerRestart { at: Millis },
+    WarehousesFull {
+        city: CityId,
+        resource: Resource,
+        waiting: i32,
+    },
+    ServerRestart {
+        at: Millis,
+    },
 }
 
 /// Bytes signed by the client: bound to this server and to this connection's challenge.

@@ -20,7 +20,10 @@ pub enum Kind {
 pub enum Incoming {
     Control(Bytes),
     /// A complete bulk transfer, with the number given by the sender.
-    Bulk { id: u32, data: Bytes },
+    Bulk {
+        id: u32,
+        data: Bytes,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

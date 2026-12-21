@@ -106,15 +106,20 @@ impl Unit {
         let wake = delivery == Delivery::WakeUp;
         let input = postcard::to_stdvec(input)?;
         self.db()
-            .execute("insert into inbox (kind, stage, input, wake) values ($1, $2, $3, $4)", &[&kind, &id, &input, &wake])
+            .execute(
+                "insert into inbox (kind, stage, input, wake) values ($1, $2, $3, $4)",
+                &[&kind, &id, &input, &wake],
+            )
             .await?;
         Ok(())
     }
 
     /// Freezes a city and starts a battle on a copy of it. The inputs pushed to the battle wait until it is ready.
     pub async fn open_battle(&self, battle: BattleId, city: CityId) -> Result<()> {
-        let frozen =
-            self.db().execute("update cities set battle = $1 where id = $2 and battle is null", &[&battle, &city]).await?;
+        let frozen = self
+            .db()
+            .execute("update cities set battle = $1 where id = $2 and battle is null", &[&battle, &city])
+            .await?;
         anyhow::ensure!(frozen == 1, "city {city} is already besieged");
         self.db().execute("insert into stages (kind, id, city) values (1, $1, $2)", &[&battle, &city]).await?;
         self.db().execute("select pg_notify('battle', $1)", &[&format!("{battle}:{city}")]).await?;
