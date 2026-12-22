@@ -7,6 +7,7 @@ mod audit;
 mod blockades;
 mod config;
 mod crossing;
+mod gifts;
 mod goods;
 mod ledger;
 mod orders;
@@ -21,7 +22,7 @@ use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, RequestId,
-    Resource, SimEvent, WorldUpdate,
+    Resource, SimEvent, SocietyUpdate, WorldUpdate,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
@@ -95,6 +96,7 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         crossing::Purpose::Order(id) => orders::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Fleet(march) => blockades::on_paid(unit, march, city, asked.amount, done).await,
+        crossing::Purpose::Gift(id) => gifts::on_answer(unit, id, done).await,
     }
 }
 
@@ -105,7 +107,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
                    exists (select 1 from tributes where ended is null and until <= $1),
                    exists (select 1 from tributes where convoy_at <= $1),
                    exists (select 1 from orders where is_open and expires <= $1),
-                   not exists (select 1 from rome_quotas where renews > $1)";
+                   not exists (select 1 from rome_quotas where renews > $1),
+                   exists (select 1 from gifts where has_left and day < $1 / 86400000)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     if row.get(0) {
         shipments::arrive(unit).await?;
@@ -124,6 +127,9 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     }
     if row.get(5) {
         rome::renew(unit).await?;
+    }
+    if row.get(6) {
+        gifts::delete_old(unit).await?;
     }
     Ok(())
 }
@@ -182,6 +188,23 @@ pub async fn plunder(
     denarii_percent: i32,
 ) -> Result<()> {
     orders::plunder(unit, from, to, goods_percent, denarii_percent).await
+}
+
+/// `SendGoods`: loads for the city of somebody else, for nothing. The caller drops the unit on a refusal.
+pub async fn send_gift(
+    unit: &mut Unit,
+    account: AccountId,
+    from: CityId,
+    to: CityId,
+    resource: Resource,
+    quantity: i32,
+) -> Result<Result<(), RequestError>> {
+    gifts::send(unit, account, from, to, resource, quantity).await
+}
+
+/// What a player has sent for nothing today.
+pub async fn gifts_sent(unit: &Unit, account: AccountId) -> Result<SocietyUpdate> {
+    gifts::sent(unit, account).await
 }
 
 /// Asks a city for the denarii that the ships of a fleet cost. If it does not have them [`crate::war::on_unpaid`] hears it.

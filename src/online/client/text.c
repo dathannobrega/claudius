@@ -124,6 +124,16 @@ const uint8_t *online_text_clock(int minute_utc)
     return result;
 }
 
+const uint8_t *online_text_moment(int64_t server_time)
+{
+    const int64_t hour = 3600000;
+    int64_t age = cn_server_time() - server_time;
+    if (age < 18 * hour) {
+        return online_text_clock((int) (server_time / 60000 % (24 * 60)));
+    }
+    return online_text(TR_ONLINE_DAYS_AGO, online_text_number((age + 12 * hour) / (24 * hour)), 0, 0);
+}
+
 const uint8_t *online_text_resource(int resource)
 {
     if (resource <= RESOURCE_NONE || resource >= RESOURCE_ALL) {

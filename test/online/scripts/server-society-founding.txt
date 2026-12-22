@@ -1,0 +1,30 @@
+# Livia founds a city and goes. For test/online/server-society.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Livia
+press address
+erase 40
+text @SERVER@
+press connect
+wait_name accept @20000
+wait 200
+press accept
+wait_window empire 20000
+wait 1500
+click 196 411
+wait 300
+press found
+wait_window found_city
+press city name
+erase 40
+text Aleria
+press found it
+wait_window city 60000
+wait 1500

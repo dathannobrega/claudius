@@ -35,6 +35,9 @@ const uint8_t *online_text_until_short(int64_t server_time);
 /** A minute of the day in UTC, as the player's clock shows it: 21:30 */
 const uint8_t *online_text_clock(int minute_utc);
 
+/** When something was said: the hour of the player's clock if that was today or last night, or else how many days ago */
+const uint8_t *online_text_moment(int64_t server_time);
+
 /** @return minutes to add to UTC to get the time of the player's clock */
 int online_text_utc_offset(void);
 

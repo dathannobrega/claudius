@@ -335,6 +335,94 @@ pub struct CnTribute {
     pub until: i64,
 }
 
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeaceCode {
+    None = 0,
+    Ending,
+    Pact,
+    Allied,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocietyNoticeCode {
+    PactOffered = 0,
+    PactMade,
+    PactEnding,
+    PactOver,
+    Invited,
+    Declined,
+    MemberJoined,
+    MemberLeft,
+    Removed,
+    Founder,
+    Message,
+    GoodsLeft,
+    GoodsArrived,
+    GoodsMissing,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnGovernor {
+    pub account: i64,
+    pub city: i64,
+    pub alliance: i64,
+    pub peace_ends: i64,
+    pub last_message: i64,
+    pub offer_to_me: i64,
+    pub offer_by_me: i64,
+    pub invitation_to_me: i64,
+    pub invitation_by_me: i64,
+    pub is_me: i32,
+    pub peace: i32,
+    pub online: i32,
+    pub population: i32,
+    pub silenced: i32,
+    pub unread: i32,
+    pub name: Name,
+    pub alliance_name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnAlliance {
+    pub id: i64,
+    pub founder: i64,
+    pub mine: i32,
+    pub members: i32,
+    pub name: Name,
+    pub founder_name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnMessage {
+    pub id: i64,
+    pub author: i64,
+    pub time: i64,
+    pub mine: i32,
+    pub author_name: Name,
+    pub text: [u8; TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnSociety {
+    pub alliance: i64,
+    pub peace_notice: i64,
+    pub last_alliance_message: i64,
+    pub is_founder: i32,
+    pub waiting: i32,
+    pub unread: i32,
+    pub unread_alliance: i32,
+    pub max_members: i32,
+    pub goods_left: i32,
+    pub goods_left_to_allies: i32,
+    pub largest_shipment: i32,
+}
+
 /// `cn_missed_kind` is `MissedKind` of the protocol.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -3,7 +3,7 @@
 use super::config::millis;
 use super::crossing::{self, Crossing, Move, Purpose};
 use super::ledger::{self, Account, Posting};
-use super::{blockades, config, goods, place_of, places, resource_of, Places};
+use super::{blockades, config, gifts, goods, place_of, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, Millis, Notice, Resource, Shipment, WorldUpdate};
@@ -92,8 +92,13 @@ impl Travelling {
 /// `places` has the cities of both ends, as they are now. Rome trades by sea with whoever has a coast. What leaves a closed
 /// port waits in it, unless it is for whoever closed it.
 pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) -> Result<()> {
+    leave(unit, departures, places).await.map(drop)
+}
+
+/// The same, for whoever wants to know what became of them.
+pub async fn leave(unit: &mut Unit, departures: &[Departure], places: &Places) -> Result<Vec<Shipment>> {
     if departures.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let now = unit.now();
     let rome = place_of(&config().rome);
@@ -156,14 +161,17 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
         )
         .await?;
     let mut waiting = Vec::new();
+    let mut shipments = Vec::new();
     for row in &rows {
         let shipment = travelling(row)?;
         shipment.publish(unit, places);
         if shipment.at_gates {
             waiting.push((shipment.destination, shipment.shipment.resource));
         }
+        shipments.push(shipment.shipment);
     }
-    knock(unit, &waiting).await
+    knock(unit, &waiting).await?;
+    Ok(shipments)
 }
 
 /// Shipments whose time has come.
@@ -187,6 +195,7 @@ pub async fn arrive(unit: &mut Unit) -> Result<()> {
     ends.extend(arrived.iter().filter_map(|(shipment, _)| shipment.shipment.from));
     let places = places(unit, &ends).await?;
     let mut waiting = Vec::new();
+    let mut at_gates = Vec::new();
     for (shipment, was_held) in arrived {
         if !places.contains_key(&shipment.destination) {
             turn_back(unit, &shipment, &places).await?;
@@ -200,7 +209,9 @@ pub async fn arrive(unit: &mut Unit) -> Result<()> {
             shipment.publish(unit, &places);
         }
         waiting.push((shipment.destination, shipment.shipment.resource));
+        at_gates.push((shipment.shipment.id, shipment.shipment.quantity));
     }
+    gifts::on_arrival(unit, &at_gates).await?;
     knock(unit, &waiting).await
 }
 

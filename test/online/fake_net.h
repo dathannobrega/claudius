@@ -11,15 +11,26 @@
 void fake_net_command(const char *command);
 
 /**
- * What comes after "goals " and after "society ". Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome
- * asks for, "first" and "first season" change the rankings, "fulfil", "fulfil unpaid" and "season" are notices
+ * What comes after "goals " and after "society ".
+ * Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome asks for, "first" and "first season" change the
+ * rankings, "fulfil", "fulfil unpaid" and "season" are notices.
+ * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
+ * "end", "goods", "message NAME|text", "alliance NAME|text"
  */
 void fake_goals_command(const char *command);
 void fake_society_command(const char *command);
 
+/** Another empire is invented */
+void fake_society_reset(void);
+
+/* What the other parts of the invented empire need */
+const char *fake_net_player(void);
 /** An event that cn_poll() gives, to be filled */
 cn_event *fake_net_event(int type);
 /** @return a request that is answered some time later */
-int fake_net_answer(int code);
+int fake_net_reply(int code);
+/** @return 1 once after "refuse" */
+int fake_net_refuses(void);
+void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity);
 
 #endif // TEST_ONLINE_FAKE_NET_H

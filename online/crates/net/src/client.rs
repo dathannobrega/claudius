@@ -1,19 +1,20 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnGoals, CnMarch, CnMissed, CnOrder,
-    CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot, CnStanding, CnStats, CnTitle, CnTribute,
-    ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGoals, CnGovernor, CnMarch,
+    CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot, CnSociety,
+    CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
+use crate::goals;
 use crate::keys::{KnownServers, PlayerKey};
 use crate::network::{self, Command, Context, Update, UpdateKind};
 use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
+use crate::society::conversation;
 use crate::text::{shorten, truncate};
 use crate::world::World;
-use crate::{goals, society};
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, ConnectOptions, Sender};
 use std::collections::{BTreeMap, VecDeque};
@@ -107,6 +108,8 @@ enum Pending {
     Enter,
     /// We came back after losing the connection: the player did not ask for anything.
     Return,
+    /// The messages of a conversation. Nobody waits for the answer.
+    Read,
 }
 
 struct Link {
@@ -308,7 +311,7 @@ impl Client {
                 // told that it failed, so it must not happen later
                 self.playback.forget();
             }
-            if pending != Pending::Return {
+            if !matches!(pending, Pending::Return | Pending::Read) {
                 self.reply(request, ReplyCode::Internal, 0);
             }
         }
@@ -339,6 +342,7 @@ impl Client {
                 self.playback.check(Instant::now());
             }
             self.follow_playback();
+            self.ask_for_messages();
             if let Some(event) = self.events.pop_front() {
                 return Some(event);
             }
@@ -396,14 +400,24 @@ impl Client {
                 self.events.push_back(Event { request, value, ..Event::new(EventType::CommandRefused) });
             }
             ServerMessage::Chat { from, text, at } => {
-                self.events.push_back(Event { name: from, text, time: at, ..Event::new(EventType::Chat) });
+                // those that come before the empire is complete were said while nobody was here
+                let is_old = self.next_world.is_some();
+                let world = self.next_world.as_ref().unwrap_or(&self.world);
+                if !world.society.is_silenced(&from) {
+                    let event = Event::new(EventType::Chat);
+                    self.events.push_back(Event { name: from, text, time: at, value: is_old.into(), ..event });
+                }
             }
             ServerMessage::Notice(notice) => {
                 if let Notice::BattleOver { battle, outcome, .. } = &notice {
                     self.world.battle_over(*battle, outcome);
                     self.world_changed = true;
                 }
-                self.events.push_back(notice_event(notice));
+                let event = match notice {
+                    Notice::Society(notice) => Some(self.world.society_event(notice)),
+                    other => notice_event(other),
+                };
+                self.events.extend(event);
             }
             ServerMessage::Away(away) => {
                 self.missed = away.missed.iter().map(c_missed).collect();
@@ -451,9 +465,12 @@ impl Client {
             }
             Err(error) => (error.into(), 0),
         };
+        if pending == Pending::Read {
+            return;
+        }
         // an answer about a place that the player already changed for another
-        let is_current =
-            self.playback.stream().is_some() && !self.pending.values().any(|&other| other != Pending::Asked);
+        let is_entering = self.pending.values().any(|other| matches!(other, Pending::Enter | Pending::Return));
+        let is_current = self.playback.stream().is_some() && !is_entering;
         if pending != Pending::Asked && code != ReplyCode::Ok && is_current {
             let siege = match self.playback.stream() {
                 Some(StreamKey::City(city)) if code == ReplyCode::Besieged => self.world.siege_of(city),
@@ -743,6 +760,87 @@ impl Client {
         }
     }
 
+    // ---------------------------------------------------------------- pacts, alliances and messages
+
+    pub fn society(&mut self) -> CnSociety {
+        let now = self.clock.now();
+        self.world.society.summary(now)
+    }
+
+    pub fn governors(&mut self) -> &[CnGovernor] {
+        self.world.governors()
+    }
+
+    pub fn governor(&mut self, account: AccountId) -> Option<CnGovernor> {
+        self.world.governor(account)
+    }
+
+    pub fn governor_of(&mut self, city: CityId) -> Option<CnGovernor> {
+        self.world.governor_of(city)
+    }
+
+    pub fn alliances(&mut self) -> &[CnAlliance] {
+        self.world.alliances()
+    }
+
+    pub fn member_count(&self, alliance: AllianceId) -> usize {
+        self.world.society.members(alliance).len()
+    }
+
+    pub fn member(&mut self, alliance: AllianceId, index: usize) -> Option<CnGovernor> {
+        self.world.member(alliance, index)
+    }
+
+    /// `with` is an account, or 0 for the alliance.
+    pub fn message_count(&self, with: i64) -> usize {
+        conversation(with).map_or(0, |with| self.world.society.message_count(with))
+    }
+
+    pub fn message_get(&mut self, with: i64, index: usize) -> Option<CnMessage> {
+        self.world.message(conversation(with)?, index)
+    }
+
+    pub fn see_messages(&mut self, with: i64) {
+        if let Some(with) = conversation(with) {
+            self.world.see(with);
+        }
+    }
+
+    /// What the player looks at, and what the server has to know that they have seen.
+    fn ask_for_messages(&mut self) {
+        if self.state != State::Online || self.pending.len() >= MAX_PENDING {
+            return;
+        }
+        for (with, known) in self.world.society.what_to_ask(Instant::now()) {
+            let request = self.new_request();
+            self.pending.insert(request, Pending::Read);
+            let what = SocietyRequest::ReadMessages { with, known };
+            self.send(&ClientMessage::Society { request: request as u32, what });
+        }
+    }
+
+    pub fn ask_society(&mut self, what: SocietyRequest) -> i32 {
+        self.ask(Some(what), |request, what| ClientMessage::Society { request, what })
+    }
+
+    pub fn found_alliance(&mut self, name: &str) -> i32 {
+        let name = truncate(name.trim(), MAX_NAME * 4).to_owned();
+        self.ask_society(SocietyRequest::FoundAlliance { name })
+    }
+
+    pub fn send_message(&mut self, with: i64, text: &str) -> i32 {
+        let to = conversation(with).filter(|_| !text.trim().is_empty());
+        let text = text.trim().chars().filter(|c| !c.is_control()).take(MAX_CHAT).collect();
+        self.ask(to, |request, to| ClientMessage::Society { request, what: SocietyRequest::SendMessage { to, text } })
+    }
+
+    pub fn send_goods(&mut self, from: CityId, to: CityId, resource: i32, quantity: i32) -> i32 {
+        self.ask(self::resource(resource), |request, resource| ClientMessage::Society {
+            request,
+            what: SocietyRequest::SendGoods { from, to, resource, quantity },
+        })
+    }
+
     /// `arguments` is `None` if the server would refuse them anyway.
     fn ask<A>(&mut self, arguments: Option<A>, message: impl FnOnce(u32, A) -> ClientMessage) -> i32 {
         let Some(arguments) = arguments else { return self.refuse(ReplyCode::Invalid) };
@@ -826,8 +924,9 @@ fn c_missed(missed: &Missed) -> CnMissed {
     }
 }
 
-fn notice_event(notice: Notice) -> Event {
-    match notice {
+/// `None` for those that need to know the empire.
+fn notice_event(notice: Notice) -> Option<Event> {
+    Some(match notice {
         Notice::ArmyApproaching { march, city, arrives, soldiers, mission } => {
             let kind = if mission == Mission::Siege { EventType::ArmyApproaching } else { EventType::FleetApproaching };
             Event { id: march, city, time: arrives, value: soldiers, ..Event::new(kind) }
@@ -886,6 +985,6 @@ fn notice_event(notice: Notice) -> Event {
             ..Event::new(EventType::SeaBattle)
         },
         Notice::Goals(notice) => goals::event(notice),
-        Notice::Society(notice) => society::event(notice),
-    }
+        Notice::Society(_) => return None,
+    })
 }

@@ -673,6 +673,7 @@ impl World {
                     self.hear_from_the_sea(account, &notice);
                     notices.push((account, notice));
                 }
+                Outgoing::Chat(line) => panic!("nobody said {line:?}"),
                 Outgoing::Unknown => panic!("the connection broke"),
             }
         }

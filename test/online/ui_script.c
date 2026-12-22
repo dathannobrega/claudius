@@ -68,6 +68,7 @@ static const struct {
     { "siege_window", WINDOW_ONLINE_SIEGE_WINDOW }, { "market", WINDOW_ONLINE_MARKET }, { "menu", WINDOW_ONLINE_MENU },
     { "siege", WINDOW_ONLINE_SIEGE }, { "report", WINDOW_ONLINE_REPORT }, { "away", WINDOW_ONLINE_AWAY },
     { "goals", WINDOW_ONLINE_GOALS }, { "diplomacy", WINDOW_ONLINE_DIPLOMACY }, { "popup", WINDOW_POPUP_DIALOG },
+    { "send_goods", WINDOW_ONLINE_SEND_GOODS },
     { "top_menu", WINDOW_TOP_MENU }, { "config", WINDOW_CONFIG }, { "advisors", WINDOW_ADVISORS },
     { "building_info", WINDOW_BUILDING_INFO }, { "build_menu", WINDOW_BUILD_MENU },
     { "message", WINDOW_MESSAGE_DIALOG }, { "message_list", WINDOW_MESSAGE_LIST }, { "logo", WINDOW_LOGO },

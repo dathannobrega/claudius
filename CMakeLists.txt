@@ -623,6 +623,7 @@ if(ONLINE)
         src/online/client/notices.c
         src/online/client/preferences.c
         src/online/client/session.c
+        src/online/client/society.c
         src/online/client/text.c
         src/window/online/army.c
         src/window/online/battle.c
@@ -632,14 +633,17 @@ if(ONLINE)
         src/window/online/empire.c
         src/window/online/found_city.c
         src/window/online/goals.c
+        src/window/online/governor.c
         src/window/online/hud.c
         src/window/online/market.c
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
+        src/window/online/send_goods.c
         src/window/online/away.c
         src/window/online/siege.c
         src/window/online/siege_window.c
+        src/window/online/talk.c
         src/window/online/ui.c
         src/window/online/war_view.c
     )

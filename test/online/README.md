@@ -48,8 +48,9 @@ A command per line, `#` starts a comment. A command that waits for something fai
 
 ## Seeing every screen
 
-`screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts) and `screens-goals.txt` (requests of Rome, rankings
-and titles, also at other sizes) go through all of them at 1024x768. They need a city with soldiers:
+`screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-goals.txt` (requests of Rome, rankings
+and titles, also at other sizes) and `screens-society.txt` (other governors) go through all of them at 1024x768, and
+`screens-society-city.txt` through the last ones from inside of the city, at 1920x1080. They need a city with soldiers:
 
 ```sh
 (cd online && cargo build --release -p claudius-sim-sys --examples)
@@ -74,3 +75,9 @@ in a game of its own, and fails if one of them loses the synchrony. It needs the
 - both cities have soldiers: `online/scripts/populate.py --garrison 5` with the server stopped, right before;
 - wars are fast: `[war]` with `siege_window_minutes = 1440`, `shortest_march = 12`, `warning = 8`, `battle_duration = 600`, and in
   `[war.shield]` everything 0 but `defeat`.
+
+## Two governors and a real server
+
+`server-society.sh <build> <directory with the original game> <server> <work directory>` plays four visits, one after the other:
+Livia founds a city, Lucius founds another one and offers peace, writes and invites while Livia is away, Livia answers, and Lucius
+reads it. It needs the real network library and an empire without cities.

@@ -14,6 +14,7 @@ mod program;
 mod real;
 mod real_war;
 mod sieges;
+mod society;
 mod war;
 
 use anyhow::{ensure, Context, Result};

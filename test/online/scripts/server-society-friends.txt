@@ -1,0 +1,34 @@
+# Lucius reads the answer. For test/online/server-society.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Lucius
+press address
+erase 40
+text @SERVER@
+press connect
+wait_window empire 20000
+wait 1500
+shot real-society-friends-map
+press diplomacy
+wait_window diplomacy
+wait 500
+shot real-society-friends
+press tab alliances
+wait 300
+shot real-society-members
+press tab messages
+press talk private
+wait 300
+press conversation 0
+wait 1500
+shot real-society-read
+press talk alliance
+wait 1500
+shot real-society-alliance-read

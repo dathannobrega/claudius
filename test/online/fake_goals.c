@@ -180,17 +180,17 @@ int cn_requests_state_get(int64_t city, cn_requests_state *out)
 int cn_exchange_request(int64_t id)
 {
     if (data.exchange > cn_server_time()) {
-        return fake_net_answer(CN_REPLY_COOLDOWN);
+        return fake_net_reply(CN_REPLY_COOLDOWN);
     }
     data.num_exchanged++;
     data.exchange = cn_server_time() + 12 * HOUR;
-    return fake_net_answer(CN_REPLY_OK);
+    return fake_net_reply(CN_REPLY_OK);
 }
 
 int cn_ask_rankings(void)
 {
     data.has_rankings = 1;
-    return fake_net_answer(CN_REPLY_OK);
+    return fake_net_reply(CN_REPLY_OK);
 }
 
 int cn_standing_count(void)
@@ -259,7 +259,7 @@ int cn_title_of_city(int64_t city, cn_title *out)
 int cn_ask_hall(void)
 {
     data.has_hall = 1;
-    return fake_net_answer(CN_REPLY_OK);
+    return fake_net_reply(CN_REPLY_OK);
 }
 
 int cn_hall_count(void)

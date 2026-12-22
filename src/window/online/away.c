@@ -121,6 +121,12 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
             *details = translation_for(TR_ONLINE_MISSED_TITLE_HELP);
             return online_text(TR_ONLINE_MISSED_TITLE, online_text_number(missed->battle),
                 online_goals_title(missed->resource, missed->quantity), 0);
+        case CN_MISSED_GOODS_RECEIVED:
+            *details = online_text(TR_ONLINE_MISSED_GIFT_FROM, city, 0, 0);
+            return online_text(TR_ONLINE_MISSED_GIFT, quantity, resource, 0);
+        case CN_MISSED_PEACE_ENDING:
+            *details = translation_for(TR_ONLINE_MISSED_PEACE_ENDING_TEXT);
+            return online_text(TR_ONLINE_MISSED_PEACE_ENDING, city, 0, 0);
         default:
             *details = 0;
             return 0;
@@ -140,7 +146,7 @@ static int is_bad(int kind)
     return kind == CN_MISSED_NO_MONEY || kind == CN_MISSED_NO_GOODS || kind == CN_MISSED_WAREHOUSES_FULL ||
         kind == CN_MISSED_ATTACK_LOST || kind == CN_MISSED_DEFENCE_LOST || kind == CN_MISSED_ARMY_TOO_SMALL ||
         kind == CN_MISSED_FLEET_UNPAID || kind == CN_MISSED_PORT_CLOSED || kind == CN_MISSED_CARGO_TAKEN ||
-        kind == CN_MISSED_SEA_BATTLE_LOST;
+        kind == CN_MISSED_SEA_BATTLE_LOST || kind == CN_MISSED_PEACE_ENDING;
 }
 
 static void layout_missed(int x, int y)

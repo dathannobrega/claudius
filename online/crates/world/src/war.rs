@@ -13,7 +13,7 @@ mod marches;
 mod sea;
 mod sieges;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 mod timer;
 
 use crate::empire::Unit;
@@ -113,6 +113,12 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
     updates.push(WorldUpdate::FleetCosts { blockade: sea.blockade_cost, escort: sea.escort_cost });
     updates.extend(marches::snapshot(unit, account).await?);
     Ok(updates)
+}
+
+/// These players do not attack each other from now on: their armies on the way turn back, and their fleets open the ports. A
+/// siege that has begun goes on.
+pub async fn on_peace(unit: &mut Unit, one: AccountId, other: AccountId) -> Result<()> {
+    marches::on_peace(unit, one, other).await
 }
 
 /// A city that begins now has time to grow before anybody can attack it. The caller publishes the city.

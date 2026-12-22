@@ -679,10 +679,14 @@ pub enum MissedKind {
     /// One of the first places in a season: `battle` is the number of the season, `resource` the [`Ranking`](crate::Ranking)
     /// and the quantity the place. No city.
     Title,
+    /// Loads that somebody sent for nothing from `city`.
+    GoodsReceived,
+    /// The governor of `city` announced the end of a pact, or that time is already over.
+    PeaceEnding,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 20] = [
+    pub const ALL: [MissedKind; 22] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -703,6 +707,8 @@ impl MissedKind {
         MissedKind::SeaBattleLost,
         MissedKind::RequestFulfilled,
         MissedKind::Title,
+        MissedKind::GoodsReceived,
+        MissedKind::PeaceEnding,
     ];
 }
 

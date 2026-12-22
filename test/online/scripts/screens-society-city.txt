@@ -1,0 +1,98 @@
+# Other governors, seen from inside of the own city and on a large screen. See README.md for the city it needs
+size 1920 1080
+wait_window logo 20000
+click 960 540
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+wait 200
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+fake society busy
+fake away
+press enter
+wait_window away 20000
+wait 500
+move 960 580
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+shot society-away
+press close
+wait_window city
+fake society invite Flávia
+wait 700
+shot society-city-notice
+press notice button 0
+wait 500
+shot society-city-joined
+key_until menu Escape
+wait 300
+shot society-city-menu
+press diplomacy
+wait_window diplomacy
+wait 500
+shot society-city-governors
+press tab alliances
+wait 400
+shot society-city-alliance
+press tab governors
+wait 200
+press governor 0
+wait 200
+press send goods
+wait_window send_goods
+wait 400
+shot society-city-send-goods
+press send
+wait_window diplomacy
+press write
+wait 500
+shot society-city-conversation
+press talk alliance
+wait 300
+press chat
+text Bom dia a todos
+key Return
+wait 400
+shot society-city-talk-alliance
+press close
+wait_window menu
+key Escape
+wait_window city
+wait 500
+fake society alliance Flávia|Bem-vindo! Precisa de trigo?
+fake society removed
+wait 600
+# the city may have something to tell too
+key_until city Escape
+shot society-city-removed
+press notice button 0
+wait_window diplomacy
+wait 300
+shot society-city-answer
+press close
+wait_window city
+key_until menu Escape
+press empire
+wait_window empire
+wait 500
+press open chat
+wait 400
+shot society-large-map

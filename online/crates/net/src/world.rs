@@ -1,11 +1,13 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute,
-    MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnAlliance, CnBattle, CnBlockade, CnCity, CnGovernor, CnMarch, CnMessage, CnOrder, CnRomeQuota, CnShipment, CnSlot,
+    CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY,
+    SIDE_SELL,
 };
+use crate::client::Event;
 use crate::goals::Goals;
-use crate::society::Society;
+use crate::society::{Governors, Society};
 use crate::text::{shorten, to_c};
 use claudius_protocol::*;
 use std::cmp::Reverse;
@@ -60,6 +62,9 @@ pub struct World {
     fleet_costs: [i32; 2],
     pub goals: Goals,
     pub society: Society,
+    /// Made again when they are needed after a change, as the lists of the tables.
+    governors: Option<Governors>,
+    alliances: Option<Vec<CnAlliance>>,
 }
 
 fn side(side: Side) -> i32 {
@@ -85,7 +90,9 @@ impl World {
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
             goals: Goals::new(account),
-            society: Society::default(),
+            society: Society::new(account),
+            governors: None,
+            alliances: None,
         }
     }
 
@@ -104,6 +111,7 @@ impl World {
                 self.cities.put(city.id, city);
                 // whether an order is mine depends on the owner of the city
                 self.orders.list = None;
+                (self.governors, self.alliances) = (None, None);
             }
             WorldUpdate::Order(order) => self.orders.put(order.id, order),
             WorldUpdate::OrderGone(id) => self.orders.remove(&id),
@@ -133,7 +141,10 @@ impl World {
             WorldUpdate::BlockadeGone(id) => self.blockades.remove(&id),
             WorldUpdate::FleetCosts { blockade, escort } => self.fleet_costs = [blockade, escort],
             WorldUpdate::Goals(update) => self.goals.apply(update),
-            WorldUpdate::Society(update) => self.society.apply(update),
+            WorldUpdate::Society(update) => {
+                self.society.apply(update);
+                (self.governors, self.alliances) = (None, None);
+            }
         }
     }
 
@@ -233,6 +244,53 @@ impl World {
             sorted.sort_by_key(|blockade| (blockade.ends, blockade.id));
             sorted.into_iter().map(c_blockade).collect()
         })
+    }
+
+    fn know_governors(&mut self) -> &Governors {
+        let (society, cities) = (&self.society, &self.cities.items);
+        self.governors.get_or_insert_with(|| society.governors(cities.values()))
+    }
+
+    /// The player first, then those who wait for an answer, then the friends.
+    pub fn governors(&mut self) -> &[CnGovernor] {
+        &self.know_governors().list
+    }
+
+    pub fn governor(&mut self, account: AccountId) -> Option<CnGovernor> {
+        self.know_governors().get(account).copied()
+    }
+
+    pub fn governor_of(&mut self, city: CityId) -> Option<CnGovernor> {
+        let owner = self.cities.items.get(&city)?.owner;
+        self.governor(owner)
+    }
+
+    pub fn alliances(&mut self) -> &[CnAlliance] {
+        self.know_governors();
+        let (society, governors) = (&self.society, self.governors.as_ref());
+        self.alliances.get_or_insert_with(|| governors.map_or(Vec::new(), |governors| society.alliances(governors)))
+    }
+
+    pub fn member(&mut self, alliance: AllianceId, index: usize) -> Option<CnGovernor> {
+        let account = *self.society.members(alliance).get(index)?;
+        self.governor(account)
+    }
+
+    pub fn message(&mut self, with: Conversation, index: usize) -> Option<CnMessage> {
+        self.know_governors();
+        self.society.message(with, index, self.governors.as_ref()?)
+    }
+
+    /// The player sees this conversation now.
+    pub fn see(&mut self, with: Conversation) {
+        if self.society.see(with) {
+            self.governors = None;
+        }
+    }
+
+    pub fn society_event(&mut self, notice: SocietyNotice) -> Event {
+        self.know_governors();
+        self.society.event(notice, self.governors.as_ref().unwrap_or(&Governors::default()))
     }
 
     /// For each legion. A siege costs nothing.
