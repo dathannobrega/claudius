@@ -20,10 +20,11 @@ use claudius_protocol::{kinds, BattleId, CloseReason, RequestError, SimEvent, Si
 use clock::Clock;
 use effects::{Effects, Job, Report};
 use journal::{Denied, JournalError, StageId};
+pub use recovery::simulate_again;
 use recovery::{Crash, Failures};
 use snapshot::Snapshot;
 use std::collections::{HashSet, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -65,8 +66,6 @@ pub enum StageMessage {
         tick: u32,
         hash: u64,
     },
-    /// There may be new rows in the inbox.
-    Inbox,
     /// Save and stop: the battle goes on with the city.
     Freeze(BattleId),
     /// Somebody else needs the place: go to sleep if nobody is watching.
@@ -105,10 +104,12 @@ pub struct Ended {
     pub late: Vec<Watcher>,
 }
 
-/// Seen from the supervisor.
+/// Shared with the supervisor.
 #[derive(Default)]
 pub struct Status {
     pub watchers: AtomicUsize,
+    /// Set by the supervisor when there may be new rows in the inbox.
+    pub inbox: AtomicBool,
 }
 
 /// Why the normal life of the stage was interrupted.
@@ -189,7 +190,6 @@ struct Stage {
     hashes: VecDeque<(u32, u64)>,
     /// To be announced in the next turn.
     new_hash: Option<(u32, u64)>,
-    last_hash: Instant,
 
     had_players: bool,
     busy_at: Instant,
@@ -331,7 +331,6 @@ impl Stage {
             }
             StageMessage::Command { connection, seq, input } => self.on_command(connection, seq, input),
             StageMessage::HashReport { connection, tick, hash } => self.on_hash_report(connection, tick, hash),
-            StageMessage::Inbox => self.inbox_waiting = true,
             StageMessage::Freeze(battle) => self.begin_stop(Stop::Freeze(battle)),
             StageMessage::MakeRoom => {
                 if self.is_idle() {
@@ -470,6 +469,7 @@ impl Stage {
         if self.stop.is_some() {
             return Ok(());
         }
+        self.inbox_waiting |= self.status.inbox.swap(false, Ordering::AcqRel);
         let grace = if self.had_players { config.idle_grace } else { config.errand_grace };
         // a legion that never leaves must not keep the city awake for ever
         let errands = !self.departing.is_empty() && self.busy_at.elapsed() < config.idle_grace;
@@ -529,9 +529,7 @@ impl Stage {
                 return None;
             }
             Stop::BattleFinished => {
-                let until = self.ran;
-                let run = Request::Run { until, inputs: Vec::new(), want_hash: true };
-                self.ask(&run, Question::Run { until, inputs: Vec::new() });
+                self.run(self.ran, Vec::new(), true);
                 return None;
             }
             Stop::Sleep => Outcome::Asleep,

@@ -36,7 +36,7 @@ pub enum Denied {
     /// The city is frozen by this battle.
     Besieged(BattleId),
     /// A battle that has not started, on a city that was not closed properly: it has to run its journal first.
-    CityNotClosed,
+    CityNotClosed(CityId),
 }
 
 /// Takes over a stage. A city that is besieged only opens for the battle that wants its last state.
@@ -69,7 +69,7 @@ pub async fn open(
                            and tick = (select max(tick) from snapshots where kind = 0 and stage = $1)
                            and tick >= (select confirmed_tick from stages where kind = 0 and id = $1)
                            and not exists (select 1 from journal j where j.kind = 0 and j.stage = $1 and j.tick > n.tick)";
-                let Some(row) = tx.query_opt(sql, &[&city]).await? else { return Ok(Err(Denied::CityNotClosed)) };
+                let Some(row) = tx.query_opt(sql, &[&city]).await? else { return Ok(Err(Denied::CityNotClosed(city))) };
                 confirmed = row.get(0);
                 tx.execute(
                     "insert into snapshots (kind, stage, tick, sim_build, data)

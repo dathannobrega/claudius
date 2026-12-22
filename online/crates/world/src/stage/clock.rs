@@ -78,13 +78,17 @@ mod tests {
         let mut clock = clock(start);
         // five seconds without turns
         let (mut now, mut last, mut turns) = (start + Duration::from_secs(5), 1000, 0);
-        while last < 1000 + (now - start).as_millis() as u32 / 50 {
+        loop {
             let advance = clock.advance(last, now).unwrap();
             assert!(advance.until - last <= 6);
             assert_eq!(advance.dropped, 0);
             last = advance.until;
-            now += Duration::from_millis(100);
             turns += 1;
+            if last == 1000 + (now - start).as_millis() as u32 / 50 {
+                break;
+            }
+            assert!(turns < 100, "never catches up");
+            now += Duration::from_millis(100);
         }
         assert!((25..=26).contains(&turns), "{turns}");
     }

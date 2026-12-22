@@ -1,3 +1,4 @@
+use crate::supervisor::Seat;
 use claudius_protocol::{encode, AccountId, CloseReason, ReplyValue, RequestError, ServerMessage, StreamKey};
 use claudius_transport::{SendError, Sender};
 use std::time::Instant;
@@ -11,6 +12,10 @@ pub struct Watcher {
     /// Whose commands it sends.
     pub faction: u8,
     pub sender: Sender,
+    /// Where the player finds the stage.
+    pub seat: Seat,
+    /// What the seat was reserved with, for this visit.
+    pub ticket: u64,
     /// The `EnterCity` or `EnterBattle` that has to be answered.
     pub request: Option<u32>,
     pub asked_at: Instant,

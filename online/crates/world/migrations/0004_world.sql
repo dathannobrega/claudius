@@ -23,7 +23,7 @@ create table failed_events (
 -- What the simulation says about a map and a seed, so that it is asked only once
 create table lands (
     map text not null,
-    map_hash bytea not null,
+    map_hash bigint not null,
     seed integer not null,
     sim_build text not null,
     produces smallint[] not null,

@@ -75,8 +75,8 @@ pub struct SimulationConfig {
     /// ...and what it lost beyond this is given up.
     #[serde(with = "seconds")]
     pub catch_up_limit: Duration,
-    #[serde(with = "seconds")]
-    pub hash_interval: Duration,
+    /// How often the clients can check their copies, in multiples of 100 ticks.
+    pub hash_every: u32,
     #[serde(with = "seconds")]
     pub snapshot_interval: Duration,
     /// The most that a crash of the server can take back from what the players saw.
@@ -169,7 +169,7 @@ impl Default for SimulationConfig {
             turn: seconds(0.1),
             catch_up_speed: 3.0,
             catch_up_limit: seconds(10.0),
-            hash_interval: seconds(5.0),
+            hash_every: 1,
             snapshot_interval: seconds(60.0),
             confirm_interval: seconds(3.0),
             join_snapshot_age: seconds(15.0),
@@ -235,6 +235,7 @@ impl Config {
         ensure!(simulation.turn >= Duration::from_millis(1), "simulation.turn is too short");
         ensure!(simulation.catch_up_speed > 1.0, "simulation.catch_up_speed must be greater than 1");
         ensure!(simulation.parallel_starts > 0, "simulation.parallel_starts must be at least 1");
+        ensure!(simulation.hash_every > 0, "simulation.hash_every must be at least 1");
         ensure!(simulation.poison_crashes > 0, "simulation.poison_crashes must be at least 1");
         ensure!((0..20).contains(&simulation.worker_nice), "simulation.worker_nice must be from 0 to 19");
         let limits = &self.limits;
@@ -321,7 +322,7 @@ mod tests {
     fn refuses_what_it_does_not_know() {
         assert!(toml::from_str::<Config>("[simulation]\nturms = 1").is_err());
         assert!(toml::from_str::<Config>("[simulation]\nturn = -1").is_err());
-        let config: Config = toml::from_str("[rules]\n'x=1\ny' = 2").unwrap();
+        let config: Config = toml::from_str("[rules]\n\"x=1\\ny\" = 2").unwrap();
         assert!(config.check().is_err());
     }
 

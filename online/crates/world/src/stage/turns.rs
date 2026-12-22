@@ -7,7 +7,9 @@ use super::{Question, Stage, Trouble};
 use crate::config::SimulationConfig;
 use claudius_ipc::Request;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ref_from_args, RequestError, ServerMessage, SimInput, StreamKey, Turn, TurnInput};
+use claudius_protocol::{
+    ref_from_args, RequestError, ServerMessage, SimInput, StreamKey, Turn, TurnInput, HASH_INTERVAL_TICKS,
+};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -177,20 +179,29 @@ impl Stage {
 
         // from here on it happened
         self.allowed = advance.until;
-        let want_hash = self.last_hash.elapsed() >= config.hash_interval;
-        if want_hash {
-            self.last_hash = now;
-        }
-        let run = Request::Run {
-            until: advance.until,
-            inputs: new.iter().map(|past| (past.tick, past.input.clone())).collect(),
-            want_hash,
-        };
+        let every = config.hash_every.saturating_mul(HASH_INTERVAL_TICKS);
         let hash = self.new_hash.take();
         self.broadcast(tick, advance.until, &new, hash);
         self.history.extend(new.iter().cloned());
-        self.ask(&run, Question::Run { until: advance.until, inputs: new });
+        let hashed = advance.until / every * every;
+        if hashed >= tick {
+            self.run(hashed, new, true);
+            if hashed < advance.until {
+                self.run(advance.until, Vec::new(), false);
+            }
+        } else {
+            self.run(advance.until, new, false);
+        }
         Ok(())
+    }
+
+    pub(super) fn run(&mut self, until: u32, inputs: Vec<Past>, want_hash: bool) {
+        let request = Request::Run {
+            until,
+            inputs: inputs.iter().map(|past| (past.tick, past.input.clone())).collect(),
+            want_hash,
+        };
+        self.ask(&request, Question::Run { until, inputs });
     }
 
     fn broadcast(&mut self, from: u32, until: u32, inputs: &[Past], hash: Option<(u32, u64)>) {

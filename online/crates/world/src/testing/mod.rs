@@ -29,7 +29,11 @@
 //! belong to the same task.
 
 mod city;
+mod client;
 mod database;
+mod server;
 
 pub use city::{poison, FakeCity};
+pub use client::{Copy, Mirror, Player, TestClient};
 pub use database::*;
+pub use server::{fake_places, fast_config, TestServer};

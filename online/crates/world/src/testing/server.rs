@@ -1,0 +1,110 @@
+use super::{Copy, FakeCity, Player, TestClient, TestDatabase};
+use crate::atlas::Place;
+use crate::config::{Config, Rate};
+use crate::rules::Rules;
+use crate::server::Server;
+use claudius_protocol::GoodbyeReason;
+use claudius_transport::{memory_pair, Connection};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::runtime::{Builder, Runtime};
+
+/// A fast world: 1000 ticks per second, fake cities, and short times for everything.
+pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
+    let mut config = Config::default();
+    config.server.http = None;
+    config.database.url = database.url();
+    config.database.connections = 6;
+    config.server.shutdown_timeout = Duration::from_secs(20);
+    let simulation = &mut config.simulation;
+    simulation.worker = PathBuf::from(fake_worker);
+    simulation.ticks_per_second = 1000.0;
+    simulation.turn = Duration::from_millis(10);
+    simulation.snapshot_interval = Duration::from_secs(1);
+    simulation.confirm_interval = Duration::from_millis(200);
+    simulation.join_snapshot_age = Duration::from_millis(300);
+    simulation.errand_grace = Duration::from_millis(500);
+    simulation.control_grace = Duration::from_millis(300);
+    simulation.parallel_starts = 3;
+    let plenty = Rate { per_second: 10_000.0, burst: 10_000.0 };
+    let limits = &mut config.limits;
+    limits.handshakes = plenty;
+    limits.commands = plenty;
+    limits.requests = plenty;
+    limits.messages = plenty;
+    config
+}
+
+/// Places for the fake cities, whose maps are never read.
+pub fn fake_places(count: i32) -> Vec<Place> {
+    let place = |id: i32| Place {
+        id,
+        name: format!("Place {id}"),
+        x: (id * 37 % 1000) as u16,
+        y: (id * 91 % 1000) as u16,
+        map: "Cargo.toml".into(),
+        seed: id,
+    };
+    (1..=count).map(place).collect()
+}
+
+/// A server with threads of its own, so that it can be killed.
+pub struct TestServer {
+    pub server: Arc<Server>,
+    runtime: Option<Runtime>,
+}
+
+impl TestServer {
+    pub async fn start(mut config: Config, rules: Box<dyn Rules>, places: Vec<Place>) -> anyhow::Result<TestServer> {
+        if places.iter().any(|place| place.map == "Cargo.toml") {
+            config.simulation.maps = env!("CARGO_MANIFEST_DIR").into();
+        }
+        let runtime = Builder::new_multi_thread().worker_threads(3).thread_name("server").enable_all().build()?;
+        let server = runtime.spawn(async move { Server::start(config, rules, &places, [7; 32]).await }).await;
+        match server.map_err(anyhow::Error::from).and_then(|server| server) {
+            Ok(server) => Ok(TestServer { server, runtime: Some(runtime) }),
+            Err(error) => {
+                runtime.shutdown_background();
+                Err(error)
+            }
+        }
+    }
+
+    fn runtime(&self) -> &Runtime {
+        self.runtime.as_ref().expect("alive")
+    }
+
+    /// The end of the player. The other end is in the hands of the server.
+    pub fn connect(&self) -> Connection {
+        let _inside = self.runtime().enter();
+        let (ours, theirs) = memory_pair();
+        self.server.accept(theirs);
+        ours
+    }
+
+    pub async fn join(&self, player: &Player) -> Result<TestClient, Option<GoodbyeReason>> {
+        player.connect(self.connect(), Copy::Fake(Box::new(FakeCity::default()))).await
+    }
+
+    /// Everything stops in the middle of whatever it was doing, and the workers are killed.
+    pub fn crash(mut self) {
+        self.runtime.take().expect("alive").shutdown_background();
+    }
+
+    /// `true` if everything was saved in time.
+    pub async fn stop(mut self) -> bool {
+        let server = self.server.clone();
+        let saved = self.runtime().spawn(async move { server.stop().await }).await.expect("no panic");
+        self.runtime.take().expect("alive").shutdown_background();
+        saved
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}

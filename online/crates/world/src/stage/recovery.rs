@@ -370,7 +370,6 @@ impl Stage {
             last_stored: now.checked_sub(spread).unwrap_or(now),
             hashes: VecDeque::new(),
             new_hash: None,
-            last_hash: now,
             had_players: reason == StartReason::Player,
             busy_at: now,
             departing: HashSet::new(),
