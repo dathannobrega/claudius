@@ -2811,6 +2811,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_STAGE_BREACH, "2. The walls" },
     { TR_ONLINE_STAGE_STREETS, "3. The streets" },
     { TR_ONLINE_STAGE_HEART, "4. The center" },
+    { TR_ONLINE_BATTLE_IS_OVER, "The battle is over. You will see the report in a moment." },
     { TR_ONLINE_ATTACK_TRUCE, "Nobody can fight for another %1. Choose where to go in." },
     { TR_ONLINE_ATTACK_APPROACH, "Gather your legions and go in with all of them together." },
     { TR_ONLINE_ATTACK_BREACH, "Send infantry to a wall or a gate. The others wait far from it." },

@@ -698,7 +698,8 @@ static void defend(ai_side *own, const ai_side *enemies)
             calc_maximum_distance(legion->x, legion->y, post.x, post.y) > GATE_ENGAGE_DISTANCE;
         const ai_legion *enemy = war_is_truce() ? 0 : find_closest(enemies, legion->x, legion->y,
             is_on_its_way ? MARCH_DEFENSE_DISTANCE : SELF_DEFENSE_DISTANCE, stays_inside);
-        if (!enemy && !war_is_truce()) {
+        // before anybody can fight only those who were told to go out leave their places
+        if (!enemy && (!war_is_truce() || doctrine == SIM_DOCTRINE_AGGRESSIVE_SALLY)) {
             enemy = closest_to_center ? closest_to_center :
                 find_closest(enemies, post.x, post.y, is_far_stronger ? GRID_SIZE : post.distance, stays_inside);
         }

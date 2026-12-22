@@ -1,6 +1,7 @@
 #include "battle_info.h"
 
 #include "city/view.h"
+#include "core/calc.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
@@ -12,6 +13,9 @@
 #include <string.h>
 
 #define MILLIS_PER_TICK 50
+
+/** In tiles, between a legion that fights and the soldiers that it fights against */
+#define DISTANCE_OF_FIGHT 8
 
 static struct {
     int64_t battle;
@@ -101,6 +105,25 @@ int online_battle_info_get(online_battle_info *info)
     return 1;
 }
 
+/** Soldiers also fight against prefects and others who pass by: that is not a battle */
+static int has_enemy_soldiers_near(const online_battle_legion *legion, int faction)
+{
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use != 1 || !m->is_legion || m->faction_id == faction || m->in_distant_battle) {
+            continue;
+        }
+        for (int n = 0; n < MAX_FORMATION_FIGURES; n++) {
+            const figure *f = figure_get(m->figures[n]);
+            if (m->figures[n] && f->state == FIGURE_STATE_ALIVE &&
+                calc_maximum_distance(legion->x, legion->y, f->x, f->y) <= DISTANCE_OF_FIGHT) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void fill_legion(online_battle_legion *legion, const formation *m)
 {
     legion->formation_id = (int) m->id;
@@ -110,7 +133,6 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
     legion->morale = m->morale;
     legion->is_broken = 0;
     legion->can_rally = 0;
-    legion->is_fighting = m->recent_fight > 0;
     legion->is_under_fire = m->missile_attack_timeout > 0;
     legion->is_retreating = 0;
     legion->layout = m->layout;
@@ -125,6 +147,7 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
             break;
         }
     }
+    legion->is_fighting = m->recent_fight > 0 && has_enemy_soldiers_near(legion, m->faction_id);
     legion->image_id = m->legion_flag_id;
     legion->name_group = m->legion_name_group;
     legion->name_id = m->legion_name_id;

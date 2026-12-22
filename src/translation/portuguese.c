@@ -2734,6 +2734,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_STAGE_BREACH, "2. As muralhas" },
     { TR_ONLINE_STAGE_STREETS, "3. As ruas" },
     { TR_ONLINE_STAGE_HEART, "4. O centro" },
+    { TR_ONLINE_BATTLE_IS_OVER, "A batalha acabou. O relatório chega em um instante." },
     { TR_ONLINE_ATTACK_TRUCE, "Ninguém pode lutar por mais %1. Escolha por onde entrar." },
     { TR_ONLINE_ATTACK_APPROACH, "Reúna suas legiões e entre com todas juntas." },
     { TR_ONLINE_ATTACK_BREACH, "Mande a infantaria a um muro ou portão. As outras esperam longe." },

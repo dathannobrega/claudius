@@ -156,7 +156,11 @@ static void layout_advice(int x, int y, int width)
         { TR_ONLINE_DEFEND_STREETS, TR_ONLINE_ATTACK_STREETS },
         { TR_ONLINE_DEFEND_HEART, TR_ONLINE_ATTACK_HEART }
     };
-    if (!data.info.is_fighting || data.info.has_ended) {
+    if (data.info.has_ended) {
+        ui_text_fit(translation_for(TR_ONLINE_BATTLE_IS_OVER), x, y, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        return;
+    }
+    if (!data.info.is_fighting) {
         return;
     }
     if (data.info.is_garrison_broken) {
@@ -276,13 +280,16 @@ static void layout_panel(void)
             select_legion(data.own[i].formation_id, 1);
         }
     }
-    layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
     if (data.info.has_ended) {
         if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
             UI_FILLED)) {
             online_session_leave();
         }
-    } else if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
+        ui_block_mouse(war_view_panel_x(), WAR_PANEL_CONTENT_Y - 4, WAR_PANEL_WIDTH, screen_height());
+        return;
+    }
+    layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
+    if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS),
         UI_FILLED | (can_give_orders() && has_legions_to_retreat() ? UI_IMPORTANT : UI_DISABLED))) {
         window_popup_dialog_show_confirmation(translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_QUESTION :
