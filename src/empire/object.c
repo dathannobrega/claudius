@@ -12,6 +12,7 @@
 #include "empire/type.h"
 #include "game/animation.h"
 #include "game/save_version.h"
+#include "online/sim.h"
 #include "scenario/data.h"
 #include "scenario/empire.h"
 
@@ -550,6 +551,9 @@ void empire_object_remove(int id)
 
 empire_object *empire_object_get(int object_id)
 {
+    if ((unsigned int) object_id >= objects.size && sim_is_online()) {
+        object_id = 0;
+    }
     return &array_item(objects, object_id)->obj;
 }
 

@@ -24,6 +24,7 @@
 #include "online/founding.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
+#include "online/state_check.h"
 #include "online/war.h"
 
 #include <stdlib.h>
@@ -279,7 +280,7 @@ static int load_snapshot(const uint8_t *snapshot, size_t size)
     if (!game_file_load_state(snapshot + header_size, state_size)) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
-    if (!load_sections(snapshot + header_size + state_size, size - header_size - state_size)) {
+    if (!load_sections(snapshot + header_size + state_size, size - header_size - state_size) || !state_check_city()) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     data.tick = tick;

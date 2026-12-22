@@ -57,6 +57,9 @@ void empire_city_clear_all(void)
 
 empire_city *empire_city_get(int city_id)
 {
+    if ((unsigned int) city_id >= cities.size && sim_is_online()) {
+        city_id = 0;
+    }
     return array_item(cities, city_id);
 }
 

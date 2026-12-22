@@ -2100,6 +2100,114 @@ void game_file_io_visit_simulation_state(void (*visit)(const char *name, const u
     clear_savegame_pieces();
 }
 
+static uint32_t read_u32_at(const buffer *buf, size_t offset)
+{
+    buffer copy;
+    buffer_init(&copy, buf->data, buf->size);
+    buffer_set(&copy, offset);
+    return buffer_read_u32(&copy);
+}
+
+/** The size of an element, and then the elements */
+static int is_list(const buffer *buf, uint32_t element_size)
+{
+    return buf->size >= sizeof(uint32_t) && read_u32_at(buf, 0) == element_size &&
+        (buf->size - sizeof(uint32_t)) % element_size == 0;
+}
+
+/** As written by buffer_init_dynamic_array() */
+static int is_array(const buffer *buf, uint32_t element_size)
+{
+    size_t header_size = 4 * sizeof(uint32_t);
+    return buf->size >= header_size && read_u32_at(buf, 0) == buf->size && read_u32_at(buf, 12) == element_size &&
+        (uint64_t) read_u32_at(buf, 8) * element_size == buf->size - header_size;
+}
+
+/** @return Bytes used by a list of trade routes, 0 if it is not valid */
+static size_t get_trade_routes_size(const buffer *buf, size_t offset)
+{
+    uint64_t size = sizeof(uint32_t) +
+        (uint64_t) read_u32_at(buf, offset) * (resource_total_mapped() * 4 * sizeof(uint32_t) + 1);
+    return offset + sizeof(uint32_t) <= buf->size && size <= buf->size - offset ? (size_t) size : 0;
+}
+
+static int has_valid_trade_history(const buffer *buf)
+{
+    size_t offset = 1;
+    while (offset < buf->size) {
+        size_t size = get_trade_routes_size(buf, offset);
+        if (!size) {
+            return 0;
+        }
+        offset += size;
+    }
+    return 1;
+}
+
+static int has_valid_routes(const buffer *figures, const buffer *paths, unsigned int num_figures)
+{
+    uint32_t count = read_u32_at(paths, 0);
+    if (paths->size < sizeof(uint32_t) || figures->size / sizeof(uint32_t) != count) {
+        return 0;
+    }
+    size_t offset = sizeof(uint32_t);
+    for (uint32_t i = 0; i < count; i++) {
+        if (paths->size - offset < sizeof(uint32_t) || read_u32_at(figures, i * sizeof(uint32_t)) >= num_figures) {
+            return 0;
+        }
+        uint32_t length = read_u32_at(paths, offset);
+        offset += sizeof(uint32_t);
+        if (length > paths->size - offset) {
+            return 0;
+        }
+        offset += length;
+    }
+    return offset == paths->size;
+}
+
+static int has_valid_texts(const buffer *blob, const buffer *entries)
+{
+    size_t header_size = 4 * sizeof(uint32_t);
+    if (!is_array(blob, 1) || !is_array(entries, 12)) {
+        return 0;
+    }
+    size_t blob_size = blob->size - header_size;
+    if (blob_size && blob->data[blob->size - 1]) {
+        return 0;
+    }
+    for (size_t offset = header_size; offset < entries->size; offset += 12) {
+        if (read_u32_at(entries, offset + 4) >= blob_size) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * The functions that load each piece trust the counts and sizes in it, and most cannot say that something is wrong. Here the
+ * pieces always have the current version, so only one layout is right.
+ */
+static int has_valid_layout(const savegame_state *state)
+{
+    const uint32_t figure_size = 171;
+    return read_u32_at(state->scenario_version, 0) == SCENARIO_CURRENT_VERSION &&
+        is_list(state->figures, figure_size) && is_list(state->formations, 256) && is_list(state->buildings, 210) &&
+        is_list(state->empire_cities, 64) && is_list(state->building_storages, 54) && is_list(state->deliveries, 16) &&
+        is_list(state->visited_buildings, 8) &&
+        is_array(state->requests, 30) && is_array(state->invasions, 19) && is_array(state->invasion_warnings, 21) &&
+        is_array(state->demand_changes, 10) && is_array(state->price_changes, 6) &&
+        is_array(state->allowed_buildings, 1) && is_array(state->custom_variables, 199) &&
+        is_array(state->scenario_events, 95) && is_array(state->scenario_actions, 28) &&
+        is_array(state->scenario_formulas, 118) && is_array(state->scenario_texts, 132) &&
+        is_array(state->custom_messages, 16) && is_array(state->custom_media, 18) &&
+        has_valid_texts(state->message_media_text_blob, state->message_media_metadata) &&
+        has_valid_routes(state->route_figures, state->route_paths, (unsigned int) (state->figures->size / figure_size)) &&
+        get_trade_routes_size(state->trade_routes, 0) == state->trade_routes->size &&
+        has_valid_trade_history(state->trade_history) &&
+        state->custom_empire->size >= sizeof(uint32_t) &&
+        read_u32_at(state->custom_empire, 0) <= state->custom_empire->size;
+}
+
 int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size)
 {
     resource_set_mapping(RESOURCE_CURRENT_VERSION);
@@ -2132,7 +2240,12 @@ int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size)
         }
         offset += piece_size;
     }
-    savegame_load_from_state(&savegame_data.state, SAVE_GAME_CURRENT_VERSION);
+    int is_valid = offset == size && has_valid_layout(&savegame_data.state);
+    if (is_valid) {
+        savegame_load_from_state(&savegame_data.state, SAVE_GAME_CURRENT_VERSION);
+    } else {
+        log_error("The saved city does not have the right layout", 0, 0);
+    }
     clear_savegame_pieces();
-    return offset == size;
+    return is_valid;
 }

@@ -3,6 +3,7 @@
 #include "assets/assets.h"
 #include "building/building.h"
 #include "core/image_group.h"
+#include "core/log.h"
 #include "game/save_version.h"
 #include "sound/city.h"
 #include "translation/translation.h"
@@ -2419,6 +2420,10 @@ void model_load_model_data(buffer *buf, int scenario_version)
         buildings_size = buffer_read_i32(buf);
         houses_size = buffer_read_i32(buf);
     }
+    if (buildings_size < 0 || buildings_size > (int) SIZE_BUILDINGS || houses_size < 0 || houses_size > (int) SIZE_HOUSES) {
+        log_error("Invalid size of the model data", 0, buildings_size);
+        return;
+    }
     buffer_read_raw(buf, buildings, buildings_size);
     buffer_read_raw(buf, houses, houses_size);
 }
@@ -2430,7 +2435,7 @@ model_house *model_get_house(house_level level)
 
 model_building *model_get_building(building_type type)
 {
-    if (type > BUILDING_TYPE_MAX) {
+    if (type >= BUILDING_TYPE_MAX) {
         return &NOTHING;
     }
     return &buildings[type];

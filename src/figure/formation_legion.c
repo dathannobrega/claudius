@@ -38,7 +38,7 @@ void formation_legion_delete_for_fort(building *fort)
             if (m->standard_figure_id) {
                 figure_delete(figure_get(m->standard_figure_id));
             }
-            for (int i = 0; i < m->num_figures; ++i) {
+            for (int i = 0; i < formation_num_listed_figures(m); ++i) {
                 figure_get(m->figures[i])->state = FIGURE_STATE_DEAD;
             }
             formation_clear(fort->formation_id);
@@ -231,7 +231,7 @@ static int dispatch_soldiers(formation *m)
 {
     m->in_distant_battle = 1;
     m->is_at_fort = 0;
-    for (int fig = 0; fig < m->num_figures; fig++) {
+    for (int fig = 0; fig < formation_num_listed_figures(m); fig++) {
         if (m->figures[fig] > 0) {
             figure *f = figure_get(m->figures[fig]);
             if (!figure_is_dead(f)) {
@@ -281,7 +281,7 @@ static void kill_soldiers(formation *m, int kill_percentage)
         m->is_at_fort = 1;
         m->in_distant_battle = 0;
     }
-    for (int fig = 0; fig < m->num_figures; fig++) {
+    for (int fig = 0; fig < formation_num_listed_figures(m); fig++) {
         if (m->figures[fig] > 0) {
             figure *f = figure_get(m->figures[fig]);
             if (!figure_is_dead(f)) {
@@ -307,7 +307,7 @@ void formation_legions_kill_in_distant_battle(int kill_percentage)
 static void return_soldiers(formation *m)
 {
     m->in_distant_battle = 0;
-    for (int fig = 0; fig < m->num_figures; fig++) {
+    for (int fig = 0; fig < formation_num_listed_figures(m); fig++) {
         if (m->figures[fig] > 0) {
             figure *f = figure_get(m->figures[fig]);
             if (!figure_is_dead(f)) {

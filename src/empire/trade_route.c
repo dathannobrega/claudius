@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "empire/city.h"
 #include "game/save_version.h"
+#include "online/sim.h"
 
 #include <string.h>
 
@@ -111,10 +112,18 @@ int trade_route_init(void)
     return 1;
 }
 
+static trade_route *get_route(const trade_route_array *route_array, int route_id)
+{
+    if ((unsigned int) route_id >= route_array->size && sim_is_online()) {
+        route_id = 0;
+    }
+    return array_item(*route_array, route_id);
+}
+
 int trade_route_set_open(int route_id)
 {
-    array_item(routes, route_id)->open = 1;
-    return array_item(routes, route_id)->open;
+    get_route(&routes, route_id)->open = 1;
+    return get_route(&routes, route_id)->open;
 }
 
 int trade_route_was_open(int route_id, int year)
@@ -123,9 +132,9 @@ int trade_route_was_open(int route_id, int year)
         return 0;
     }
     if (year == 0) {
-        return array_item(routes, route_id)->open;
+        return get_route(&routes, route_id)->open;
     }
-    return array_item(trade_history[year - 1], route_id)->open;
+    return get_route(&trade_history[year - 1], route_id)->open;
 }
 
 int trade_route_new(void)
@@ -146,7 +155,7 @@ int trade_route_is_valid(int route_id)
 
 void trade_route_set(int route_id, resource_type resource, int limit, int buying)
 {
-    trade_route *route = array_item(routes, route_id);
+    trade_route *route = get_route(&routes, route_id);
     if (buying) {
         route->buys.limit[resource] = limit;
         route->buys.traded[resource] = 0;
@@ -158,14 +167,14 @@ void trade_route_set(int route_id, resource_type resource, int limit, int buying
 
 int trade_route_limit(int route_id, resource_type resource, int buying)
 {
-    return buying ? array_item(routes, route_id)->buys.limit[resource] :
-        array_item(routes, route_id)->sells.limit[resource];
+    return buying ? get_route(&routes, route_id)->buys.limit[resource] :
+        get_route(&routes, route_id)->sells.limit[resource];
 }
 
 int trade_route_traded(int route_id, resource_type resource, int buying)
 {
-    return buying ? array_item(routes, route_id)->buys.traded[resource] :
-        array_item(routes, route_id)->sells.traded[resource];
+    return buying ? get_route(&routes, route_id)->buys.traded[resource] :
+        get_route(&routes, route_id)->sells.traded[resource];
 }
 
 int trade_route_get_history_years_stored(void)
@@ -179,13 +188,13 @@ int trade_route_history_limit(int route_id, resource_type resource, int buying, 
         return 0;
     }
     if (year == 0) {
-        return buying ? array_item(routes, route_id)->buys.limit[resource] :
-            array_item(routes, route_id)->sells.limit[resource];
+        return buying ? get_route(&routes, route_id)->buys.limit[resource] :
+            get_route(&routes, route_id)->sells.limit[resource];
     }
     if (buying) {
-        return array_item(trade_history[year - 1], route_id)->buys.limit[resource];
+        return get_route(&trade_history[year - 1], route_id)->buys.limit[resource];
     } else {
-        return array_item(trade_history[year - 1], route_id)->sells.limit[resource];
+        return get_route(&trade_history[year - 1], route_id)->sells.limit[resource];
     }
 }
 
@@ -195,37 +204,37 @@ int trade_route_history_traded(int route_id, resource_type resource, int buying,
         return 0;
     }
     if (year == 0) {
-        if (array_item(routes, route_id)->open == 0) {
+        if (get_route(&routes, route_id)->open == 0) {
             return -1;
         }
-        return buying ? array_item(routes, route_id)->buys.traded[resource] :
-            array_item(routes, route_id)->sells.traded[resource];
+        return buying ? get_route(&routes, route_id)->buys.traded[resource] :
+            get_route(&routes, route_id)->sells.traded[resource];
     }
-    if (array_item(trade_history[year - 1], route_id)->open == 0) {
+    if (get_route(&trade_history[year - 1], route_id)->open == 0) {
         return -1;
     }
     if (buying) {
-        return array_item(trade_history[year - 1], route_id)->buys.traded[resource];
+        return get_route(&trade_history[year - 1], route_id)->buys.traded[resource];
     } else {
-        return array_item(trade_history[year - 1], route_id)->sells.traded[resource];
+        return get_route(&trade_history[year - 1], route_id)->sells.traded[resource];
     }
 }
 
 void trade_route_set_limit(int route_id, resource_type resource, int amount, int buying)
 {
     if (buying) {
-        array_item(routes, route_id)->buys.limit[resource] = amount;
+        get_route(&routes, route_id)->buys.limit[resource] = amount;
     } else {
-        array_item(routes, route_id)->sells.limit[resource] = amount;
+        get_route(&routes, route_id)->sells.limit[resource] = amount;
     }
 }
 
 static route_resource *get_route_resource(int route_id, int buying)
 {
     if (buying) {
-        return &array_item(routes, route_id)->buys;
+        return &get_route(&routes, route_id)->buys;
     } else {
-        return &array_item(routes, route_id)->sells;
+        return &get_route(&routes, route_id)->sells;
     }
 }
 
@@ -254,15 +263,15 @@ int trade_route_legacy_decrease_limit(int route_id, resource_type resource, int 
 void trade_route_increase_traded(int route_id, resource_type resource, int buying)
 {
     if (buying) {
-        array_item(routes, route_id)->buys.traded[resource]++;
+        get_route(&routes, route_id)->buys.traded[resource]++;
     } else {
-        array_item(routes, route_id)->sells.traded[resource]++;
+        get_route(&routes, route_id)->sells.traded[resource]++;
     }
 }
 
 void trade_route_reset_traded(int route_id)
 {
-    trade_route *route = array_item(routes, route_id);
+    trade_route *route = get_route(&routes, route_id);
     for (resource_type r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         route->buys.traded[r] = route->sells.traded[r] = 0;
     }

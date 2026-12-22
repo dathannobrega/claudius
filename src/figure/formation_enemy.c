@@ -403,9 +403,11 @@ int formation_enemy_move_formation_to(const formation *m, int x, int y, int *x_t
     int base_offset = map_grid_offset(
         formation_layout_position_x(m->layout, 0),
         formation_layout_position_y(m->layout, 0));
-    int figure_offsets[50];
+    int figure_offsets[MAX_FORMATION_FIGURES];
+    // in large invasions there are more figures, on the same positions
+    int num_positions = m->num_figures < MAX_FORMATION_FIGURES ? m->num_figures : MAX_FORMATION_FIGURES;
     figure_offsets[0] = 0;
-    for (int i = 1; i < m->num_figures; i++) {
+    for (int i = 1; i < num_positions; i++) {
         figure_offsets[i] = map_grid_offset(
             formation_layout_position_x(m->layout, i),
             formation_layout_position_y(m->layout, i)) - base_offset;
@@ -417,7 +419,7 @@ int formation_enemy_move_formation_to(const formation *m, int x, int y, int *x_t
         for (int yy = y_min; yy <= y_max; yy++) {
             for (int xx = x_min; xx <= x_max; xx++) {
                 int can_move = 1;
-                for (int fig = 0; fig < m->num_figures; fig++) {
+                for (int fig = 0; fig < num_positions; fig++) {
                     int grid_offset = map_grid_offset(xx, yy) + figure_offsets[fig];
                     if (!map_grid_is_valid_offset(grid_offset)) {
                         can_move = 0;

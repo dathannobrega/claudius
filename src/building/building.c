@@ -45,6 +45,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 
 #define BUILDING_ARRAY_SIZE_STEP 2000
 
@@ -62,6 +63,10 @@ static struct {
 
 building *building_get(unsigned int id)
 {
+    // an id can be older than the removal of the last buildings. In an online city it must give the same everywhere
+    if (id >= data.buildings.size && sim_is_online()) {
+        id = 0;
+    }
     return array_item(data.buildings, id);
 }
 

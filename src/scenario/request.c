@@ -15,6 +15,7 @@
 #include "game/save_version.h"
 #include "game/time.h"
 #include "game/tutorial.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 
 #define REQUESTS_ARRAY_SIZE_STEP 16
@@ -235,6 +236,9 @@ void scenario_request_dispatch(int id)
 
 const scenario_request *scenario_request_get(int id)
 {
+    if ((unsigned int) id >= requests.size && sim_is_online()) {
+        id = 0;
+    }
     return array_item(requests, id);
 }
 
