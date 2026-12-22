@@ -92,9 +92,6 @@ static const uint8_t *get_loss_text(const building *b)
         case BUILDING_GRAND_TEMPLE_CERES:
             loss = TR_ONLINE_UPKEEP_LOSS_CARTS;
             break;
-        case BUILDING_GRAND_TEMPLE_NEPTUNE:
-            loss = TR_ONLINE_UPKEEP_LOSS_FOUNTAINS;
-            break;
         case BUILDING_GRAND_TEMPLE_MERCURY:
             loss = TR_ONLINE_UPKEEP_LOSS_GOODS;
             break;

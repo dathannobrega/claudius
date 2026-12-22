@@ -2833,7 +2833,6 @@ static translation_string all_strings[] = {
     { TR_ONLINE_UPKEEP_NEGLECTED, "Without marble this monument gives less: %1. Buy marble at the market, and it is as before the same day." },
     { TR_ONLINE_UPKEEP_TWO_LOSSES, "%1, and %2" },
     { TR_ONLINE_UPKEEP_LOSS_CARTS, "the carts of the farms are slower" },
-    { TR_ONLINE_UPKEEP_LOSS_FOUNTAINS, "fountains need more workers" },
     { TR_ONLINE_UPKEEP_LOSS_GOODS, "houses save fewer goods" },
     { TR_ONLINE_UPKEEP_LOSS_FORTS, "no more additional forts can be built" },
     { TR_ONLINE_UPKEEP_LOSS_FORT_COSTS, "forts cost more" },

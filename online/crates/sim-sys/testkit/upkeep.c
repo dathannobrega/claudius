@@ -149,9 +149,8 @@ int testkit_give_monument(int type, int module)
 void testkit_look_at_upkeep(testkit_upkeep_look *look)
 {
     static const building_type MONUMENTS[] = {
-        BUILDING_GRAND_TEMPLE_CERES, BUILDING_GRAND_TEMPLE_NEPTUNE, BUILDING_GRAND_TEMPLE_MERCURY,
-        BUILDING_GRAND_TEMPLE_MARS, BUILDING_GRAND_TEMPLE_VENUS, BUILDING_PANTHEON, BUILDING_COLOSSEUM,
-        BUILDING_HIPPODROME
+        BUILDING_GRAND_TEMPLE_CERES, BUILDING_GRAND_TEMPLE_MERCURY, BUILDING_GRAND_TEMPLE_MARS,
+        BUILDING_GRAND_TEMPLE_VENUS, BUILDING_PANTHEON, BUILDING_COLOSSEUM, BUILDING_HIPPODROME
     };
     memset(look, 0, sizeof(*look));
     look->has_legions = upkeep_get_legion_supplies(&look->legions);
@@ -167,7 +166,7 @@ void testkit_look_at_upkeep(testkit_upkeep_look *look)
         look->lowest_morale = m->morale < look->lowest_morale ? m->morale : look->lowest_morale;
         look->highest_morale = m->morale > look->highest_morale ? m->morale : look->highest_morale;
     }
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 7; i++) {
         look->neglected_monuments += upkeep_is_neglected(MONUMENTS[i]);
     }
     for (int i = 0; i < city_message_count(); i++) {
