@@ -102,6 +102,26 @@ int testkit_count_manned_towers(void);
 /** All the soldiers of one side die at once. @return How many */
 int testkit_kill_soldiers(int is_invader);
 
+/**
+ * Mines and workshops go on strike, all those that are not yet
+ * @param striker_id The figure that they have as their striker, whoever it is, as in a snapshot of a version that forgot
+ *        them there. 0: what they have
+ * @return How many
+ */
+int testkit_strike(int days, int striker_id);
+
+/** @return Buildings on strike */
+int testkit_count_strikes(void);
+
+/** @return Natives that are on their way to attack, or that fight */
+int testkit_count_natives_at_war(void);
+
+/** The natives do not mind the city for 228 days, as if missionaries had been there. Those that attack are gone */
+void testkit_pacify_natives(void);
+
+/** @param ids Receives the figures of a type that are alive. @return How many */
+int testkit_get_figures(int type, int32_t *ids, int max);
+
 /** Walls around the exit point of the map: nobody can leave. @return Number of walls */
 int testkit_block_exit(void);
 
