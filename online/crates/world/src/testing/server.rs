@@ -36,6 +36,21 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     economy.longest_retry = Duration::from_secs(4);
     economy.tribute.convoy_interval = Duration::from_secs(1);
     economy.tribute.percent = 50;
+    let war = &mut config.war;
+    war.siege_window_minutes = 1440;
+    war.window_change_delay = Duration::from_secs(2);
+    war.land_crossing = Duration::from_secs(4);
+    war.sea_crossing = Duration::from_secs(3);
+    war.shortest_march = Duration::from_millis(500);
+    war.warning = Duration::from_millis(500);
+    war.longest_wait = Duration::from_secs(60);
+    // the real engine, at 400 ticks per second, needs up to 12 seconds to walk out of a city
+    war.answer_timeout = Duration::from_secs(15);
+    war.battle_patience = Duration::from_secs(5);
+    // 12,000 ticks, whatever they last
+    war.battle_duration = Duration::from_secs(600);
+    war.shield.new_city = Duration::ZERO;
+    war.shield.min_population = 0;
     let plenty = Rate { per_second: 10_000.0, burst: 10_000.0 };
     let limits = &mut config.limits;
     limits.handshakes = plenty;

@@ -1,0 +1,1274 @@
+//! Some cities with legions and goods, thousands of random things, crashes in the middle of them, and at the end not a
+//! soldier nor a load missing, nobody besieged and nobody on the road.
+//!
+//! The cities here do what `src/online/war_march.c` and `war_battle.c` do, without a map. `CLAUDIUS_FUZZ_SEED` repeats one
+//! run and `CLAUDIUS_FUZZ_STEPS` makes it longer.
+
+use super::scene::{Governor, Scene, NOON};
+use crate::empire::{Outgoing, Unit};
+use crate::testing;
+use crate::{economy, war};
+use claudius_protocol::kinds::*;
+use claudius_protocol::{
+    ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, CityId, ClientMessage, March, MarchId,
+    MarchState, Millis, Notice, Resource, Side, SimEvent, SimInput, StreamKey, WorldUpdate,
+};
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::time::Duration;
+
+const CITIES: usize = 8;
+const FORTS: i32 = 6;
+/// Denarii, wheat, iron, oil.
+const GOODS: [Resource; 4] = [0, 1, 10, 17];
+const LAND: [Resource; 2] = [1, 10];
+
+const SECOND: Millis = 1000;
+const MINUTE: Millis = 60 * SECOND;
+const HOUR: Millis = 60 * MINUTE;
+const DAY: Millis = 24 * HOUR;
+/// Of the simulation.
+const TICK: Millis = 50;
+const LONGEST_WALK: u32 = 4800;
+
+#[derive(Clone, Debug)]
+struct Fort {
+    figure_type: i32,
+    soldiers: i32,
+    morale: i32,
+    is_out: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Road {
+    /// Up to this tick.
+    Leaving(u32),
+    Away,
+    Entering(u32),
+}
+
+#[derive(Clone, Debug)]
+struct Walker {
+    formation: i32,
+    road: Road,
+    alive: i32,
+    has_fort: bool,
+    /// Those who will not make it to the gate, nor to the fort when they come back. Known from the beginning, so that the
+    /// same happens again when a battle is given up and its city goes back in time.
+    unlucky: i32,
+}
+
+#[derive(Clone, Debug)]
+struct Invader {
+    slot: i32,
+    figure_type: i32,
+    initial: i32,
+    alive: i32,
+    morale: i32,
+}
+
+#[derive(Clone, Debug)]
+struct Fight {
+    decided_at: u32,
+    invaders: Vec<Invader>,
+    winner: Option<u8>,
+}
+
+/// What the snapshot of a city has.
+#[derive(Clone, Debug)]
+struct State {
+    tick: u32,
+    forts: BTreeMap<i32, Fort>,
+    walkers: BTreeMap<i64, Walker>,
+    /// With the kind of the input.
+    refs: HashSet<(i64, u16)>,
+    goods: BTreeMap<Resource, i64>,
+    fight: Option<Fight>,
+    /// Own soldiers that died in this city, minus the new ones.
+    buried: i64,
+    /// Soldiers of each legion that left the city, and that came home.
+    legions: BTreeMap<i64, [i32; 2]>,
+}
+
+/// A battle on a copy of the city.
+struct Siege {
+    battle: BattleId,
+    /// If the battle is given up, the city goes on from here.
+    before: State,
+    /// It said its last word.
+    is_closing: bool,
+    /// It did not simulate for some time.
+    was_broken: bool,
+    /// Times that the order to finish got lost.
+    lost_ends: u32,
+    outcome: Option<BattleOutcome>,
+    /// `(slot, alive)`
+    survivors: Vec<(i32, i32)>,
+}
+
+struct City {
+    id: CityId,
+    owner: AccountId,
+    state: State,
+    siege: Option<Siege>,
+    asleep: bool,
+    /// Its simulation does not run until then.
+    broken_until: Millis,
+    /// Until then it reads its inbox, but does not simulate: the worker dies again and again.
+    stuck_until: Millis,
+    /// Read, not yet simulated.
+    journal: Vec<SimInput>,
+    ran_at: Millis,
+    soldiers_at_first: i64,
+    /// What the empire has not heard yet, in order.
+    events: VecDeque<(StreamKey, SimEvent)>,
+    seq: u32,
+}
+
+impl City {
+    fn stage(&self) -> StreamKey {
+        self.siege.as_ref().map_or(StreamKey::City(self.id), |siege| StreamKey::Battle(siege.battle))
+    }
+
+    fn tell(&mut self, kind: u16, reference: i64, args: &[i32]) {
+        match kind {
+            EVT_LEGION_DEPARTED => self.state.legions.entry(reference).or_default()[0] = args[2],
+            EVT_LEGION_HOME => self.state.legions.entry(reference).or_default()[1] = args[1],
+            _ => {}
+        }
+        self.seq += 1;
+        let args = ref_args(reference).into_iter().chain(args.iter().copied()).collect();
+        self.events.push_back((self.stage(), SimEvent { tick: self.state.tick, seq: self.seq, kind, args }));
+    }
+
+    fn is_walking(&self) -> bool {
+        self.state.walkers.values().any(|walker| walker.road != Road::Away)
+    }
+
+    /// Alive in the city or away from it.
+    fn soldiers(&self) -> i64 {
+        let inside: i32 = self.state.forts.values().map(|fort| fort.soldiers).sum();
+        inside.into()
+    }
+
+    fn departed(&mut self, reference: i64, formation: i32, alive: i32) {
+        let fort = self.state.forts.get(&formation);
+        let (figure_type, morale) = fort.map_or((0, 0), |fort| (fort.figure_type, fort.morale));
+        self.tell(EVT_LEGION_DEPARTED, reference, &[formation, figure_type, alive, 16, morale, formation % 2]);
+    }
+
+    /// Time passes up to this tick.
+    fn run(&mut self, until: u32, random: &mut StdRng) {
+        self.state.tick = until;
+        let arrived = |(reference, walker): (&i64, &Walker)| match walker.road {
+            Road::Leaving(at) | Road::Entering(at) if at <= until => Some(*reference),
+            _ => None,
+        };
+        let arrived: Vec<i64> = self.state.walkers.iter().filter_map(arrived).collect();
+        for reference in arrived {
+            let walker = self.state.walkers[&reference].clone();
+            let fort = self.state.forts.get_mut(&walker.formation).expect("those without a fort do not walk");
+            match walker.road {
+                Road::Leaving(_) => {
+                    let dead = fort.soldiers.min(walker.unlucky);
+                    let alive = std::mem::take(&mut fort.soldiers) - dead;
+                    self.state.buried += i64::from(dead);
+                    self.departed(reference, walker.formation, alive);
+                    if alive == 0 {
+                        self.state.walkers.remove(&reference);
+                        self.state.forts.get_mut(&walker.formation).unwrap().is_out = false;
+                    } else {
+                        let walker = self.state.walkers.get_mut(&reference).unwrap();
+                        (walker.road, walker.alive) = (Road::Away, alive);
+                    }
+                }
+                Road::Entering(_) => {
+                    let dead = fort.soldiers.min(walker.unlucky);
+                    fort.soldiers -= dead;
+                    fort.is_out = false;
+                    let alive = fort.soldiers;
+                    self.state.buried += i64::from(dead);
+                    self.state.walkers.remove(&reference);
+                    self.tell(EVT_LEGION_HOME, reference, &[walker.formation, alive]);
+                }
+                Road::Away => {}
+            }
+        }
+        if self.state.fight.as_ref().is_some_and(|fight| fight.winner.is_none() && fight.decided_at <= until) {
+            self.decide(random);
+        }
+    }
+
+    fn decide(&mut self, random: &mut StdRng) {
+        let siege = self.siege.as_mut().expect("battles happen in sieges");
+        let fight = self.state.fight.as_mut().expect("checked");
+        let (winner, reason) = match random.random_range(0..10) {
+            _ if fight.invaders.is_empty() => (FACTION_CITY, 0),
+            0..6 => (FACTION_ATTACKER, random.random_range(3..=4)),
+            _ => (FACTION_CITY, random.random_range(0..=2)),
+        };
+        fight.winner = Some(winner);
+        let destroyed = random.random_range(0..=8);
+        let mut reports = Vec::new();
+        let mut losses = [0, 0];
+        for (&formation, fort) in self.state.forts.iter_mut().filter(|(_, fort)| fort.soldiers > 0) {
+            let dead = random.random_range(0..=fort.soldiers / 2);
+            reports.push([1, formation, fort.figure_type, fort.soldiers, fort.soldiers - dead, 50]);
+            fort.soldiers -= dead;
+            losses[0] += dead;
+            self.state.buried += i64::from(dead);
+        }
+        for invader in &mut fight.invaders {
+            let dead = if reason == 0 { invader.initial } else { random.random_range(0..=invader.initial) };
+            invader.alive -= dead;
+            invader.morale = random.random_range(0..=100);
+            losses[1] += dead;
+            let Invader { slot, figure_type, initial, alive, morale } = *invader;
+            reports.push([2, slot, figure_type, initial, alive, morale]);
+        }
+        siege.survivors = fight.invaders.iter().map(|invader| (invader.slot, invader.alive)).collect();
+        siege.outcome = Some(BattleOutcome {
+            attacker_won: winner == FACTION_ATTACKER,
+            reason,
+            attacker_losses: losses[1],
+            defender_losses: losses[0],
+            buildings_destroyed: destroyed,
+            loot: Vec::new(),
+        });
+        let battle = siege.battle;
+        for report in reports {
+            self.tell(EVT_BATTLE_LEGION, battle, &report);
+        }
+        self.tell(EVT_BATTLE_ENDED, battle, &[winner.into(), reason, destroyed, 40]);
+    }
+
+    /// The same answers as the real simulation. `false` if it refuses the input, which has no event then.
+    fn apply(&mut self, input: &SimInput, random: &mut StdRng) -> bool {
+        let args = &input.args[2..];
+        let reference = ref_from_args(input.args[0], input.args[1]);
+        let tick = self.state.tick;
+        let is_battle_input = matches!(input.kind, SYS_BATTLE_BEGIN | SYS_BATTLE_ADD_LEGION | SYS_BATTLE_FINISH);
+        assert_eq!(is_battle_input, self.siege.is_some(), "{input:?} for {:?}", self.stage());
+        let is_unique = !is_battle_input && input.kind != SYS_TRIBUTE;
+        if is_unique && !self.state.refs.insert((reference, input.kind)) {
+            return false;
+        }
+        match input.kind {
+            SYS_LEGION_DISPATCH => {
+                let formation = args[0];
+                let can_leave = !random.random_ratio(1, 20);
+                let fort = self.state.forts.get_mut(&formation);
+                match fort.filter(|fort| can_leave && !fort.is_out && fort.soldiers > 0) {
+                    Some(fort) => {
+                        fort.is_out = true;
+                        let road = Road::Leaving(tick + random.random_range(60..=LONGEST_WALK));
+                        let unlucky = [16, 3, 1].get(random.random_range(0..12)).copied().unwrap_or(0);
+                        let walker = Walker { formation, road, alive: 0, has_fort: true, unlucky };
+                        self.state.walkers.insert(reference, walker);
+                    }
+                    None => self.departed(reference, formation, 0),
+                }
+            }
+            SYS_LEGION_RETURN => {
+                let &[formation, alive, morale] = args else { panic!("{input:?}") };
+                let Some(walker) = self.state.walkers.get_mut(&reference) else {
+                    self.tell(EVT_LEGION_HOME, reference, &[formation, 0]);
+                    return true;
+                };
+                assert_eq!(walker.formation, formation);
+                if walker.road != Road::Away {
+                    self.state.refs.remove(&(reference, input.kind));
+                    return false;
+                }
+                let alive = alive.clamp(0, walker.alive);
+                if walker.has_fort && alive > 0 {
+                    let fort = self.state.forts.get_mut(&formation).unwrap();
+                    (fort.soldiers, fort.morale) = (alive, morale);
+                    walker.road = Road::Entering(tick + random.random_range(60..=LONGEST_WALK));
+                    return true;
+                }
+                if let Some(fort) = self.state.forts.get_mut(&formation).filter(|_| walker.has_fort) {
+                    fort.is_out = false;
+                }
+                self.state.buried += i64::from(alive);
+                self.state.walkers.remove(&reference);
+                self.tell(EVT_LEGION_HOME, reference, &[formation, 0]);
+            }
+            SYS_BATTLE_BEGIN => {
+                let &[duration, damage_cap, CONTROL_AI, CONTROL_AI] = args else { panic!("{input:?}") };
+                assert!((1..=1_000_000).contains(&duration) && (0..=100).contains(&damage_cap));
+                if self.state.fight.is_some() {
+                    return false;
+                }
+                let decided_at = tick + random.random_range(100..=duration as u32);
+                self.state.fight = Some(Fight { decided_at, invaders: Vec::new(), winner: None });
+            }
+            SYS_BATTLE_ADD_LEGION => {
+                let &[slot, figure_type, alive, max, morale, training] = args else { panic!("{input:?}") };
+                assert!(0 < alive && alive <= max && max <= 16 && slot >= 0, "{input:?}");
+                assert!((0..=100).contains(&morale) && (0..=1).contains(&training), "{input:?}");
+                let Some(fight) = &mut self.state.fight else { return false };
+                assert!(fight.invaders.iter().all(|invader| invader.slot != slot) && fight.invaders.len() < 12);
+                // no room for it on the map
+                if random.random_ratio(1, 20) {
+                    return false;
+                }
+                fight.invaders.push(Invader { slot, figure_type, initial: alive, alive, morale });
+            }
+            SYS_BATTLE_FINISH => {
+                let &[goods_percent, denarii_percent] = args else { panic!("{input:?}") };
+                let winner = match self.state.fight.take() {
+                    Some(Fight { winner: None, .. }) => unreachable!("checked by the caller"),
+                    fight => fight.and_then(|fight| fight.winner),
+                };
+                let is_loot = winner == Some(FACTION_ATTACKER);
+                assert!(is_loot || (goods_percent, denarii_percent) == (0, 0), "loot for the loser");
+                assert!((0..=20).contains(&goods_percent) && (0..=10).contains(&denarii_percent));
+                let mut loot = Vec::new();
+                for (&resource, stored) in &mut self.state.goods {
+                    let percent = if resource == 0 { denarii_percent } else { goods_percent };
+                    let taken = *stored * i64::from(percent) / 100;
+                    if taken > 0 {
+                        *stored -= taken;
+                        loot.push((resource, taken as i32));
+                    }
+                }
+                for &(resource, taken) in &loot {
+                    self.tell(EVT_BATTLE_LOOT, reference, &[resource.into(), taken]);
+                }
+                self.tell(EVT_BATTLE_FINISHED, reference, &[]);
+                let siege = self.siege.as_mut().unwrap();
+                siege.is_closing = true;
+                if let Some(outcome) = &mut siege.outcome {
+                    outcome.loot = loot;
+                }
+            }
+            SYS_TREASURY_CREDIT => *self.state.goods.get_mut(&0).unwrap() += i64::from(args[0]),
+            SYS_TREASURY_DEBIT => {
+                let treasury = self.state.goods.get_mut(&0).unwrap();
+                let taken = if *treasury >= args[0].into() { args[0] } else { 0 };
+                *treasury -= i64::from(taken);
+                self.tell(EVT_TREASURY_DEBITED, reference, &[args[0], taken]);
+            }
+            SYS_EXPORT => {
+                let stored = self.state.goods.entry(args[0] as Resource).or_default();
+                let taken = (*stored).min(args[1].into()) as i32;
+                *stored -= i64::from(taken);
+                self.tell(EVT_EXPORTED, reference, &[args[0], args[1], taken]);
+            }
+            SYS_IMPORT => {
+                *self.state.goods.entry(args[0] as Resource).or_default() += i64::from(args[1]);
+                self.tell(EVT_IMPORTED, reference, &[args[0], args[1], args[1]]);
+            }
+            SYS_TRIBUTE => {}
+            other => panic!("the war does not send {other:x}"),
+        }
+        true
+    }
+
+    /// The governor removes a fort. Whoever is out has nowhere to come back to.
+    fn delete_fort(&mut self, formation: i32) {
+        let Some(fort) = self.state.forts.remove(&formation) else { return };
+        self.state.buried += i64::from(fort.soldiers);
+        let walkers = self.state.walkers.iter().filter(|(_, walker)| walker.formation == formation && walker.has_fort);
+        let Some((reference, walker)) = walkers.map(|(reference, walker)| (*reference, walker.clone())).next() else {
+            return;
+        };
+        match walker.road {
+            Road::Leaving(_) => self.departed(reference, formation, 0),
+            Road::Entering(_) => self.tell(EVT_LEGION_HOME, reference, &[formation, 0]),
+            Road::Away => {
+                self.state.walkers.get_mut(&reference).unwrap().has_fort = false;
+                return;
+            }
+        }
+        self.state.walkers.remove(&reference);
+    }
+}
+
+/// What a player knows from the updates.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct View {
+    marches: BTreeMap<MarchId, March>,
+    battles: BTreeMap<BattleId, Battle>,
+}
+
+impl View {
+    fn apply(&mut self, update: &WorldUpdate) {
+        match update.clone() {
+            WorldUpdate::March(march) => drop(self.marches.insert(march.id, march)),
+            WorldUpdate::MarchGone(id) => {
+                self.marches.remove(&id).unwrap_or_else(|| panic!("nobody told about the march {id}"));
+            }
+            WorldUpdate::Battle(battle) => drop(self.battles.insert(battle.id, battle)),
+            WorldUpdate::BattleGone(id) => {
+                self.battles.remove(&id).unwrap_or_else(|| panic!("nobody told about the battle {id}"));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Count {
+    requests: u32,
+    refused: u32,
+    refusals: BTreeMap<String, u32>,
+    recalled: u32,
+    seen: u32,
+    battles: u32,
+    won: u32,
+    plundered: u32,
+    without_winner: u32,
+    given_up: u32,
+    crashes: u32,
+    repeated: u32,
+    lost_inputs: u32,
+    /// Legions that left after the empire had given them up.
+    left_late: u32,
+    /// And that came home.
+    home_late: u32,
+    stopped: u32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Commit,
+    Crash,
+}
+
+struct World {
+    scene: Scene,
+    random: StdRng,
+    cities: Vec<City>,
+    views: HashMap<AccountId, View>,
+    /// Shield and hours, as everybody hears.
+    protections: BTreeMap<CityId, (Option<Millis>, u16)>,
+    /// Soldiers that each legion on the road has, by its reference.
+    away: HashMap<i64, i32>,
+    /// Soldiers of each city that fell in front of another one.
+    fallen: BTreeMap<CityId, i64>,
+    /// Inputs that always break the simulation.
+    cursed: HashSet<Vec<u8>>,
+    detected: BTreeSet<MarchId>,
+    goods_at_first: BTreeMap<Resource, i64>,
+    count: Count,
+}
+
+impl World {
+    async fn new(seed: u64) -> World {
+        let mut scene = Scene::new().await;
+        let mut random = StdRng::seed_from_u64(seed);
+        let mut cities: Vec<City> = Vec::new();
+        for index in 0..CITIES {
+            let position = (random.random_range(0..=1000), random.random_range(0..=1000));
+            let (owner, id): Governor = if index < CITIES - 1 {
+                scene.city(&format!("City {index}"), position).await
+            } else {
+                // one player has two cities
+                let unit = scene.unit().await;
+                let id = testing::add_city(&unit, cities[0].owner, "Second", position).await.unwrap();
+                unit.commit().await.unwrap();
+                (cities[0].owner, id)
+            };
+            let fort = |random: &mut StdRng| Fort {
+                figure_type: random.random_range(11..=13),
+                soldiers: random.random_range(1..=16),
+                morale: random.random_range(0..=100),
+                is_out: false,
+            };
+            let state = State {
+                tick: random.random_range(0..100_000),
+                forts: (1..=FORTS).map(|formation| (formation, fort(&mut random))).collect(),
+                walkers: BTreeMap::new(),
+                refs: HashSet::new(),
+                goods: GOODS.iter().map(|&resource| (resource, random.random_range(0..2000))).collect(),
+                fight: None,
+                buried: 0,
+                legions: BTreeMap::new(),
+            };
+            let start = random.random_range(0..24) * 60;
+            let population = random.random_range(200..3000);
+            let sql = format!(
+                "update cities set siege_window_start = {start}, population = {population} where id = {id};
+                 update slots set produces = '{{1, 10}}', coastal = {}",
+                random.random::<bool>()
+            );
+            scene.execute(&sql).await;
+            let mut city = City {
+                id,
+                owner,
+                state,
+                siege: None,
+                asleep: false,
+                broken_until: 0,
+                stuck_until: 0,
+                journal: Vec::new(),
+                ran_at: NOON,
+                soldiers_at_first: 0,
+                events: VecDeque::new(),
+                seq: 0,
+            };
+            city.soldiers_at_first = city.soldiers();
+            cities.push(city);
+        }
+        scene.outgoing();
+        let mut goods_at_first = BTreeMap::new();
+        for city in &cities {
+            for (&resource, stored) in &city.state.goods {
+                *goods_at_first.entry(resource).or_default() += stored;
+            }
+        }
+        let views = cities.iter().map(|city| (city.owner, View::default())).collect();
+        let mut world = World {
+            scene,
+            random,
+            cities,
+            views,
+            protections: BTreeMap::new(),
+            away: HashMap::new(),
+            fallen: BTreeMap::new(),
+            cursed: HashSet::new(),
+            detected: BTreeSet::new(),
+            goods_at_first,
+            count: Count::default(),
+        };
+        world.protections = world.protections_now().await;
+        world
+    }
+
+    async fn protections_now(&self) -> BTreeMap<CityId, (Option<Millis>, u16)> {
+        let cities = self.scene.unit().await.cities().await.unwrap();
+        cities.iter().map(|city| (city.id, (city.shield_until, city.siege_window_start))).collect()
+    }
+
+    fn any_city(&mut self) -> usize {
+        self.random.random_range(0..self.cities.len())
+    }
+
+    fn owner_of(&self, city: CityId) -> AccountId {
+        self.cities.iter().find(|known| known.id == city).expect("a city").owner
+    }
+
+    /// Whether the server crashes during the next unit.
+    fn fate(&mut self) -> End {
+        if self.random.random_ratio(1, 12) {
+            self.count.crashes += 1;
+            End::Crash
+        } else {
+            End::Commit
+        }
+    }
+
+    /// Runs one unit up to its end, or lets it fall somewhere in the middle.
+    async fn unit<T>(&mut self, end: End, work: impl AsyncFnOnce(&mut Unit) -> anyhow::Result<T>) -> Option<T> {
+        let mut unit = self.scene.unit().await;
+        match end {
+            End::Commit => {
+                let result = work(&mut unit).await.unwrap();
+                unit.commit().await.unwrap();
+                Some(result)
+            }
+            End::Crash => {
+                let limit = Duration::from_micros(self.random.random_range(0..20_000));
+                let _ = tokio::time::timeout(limit, work(&mut unit)).await;
+                None
+            }
+        }
+    }
+
+    /// Gives to every player what was sent since the last time, and checks that it may be so.
+    fn listen(&mut self) -> Vec<(AccountId, Notice)> {
+        let mut notices = Vec::new();
+        for outgoing in self.scene.outgoing() {
+            match outgoing {
+                Outgoing::World(WorldUpdate::City(city)) => {
+                    self.protections.insert(city.id, (city.shield_until, city.siege_window_start));
+                }
+                Outgoing::World(update) => {
+                    assert!(!matches!(update, WorldUpdate::March(_) | WorldUpdate::MarchGone(_)), "a secret");
+                    if let WorldUpdate::Battle(battle) = &update {
+                        self.check_battle(battle);
+                    }
+                    self.views.values_mut().for_each(|view| view.apply(&update));
+                }
+                Outgoing::Private(account, update) => {
+                    if let WorldUpdate::March(march) = &update {
+                        self.check_march(account, march);
+                    }
+                    self.views.get_mut(&account).unwrap().apply(&update);
+                }
+                Outgoing::Notice(account, notice) => {
+                    if let Notice::ArmyApproaching { march, city, arrives, soldiers } = notice {
+                        assert_eq!(account, self.owner_of(city));
+                        assert!(self.detected.insert(march), "the scouts saw the march {march} twice");
+                        let seen = &self.views[&account].marches[&march];
+                        assert_eq!((seen.to, seen.arrives, seen.soldiers), (city, arrives, soldiers));
+                        self.count.seen += 1;
+                    }
+                    notices.push((account, notice));
+                }
+                Outgoing::Unknown => panic!("the connection broke"),
+            }
+        }
+        notices
+    }
+
+    /// Nobody hears about a march too early, and nobody else ever.
+    fn check_march(&self, account: AccountId, march: &March) {
+        if account == march.owner {
+            return;
+        }
+        assert_eq!(account, self.owner_of(march.to), "a stranger sees {march:?}");
+        let journey = march.arrives - march.departed;
+        let visible_at = (march.arrives - 15 * MINUTE).max(march.departed + journey / 2);
+        assert!(self.scene.now >= visible_at, "too early for {march:?}");
+        assert!(!matches!(march.state, MarchState::Mobilizing | MarchState::Returning), "{march:?}");
+    }
+
+    /// Never outside of the hours, against a shield, or twice at once.
+    fn check_battle(&mut self, battle: &Battle) {
+        let view = &self.views[&battle.attacker];
+        if view.battles.contains_key(&battle.id) {
+            return;
+        }
+        self.count.battles += 1;
+        let now = self.scene.now;
+        assert_eq!((battle.started, &battle.outcome), (now, &None));
+        let (shield, start) = self.protections[&battle.city];
+        assert!(shield.is_none_or(|until| until <= now), "a siege of a protected city: {battle:?}");
+        let minute = (now / MINUTE) % 1440;
+        assert!((minute - i64::from(start)).rem_euclid(1440) < 240, "minute {minute}, hours from {start}: {battle:?}");
+        let others = view.battles.values().filter(|other| other.city == battle.city && other.outcome.is_none());
+        assert_eq!(others.count(), 0, "two battles at once: {battle:?}");
+        let march = &view.marches[&battle.march];
+        assert!(march.arrives <= now && march.to == battle.city && march.owner == battle.attacker);
+        assert!(self.detected.contains(&march.id), "nobody told the governor: {battle:?}");
+        assert_eq!(battle.defender, self.owner_of(battle.city));
+        assert_ne!(battle.attacker, battle.defender);
+    }
+
+    async fn request(&mut self) {
+        let (from, to) = (self.any_city(), self.any_city());
+        let (city, owner) = (self.cities[from].id, self.cities[from].owner);
+        let message = match self.random.random_range(0..20) {
+            0..12 => {
+                let count = self.random.random_range(1..=4);
+                // the seventh fort does not exist
+                let formations = (0..count).map(|_| self.random.random_range(1..=7)).collect::<BTreeSet<i32>>();
+                let demand = self.random.random::<bool>().then(|| LAND[self.random.random_range(0..LAND.len())]);
+                let formations = formations.into_iter().collect();
+                ClientMessage::SendMarch { request: 1, from: city, to: self.cities[to].id, formations, demand }
+            }
+            12..15 => {
+                let known: Vec<MarchId> = self.views[&owner].marches.keys().copied().collect();
+                let march = if known.is_empty() { 1 } else { known[self.random.random_range(0..known.len())] };
+                ClientMessage::RecallMarch { request: 1, march }
+            }
+            15..17 => {
+                let start_minute = self.random.random_range(0..1440);
+                ClientMessage::SetSiegeWindow { request: 1, city, start_minute }
+            }
+            _ => {
+                let side = if self.random.random() { Side::Sell } else { Side::Buy };
+                let (quantity, unit_price) = (self.random.random_range(1..=50), self.random.random_range(20..=60));
+                ClientMessage::PlaceOrder { request: 1, city, side, resource: 1, quantity, unit_price }
+            }
+        };
+        self.count.requests += 1;
+        let end = self.fate();
+        let before = self.views[&owner].clone();
+        let mut unit = self.scene.unit().await;
+        let is_trade = matches!(message, ClientMessage::PlaceOrder { .. });
+        let reply = match is_trade {
+            true => economy::handle_request(&mut unit, owner, &message).await.unwrap(),
+            false => war::handle_request(&mut unit, owner, &message).await.unwrap(),
+        };
+        if let Err(refusal) = &reply {
+            *self.count.refusals.entry(format!("{refusal:?}")).or_default() += 1;
+        }
+        if reply.is_err() || end == End::Crash {
+            drop(unit);
+            assert_eq!(self.listen(), []);
+            self.count.refused += u32::from(reply.is_err());
+            return;
+        }
+        unit.commit().await.unwrap();
+        self.listen();
+        match message {
+            ClientMessage::SendMarch { to, .. } => {
+                let (shield, _) = self.protections[&to];
+                assert!(shield.is_none_or(|until| until <= self.scene.now), "an army against a protected city");
+                let mine = self.views[&owner].marches.values().filter(|march| march.from == city).count();
+                assert!(mine <= 3, "{mine} armies");
+                let sql = "select l.formation from legions l join marches m on m.id = l.march
+                           where m.origin = $1 and l.state < 3 group by l.formation having count(*) > 1
+                           and max(m.id) = (select max(id) from marches)";
+                let twice = self.scene.client.query(sql, &[&city]).await.unwrap();
+                assert!(twice.is_empty(), "a formation that was already on the road is sent again");
+            }
+            ClientMessage::RecallMarch { march, .. } => {
+                self.count.recalled += 1;
+                let (old, new) = (&before.marches[&march], &self.views[&owner].marches);
+                // the way back is not longer than the way that was made
+                let made = match old.state {
+                    MarchState::Mobilizing => 0,
+                    MarchState::Marching => self.scene.now - old.departed,
+                    MarchState::Waiting => old.arrives - old.departed,
+                    other => panic!("called back from {other:?}"),
+                };
+                if let Some(new) = new.get(&march) {
+                    let journey = old.arrives - old.departed;
+                    assert_eq!((new.state, new.arrives), (MarchState::Returning, self.scene.now + made.min(journey)));
+                    assert_eq!(new.soldiers, old.soldiers);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The simulation of a city, or of the battle in it, does what it was asked.
+    async fn simulate(&mut self, index: usize) {
+        let id = self.cities[index].id;
+        let now = self.scene.now;
+        let ran_at = std::mem::replace(&mut self.cities[index].ran_at, now);
+        let sql = "select battle, exists (select 1 from inbox where kind = 0 and stage = $1 and wake)
+                   from cities where id = $1";
+        let row = self.scene.client.query_one(sql, &[&id]).await.unwrap();
+        let (besieged, is_called): (Option<BattleId>, bool) = (row.get(0), row.get(1));
+        let city = &mut self.cities[index];
+        if let Some(siege) = city.siege.take_if(|siege| besieged != Some(siege.battle)) {
+            // given up: whatever happened in the battle did not happen
+            let could_finish = siege.outcome.is_some() && !siege.was_broken && siege.lost_ends <= 1;
+            assert!(!could_finish, "the battle {} had a winner and only had to finish", siege.battle);
+            city.state = siege.before;
+            city.events.clear();
+            city.broken_until = 0;
+            self.count.given_up += 1;
+        }
+        if now < city.broken_until {
+            return;
+        }
+        if now < city.stuck_until && city.siege.is_none() {
+            if besieged.is_none() {
+                let unit = self.scene.unit().await;
+                let inputs = testing::take_inbox(&unit, StreamKey::City(id)).await.unwrap();
+                unit.commit().await.unwrap();
+                self.cities[index].journal.extend(inputs);
+            }
+            return;
+        }
+        for input in std::mem::take(&mut city.journal) {
+            self.apply(index, &input);
+        }
+        let city = &mut self.cities[index];
+        if let (Some(battle), None) = (besieged, &city.siege) {
+            // the city ends what it was doing before its state goes to the battle
+            if !city.events.is_empty() {
+                return;
+            }
+            let before = city.state.clone();
+            city.siege = Some(Siege {
+                battle,
+                before,
+                is_closing: false,
+                was_broken: false,
+                lost_ends: 0,
+                outcome: None,
+                survivors: Vec::new(),
+            });
+            let sql = "insert into snapshots (kind, stage, tick, sim_build, data) values (1, $1, $2, 'test', '')";
+            self.scene.client.execute(sql, &[&battle, &i64::from(city.state.tick)]).await.unwrap();
+            if self.random.random_ratio(1, 15) {
+                let hours = if self.random.random_ratio(1, 2) { 1 } else { 10_000 };
+                city.broken_until = now + self.random.random_range(1..=hours) * HOUR;
+                city.siege.as_mut().unwrap().was_broken = true;
+            }
+        } else if city.asleep && city.siege.is_none() && !is_called && !city.is_walking() {
+            return;
+        }
+        if city.siege.as_ref().is_some_and(|siege| siege.is_closing) {
+            return;
+        }
+        let ticks = (now - ran_at) / TICK;
+        city.run(city.state.tick + ticks as u32, &mut self.random);
+        let stage = city.stage();
+
+        let unit = self.scene.unit().await;
+        let inputs = testing::take_inbox(&unit, stage).await.unwrap();
+        let (kind, stage_id) = crate::empire::stage_key(stage);
+        let sql = "update stages set confirmed_tick = $3 where kind = $1 and id = $2";
+        let tick = i64::from(self.cities[index].state.tick);
+        unit.db().execute(sql, &[&kind, &stage_id, &tick]).await.unwrap();
+        unit.commit().await.unwrap();
+        for input in &inputs {
+            // whatever comes after the end of a battle is thrown away
+            if !self.cities[index].siege.as_ref().is_some_and(|siege| siege.is_closing) {
+                self.apply(index, input);
+            }
+        }
+    }
+
+    fn apply(&mut self, index: usize, input: &SimInput) {
+        let city = &mut self.cities[index];
+        let reference = ref_from_args(input.args[0], input.args[1]);
+        if input.kind == SYS_LEGION_RETURN {
+            assert_eq!(self.away.get(&reference), Some(&input.args[3]), "soldiers of {input:?}");
+        }
+        let is_of_war = matches!(input.kind, 0x8100..0x8200);
+        let bytes = postcard::to_stdvec(input).unwrap();
+        let mut lose = |city: &mut City| {
+            self.count.lost_inputs += 1;
+            if let Some(siege) = city.siege.as_mut().filter(|_| input.kind == SYS_BATTLE_FINISH) {
+                siege.lost_ends += 1;
+            }
+        };
+        if self.cursed.contains(&bytes) {
+            return lose(city);
+        }
+        if is_of_war && self.random.random_ratio(1, 30) {
+            // the simulation broke with it, and it was put aside
+            lose(city);
+            if self.random.random_ratio(1, 4) {
+                self.cursed.insert(bytes);
+            }
+            return;
+        }
+        let is_march = matches!(input.kind, SYS_LEGION_DISPATCH | SYS_LEGION_RETURN);
+        if is_march && self.random.random_ratio(1, 25) {
+            // for longer than the empire has patience
+            city.stuck_until = self.scene.now + self.random.random_range(HOUR..4 * HOUR);
+        }
+        let is_fighting = city.state.fight.as_ref().is_some_and(|fight| fight.winner.is_none());
+        if input.kind == SYS_BATTLE_FINISH && is_fighting {
+            return;
+        }
+        city.apply(input, &mut self.random);
+    }
+
+    /// The empire hears one event of a city. After a crash it hears it again.
+    async fn hear(&mut self, index: usize) {
+        let id = self.cities[index].id;
+        let Some((stage, event)) = self.cities[index].events.front().cloned() else { return };
+        let sql = "select battle from cities where id = $1";
+        let battle: Option<BattleId> = self.scene.client.query_one(sql, &[&id]).await.unwrap().get(0);
+        if let StreamKey::Battle(theirs) = stage {
+            if battle != Some(theirs) {
+                // the battle was given up: its last events are not for the empire any more
+                return;
+            }
+        }
+        let end = self.fate();
+        let late = match event.kind {
+            EVT_LEGION_DEPARTED if event.args[4] > 0 => Some(&mut self.count.left_late),
+            EVT_LEGION_HOME if event.args[3] > 0 => Some(&mut self.count.home_late),
+            _ => None,
+        };
+        if let Some(count) = late {
+            let reference = ref_from_args(event.args[0], event.args[1]);
+            let sql = format!("select count(*) from legions where ref = {reference} and state = 3 and home = 0");
+            *count += self.scene.number(&sql).await as u32;
+        }
+        let march = self.march_of(&event).await;
+        let market = self.market_of(id).await;
+        let on_event = async |unit: &mut Unit| match event.kind {
+            0x100..0x200 => economy::on_event(unit, id, &event).await,
+            EVT_BATTLE_FINISHED => {
+                war::on_event(unit, stage, &event).await?;
+                // what the server does in the same unit
+                let battle = ref_from_args(event.args[0], event.args[1]);
+                for sql in [
+                    "update cities set battle = null where battle = $1",
+                    "delete from inbox where kind = 1 and stage = $1",
+                    "delete from stages where kind = 1 and id = $1",
+                ] {
+                    unit.db().execute(sql, &[&battle]).await?;
+                }
+                Ok(())
+            }
+            _ => war::on_event(unit, stage, &event).await,
+        };
+        if self.unit(end, on_event).await.is_none() {
+            assert_eq!(self.listen(), [], "nothing was committed");
+            return;
+        }
+        self.cities[index].events.pop_front();
+        let notices = self.listen();
+        let reference = ref_from_args(event.args[0], event.args[1]);
+        match event.kind {
+            EVT_LEGION_DEPARTED if event.args[4] > 0 => {
+                self.away.entry(reference).or_insert(event.args[4]);
+            }
+            EVT_BATTLE_FINISHED => {
+                let siege = self.cities[index].siege.take().expect("a siege");
+                self.check_plunder(id, siege.battle, market).await;
+                self.check_outcome(id, siege, march.expect("a march"), &notices).await;
+            }
+            _ => {}
+        }
+        if self.random.random_ratio(1, 10) {
+            self.count.repeated += 1;
+            self.unit(End::Commit, async |unit: &mut Unit| match event.kind {
+                0x100..0x200 => economy::on_event(unit, id, &event).await,
+                _ => war::on_event(unit, stage, &event).await,
+            })
+            .await;
+            assert_eq!(self.scene.outgoing(), [], "an old event changed something: {event:?}");
+        }
+    }
+
+    /// Of the battle that finishes with this event: the march, its origin and what it demands.
+    async fn march_of(&self, event: &SimEvent) -> Option<(MarchId, CityId, Option<i16>)> {
+        if event.kind != EVT_BATTLE_FINISHED {
+            return None;
+        }
+        let sql = "select m.id, m.origin, m.demand from battles b join marches m on m.id = b.march where b.id = $1";
+        let battle = ref_from_args(event.args[0], event.args[1]);
+        let row = self.scene.client.query_one(sql, &[&battle]).await.unwrap();
+        Some((row.get(0), row.get(1), row.get(2)))
+    }
+
+    /// Loads for sale and denarii of the orders to buy.
+    async fn market_of(&self, city: CityId) -> [i64; 2] {
+        let sql = "select coalesce(sum(remaining) filter (where is_sell), 0)::bigint,
+                       coalesce(sum(remaining::bigint * unit_price) filter (where not is_sell), 0)::bigint
+                   from orders where city = $1 and is_open";
+        let row = self.scene.client.query_one(sql, &[&city]).await.unwrap();
+        [row.get(0), row.get(1)]
+    }
+
+    /// The market of the loser gives the same part as its warehouses. The model trades one resource only.
+    async fn check_plunder(&mut self, city: CityId, battle: BattleId, [loads, denarii]: [i64; 2]) {
+        let sql = "select goods_percent, denarii_percent from battles where id = $1";
+        let row = self.scene.client.query_one(sql, &[&battle]).await.unwrap();
+        let [goods_percent, denarii_percent] = [0, 1].map(|column| i64::from(row.get::<_, i32>(column)));
+        let [loads_left, denarii_left] = self.market_of(city).await;
+        assert_eq!(loads - loads_left, loads * goods_percent / 100, "{loads} loads were for sale in {city}");
+        // of the denarii only what a whole load costs, sixty at the most
+        let (taken, share) = (denarii - denarii_left, denarii * denarii_percent / 100);
+        assert!((share - 59..=share).contains(&taken) && taken >= 0, "{taken} of {denarii} denarii in {city}");
+        self.count.plundered += u32::from(loads_left < loads) + u32::from(taken > 0);
+    }
+
+    /// The empire says what the simulation did, and draws the consequences.
+    async fn check_outcome(
+        &mut self,
+        city: CityId,
+        siege: Siege,
+        (march, origin, demand): (MarchId, CityId, Option<i16>),
+        notices: &[(AccountId, Notice)],
+    ) {
+        let sql = "select ref, slot from legions where march = $1 and departed > 0";
+        for row in self.scene.client.query(sql, &[&march]).await.unwrap() {
+            let slot: i16 = row.get(1);
+            let Some(alive) = siege.survivors.iter().find(|(known, _)| *known == i32::from(slot)) else { continue };
+            let before = self.away.insert(row.get(0), alive.1).expect("it left");
+            *self.fallen.entry(origin).or_default() += i64::from(before - alive.1);
+        }
+        let has_winner = siege.outcome.is_some();
+        self.count.without_winner += u32::from(!has_winner);
+        let expected = siege.outcome.unwrap_or(BattleOutcome {
+            attacker_won: false,
+            reason: 2,
+            attacker_losses: 0,
+            defender_losses: 0,
+            buildings_destroyed: 0,
+            loot: Vec::new(),
+        });
+        self.count.won += u32::from(expected.attacker_won);
+        let (attacker, defender) = (self.owner_of(origin), self.owner_of(city));
+        let over = |account| (account, Notice::BattleOver { battle: siege.battle, city, outcome: expected.clone() });
+        assert_eq!(notices, [over(attacker), over(defender)]);
+
+        let shield = self.protections[&city].0.unwrap_or(0) - self.scene.now;
+        let least = match expected.attacker_won {
+            true => 2 * DAY,
+            false => (i64::from(expected.attacker_losses) * 5 * MINUTE).min(8 * HOUR),
+        };
+        assert!(least == 0 || shield >= least, "the shield lasts {shield} instead of {least}");
+        let sql = "select count(*) filter (where payer = $1 and collector = $2 and resource = $3),
+                       count(*) filter (where payer = $2 and collector = $1) from tributes where ended is null";
+        let row = self.scene.client.query_one(sql, &[&city, &origin, &demand.unwrap_or(-1)]).await.unwrap();
+        if expected.attacker_won {
+            assert_eq!((row.get(0), row.get(1)), (i64::from(demand.is_some()), 0_i64), "tribute and freedom");
+        }
+    }
+
+    /// One unit of each timer.
+    async fn timer(&mut self) {
+        let end = self.fate();
+        let failed = self.unit(end, war::timer::run).await;
+        assert_eq!(failed.unwrap_or(0), 0, "the timer could not do something, see the log");
+        self.unit(End::Commit, economy::on_timer).await;
+        self.listen();
+    }
+
+    async fn wait(&mut self, time: Millis) {
+        self.scene.now += time;
+        self.timer().await;
+    }
+
+    /// Nothing happens for a while: up to the next moment in which the timer has something to do, or a legion arrives.
+    async fn skip(&mut self, longest: Millis) {
+        let sql = "select min(at) from (
+                       select due as at from marches union all select detect_at from marches
+                       union all select look_at from legions union all select look_at from battles
+                       union all select siege_window_next_at from cities
+                       union all select arrives from shipments where not at_gates) moments where at > $1";
+        let now = self.scene.now;
+        let next: Option<Millis> = self.scene.client.query_one(sql, &[&now]).await.unwrap().get(0);
+        let mut until = next.unwrap_or(Millis::MAX).min(now + longest);
+        for city in self.cities.iter().filter(|city| now >= city.broken_until.max(city.stuck_until)) {
+            let walkers = city.state.walkers.values().filter_map(|walker| match walker.road {
+                Road::Leaving(at) | Road::Entering(at) => Some(at),
+                Road::Away => None,
+            });
+            let fight = city.state.fight.iter().filter(|fight| fight.winner.is_none()).map(|fight| fight.decided_at);
+            for tick in walkers.chain(fight) {
+                until = until.min(city.ran_at + (i64::from(tick) - i64::from(city.state.tick)).max(1) * TICK);
+            }
+        }
+        // meanwhile the server was working
+        self.scene.now = until.max(now + 1);
+        self.scene.client.execute("update war_clock set ran_at = $1", &[&self.scene.now]).await.unwrap();
+        self.timer().await;
+    }
+
+    /// Nobody simulates anything meanwhile, and nobody looks at the clock.
+    async fn stop(&mut self) {
+        self.count.stopped += 1;
+        self.scene.now += self.random.random_range(5 * MINUTE..20 * HOUR);
+        for city in &mut self.cities {
+            city.ran_at = self.scene.now;
+        }
+        self.timer().await;
+    }
+
+    /// Every city that has something to do.
+    async fn live(&mut self) {
+        let sql = "select c.id from cities c where battle is not null
+                       or exists (select 1 from inbox i where i.kind = 0 and i.stage = c.id)";
+        let rows = self.scene.client.query(sql, &[]).await.unwrap();
+        let called: Vec<CityId> = rows.iter().map(|row| row.get(0)).collect();
+        for index in 0..self.cities.len() {
+            let city = &self.cities[index];
+            let has_work = city.siege.is_some() || city.is_walking() || !city.journal.is_empty();
+            if called.contains(&city.id) || has_work {
+                self.simulate(index).await;
+            }
+            for _ in 0..self.random.random_range(0..12) {
+                if self.cities[index].events.is_empty() {
+                    break;
+                }
+                self.hear(index).await;
+            }
+        }
+    }
+
+    /// Things that the governors do inside of their cities.
+    async fn govern(&mut self) {
+        let index = self.any_city();
+        let formation = self.random.random_range(1..=FORTS);
+        let city = &mut self.cities[index];
+        match self.random.random_range(0..10) {
+            0 if city.siege.is_none() => {
+                city.delete_fort(formation);
+                // a new one, with the same number
+                let fort = Fort { figure_type: 13, soldiers: 0, morale: 50, is_out: false };
+                city.state.forts.insert(formation, fort);
+            }
+            1..5 => {
+                for fort in city.state.forts.values_mut().filter(|fort| !fort.is_out && city.siege.is_none()) {
+                    city.state.buried -= i64::from(16 - fort.soldiers);
+                    fort.soldiers = 16;
+                }
+            }
+            5..7 => city.asleep = !city.asleep,
+            7 => {
+                city.siege.iter_mut().for_each(|siege| siege.was_broken = true);
+                city.broken_until = self.scene.now + self.random.random_range(1..5 * HOUR);
+                let failure = self.random.random::<bool>().then_some("broken");
+                let sql = "update stages set failure = $2 where kind = 0 and id = $1";
+                self.scene.client.execute(sql, &[&city.id, &failure]).await.unwrap();
+            }
+            _ => {
+                let population: i32 = self.random.random_range(200..3000);
+                let sql = "update cities set population = $2 where id = $1";
+                self.scene.client.execute(sql, &[&city.id, &population]).await.unwrap();
+            }
+        }
+    }
+
+    async fn step(&mut self) {
+        let index = self.any_city();
+        match self.random.random_range(0..100) {
+            0..25 => self.request().await,
+            25..35 => self.simulate(index).await,
+            35..45 => {
+                for _ in 0..self.random.random_range(1..4) {
+                    self.hear(index).await;
+                }
+            }
+            45..52 => {
+                let time = self.random.random_range(0..4 * MINUTE);
+                self.wait(time).await;
+            }
+            52..94 => {
+                self.skip(12 * HOUR).await;
+                self.live().await;
+            }
+            94..99 => self.govern().await,
+            _ if self.random.random_ratio(1, 3) => self.stop().await,
+            _ => {}
+        }
+        self.listen();
+    }
+
+    /// A player who connects now sees the same as those who have been here since the beginning, and nobody is stuck.
+    async fn look(&mut self) {
+        self.listen();
+        self.scene.audit().await;
+        let books = economy::audit(&mut self.scene.database.client().await).await.unwrap();
+        assert_eq!(books.problems, [""; 0]);
+        assert_eq!(self.protections, self.protections_now().await, "not everybody knows who is protected");
+        let unit = self.scene.unit().await;
+        for (&account, view) in &self.views {
+            let mut fresh = View::default();
+            for update in war::snapshot(&unit, account).await.unwrap() {
+                fresh.apply(&update);
+            }
+            assert_eq!(&fresh, view, "player {account}");
+        }
+    }
+
+    /// The simulations work again, everybody sees the end of what they began, and nobody begins anything.
+    async fn settle(&mut self) {
+        for city in &mut self.cities {
+            city.asleep = false;
+            // battles that never end are given up by the empire, without any help
+            if city.siege.is_none() {
+                city.broken_until = 0;
+            }
+            city.stuck_until = 0;
+        }
+        self.scene.execute("update stages set failure = null").await;
+        let started = self.scene.now;
+        loop {
+            let sql =
+                "select (select count(*) from marches where state < 5) + (select count(*) from legions where state < 3)
+                           + (select count(*) from cities where battle is not null) + (select count(*) from inbox)
+                           + (select count(*) from orders) + (select count(*) from shipments)
+                           + (select count(*) from crossings)";
+            let left = self.scene.number(sql).await;
+            if left == 0 && self.cities.iter().all(|city| city.events.is_empty()) {
+                break;
+            }
+            let days = (self.scene.now - started) / DAY;
+            if days >= 6 {
+                let sql = "select format('march %s: %s', id, m)::text from marches m where state < 5
+                           union all select format('legion %s: %s', ref, l) from legions l where state < 3
+                           union all select format('city %s in %s', id, battle) from cities where battle is not null
+                           union all select format('input %s of %s', id, stage) from inbox
+                           union all select format('order %s: %s', id, o) from orders o
+                           union all select format('shipment %s: %s', id, s) from shipments s";
+                let rows = self.scene.client.query(sql, &[]).await.unwrap();
+                rows.iter().for_each(|row| println!("{}", row.get::<_, String>(0)));
+                for city in self.cities.iter().filter(|city| !city.events.is_empty() || city.siege.is_some()) {
+                    println!(
+                        "city {}: {:?}, {:?}, broken until {}",
+                        city.id, city.state, city.events, city.broken_until
+                    );
+                }
+                panic!("{left} things never end");
+            }
+            self.skip(HOUR).await;
+            self.live().await;
+        }
+    }
+
+    async fn check_conservation(&mut self) {
+        self.look().await;
+        self.scene.check_peace().await;
+        let mut goods: BTreeMap<Resource, i64> = BTreeMap::new();
+        for city in &mut self.cities {
+            for (&resource, stored) in &city.state.goods {
+                *goods.entry(resource).or_default() += stored;
+            }
+            let mut lost = 0;
+            for (reference, walker) in &city.state.walkers {
+                // the only soldiers that the empire may forget are those whose return always breaks the simulation
+                let [low, high] = ref_args(*reference);
+                let is_return = |bytes: &Vec<u8>| {
+                    let input: SimInput = postcard::from_bytes(bytes).unwrap();
+                    input.kind == SYS_LEGION_RETURN && input.args[..2] == [low, high]
+                };
+                assert!(self.cursed.iter().any(is_return), "{walker:?} of the city {} is still on the road", city.id);
+                lost += i64::from(self.away[reference]);
+            }
+            let fallen = self.fallen.get(&city.id).copied().unwrap_or(0);
+            assert_eq!(
+                city.soldiers() + lost,
+                city.soldiers_at_first - city.state.buried - fallen,
+                "soldiers of the city {}: {fallen} fell far away, {lost} are lost",
+                city.id
+            );
+        }
+        assert_eq!(goods, self.goods_at_first);
+        // the books of the empire tell of each legion what really happened, also if it heard it too late
+        let sql = "select ref, departed, home from legions where departed > 0 order by ref";
+        let rows = self.scene.client.query(sql, &[]).await.unwrap();
+        let books: BTreeMap<i64, [i32; 2]> = rows.iter().map(|row| (row.get(0), [row.get(1), row.get(2)])).collect();
+        let cities = self.cities.iter().flat_map(|city| city.state.legions.clone());
+        let real: BTreeMap<i64, [i32; 2]> = cities.filter(|(_, [left, _])| *left > 0).collect();
+        assert_eq!(books, real, "soldiers of each legion that left and that came home");
+    }
+}
+
+async fn run(default_seed: u64) {
+    let number = |name: &str| std::env::var(name).ok().map(|text| text.parse::<u64>().expect("a number"));
+    let seed = number("CLAUDIUS_FUZZ_SEED").unwrap_or(default_seed);
+    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(4000);
+    println!("seed {seed}, {steps} steps");
+    let started = std::time::Instant::now();
+    let mut world = World::new(seed).await;
+    for step in 0..steps {
+        world.step().await;
+        if step % 100 == 0 {
+            world.look().await;
+        }
+    }
+    world.look().await;
+    world.settle().await;
+    world.check_conservation().await;
+    println!("{:?}, {} days, {:?}", world.count, (world.scene.now - NOON) / DAY, started.elapsed());
+    // otherwise it proves nothing
+    if steps >= 4000 {
+        let count = &world.count;
+        assert!(count.requests > 800 && count.refused < count.requests * 3 / 4, "nothing happened");
+        assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
+        assert!(
+            count.crashes > 100
+                && count.repeated > 50
+                && count.lost_inputs > 20
+                && count.left_late > 5
+                && count.home_late > 2,
+            "everything went well"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_lost_1() {
+    run(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_lost_2() {
+    run(2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_lost_3() {
+    run(3).await;
+}

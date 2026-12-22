@@ -141,6 +141,11 @@ pub async fn start_tribute(unit: &mut Unit, from: CityId, to: CityId, resource: 
     tribute::start(unit, from, to, resource).await
 }
 
+/// Whether a war can be about this resource: the land gives it.
+pub fn can_be_tribute(resource: Resource) -> bool {
+    goods::find(resource).is_some_and(|good| good.from_land)
+}
+
 /// `from` frees itself from everything that it pays to `to`.
 pub async fn end_tributes(unit: &mut Unit, from: CityId, to: CityId) -> Result<()> {
     tribute::end_all(unit, from, to).await

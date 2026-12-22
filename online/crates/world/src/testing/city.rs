@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 
 const RESOURCES: usize = 22;
 const CAPACITY: i32 = 64;
-const TICKS_TO_LEAVE: u32 = 30;
+/// Of a legion, out of the city or into it.
+const TICKS_TO_WALK: u32 = 30;
 
 const OK: i32 = 0;
 const UNKNOWN_INPUT: i32 = 1;
@@ -41,8 +42,11 @@ pub struct FakeCity {
     refs: Vec<i64>,
     /// Everything that the governor did, mixed.
     commands: u64,
-    /// `(tick, march, formation)`
+    /// Legions that walk out or in: `(tick, march, formation)`
     leaving: Vec<(u32, i64, i32)>,
+    entering: Vec<(u32, i64, i32)>,
+    /// With the kind of the input: the same one is never applied twice.
+    marches: Vec<(i64, u16)>,
     battle: Option<FakeBattle>,
     shield: i32,
     doomed: bool,
@@ -160,16 +164,29 @@ impl FakeCity {
         let arg = |index: usize| args.get(index).copied().unwrap_or(0);
         let reference = ref_from_args(arg(0), arg(1));
         match input.kind {
+            SYS_LEGION_DISPATCH | SYS_LEGION_RETURN if self.marches.contains(&(reference, input.kind)) => DUPLICATE_REF,
             SYS_LEGION_DISPATCH => {
-                self.leaving.push((self.tick + TICKS_TO_LEAVE, reference, arg(2)));
+                self.marches.push((reference, input.kind));
+                self.leaving.push((self.tick + TICKS_TO_WALK, reference, arg(2)));
                 OK
             }
             SYS_LEGION_RETURN => {
+                if self.leaving.iter().any(|(_, march, _)| *march == reference) {
+                    return NOT_ALLOWED;
+                }
                 let Some(legion) = self.legions.iter_mut().find(|legion| legion.id == arg(2)) else { return BAD_ARGS };
-                (legion.away, legion.alive, legion.morale) = (false, arg(3), arg(4));
-                self.emit(false, EVT_LEGION_HOME, [arg(0), arg(1), arg(2), arg(3)]);
+                self.marches.push((reference, input.kind));
+                (legion.alive, legion.morale) = (arg(3).clamp(0, legion.max), arg(4));
+                if legion.alive == 0 {
+                    // the fort is free at once
+                    legion.away = false;
+                    self.emit(false, EVT_LEGION_HOME, [arg(0), arg(1), arg(2), 0]);
+                } else {
+                    self.entering.push((self.tick + TICKS_TO_WALK, reference, arg(2)));
+                }
                 OK
             }
+            SYS_TRIBUTE => OK,
             SYS_BATTLE_BEGIN if self.battle.is_none() && args.len() >= 6 => {
                 for legion in &mut self.legions {
                     legion.initial = if legion.away { 0 } else { legion.alive };
@@ -206,7 +223,7 @@ impl FakeCity {
                 OK
             }
             SYS_BATTLE_FINISH => {
-                if !self.battle.as_ref().is_some_and(|battle| battle.id == reference && battle.ended) {
+                if self.battle.as_ref().is_some_and(|battle| battle.id != reference || !battle.ended) {
                     return NOT_ALLOWED;
                 }
                 self.battle = None;
@@ -398,6 +415,13 @@ impl Engine for FakeCity {
                 None => [low, high, formation, 0, 0, 0, 0, 0],
             };
             self.emit(true, EVT_LEGION_DEPARTED, report);
+        }
+        while let Some(index) = self.entering.iter().position(|(due, ..)| *due <= self.tick) {
+            let (_, march, formation) = self.entering.remove(index);
+            let legion = self.legions.iter_mut().find(|legion| legion.id == formation).expect("nobody removes forts");
+            legion.away = false;
+            let ([low, high], alive) = (ref_args(march), legion.alive);
+            self.emit(true, EVT_LEGION_HOME, [low, high, formation, alive]);
         }
         self.step_battle();
         if self.tick.is_multiple_of(TICKS_PER_MONTH) {

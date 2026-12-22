@@ -306,8 +306,8 @@ impl Stage {
     }
 
     pub(super) fn on_applied(&mut self, input: &SimInput) {
-        if let (SYS_LEGION_DISPATCH, [low, high, formation, ..]) = (input.kind, &input.args[..]) {
-            self.departing.insert((ref_from_args(*low, *high), *formation));
+        if let (SYS_LEGION_DISPATCH | SYS_LEGION_RETURN, [low, high, formation, ..]) = (input.kind, &input.args[..]) {
+            self.walking.insert((ref_from_args(*low, *high), *formation));
         }
     }
 

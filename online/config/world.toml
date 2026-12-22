@@ -117,3 +117,44 @@ max_per_city = 2             # that a city pays at once. One more ends the oldes
 # The loads travel together: they wait for others up to this time or until there are so many
 convoy_interval = 3600
 convoy_loads = 20
+
+[war]
+# Minutes of each day in which a siege may begin, from the time that the governor chose. It lasts what it has to
+siege_window_minutes = 240
+window_change_interval = 604800  # 7 days between one change of those hours and the next
+# Until a change takes effect, always: a shorter time would tell the governor that no army is coming
+window_change_delay = 172800     # 2 days
+# Time of an army to cross the whole width of the map of the empire, by land and between two coastal cities
+land_crossing = 7200
+sea_crossing = 3600
+shortest_march = 300
+# The scouts of a city see an army so long before it arrives, but never before half of its way
+warning = 900
+max_marches = 3                  # armies of one city that are out at once
+longest_wait = 129600            # 36 hours. An army that could not begin its siege in this time goes home
+battle_duration = 900            # at the most. If nobody has won by then, the city has
+damage_cap_percent = 20          # buildings that a siege may destroy
+news = 86400                     # everybody sees the outcome of a battle for one day
+# Without an answer from a city, or from a battle once its time is over, somebody looks what happened
+answer_timeout = 600
+battle_patience = 900
+
+# When a city cannot be attacked. Whoever sends an army loses it.
+[war.shield]
+new_city = 432000                # 5 days
+min_population = 500             # with fewer people a city is left in peace, unless it has ever attacked somebody
+defeat = 172800                  # 2 days after losing a siege
+# After winning one: so much for each soldier that the attacker lost, up to a maximum. For nothing, a friend could protect a
+# city with an attack that is none
+victory_per_fallen = 300
+victory = 28800
+
+# What the winner of a siege takes at once, in percent of what the city has
+[war.loot]
+goods_percent = 20
+denarii_percent = 10
+# Percentages of the above. The tribute is the prize of a war, and then the loot only pays the expenses
+with_tribute_percent = 25
+repeated_percent = 50            # for each time that the same player beat the same city lately
+repeated_within = 604800         # 7 days
+weakest_percent = 25             # it is reduced against a city with fewer people, but never below this
