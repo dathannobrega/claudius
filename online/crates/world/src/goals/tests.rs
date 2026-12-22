@@ -485,6 +485,37 @@ async fn the_snapshot_is_what_was_told() {
     assert_eq!(told, snapshot);
 }
 
+/// Everybody else waits while an order meets the others, so one more of them must cost next to nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_deals_at_once_are_one_errand() {
+    const SELLERS: u64 = 60;
+    let mut scene = Scene::new().await;
+    let (buyer, roma) = scene.city("Roma", 800).await;
+    let mut sellers = Vec::new();
+    for index in 0..SELLERS {
+        sellers.push(scene.city(&format!("Capua {index}"), 800).await);
+    }
+    for _ in 0..4 {
+        scene.after(1).await;
+    }
+    for &seller in &sellers {
+        scene.order(seller, Side::Sell, IRON, 1, 100).await;
+        // the first steps are behind them
+        scene.month(seller.1, [800, 0, 0, 3, 1]).await;
+        scene.trade(Some(seller.1), None, IRON, 1, 50).await;
+        scene.trade(None, Some(seller.1), IRON, 1, 200).await;
+    }
+    let mut questions = Vec::new();
+    for quantity in [1, SELLERS as i32 - 1] {
+        let before = scene.empire.questions();
+        scene.order((buyer, roma), Side::Buy, IRON, quantity, 100).await;
+        questions.push(scene.empire.questions() - before);
+    }
+    println!("{questions:?} questions for one deal, and for {}", SELLERS - 1);
+    assert!((questions[1] - questions[0]) / (SELLERS - 2) <= 3, "{questions:?}");
+    scene.check().await;
+}
+
 /// An empire as large as it can be, where everybody is in every ranking.
 async fn a_large_empire() -> (Scene, Vec<(CityId, AccountId)>) {
     let mut scene = Scene::new().await;

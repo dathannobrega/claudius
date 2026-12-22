@@ -11,7 +11,7 @@ use super::ledger::{self, Account, Posting};
 use super::shipments::{self, Departure};
 use super::{config, governed, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
-use crate::goals::{self, Deed};
+use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
 use claudius_protocol::{
     AccountId, CityId, Notice, Order, OrderId, ReplyValue, RequestError, Resource, Side, WorldUpdate,
@@ -434,6 +434,7 @@ pub async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, i
     show_escrow(unit, if side == Side::Buy { vec![city] } else { others }, &places).await?;
 
     let mut prices: BTreeMap<i32, i32> = BTreeMap::new();
+    let mut trades = Vec::new();
     for ((other, unit_price), quantity) in deals {
         *prices.entry(unit_price).or_default() += quantity;
         if let Some(place) = places.get(&other) {
@@ -442,7 +443,10 @@ pub async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, i
         }
         let (seller, buyer) = if side == Side::Sell { (city, other) } else { (other, city) };
         let (seller, buyer) = (Some(seller), Some(buyer));
-        goals::on_deed(unit, Deed::Trade { seller, buyer, resource, quantity, unit_price }).await?;
+        trades.push(Trade { seller, buyer, resource, quantity, unit_price });
+    }
+    if !trades.is_empty() {
+        goals::on_deed(unit, Deed::Trades(&trades)).await?;
     }
     for (unit_price, quantity) in prices {
         if let Some(owner) = owner {

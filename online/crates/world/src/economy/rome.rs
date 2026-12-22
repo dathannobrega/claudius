@@ -12,7 +12,7 @@ use super::orders::side_of;
 use super::shipments::{self, Departure};
 use super::{config, governed, places, resource_of};
 use crate::empire::{Delivery, Unit};
-use crate::goals::{self, Deed};
+use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
 use claudius_protocol::{AccountId, CityId, Notice, ReplyValue, RequestError, Resource, RomeQuota, Side, WorldUpdate};
 use tokio_postgres::Row;
@@ -185,7 +185,8 @@ pub async fn on_answer(unit: &mut Unit, id: i64, asked: i32, given: i32) -> Resu
         if let Some(owner) = owner {
             unit.notify(owner, Notice::TradeDone { city, side, resource, quantity: done, unit_price });
             let (seller, buyer) = if side == Side::Sell { (Some(city), None) } else { (None, Some(city)) };
-            goals::on_deed(unit, Deed::Trade { seller, buyer, resource, quantity: done, unit_price }).await?;
+            let trade = Trade { seller, buyer, resource, quantity: done, unit_price };
+            goals::on_deed(unit, Deed::Trades(&[trade])).await?;
         }
     }
     let credits: Vec<Crossing> = Crossing::credits(city, credit).collect();

@@ -16,6 +16,7 @@ use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, GoalRequest, ReplyValue, RequestError, Resource, WorldUpdate};
 use rankings::Side;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub use config::{GoalsConfig, RankingsConfig, RewardsConfig, SizesConfig, StepsConfig};
@@ -54,17 +55,27 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
 
 /// What happens in the empire and counts for something. Everybody who knows of one calls [`on_deed`], in the same unit.
 #[derive(Clone, Copy, Debug)]
-pub enum Deed {
+pub enum Deed<'a> {
     /// A month went by.
     Month { city: CityId, report: Report },
-    /// Goods changed hands between two cities, or between a city and Rome (`None`). It is called once per deal.
-    Trade { seller: Option<CityId>, buyer: Option<CityId>, resource: Resource, quantity: i32, unit_price: i32 },
+    /// All the deals of one order, together: there may be hundreds, and everybody else waits meanwhile.
+    Trades(&'a [Trade]),
     /// A siege with a winner. The losses are soldiers.
     Siege { attacker: CityId, defender: CityId, attacker_won: bool, attacker_losses: i32, defender_losses: i32 },
 }
 
+/// Goods that changed hands between two cities, or between a city and Rome (`None`).
+#[derive(Clone, Copy, Debug)]
+pub struct Trade {
+    pub seller: Option<CityId>,
+    pub buyer: Option<CityId>,
+    pub resource: Resource,
+    pub quantity: i32,
+    pub unit_price: i32,
+}
+
 /// If something is wrong here only the glory is lost: the trade, the siege or the month goes on.
-pub async fn on_deed(unit: &mut Unit, deed: Deed) -> Result<()> {
+pub async fn on_deed(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
     let mark = unit.mark().await?;
     match count(unit, deed).await {
         Ok(()) => unit.keep(mark).await,
@@ -76,44 +87,55 @@ pub async fn on_deed(unit: &mut Unit, deed: Deed) -> Result<()> {
     }
 }
 
-async fn count(unit: &mut Unit, deed: Deed) -> Result<()> {
+async fn count(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
     match deed {
         Deed::Month { city, ref report } => requests::on_month(unit, city, report).await,
-        Deed::Trade { seller, buyer, resource, quantity, unit_price } => {
-            let seller = side(unit, seller).await?;
-            let buyer = side(unit, buyer).await?;
-            if let (Some(seller), Some(buyer)) = (&seller, &buyer) {
-                // from one own city to another one
-                if seller.owner == buyer.owner {
-                    return Ok(());
+        Deed::Trades(trades) => {
+            let cities: Vec<CityId> = trades.iter().flat_map(|trade| [trade.seller, trade.buyer]).flatten().collect();
+            let sides = sides(unit, &cities).await?;
+            let side = |city: Option<CityId>| city.and_then(|city| sides.get(&city));
+            let (mut between_players, mut exchanges) = (Vec::new(), Vec::new());
+            for trade in trades {
+                let (seller, buyer) = (side(trade.seller), side(trade.buyer));
+                if let (Some(seller), Some(buyer)) = (seller, buyer) {
+                    // from one own city to another one
+                    if seller.owner == buyer.owner {
+                        continue;
+                    }
+                    between_players.push(([seller, buyer], *trade));
                 }
-                rankings::on_trade(unit, [seller, buyer], resource, quantity, unit_price).await?;
-            }
-            for (one, other, is_sale) in [(&seller, &buyer, true), (&buyer, &seller, false)] {
-                if let Some(one) = one {
-                    let with = other.as_ref().map(|other| other.city);
-                    requests::on_trade(unit, one.city, with, is_sale, resource, quantity).await?;
+                for (one, other, is_sale) in [(seller, buyer, true), (buyer, seller, false)] {
+                    if let Some(one) = one {
+                        let with = other.map(|other| other.city);
+                        let Trade { resource, quantity, .. } = *trade;
+                        exchanges.push(requests::Exchange { city: one.city, with, is_sale, resource, quantity });
+                    }
                 }
             }
-            Ok(())
+            rankings::on_trades(unit, &between_players).await?;
+            requests::on_trades(unit, &exchanges).await
         }
         Deed::Siege { attacker, defender, attacker_won, .. } => {
             let (winner, loser) = if attacker_won { (attacker, defender) } else { (defender, attacker) };
-            let (Some(winner), Some(loser)) = (side(unit, Some(winner)).await?, side(unit, Some(loser)).await?) else {
-                return Ok(());
-            };
-            rankings::on_siege(unit, &winner, &loser, attacker_won).await?;
+            let sides = sides(unit, &[winner, loser]).await?;
+            let (Some(winner), Some(loser)) = (sides.get(&winner), sides.get(&loser)) else { return Ok(()) };
+            rankings::on_siege(unit, winner, loser, attacker_won).await?;
             requests::on_victory(unit, winner.city).await
         }
     }
 }
 
-/// `None` for Rome, and for a city that is not there any more.
-async fn side(unit: &Unit, city: Option<CityId>) -> Result<Option<Side>> {
-    let Some(city) = city else { return Ok(None) };
-    let sql = "select owner, population, neighbour > 0 from cities where id = $1";
-    let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&city]).await?;
-    Ok(row.map(|row| Side { city, owner: row.get(0), population: row.get(1), is_neighbour: row.get(2) }))
+/// Without those that are not there any more.
+async fn sides(unit: &Unit, cities: &[CityId]) -> Result<BTreeMap<CityId, Side>> {
+    let sql = "select id, owner, population, neighbour > 0 from cities where id = any($1)";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
+    let side = |row: &tokio_postgres::Row| Side {
+        city: row.get(0),
+        owner: row.get(1),
+        population: row.get(2),
+        is_neighbour: row.get(3),
+    };
+    Ok(rows.iter().map(|row| (row.get(0), side(row))).collect())
 }
 
 /// On a refusal the caller drops the unit.
