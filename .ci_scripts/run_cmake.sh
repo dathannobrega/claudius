@@ -21,7 +21,9 @@ case "$BUILD_TARGET" in
 	docker exec switchdev /bin/bash -c "git config --global --add safe.directory /build/git && /opt/devkitpro/portlibs/switch/bin/aarch64-none-elf-cmake -DAV1_VIDEO_SUPPORT=ON -DCMAKE_BUILD_TYPE=Release $CMAKE_SDL_VERSION -DTARGET_PLATFORM=switch -B build -S ."
 	;;
 "mac")
-	mkdir build && cd build && cmake -DAV1_VIDEO_SUPPORT=ON -DCMAKE_BUILD_TYPE=Release $CMAKE_SDL_VERSION -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" ..
+	# without both of them the game would have no online mode
+	rustup target add x86_64-apple-darwin aarch64-apple-darwin
+	mkdir build && cd build && cmake -DONLINE=ON -DAV1_VIDEO_SUPPORT=ON -DCMAKE_BUILD_TYPE=Release $CMAKE_SDL_VERSION -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" ..
 	;;
 "ios")
 	mkdir build && cd build && cmake -DAV1_VIDEO_SUPPORT=ON -DCMAKE_BUILD_TYPE=Release $CMAKE_SDL_VERSION -DTARGET_PLATFORM=ios -G Xcode ..
