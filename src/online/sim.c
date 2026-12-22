@@ -25,6 +25,7 @@
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/founding.h"
+#include "online/land.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
 #include "online/state_check.h"
@@ -165,7 +166,9 @@ static int found_city(const char *map_path, uint32_t seed)
 {
     static const uint8_t NAME[] = "Online";
     random_init();
-    if (!game_file_start_scenario_from_path(NAME, map_path)) {
+    int has_started = strncmp(map_path, LAND_PREFIX, strlen(LAND_PREFIX)) == 0 ?
+        game_file_start_scenario_from_land(NAME, map_path, seed) : game_file_start_scenario_from_path(NAME, map_path);
+    if (!has_started) {
         return SIM_ERR_BAD_MAP;
     }
     random_seed(seed);

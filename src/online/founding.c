@@ -201,7 +201,7 @@ void founding_prepare_city(uint32_t seed)
 
     // the client must not look for the empire in its own files
     scenario.empire.id = SCENARIO_CUSTOM_EMPIRE;
-    if (!sim_rules_npc_trade()) {
+    if (!sim_rules_npc_trade() || !empire_object_get_our_city()) { // a land that was made for us has no empire
         leave_only_our_city();
     }
     city_military_determine_distant_battle_city();

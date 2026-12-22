@@ -26,6 +26,7 @@
 #include "core/string.h"
 #include "empire/city.h"
 #include "empire/empire.h"
+#include "empire/object.h"
 #include "empire/trade_prices.h"
 #include "figure/enemy_army.h"
 #include "figure/formation.h"
@@ -66,6 +67,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/land.h"
 #include "online/presentation.h"
 #include "online/state_check.h"
 #include "platform/file_manager.h"
@@ -338,6 +340,25 @@ static void initialize_saved_game(void)
     weather_reset();
 }
 
+static void finish_scenario_start(int mission, int rank, int is_save_game)
+{
+    scenario_set_player_name(setting_player_name());
+
+    scenario_set_campaign_mission(mission);
+    scenario_set_campaign_rank(rank);
+
+    scenario_settings_init_mission();
+    city_emperor_init_scenario(rank);
+
+    tutorial_init();
+
+    if (!is_save_game) {
+        scenario_events_init();
+    }
+    building_menu_update();
+    city_message_init_scenario();
+}
+
 static int start_scenario_at_path(const uint8_t *scenario_name, const char *full_scenario_file)
 {
     int mission = scenario_campaign_mission();
@@ -354,22 +375,7 @@ static int start_scenario_at_path(const uint8_t *scenario_name, const char *full
             return 0;
         }
     }
-    scenario_set_player_name(setting_player_name());
-
-    scenario_set_campaign_mission(mission);
-    scenario_set_campaign_rank(rank);
-
-    scenario_settings_init_mission();
-    city_emperor_init_scenario(rank);
-
-    tutorial_init();
-
-    if (!is_save_game) {
-        scenario_events_init();
-    }
-    building_menu_update();
-    city_message_init_scenario();
-
+    finish_scenario_start(mission, rank, is_save_game);
     return 1;
 }
 
@@ -532,6 +538,25 @@ int game_file_load_state(const uint8_t *data, size_t size)
 int game_file_start_scenario_from_path(const uint8_t *scenario_name, const char *path)
 {
     return start_scenario_at_path(scenario_name, path);
+}
+
+int game_file_start_scenario_from_land(const uint8_t *scenario_name, const char *land, uint32_t seed)
+{
+    int mission = scenario_campaign_mission();
+    int rank = scenario_campaign_rank();
+    map_bookmarks_clear();
+    clear_scenario_data();
+    if (!land_generate(land, seed)) {
+        return 0;
+    }
+    trade_prices_reset();
+    empire_object_clear();
+    empire_reset_map();
+    load_empire_data(1, scenario_empire_id());
+    city_view_reset_orientation();
+    initialize_scenario_data(scenario_name);
+    finish_scenario_start(mission, rank, 0);
+    return 1;
 }
 
 int game_file_write_saved_game(const char *filename)

@@ -92,4 +92,20 @@ void inspect_collapse(int building_id);
 /** Copies the settings of a building and pastes them on another one. @return As inspect_release_mouse() */
 int inspect_copy_settings(int from_id, int to_id, uint16_t *type, int32_t *args);
 
+/** Where a city can work with what the land has. Places may cover each other */
+typedef struct {
+    int32_t farms;
+    int32_t mines;
+    int32_t clay_pits;
+    int32_t lumber_yards;
+    int32_t docks;      /**< with a way by water from the river entry */
+    int32_t fishing_points;
+    int32_t wharves;    /**< with a way by water to each one of the fishing points */
+    int32_t bridges;    /**< from the main piece of land to another one that is large enough */
+    int32_t shortest_bridge;
+    int32_t is_river_open; /**< for ships, from the entry to the exit */
+} inspect_land_uses;
+
+void inspect_get_land_uses(inspect_land_uses *uses);
+
 #endif // TESTKIT_INSPECT_H

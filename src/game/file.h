@@ -46,6 +46,12 @@ int game_file_load_state(const uint8_t *data, size_t size);
 int game_file_start_scenario_from_path(const uint8_t *scenario_name, const char *path);
 
 /**
+ * Starts a scenario on a land that is made for it
+ * @param land See online/land.h
+ */
+int game_file_start_scenario_from_land(const uint8_t *scenario_name, const char *land, uint32_t seed);
+
+/**
  * Write saved game to disk
  * @param filename File to save to
  * @return Boolean true on success, false on failure

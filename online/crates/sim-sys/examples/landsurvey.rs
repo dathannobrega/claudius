@@ -1,8 +1,8 @@
 //! Measures how much room a land leaves for a city, and draws it.
 //!
-//! landsurvey <map or kind of land>... [--seeds N] [--pictures DIR]
+//! landsurvey <map or land>... [--seeds N] [--uses] [--pictures DIR]
 //!
-//! A map is a file. In the picture, light green is the main piece of land, orange the pieces that cannot be reached
+//! A map is a file, and a land is a name such as `land:valley`. In the picture, light green is the main piece of land, orange the pieces that cannot be reached
 //! without a bridge or that rocks cut off, grey rock, brown elevations, blue water, and red the road from the entry to the exit.
 
 use claudius_sim_sys::inspect::{terrain, PIECE_MAIN, PIECE_OTHER};
@@ -26,8 +26,10 @@ fn main() {
         .collect();
     let pictures = pictures.map(|dir| std::path::absolute(dir).expect("directory"));
     let mut sim = Sim::init(&work_dir).expect("engine");
-    println!("{:<42} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>6} {:>6} {:>6}  exit coast denarii produces",
-        "land", "tiles", "free%", "main%", "room%", "other%", "pockets", "rock%", "water%", "raised");
+    println!(
+        "{:<42} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>6} {:>6} {:>6}  exit coast denarii produces",
+        "land", "tiles", "free%", "main%", "room%", "other%", "pockets", "rock%", "water%", "raised"
+    );
     for land in &lands {
         for seed in 1..=seeds {
             if let Err(error) = sim.new_city(Path::new(land), "", seed) {
@@ -38,13 +40,27 @@ fn main() {
             let (survey, pieces) = sim.land_survey();
             let percent = |tiles: i32| format!("{:.1}", 100.0 * f64::from(tiles) / f64::from(survey.size));
             let name = Path::new(land).file_stem().map_or(land.clone(), |name| name.to_string_lossy().into_owned());
-            let produces: Vec<String> =
-                (0..64).filter(|&r| summary.produces[r] != 0).map(|r| r.to_string()).collect();
-            println!("{:<42} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>6} {:>6} {:>6}  {:>4} {:>5} {:>7} {}",
-                format!("{name} {seed}"), survey.size, percent(survey.free), percent(survey.main_piece),
-                percent(survey.main_room), percent(survey.pocket_tiles), survey.pockets, percent(survey.rock),
-                percent(survey.water), percent(survey.raised), survey.is_exit_reached, summary.is_coastal,
-                summary.treasury, produces.join(","));
+            let produces: Vec<String> = (0..64).filter(|&r| summary.produces[r] != 0).map(|r| r.to_string()).collect();
+            println!(
+                "{:<42} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>6} {:>6} {:>6}  {:>4} {:>5} {:>7} {}",
+                format!("{name} {seed}"),
+                survey.size,
+                percent(survey.free),
+                percent(survey.main_piece),
+                percent(survey.main_room),
+                percent(survey.pocket_tiles),
+                survey.pockets,
+                percent(survey.rock),
+                percent(survey.water),
+                percent(survey.raised),
+                survey.is_exit_reached,
+                summary.is_coastal,
+                summary.treasury,
+                produces.join(",")
+            );
+            if args.iter().any(|a| a == "--uses") {
+                println!("    {:?} attempts={}", sim.land_uses(), sim.land_attempts());
+            }
             if let Some(dir) = &pictures {
                 std::fs::create_dir_all(dir).expect("directory");
                 let name: String = name.chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
@@ -61,7 +77,8 @@ fn draw(sim: &mut Sim, pieces: &[u8], path: &Path) {
     let color = |sim: &mut Sim, x: i32, y: i32| -> [u8; 3] {
         let flags = sim.terrain(x, y);
         let has = |mask: u32| flags & mask != 0;
-        if (x - map.entry_x).abs() + (y - map.entry_y).abs() < 3 || (x - map.exit_x).abs() + (y - map.exit_y).abs() < 3 {
+        if (x - map.entry_x).abs() + (y - map.entry_y).abs() < 3 || (x - map.exit_x).abs() + (y - map.exit_y).abs() < 3
+        {
             return [255, 0, 255];
         }
         let shade = |color: [u8; 3]| -> [u8; 3] {

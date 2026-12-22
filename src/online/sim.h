@@ -25,7 +25,7 @@ int sim_init_headless(const char *work_dir);
 
 /**
  * Founds a city.
- * @param map_path A .map, .mapx, .sav or .svx file
+ * @param map_path A .map, .mapx, .sav or .svx file, or the name of a land that is made for the seed, see land.h
  * @param rules Text, one `key=value` per line, see online/sim_rules.h. May be NULL for the defaults
  * @param seed Seed of the city's random numbers
  */
