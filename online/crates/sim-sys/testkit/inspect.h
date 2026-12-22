@@ -9,6 +9,8 @@
  * src/inspect.rs. Only compiled with the cargo feature `testkit`.
  */
 
+#define INSPECT_MAX_RESOURCES 32
+
 typedef struct {
     int32_t id; /**< Of the main part, 0 if there is no building */
     int32_t type;
@@ -21,7 +23,7 @@ typedef struct {
     int32_t house_population;
     int32_t house_level;
     int32_t formation_id;
-    int32_t resources[32];
+    int32_t resources[INSPECT_MAX_RESOURCES];
 } inspect_building;
 
 typedef struct {
@@ -49,8 +51,8 @@ int inspect_building_count(void);
 /** Everything that is worth money: treasury and savings of the governor */
 int64_t inspect_denarii(void);
 
-/** Units of a resource in all the buildings and carried by all the figures */
-int64_t inspect_goods(int resource);
+/** Units of every resource in all the buildings and carried by all the figures */
+void inspect_goods(int64_t *goods);
 
 /** A setting of the city, see the table in inspect.c. -1 if there is none with this name */
 int inspect_value(const char *name);

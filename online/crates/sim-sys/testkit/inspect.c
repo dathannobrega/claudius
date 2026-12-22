@@ -94,23 +94,33 @@ int64_t inspect_denarii(void)
     return (int64_t) city_data.finance.treasury + city_data.emperor.personal_savings;
 }
 
-int64_t inspect_goods(int resource)
+static int has_goods(const building *b)
 {
-    int64_t total = 0;
+    if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_MOTHBALLED &&
+        b->state != BUILDING_STATE_CREATED) {
+        return 0;
+    }
+    // what a monument has while it is built is what it still needs, and a warehouse has a copy of what is in its parts
+    return b->type != BUILDING_WAREHOUSE && !building_monument_is_unfinished_monument(b);
+}
+
+void inspect_goods(int64_t *goods)
+{
+    memset(goods, 0, INSPECT_MAX_RESOURCES * sizeof(int64_t));
     for (int i = 1; i < building_count(); i++) {
         const building *b = building_get(i);
-        if ((b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_MOTHBALLED) &&
-            b->type != BUILDING_WAREHOUSE) {
-            total += b->resources[resource];
+        if (has_goods(b)) {
+            for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+                goods[r] += b->resources[r];
+            }
         }
     }
     for (int i = 1; i < figure_count(); i++) {
         const figure *f = figure_get(i);
-        if (f->state == FIGURE_STATE_ALIVE && f->resource_id == resource) {
-            total += f->loads_sold_or_carrying;
+        if (f->state == FIGURE_STATE_ALIVE && f->resource_id < RESOURCE_MAX) {
+            goods[f->resource_id] += f->loads_sold_or_carrying;
         }
     }
-    return total;
 }
 
 int inspect_value(const char *name)

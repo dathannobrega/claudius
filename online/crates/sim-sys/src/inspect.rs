@@ -11,7 +11,7 @@ extern "C" {
     fn inspect_building_at(x: c_int, y: c_int) -> c_int;
     fn inspect_building_count() -> c_int;
     fn inspect_denarii() -> i64;
-    fn inspect_goods(resource: c_int) -> i64;
+    fn inspect_goods(goods: *mut i64);
     fn inspect_value(name: *const c_char) -> c_int;
     fn inspect_show_preview(kind: c_int, x1: c_int, y1: c_int, x2: c_int, y2: c_int, rotation: c_int);
     fn inspect_refresh_preview();
@@ -21,6 +21,8 @@ extern "C" {
     fn inspect_rotate_camera(quarter_turns: c_int);
     fn inspect_tile_under_mouse(size: c_int, x: *mut c_int, y: *mut c_int);
 }
+
+const MAX_RESOURCES: usize = 32;
 
 pub mod terrain {
     pub const TREE: u32 = 1 << 0;
@@ -70,7 +72,7 @@ pub struct Building {
     pub house_population: i32,
     pub house_level: i32,
     pub formation_id: i32,
-    pub resources: [i32; 32],
+    pub resources: [i32; MAX_RESOURCES],
 }
 
 // SAFETY of every call: the functions read or preview the city of this process, and `&mut Sim` proves that it exists
@@ -110,9 +112,11 @@ impl Sim {
         unsafe { inspect_denarii() }
     }
 
-    /// Units of a resource in the buildings and on the way.
-    pub fn goods(&mut self, resource: i32) -> i64 {
-        unsafe { inspect_goods(resource) }
+    /// Units of every resource in the buildings and on the way.
+    pub fn goods(&mut self) -> [i64; MAX_RESOURCES] {
+        let mut goods = [0; MAX_RESOURCES];
+        unsafe { inspect_goods(goods.as_mut_ptr()) };
+        goods
     }
 
     /// A setting of the city: `tax`, `wages`, `salary`... Panics if there is none with this name.
