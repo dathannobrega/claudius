@@ -1,0 +1,209 @@
+//! One player: a client of the game that founds a city and follows it.
+
+use crate::simulation::Simulation;
+use crate::Options;
+use anyhow::{bail, ensure, Context, Result};
+use claudius_net::abi::{EventType, ReplyCode, State};
+use claudius_net::{Client, Event, Settings, Timing};
+use claudius_protocol::{CityId, StreamKey, TICKS_PER_SECOND};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+
+/// How long anything may take before the player gives up.
+const PATIENCE: Duration = Duration::from_secs(120);
+/// As often as the game draws.
+const FRAME: Duration = Duration::from_millis(16);
+/// Where the envelope of a snapshot has its tick, see `src/online/sim.c`.
+const TICK_IN_SNAPSHOT: std::ops::Range<usize> = 16..20;
+
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    pub is_mirror: bool,
+    pub is_quic: bool,
+    pub connected_in: Duration,
+    pub founded_in: Duration,
+    pub entered_in: Duration,
+    pub followed_for: Duration,
+    pub ticks: u64,
+    /// The longest time in which nothing could be simulated.
+    pub longest_wait: Duration,
+    pub round_trip: i32,
+    pub snapshots: u64,
+    pub compared: u64,
+    pub desyncs: u64,
+    pub lost: u64,
+}
+
+pub struct Player {
+    number: usize,
+    name: String,
+    server: String,
+    client: Client,
+    mirror: Option<Simulation>,
+    tick: u32,
+    last_step: Instant,
+    report: Report,
+}
+
+impl Player {
+    pub fn new(number: usize, options: &Options, sim_build: String) -> Result<Player> {
+        let data_dir = std::path::absolute(&options.data)?.join(number.to_string());
+        let is_mirror = number < options.mirrors;
+        let mirror = is_mirror.then(|| Simulation::start(&options.worker, data_dir.join("simulation"))).transpose()?;
+        let client = Client::new(Settings { data_dir, sim_build, timing: Timing::default() })?;
+        Ok(Player {
+            number,
+            name: format!("{} {number}", options.name),
+            server: options.server.clone(),
+            client,
+            mirror,
+            tick: 0,
+            last_step: Instant::now(),
+            report: Report { is_mirror, ..Default::default() },
+        })
+    }
+
+    pub fn play(mut self, stop: &AtomicBool, entered: Sender<()>) -> Result<Report> {
+        let started = Instant::now();
+        self.client.connect(&self.server, &self.name);
+        self.until("the empire", |player, _| Ok(player.client.state() == State::Online))?;
+        self.report.connected_in = started.elapsed();
+
+        let started = Instant::now();
+        let city = self.own_city()?;
+        self.report.founded_in = started.elapsed();
+
+        let started = Instant::now();
+        let request = self.client.enter(StreamKey::City(city));
+        self.until("the snapshot of the city", |player, event| {
+            if let Some(event) = event.filter(|event| event.kind == EventType::Reply && event.request == request) {
+                ensure!(event.value == ReplyCode::Ok as i32, "the city stays closed: {}", event.value);
+            }
+            Ok(player.report.snapshots > 0)
+        })?;
+        self.report.entered_in = started.elapsed();
+        let _ = entered.send(());
+        drop(entered);
+
+        let started = Instant::now();
+        self.last_step = started;
+        while !stop.load(Ordering::Relaxed) {
+            while let Some(event) = self.client.poll() {
+                self.on_event(&event)?;
+            }
+            self.step()?;
+            std::thread::sleep(FRAME);
+        }
+        let stats = self.client.stats();
+        self.report.followed_for = started.elapsed();
+        self.report.longest_wait = self.report.longest_wait.max(self.last_step.elapsed());
+        self.report.round_trip = stats.rtt_ms;
+        self.report.is_quic = stats.is_quic != 0;
+        self.report.compared = self.client.hashes_compared().into();
+        self.report.desyncs = stats.desyncs as u64;
+        Ok(self.report)
+    }
+
+    /// The city of this player, founded now if there is none.
+    fn own_city(&mut self) -> Result<CityId> {
+        if let Some(city) = self.client.cities().iter().find(|city| city.mine != 0) {
+            return Ok(city.id);
+        }
+        // others may be taking the same places
+        for attempt in 0..50 {
+            let free: Vec<i32> = self.client.slots().iter().filter(|slot| slot.city == 0).map(|slot| slot.id).collect();
+            ensure!(!free.is_empty(), "there is no place left for a city");
+            let slot = free[(self.number + attempt * 7) % free.len()];
+            let request = self.client.found_city(slot, &format!("City of {}", self.name));
+            let mut answer = None;
+            self.until("the new city", |_, event| {
+                if let Some(event) = event.filter(|event| event.kind == EventType::Reply && event.request == request) {
+                    answer = Some((event.value, event.id));
+                }
+                Ok(answer.is_some())
+            })?;
+            match answer.expect("waited for it") {
+                (code, city) if code == ReplyCode::Ok as i32 => return Ok(city),
+                (code, _) if code == ReplyCode::Taken as i32 => {}
+                (code, _) if code == ReplyCode::RateLimited as i32 => std::thread::sleep(Duration::from_millis(500)),
+                (code, _) => bail!("no city can be founded: {code}"),
+            }
+        }
+        bail!("every place was taken by somebody else")
+    }
+
+    fn until(&mut self, what: &str, mut is_done: impl FnMut(&Player, Option<&Event>) -> Result<bool>) -> Result<()> {
+        let started = Instant::now();
+        loop {
+            while let Some(event) = self.client.poll() {
+                self.on_event(&event)?;
+                if is_done(self, Some(&event))? {
+                    return Ok(());
+                }
+            }
+            if is_done(self, None)? {
+                return Ok(());
+            }
+            self.step()?;
+            ensure!(started.elapsed() < PATIENCE, "waited too long for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn on_event(&mut self, event: &Event) -> Result<()> {
+        match event.kind {
+            EventType::StateChanged if event.value == State::ConfirmServer as i32 => self.client.confirm_server(true),
+            EventType::StateChanged if event.value == State::Failed as i32 => {
+                bail!("the connection failed: {:?} {}", self.client.error(), event.text)
+            }
+            EventType::StateChanged if event.value == State::Connecting as i32 && self.report.snapshots > 0 => {
+                self.report.lost += 1;
+            }
+            EventType::Snapshot => {
+                let tick = match &mut self.mirror {
+                    Some(mirror) => mirror.load(event.data.clone()),
+                    None => tick_of(&event.data),
+                };
+                self.client.snapshot_loaded(tick.is_ok(), tick.as_ref().copied().unwrap_or(0));
+                self.tick = tick.context("the snapshot is bad")?;
+                self.report.snapshots += 1;
+            }
+            EventType::StreamClosed => bail!("the city was closed: {}", event.value),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Simulates what the server allows, but not everything at once, as the game does.
+    fn step(&mut self) -> Result<()> {
+        for _ in 0..TICKS_PER_SECOND {
+            let next = self.tick + 1;
+            if !self.client.can_step(next) {
+                return Ok(());
+            }
+            let mut inputs = Vec::new();
+            while let Some(input) = self.client.next_input(next) {
+                inputs.push((next, input));
+            }
+            let want_hash = self.client.tick_done(next);
+            if let Some(mirror) = &mut self.mirror {
+                let hash = mirror.run(next, inputs, want_hash)?;
+                if let Some(hash) = hash {
+                    self.client.report_hash(next, hash);
+                }
+            }
+            self.tick = next;
+            self.report.ticks += 1;
+            self.report.longest_wait = self.report.longest_wait.max(self.last_step.elapsed());
+            self.last_step = Instant::now();
+        }
+        Ok(())
+    }
+}
+
+fn tick_of(snapshot: &[u8]) -> Result<u32> {
+    ensure!(snapshot.starts_with(b"CLSN"), "this is not a snapshot");
+    let tick = snapshot.get(TICK_IN_SNAPSHOT).context("the snapshot is too short")?;
+    Ok(u32::from_le_bytes(tick.try_into().expect("four bytes")))
+}

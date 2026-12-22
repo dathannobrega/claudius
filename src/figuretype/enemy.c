@@ -16,6 +16,7 @@
 #include "figure/route.h"
 #include "figuretype/missile.h"
 #include "map/figure.h"
+#include "online/sim.h"
 #include "scenario/gladiator_revolt.h"
 #include "scenario/map.h"
 #include "sound/effect.h"
@@ -162,6 +163,9 @@ static void enemy_fighting(figure *f, const formation *m)
         } else if (f->direction == DIR_FIGURE_REROUTE || f->direction == DIR_FIGURE_LOST) {
             f->action_state = FIGURE_ACTION_151_ENEMY_INITIAL;
             f->target_figure_id = 0;
+            if (f->direction == DIR_FIGURE_LOST && sim_is_online()) {
+                f->wait_ticks = 50; // looking for a way in the whole map is slow
+            }
         }
     } else {
         f->action_state = FIGURE_ACTION_151_ENEMY_INITIAL;

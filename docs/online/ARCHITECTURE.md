@@ -44,7 +44,12 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/founding.{c,h}` | Turns a scenario map into an online city: no goals nor events, raw materials given by the land and the seed |
 | `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
+| `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
+| `src/online/state_check.{c,h}` | Refuses a snapshot whose ids or positions are out of range |
+| `src/online/portable_math.{c,h}` | `log10` and `pow` with the same result everywhere, those of each system differ |
+| `src/online/presentation.{c,h}` | Calculating the images of the map again, because the camera turned or a city was loaded, does not change the city |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
+| `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
 | `src/window/online/` | Screens of the online game |
 | `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
@@ -135,6 +140,12 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 ## Testing
 
 - `online/target/release/examples/simtool <map or .clsn> <ticks> [--reload-at N] [--out FILE] [--report]` runs a city.
+- `online/scripts/determinism.sh [quick|full]` checks rules 3 and 4 with whole cities: several processes, saving and loading,
+  garbage in the memory, other compilers, Linux in a container, the engine of the client with the original graphics, and damaged
+  snapshots. `cargo test --release -p claudius-sim-sys` is the short version. Run it after any change of the simulation.
+  To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
+- State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
+  the script that visits another city before each load finds what was forgotten.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

@@ -22,7 +22,7 @@ name = "Capua"
 x = 469
 y = 461
 map = "Trajans Bridge.svx"
-seed = 1
+seed = 16
 
 [[place]]
 id = 3
@@ -30,7 +30,7 @@ name = "Brundisium"
 x = 535
 y = 474
 map = "Portus_Ostiensis.map"
-seed = 2
+seed = 15
 
 [[place]]
 id = 4
@@ -46,7 +46,7 @@ name = "Ancona"
 x = 456
 y = 388
 map = "Portus_Ostiensis.map"
-seed = 3
+seed = 29
 
 [[place]]
 id = 6
@@ -70,7 +70,7 @@ name = "Genua"
 x = 374
 y = 365
 map = "Portus_Ostiensis.map"
-seed = 4
+seed = 7
 
 [[place]]
 id = 9
@@ -78,7 +78,7 @@ name = "Florentia"
 x = 415
 y = 383
 map = "Trajans Bridge.svx"
-seed = 2
+seed = 5
 
 [[place]]
 id = 10
@@ -86,7 +86,7 @@ name = "Syracusae"
 x = 487
 y = 578
 map = "Brigantium.map"
-seed = 3
+seed = 37
 
 [[place]]
 id = 11
@@ -102,7 +102,7 @@ name = "Caralis"
 x = 377
 y = 515
 map = "Brigantium.map"
-seed = 4
+seed = 38
 
 [[place]]
 id = 13
@@ -110,7 +110,7 @@ name = "Aleria"
 x = 384
 y = 432
 map = "Portus_Ostiensis.map"
-seed = 6
+seed = 3
 
 [[place]]
 id = 14
@@ -118,7 +118,7 @@ name = "Verona"
 x = 411
 y = 335
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 2
+seed = 4
 
 [[place]]
 id = 15
@@ -126,7 +126,7 @@ name = "Augusta Taurinorum"
 x = 352
 y = 346
 map = "Trajans Bridge.svx"
-seed = 3
+seed = 21
 
 [[place]]
 id = 16
@@ -134,7 +134,7 @@ name = "Tarraco"
 x = 237
 y = 460
 map = "Brigantium.map"
-seed = 5
+seed = 40
 
 [[place]]
 id = 17
@@ -142,7 +142,7 @@ name = "Carthago Nova"
 x = 197
 y = 562
 map = "Portus_Ostiensis.map"
-seed = 7
+seed = 35
 
 [[place]]
 id = 18
@@ -150,7 +150,7 @@ name = "Gades"
 x = 102
 y = 593
 map = "Brigantium.map"
-seed = 6
+seed = 46
 
 [[place]]
 id = 19
@@ -166,7 +166,7 @@ name = "Emerita Augusta"
 x = 101
 y = 524
 map = "Trajans Bridge.svx"
-seed = 4
+seed = 24
 
 [[place]]
 id = 21
@@ -182,7 +182,7 @@ name = "Bracara Augusta"
 x = 64
 y = 448
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 4
+seed = 6
 
 [[place]]
 id = 23
@@ -190,7 +190,7 @@ name = "Asturica Augusta"
 x = 106
 y = 421
 map = "Trajans Bridge.svx"
-seed = 5
+seed = 32
 
 [[place]]
 id = 24
@@ -198,7 +198,7 @@ name = "Caesaraugusta"
 x = 199
 y = 445
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 5
+seed = 18
 
 [[place]]
 id = 25
@@ -206,7 +206,7 @@ name = "Toletum"
 x = 142
 y = 497
 map = "Trajans Bridge.svx"
-seed = 6
+seed = 28
 
 [[place]]
 id = 26
@@ -214,7 +214,7 @@ name = "Brigantium"
 x = 64
 y = 395
 map = "Brigantium.map"
-seed = 7
+seed = 24
 
 [[place]]
 id = 27
@@ -222,7 +222,7 @@ name = "Valentia"
 x = 208
 y = 508
 map = "Brigantium.map"
-seed = 8
+seed = 51
 
 [[place]]
 id = 28
@@ -230,7 +230,7 @@ name = "Numantia"
 x = 171
 y = 440
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 6
+seed = 19
 
 [[place]]
 id = 29
@@ -238,7 +238,7 @@ name = "Palma"
 x = 262
 y = 505
 map = "Portus_Ostiensis.map"
-seed = 9
+seed = 38
 
 [[place]]
 id = 30
@@ -254,7 +254,7 @@ name = "Massilia"
 x = 310
 y = 397
 map = "Brigantium.map"
-seed = 9
+seed = 66
 
 [[place]]
 id = 32
@@ -270,7 +270,7 @@ name = "Lugdunum"
 x = 301
 y = 326
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 7
+seed = 22
 
 [[place]]
 id = 34
@@ -278,7 +278,7 @@ name = "Burdigala"
 x = 204
 y = 352
 map = "Brigantium.map"
-seed = 10
+seed = 68
 
 [[place]]
 id = 35
@@ -286,7 +286,7 @@ name = "Tolosa"
 x = 240
 y = 388
 map = "Trajans Bridge.svx"
-seed = 8
+seed = 29
 
 [[place]]
 id = 36
@@ -310,7 +310,7 @@ name = "Augustodunum"
 x = 291
 y = 291
 map = "Tripontium.map"
-seed = 1
+seed = 14
 
 [[place]]
 id = 39
@@ -318,7 +318,7 @@ name = "Avaricum"
 x = 257
 y = 288
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 8
+seed = 29
 
 [[place]]
 id = 40
@@ -326,7 +326,7 @@ name = "Condevincum"
 x = 187
 y = 283
 map = "Brigantium.map"
-seed = 11
+seed = 70
 
 [[place]]
 id = 41
@@ -334,7 +334,7 @@ name = "Rotomagus"
 x = 234
 y = 219
 map = "Asciburgium.map"
-seed = 2
+seed = 8
 
 [[place]]
 id = 42
@@ -342,7 +342,7 @@ name = "Gesoriacum"
 x = 243
 y = 182
 map = "Brigantium.map"
-seed = 12
+seed = 7
 
 [[place]]
 id = 43
@@ -358,7 +358,7 @@ name = "Limonum"
 x = 220
 y = 302
 map = "Tripontium.map"
-seed = 2
+seed = 16
 
 [[place]]
 id = 45
@@ -374,7 +374,7 @@ name = "Vorgium"
 x = 151
 y = 253
 map = "Asciburgium.map"
-seed = 3
+seed = 14
 
 [[place]]
 id = 47
@@ -390,7 +390,7 @@ name = "Mogontiacum"
 x = 362
 y = 203
 map = "Tripontium.map"
-seed = 3
+seed = 18
 
 [[place]]
 id = 49
@@ -398,7 +398,7 @@ name = "Argentorate"
 x = 353
 y = 244
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 10
+seed = 33
 
 [[place]]
 id = 50
@@ -406,7 +406,7 @@ name = "Noviomagus Batavorum"
 x = 319
 y = 150
 map = "Asciburgium.map"
-seed = 4
+seed = 16
 
 [[place]]
 id = 51
@@ -414,7 +414,7 @@ name = "Augusta Vindelicorum"
 x = 409
 y = 250
 map = "Rigomagus.mapx"
-seed = 4
+seed = 17
 
 [[place]]
 id = 52
@@ -422,7 +422,7 @@ name = "Castra Regina"
 x = 430
 y = 231
 map = "Tripontium.map"
-seed = 4
+seed = 21
 
 [[place]]
 id = 53
@@ -430,7 +430,7 @@ name = "Aventicum"
 x = 340
 y = 293
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 11
+seed = 43
 
 [[place]]
 id = 54
@@ -438,7 +438,7 @@ name = "Londinium"
 x = 212
 y = 159
 map = "Brigantium.map"
-seed = 13
+seed = 8
 
 [[place]]
 id = 55
@@ -446,7 +446,7 @@ name = "Eboracum"
 x = 195
 y = 88
 map = "Asciburgium.map"
-seed = 5
+seed = 19
 
 [[place]]
 id = 56
@@ -454,7 +454,7 @@ name = "Camulodunum"
 x = 230
 y = 148
 map = "Rigomagus.mapx"
-seed = 5
+seed = 20
 
 [[place]]
 id = 57
@@ -470,7 +470,7 @@ name = "Isca Augusta"
 x = 162
 y = 156
 map = "Tripontium.map"
-seed = 5
+seed = 27
 
 [[place]]
 id = 59
@@ -486,7 +486,7 @@ name = "Luguvalium"
 x = 162
 y = 61
 map = "Asciburgium.map"
-seed = 6
+seed = 22
 
 [[place]]
 id = 61
@@ -502,7 +502,7 @@ name = "Isca Dumnoniorum"
 x = 151
 y = 182
 map = "Brigantium.map"
-seed = 16
+seed = 71
 
 [[place]]
 id = 63
@@ -510,7 +510,7 @@ name = "Trimontium"
 x = 166
 y = 41
 map = "Rigomagus.mapx"
-seed = 6
+seed = 24
 
 [[place]]
 id = 64
@@ -518,7 +518,7 @@ name = "Virunum"
 x = 471
 y = 299
 map = "Tripontium.map"
-seed = 6
+seed = 4
 
 [[place]]
 id = 65
@@ -526,7 +526,7 @@ name = "Lauriacum"
 x = 473
 y = 254
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 13
+seed = 34
 
 [[place]]
 id = 66
@@ -534,7 +534,7 @@ name = "Carnuntum"
 x = 515
 y = 258
 map = "Asciburgium.map"
-seed = 7
+seed = 36
 
 [[place]]
 id = 67
@@ -542,7 +542,7 @@ name = "Aquincum"
 x = 554
 y = 274
 map = "Rigomagus.mapx"
-seed = 7
+seed = 28
 
 [[place]]
 id = 68
@@ -550,7 +550,7 @@ name = "Siscia"
 x = 507
 y = 334
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 14
+seed = 44
 
 [[place]]
 id = 69
@@ -558,7 +558,7 @@ name = "Sirmium"
 x = 564
 y = 349
 map = "Trajans Bridge.svx"
-seed = 9
+seed = 43
 
 [[place]]
 id = 70
@@ -566,7 +566,7 @@ name = "Salona"
 x = 509
 y = 390
 map = "Portus_Ostiensis.map"
-seed = 11
+seed = 40
 
 [[place]]
 id = 71
@@ -574,7 +574,7 @@ name = "Poetovio"
 x = 498
 y = 307
 map = "Tripontium.map"
-seed = 7
+seed = 5
 
 [[place]]
 id = 72
@@ -590,7 +590,7 @@ name = "Sopianae"
 x = 540
 y = 317
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 15
+seed = 52
 
 [[place]]
 id = 74
@@ -598,7 +598,7 @@ name = "Viminacium"
 x = 593
 y = 355
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 16
+seed = 55
 
 [[place]]
 id = 75
@@ -606,7 +606,7 @@ name = "Naissus"
 x = 605
 y = 397
 map = "Trajans Bridge.svx"
-seed = 10
+seed = 49
 
 [[place]]
 id = 76
@@ -630,7 +630,7 @@ name = "Tomis"
 x = 726
 y = 372
 map = "Portus_Ostiensis.map"
-seed = 12
+seed = 44
 
 [[place]]
 id = 79
@@ -638,7 +638,7 @@ name = "Odessus"
 x = 713
 y = 400
 map = "Brigantium.map"
-seed = 18
+seed = 83
 
 [[place]]
 id = 80
@@ -646,7 +646,7 @@ name = "Apulum"
 x = 635
 y = 317
 map = "Asciburgium.map"
-seed = 8
+seed = 2
 
 [[place]]
 id = 81
@@ -654,7 +654,7 @@ name = "Napoca"
 x = 636
 y = 297
 map = "Rigomagus.mapx"
-seed = 8
+seed = 12
 
 [[place]]
 id = 82
@@ -670,7 +670,7 @@ name = "Philippopolis"
 x = 656
 y = 431
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 18
+seed = 57
 
 [[place]]
 id = 84
@@ -678,7 +678,7 @@ name = "Serdica"
 x = 631
 y = 414
 map = "Trajans Bridge.svx"
-seed = 13
+seed = 52
 
 [[place]]
 id = 85
@@ -686,7 +686,7 @@ name = "Byzantium"
 x = 732
 y = 463
 map = "Portus_Ostiensis.map"
-seed = 13
+seed = 45
 
 [[place]]
 id = 86
@@ -710,7 +710,7 @@ name = "Panticapaeum"
 x = 866
 y = 338
 map = "Portus_Ostiensis.map"
-seed = 14
+seed = 46
 
 [[place]]
 id = 89
@@ -718,7 +718,7 @@ name = "Thessalonica"
 x = 624
 y = 474
 map = "Brigantium.map"
-seed = 21
+seed = 84
 
 [[place]]
 id = 90
@@ -726,7 +726,7 @@ name = "Philippi"
 x = 648
 y = 463
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 19
+seed = 67
 
 [[place]]
 id = 91
@@ -734,7 +734,7 @@ name = "Athenae"
 x = 638
 y = 551
 map = "Portus_Ostiensis.map"
-seed = 15
+seed = 12
 
 [[place]]
 id = 92
@@ -742,7 +742,7 @@ name = "Sparta"
 x = 615
 y = 578
 map = "Trajans Bridge.svx"
-seed = 14
+seed = 3
 
 [[place]]
 id = 93
@@ -758,7 +758,7 @@ name = "Larissa"
 x = 615
 y = 503
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 20
+seed = 5
 
 [[place]]
 id = 95
@@ -766,7 +766,7 @@ name = "Gortyna"
 x = 660
 y = 636
 map = "Trajans Bridge.svx"
-seed = 15
+seed = 59
 
 [[place]]
 id = 96
@@ -774,7 +774,7 @@ name = "Rhodus"
 x = 718
 y = 596
 map = "Portus_Ostiensis.map"
-seed = 16
+seed = 48
 
 [[place]]
 id = 97
@@ -798,7 +798,7 @@ name = "Nicomedia"
 x = 749
 y = 470
 map = "Portus_Ostiensis.map"
-seed = 17
+seed = 50
 
 [[place]]
 id = 100
@@ -806,7 +806,7 @@ name = "Ancyra"
 x = 801
 y = 494
 map = "Trajans Bridge.svx"
-seed = 16
+seed = 6
 
 [[place]]
 id = 101
@@ -814,7 +814,7 @@ name = "Iconium"
 x = 794
 y = 554
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 22
+seed = 10
 
 [[place]]
 id = 102
@@ -822,7 +822,7 @@ name = "Tarsus"
 x = 838
 y = 582
 map = "Brigantium.map"
-seed = 24
+seed = 87
 
 [[place]]
 id = 103
@@ -838,7 +838,7 @@ name = "Sinope"
 x = 842
 y = 434
 map = "Portus_Ostiensis.map"
-seed = 18
+seed = 61
 
 [[place]]
 id = 105
@@ -854,7 +854,7 @@ name = "Attalia"
 x = 763
 y = 583
 map = "Portus_Ostiensis.map"
-seed = 19
+seed = 16
 
 [[place]]
 id = 107
@@ -862,7 +862,7 @@ name = "Satala"
 x = 921
 y = 493
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 23
+seed = 68
 
 [[place]]
 id = 108
@@ -878,7 +878,7 @@ name = "Pessinus"
 x = 778
 y = 512
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 24
+seed = 16
 
 [[place]]
 id = 110
@@ -886,7 +886,7 @@ name = "Heraclea Pontica"
 x = 775
 y = 456
 map = "Brigantium.map"
-seed = 26
+seed = 89
 
 [[place]]
 id = 111
@@ -902,7 +902,7 @@ name = "Palmyra"
 x = 898
 y = 651
 map = "Godlike OasisV2.svx"
-seed = 1
+seed = 14
 
 [[place]]
 id = 113
@@ -910,7 +910,7 @@ name = "Damascus"
 x = 862
 y = 681
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 2
+seed = 10
 
 [[place]]
 id = 114
@@ -918,7 +918,7 @@ name = "Berytus"
 x = 848
 y = 670
 map = "Berenice.map"
-seed = 1
+seed = 7
 
 [[place]]
 id = 115
@@ -926,7 +926,7 @@ name = "Caesarea Maritima"
 x = 837
 y = 710
 map = "Berenice.map"
-seed = 2
+seed = 17
 
 [[place]]
 id = 116
@@ -934,7 +934,7 @@ name = "Hierosolyma"
 x = 843
 y = 731
 map = "Godlike OasisV2.svx"
-seed = 2
+seed = 19
 
 [[place]]
 id = 117
@@ -942,7 +942,7 @@ name = "Petra"
 x = 847
 y = 773
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 3
+seed = 13
 
 [[place]]
 id = 118
@@ -950,7 +950,7 @@ name = "Edessa"
 x = 907
 y = 575
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 4
+seed = 16
 
 [[place]]
 id = 119
@@ -958,7 +958,7 @@ name = "Dura-Europos"
 x = 942
 y = 645
 map = "Godlike OasisV2.svx"
-seed = 3
+seed = 23
 
 [[place]]
 id = 120
@@ -966,7 +966,7 @@ name = "Salamis"
 x = 820
 y = 632
 map = "Portus_Ostiensis.map"
-seed = 20
+seed = 74
 
 [[place]]
 id = 121
@@ -982,7 +982,7 @@ name = "Nisibis"
 x = 950
 y = 578
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 5
+seed = 17
 
 [[place]]
 id = 123
@@ -990,7 +990,7 @@ name = "Aelana"
 x = 839
 y = 796
 map = "Berenice.map"
-seed = 3
+seed = 20
 
 [[place]]
 id = 124
@@ -998,7 +998,7 @@ name = "Alexandria"
 x = 748
 y = 748
 map = "Berenice.map"
-seed = 4
+seed = 26
 
 [[place]]
 id = 125
@@ -1006,7 +1006,7 @@ name = "Memphis"
 x = 772
 y = 787
 map = "Godlike OasisV2.svx"
-seed = 4
+seed = 28
 
 [[place]]
 id = 126
@@ -1014,7 +1014,7 @@ name = "Pelusium"
 x = 796
 y = 752
 map = "Berenice.map"
-seed = 5
+seed = 28
 
 [[place]]
 id = 127
@@ -1022,7 +1022,7 @@ name = "Thebae"
 x = 797
 y = 907
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 6
+seed = 2
 
 [[place]]
 id = 128
@@ -1030,7 +1030,7 @@ name = "Berenice"
 x = 848
 y = 959
 map = "Berenice.map"
-seed = 6
+seed = 30
 
 [[place]]
 id = 129
@@ -1038,7 +1038,7 @@ name = "Syene"
 x = 802
 y = 954
 map = "Godlike OasisV2.svx"
-seed = 5
+seed = 1
 
 [[place]]
 id = 130
@@ -1054,7 +1054,7 @@ name = "Myos Hormos"
 x = 826
 y = 894
 map = "Berenice.map"
-seed = 7
+seed = 1
 
 [[place]]
 id = 132
@@ -1062,7 +1062,7 @@ name = "Paraetonium"
 x = 701
 y = 743
 map = "Berenice.map"
-seed = 8
+seed = 31
 
 [[place]]
 id = 133
@@ -1110,7 +1110,7 @@ name = "Hadrumetum"
 x = 404
 y = 614
 map = "Berenice.map"
-seed = 12
+seed = 36
 
 [[place]]
 id = 139
@@ -1126,7 +1126,7 @@ name = "Lambaesis"
 x = 326
 y = 623
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 8
+seed = 19
 
 [[place]]
 id = 141
@@ -1142,7 +1142,7 @@ name = "Hippo Regius"
 x = 353
 y = 583
 map = "Brigantium.map"
-seed = 28
+seed = 3
 
 [[place]]
 id = 143
@@ -1158,7 +1158,7 @@ name = "Tingis"
 x = 111
 y = 615
 map = "Brigantium.map"
-seed = 29
+seed = 92
 
 [[place]]
 id = 145
@@ -1166,7 +1166,7 @@ name = "Volubilis"
 x = 115
 y = 665
 map = "River Frontier - Crusade over the Visochitsa.svx"
-seed = 25
+seed = 72
 
 [[place]]
 id = 146
@@ -1174,7 +1174,7 @@ name = "Sala Colonia"
 x = 92
 y = 667
 map = "Portus_Ostiensis.map"
-seed = 23
+seed = 76
 
 [[place]]
 id = 147
@@ -1182,7 +1182,7 @@ name = "Capsa"
 x = 371
 y = 654
 map = "Godlike OasisV2.svx"
-seed = 8
+seed = 35
 
 [[place]]
 id = 148
@@ -1190,7 +1190,7 @@ name = "Tacapae"
 x = 395
 y = 670
 map = "Berenice.map"
-seed = 13
+seed = 41
 
 [[place]]
 id = 149
@@ -1198,7 +1198,7 @@ name = "Cydamus"
 x = 384
 y = 779
 map = "Arabia_Petrea_Canyon_of_the_Gods.svx"
-seed = 9
+seed = 27
 
 [[place]]
 id = 150
@@ -1206,4 +1206,4 @@ name = "Sitifis"
 x = 311
 y = 603
 map = "Godlike OasisV2.svx"
-seed = 9
+seed = 48
