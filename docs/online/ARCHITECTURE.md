@@ -182,6 +182,9 @@ as a whole.
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
   Those who come back while their city is under siege wait outside until it finishes.
+- **Ids of figures are given again**, and a legion that comes home takes up to 16 of them at once. Whoever keeps the id of a
+  figure must look who that is before touching it. Upstream does not when a strike ends, and that took soldiers out of their
+  forts: see `remove_striker()` in `building/industry.c`.
 - **Invaders** are formations of legions with `FORMATION_FACTION_INVADER` and no fort. Their soldiers have the same types as
   those of the city and `FIGURE_FACTION_INVADER`, so what they are is asked with `figure_is_enemy()`, `figure_is_legion()`
   and `figure_get_category()`, never with the type. They are not in the totals of the city: wages, food, advisors, barracks,

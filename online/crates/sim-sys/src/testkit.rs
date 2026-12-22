@@ -16,6 +16,9 @@ extern "C" {
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
     fn testkit_count_resting(formation_id: c_int) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
+    fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
+    fn testkit_count_strikes() -> c_int;
+    fn testkit_get_figures(kind: c_int, ids: *mut i32, max: c_int) -> c_int;
     fn testkit_block_exit() -> c_int;
     fn testkit_dig_moat(x_center: c_int, y_center: c_int, distance: c_int);
     fn testkit_get_map_points(points: *mut i32);
@@ -221,6 +224,27 @@ impl Sim {
     pub fn count_manned_towers(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_manned_towers() }
+    }
+
+    /// Mines and workshops go on strike, and it returns how many. With a `striker` they have this figure as theirs, whoever
+    /// it is, as in a snapshot of a version that forgot them there.
+    pub fn strike(&mut self, days: i32, striker: Option<i32>) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_strike(days, striker.unwrap_or(0)) }
+    }
+
+    /// Buildings on strike.
+    pub fn count_strikes(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_strikes() }
+    }
+
+    /// Ids of the figures of a type that are alive.
+    pub fn figures_of(&mut self, kind: i32) -> Vec<i32> {
+        let mut ids = [0; 1000];
+        // SAFETY: the engine writes at most `len` numbers
+        let count = unsafe { testkit_get_figures(kind, ids.as_mut_ptr(), ids.len() as c_int) };
+        ids[..count.max(0) as usize].to_vec()
     }
 
     /// Walls around the exit of the map: nobody can leave.
