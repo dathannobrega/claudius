@@ -1,4 +1,4 @@
-# play.py runs it by itself in a new home: the question about the folder of the player, which comes only once
+# play.py runs it by itself the first time: the question about the folder of the player, once for each copy of the game
 wait_window popup 20000
 wait 300
 click 435 263

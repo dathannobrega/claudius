@@ -103,6 +103,9 @@ impl Control {
     }
 }
 
+/// `SIM_ERR_DUPLICATE_REF` of the engine.
+const DUPLICATE_REF: i32 = 5;
+
 fn refusal(result: i32) -> RequestError {
     match result {
         1 | 2 => RequestError::Invalid,
@@ -297,6 +300,10 @@ impl Stage {
         }
         match past.origin {
             Some((connection, seq)) => self.refuse_command(connection, seq, refusal(result)),
+            // what is asked again after a crash or a long silence is done only once
+            None if result == DUPLICATE_REF => {
+                tracing::info!(stage = ?self.id.key, tick = past.tick, input = ?past.input, "it was done before");
+            }
             None => {
                 self.world.metrics().inputs_refused_by_simulation_total.inc();
                 tracing::error!(stage = ?self.id.key, tick = past.tick, input = ?past.input, result,

@@ -274,6 +274,11 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 - The same 100 players also trading (`--orders 0.5`, 50 requests per second in the empire): the market answers in 23 ms (median),
   242 ms (95%), 470 ms (worst), and `claudius-world audit` finds the books right. That needs the database next to the server:
   through the port forwarding of Docker Desktop each unit took 17 ms instead of 5, and 20 requests per second waited 0.7 s.
+- War on 2026-12-22 (`populate.py --garrison 5`, `claudius-bots --commands 0.5 --orders 0.2 --marches 2`, a `[war]` with marches of one
+  minute and sieges of three): 100 players building, trading and fighting 64 sieges in four minutes, up to a core and 1.6 GB, 20
+  ticks per second, no wait for a turn over 174 ms, the market in 20 ms (median), 24 ms (95%) and 191 ms (worst). `kill -9` of the
+  server in the middle: the 100 players came back by themselves, the 26 sieges that were being fought went on, all 285 hashes were
+  the same, and `claudius-world audit` found the books and the armies right.
 - 30 minutes of 12 grown cities on Linux followed by the simulation on macOS, one order per second each: 4296 hashes, all the same.
 - Change of version on 2026-12-22: `kill -9` of a server with 100 grown cities and 100 players building and trading, and then the
   next version on the same database: every city came back with its journal simulated again, the players went on without a

@@ -41,7 +41,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--psql", required=True, help="command that runs SQL from its standard input")
     parser.add_argument("--months", type=int, default=12)
-    parser.add_argument("--garrison", type=int, help="complete legions of each city, for wars. The other forts are empty")
+    parser.add_argument("--garrison", type=int, help="complete legions of each city, for wars. The other forts are empty. In half "
+                        "of the cities nobody can leave: the generator builds all around the forts")
     parser.add_argument("--only", type=int, metavar="CITY", help="only this one, by its number in the table of cities")
     parser.add_argument("--yes", metavar="DATABASE", help="the name of the database, instead of asking for it")
     options = parser.parse_args()

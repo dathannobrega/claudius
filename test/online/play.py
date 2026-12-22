@@ -22,6 +22,7 @@ SHOWN = ("script ", "screenshot ", "stats ", "names in ", "free area", "fake net
 
 def copy_game(source, target):
     """What the game writes must never reach the original files"""
+    final, target = target, f"{target}-{os.getpid()}"  # whoever plays at the same time never sees half a copy
     os.makedirs(target)
     for name in os.listdir(source):
         lower = name.lower()
@@ -30,6 +31,10 @@ def copy_game(source, target):
             # a clone takes no space where the file system can
             if subprocess.run(["cp", "-cR", path, os.path.join(target, name)], stderr=subprocess.DEVNULL).returncode:
                 (shutil.copytree if os.path.isdir(path) else shutil.copy)(path, os.path.join(target, name))
+    try:
+        os.rename(target, final)
+    except OSError:
+        shutil.rmtree(target)  # another one was faster
 
 
 def find_program(build):
@@ -58,7 +63,6 @@ def main():
     data = os.path.join(work, "game")
     if not os.path.isdir(data):
         copy_game(options.game, data)
-    is_new_home = not os.path.isdir(home)
     os.makedirs(home, exist_ok=True)
     os.makedirs(screens, exist_ok=True)
 
@@ -84,8 +88,13 @@ def main():
                 game.wait()
                 return "timeout"
 
-    if is_new_home:
+    # the game asks for the folder of the player once for each copy of the game
+    answered = os.path.join(home, "answered.txt")
+    copies = open(answered).read().splitlines() if os.path.exists(answered) else []
+    if data not in copies:
         play(os.path.join(ROOT, "test/online/scripts/first-run.txt"))
+        with open(answered, "a") as lines:
+            print(data, file=lines)
     code = play(options.script)
     with open(log, errors="replace") as lines:
         for line in lines:
