@@ -50,6 +50,13 @@ async fn the_atlas_is_good() -> Result<()> {
     assert!(game.places.len() >= 100);
     assert_eq!(game.count("select count(*) from slots").await, game.places.len() as i64);
     assert_eq!(game.count("select count(*) from slots where cardinality(produces) < 3").await, 0);
+    // iron, marble and gold are worth a war: they are only in a few regions, see online/scripts/atlas-deposits.py
+    for resource in [10, 11, 12] {
+        let count = game.count(&format!("select count(*) from slots where {resource} = any(produces)")).await;
+        let share = count as f64 / game.places.len() as f64;
+        println!("resource {resource}: {count} places");
+        ensure!((0.03..0.15).contains(&share), "{count} places have resource {resource}");
+    }
     let sql = "select map, coastal, count(*), count(distinct produces) from slots group by 1, 2 order by 1, 2";
     for row in game.db.query(sql, &[]).await? {
         let (map, coastal, places, lands): (&str, bool, i64, i64) = (row.get(0), row.get(1), row.get(2), row.get(3));

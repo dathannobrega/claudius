@@ -86,8 +86,8 @@ impl Listener {
         let tcp = TcpListener::from_std(tcp.into()).map_err(failed)?;
         let local_addr = tcp.local_addr().map_err(failed)?;
         let runtime = quinn::default_runtime().ok_or_else(|| failed(io::Error::other("no async runtime")))?;
-        let endpoint = quinn::Endpoint::new(quinn::EndpointConfig::default(), Some(quic_config), udp.into(), runtime)
-            .map_err(failed)?;
+        let endpoint =
+            quinn::Endpoint::new(identity.endpoint_config(), Some(quic_config), udp.into(), runtime).map_err(failed)?;
 
         let (ready_tx, ready_rx) = mpsc::channel(64);
         let shared = Arc::new(Shared {
