@@ -87,6 +87,8 @@ struct State {
     fight: Option<Fight>,
     /// Own soldiers that died in this city, minus the new ones.
     buried: i64,
+    /// Soldiers of each legion that left the city, and that came home.
+    legions: BTreeMap<i64, [i32; 2]>,
 }
 
 /// A battle on a copy of the city.
@@ -130,6 +132,11 @@ impl City {
     }
 
     fn tell(&mut self, kind: u16, reference: i64, args: &[i32]) {
+        match kind {
+            EVT_LEGION_DEPARTED => self.state.legions.entry(reference).or_default()[0] = args[2],
+            EVT_LEGION_HOME => self.state.legions.entry(reference).or_default()[1] = args[1],
+            _ => {}
+        }
         self.seq += 1;
         let args = ref_args(reference).into_iter().chain(args.iter().copied()).collect();
         self.events.push_back((self.stage(), SimEvent { tick: self.state.tick, seq: self.seq, kind, args }));
@@ -418,8 +425,10 @@ struct Count {
     crashes: u32,
     repeated: u32,
     lost_inputs: u32,
-    /// Legions that left or came home after the empire had given them up.
-    late: u32,
+    /// Legions that left after the empire had given them up.
+    left_late: u32,
+    /// And that came home.
+    home_late: u32,
     stopped: u32,
 }
 
@@ -477,6 +486,7 @@ impl World {
                 goods: GOODS.iter().map(|&resource| (resource, random.random_range(0..2000))).collect(),
                 fight: None,
                 buried: 0,
+                legions: BTreeMap::new(),
             };
             let start = random.random_range(0..24) * 60;
             let population = random.random_range(200..3000);
@@ -850,15 +860,15 @@ impl World {
             }
         }
         let end = self.fate();
-        let soldiers = match event.kind {
-            EVT_LEGION_DEPARTED => event.args[4],
-            EVT_LEGION_HOME => event.args[3],
-            _ => 0,
+        let late = match event.kind {
+            EVT_LEGION_DEPARTED if event.args[4] > 0 => Some(&mut self.count.left_late),
+            EVT_LEGION_HOME if event.args[3] > 0 => Some(&mut self.count.home_late),
+            _ => None,
         };
-        if soldiers > 0 {
+        if let Some(count) = late {
             let reference = ref_from_args(event.args[0], event.args[1]);
             let sql = format!("select count(*) from legions where ref = {reference} and state = 3 and home = 0");
-            self.count.late += self.scene.number(&sql).await as u32;
+            *count += self.scene.number(&sql).await as u32;
         }
         let march = self.march_of(&event).await;
         let market = self.market_of(id).await;
@@ -1205,6 +1215,13 @@ impl World {
             );
         }
         assert_eq!(goods, self.goods_at_first);
+        // the books of the empire tell of each legion what really happened, also if it heard it too late
+        let sql = "select ref, departed, home from legions where departed > 0 order by ref";
+        let rows = self.scene.client.query(sql, &[]).await.unwrap();
+        let books: BTreeMap<i64, [i32; 2]> = rows.iter().map(|row| (row.get(0), [row.get(1), row.get(2)])).collect();
+        let cities = self.cities.iter().flat_map(|city| city.state.legions.clone());
+        let real: BTreeMap<i64, [i32; 2]> = cities.filter(|(_, [left, _])| *left > 0).collect();
+        assert_eq!(books, real, "soldiers of each legion that left and that came home");
     }
 }
 
@@ -1231,7 +1248,11 @@ async fn run(default_seed: u64) {
         assert!(count.requests > 800 && count.refused < count.requests * 3 / 4, "nothing happened");
         assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
         assert!(
-            count.crashes > 100 && count.repeated > 50 && count.lost_inputs > 20 && count.late > 5,
+            count.crashes > 100
+                && count.repeated > 50
+                && count.lost_inputs > 20
+                && count.left_late > 5
+                && count.home_late > 2,
             "everything went well"
         );
     }
