@@ -243,11 +243,12 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
-- `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle of
-  the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
-  home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`
-  makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities, and `tests/world/real_war.rs` has
-  two wars between cities of the real engine, one with a server that dies three times. They need the programs of `economy.rs`.
+- `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle
+  of the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
+  home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED`
+  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. `tests/world/war.rs` does the same with the whole server and fake
+  cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that dies three times.
+  They need the programs of `economy.rs`.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
