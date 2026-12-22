@@ -436,7 +436,7 @@ impl Stage {
             new_hash: None,
             had_players: reason == StartReason::Player,
             busy_at: now,
-            departing: HashSet::new(),
+            walking: HashSet::new(),
             control,
             stop: None,
             final_hash: None,

@@ -281,6 +281,7 @@ pub async fn found_city(
         )
         .await?;
     let row = unit.db().query_one(&format!("{SLOTS} where s.id = $1"), &[&slot_id]).await?;
+    crate::war::protect_new_city(&unit, city).await?;
     unit.publish_city(city).await?;
     unit.publish(WorldUpdate::Slot(slot(&row)));
     unit.commit().await?;

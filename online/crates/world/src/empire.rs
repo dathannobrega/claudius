@@ -131,6 +131,12 @@ pub struct Unit {
     started: Instant,
 }
 
+/// A place in a [`Unit`] where one can go back to.
+#[must_use]
+pub struct Mark {
+    outgoing: usize,
+}
+
 impl Unit {
     fn connection(&self) -> &Connection {
         self.connection.as_deref().expect("the unit is open")
@@ -246,6 +252,25 @@ impl Unit {
         anyhow::ensure!(frozen == 1, "city {city} is already besieged");
         self.db().execute("insert into stages (kind, id, city) values (1, $1, $2)", &[&battle, &city]).await?;
         self.db().execute("select pg_notify('battle', $1)", &[&format!("{battle}:{city}")]).await?;
+        Ok(())
+    }
+
+    /// From here on the unit can be undone in parts: something that fails does not take with it what is already done.
+    pub async fn mark(&self) -> Result<Mark> {
+        self.db().batch_execute("savepoint mark").await?;
+        Ok(Mark { outgoing: self.outgoing.len() })
+    }
+
+    /// Undoes everything since the mark, also after an error of the database.
+    pub async fn undo_to(&mut self, mark: Mark) -> Result<()> {
+        self.db().batch_execute("rollback to savepoint mark; release savepoint mark").await?;
+        self.outgoing.truncate(mark.outgoing);
+        Ok(())
+    }
+
+    /// What was done since the mark stays, if the unit is committed.
+    pub async fn keep(&self, _mark: Mark) -> Result<()> {
+        self.db().batch_execute("release savepoint mark").await?;
         Ok(())
     }
 

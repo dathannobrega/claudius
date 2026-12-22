@@ -193,8 +193,8 @@ struct Stage {
 
     had_players: bool,
     busy_at: Instant,
-    /// Legions on their way out: `(march, formation)`. Their departure is still an errand.
-    departing: HashSet<(i64, i32)>,
+    /// Legions that walk out of the city or into it: `(march, formation)`. The empire waits for them, so it is an errand.
+    walking: HashSet<(i64, i32)>,
     control: Control,
 
     stop: Option<Stop>,
@@ -413,8 +413,10 @@ impl Stage {
     /// Everything that happened after the last call, up to `tick`.
     fn take_events(&mut self, tick: u32, mut events: Vec<SimEvent>) {
         for event in &events {
-            if let (kinds::EVT_LEGION_DEPARTED, [low, high, formation, ..]) = (event.kind, &event.args[..]) {
-                self.departing.remove(&(claudius_protocol::ref_from_args(*low, *high), *formation));
+            if let (kinds::EVT_LEGION_DEPARTED | kinds::EVT_LEGION_HOME, [low, high, formation, ..]) =
+                (event.kind, &event.args[..])
+            {
+                self.walking.remove(&(claudius_protocol::ref_from_args(*low, *high), *formation));
             }
             self.control.on_event(event.kind);
         }
@@ -473,8 +475,8 @@ impl Stage {
         }
         self.inbox_waiting |= self.status.inbox.swap(false, Ordering::AcqRel);
         let grace = if self.had_players { config.idle_grace } else { config.errand_grace };
-        // a legion that never leaves must not keep the city awake for ever
-        let errands = !self.departing.is_empty() && self.busy_at.elapsed() < config.idle_grace;
+        // a legion that never arrives must not keep the city awake for ever
+        let errands = !self.walking.is_empty() && self.busy_at.elapsed() < config.idle_grace;
         if self.is_idle() && !errands && self.busy_at.elapsed() >= grace {
             self.begin_stop(Stop::Sleep);
             return Ok(());

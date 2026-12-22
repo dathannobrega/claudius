@@ -1,25 +1,30 @@
 //! Marches, sieges and their consequences. See "War" in docs/online/ARCHITECTURE.md.
+//!
+//! An army leaves its city, crosses the empire, waits for the hours in which the city can be besieged, fights on a copy of
+//! it and comes back. All the state is in the tables of `migrations/0003_war.sql`, every change of it is one [`Unit`], and
+//! at every moment either the timer or an answer of a city moves it on. A city or a battle that does not answer is asked
+//! again and, in the end, given up: nobody stays on the road, nor besieged, for ever.
+
+mod audit;
+mod cities;
+mod config;
+mod marches;
+mod sieges;
+#[cfg(test)]
+mod tests;
+mod timer;
 
 use crate::empire::Unit;
-use anyhow::Result;
+use anyhow::{bail, ensure, Result};
+use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    AccountId, BattleId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate,
+    ref_from_args, AccountId, BattleId, CityId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey,
+    WorldUpdate,
 };
-use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
-/// `[war]` in the configuration file.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct WarConfig {
-    pub siege_window_minutes: u16,
-}
-
-impl Default for WarConfig {
-    fn default() -> Self {
-        WarConfig { siege_window_minutes: 240 }
-    }
-}
+pub use audit::audit;
+pub use config::{LootConfig, ShieldConfig, WarConfig};
 
 static CONFIG: OnceLock<WarConfig> = OnceLock::new();
 
@@ -34,32 +39,73 @@ pub fn config() -> &'static WarConfig {
 
 /// `SendMarch`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
 pub async fn handle_request(
-    _unit: &mut Unit,
-    _account: AccountId,
-    _request: &ClientMessage,
+    unit: &mut Unit,
+    account: AccountId,
+    request: &ClientMessage,
 ) -> Result<Result<ReplyValue, RequestError>> {
-    Ok(Err(RequestError::Invalid))
+    match request {
+        ClientMessage::SendMarch { from, to, formations, demand, .. } => {
+            marches::send(unit, account, *from, *to, formations, *demand).await
+        }
+        ClientMessage::RecallMarch { march, .. } => marches::recall(unit, account, *march).await,
+        ClientMessage::SetSiegeWindow { city, start_minute, .. } => {
+            cities::set_window(unit, account, *city, *start_minute).await
+        }
+        _ => Ok(Err(RequestError::Invalid)),
+    }
 }
 
-/// Events 0x200..0x300 of a city or battle. Called once per event, in the same unit that marks it as seen.
+/// Events 0x200..0x300 of a city or battle. Called once per event, in the same unit that marks it as seen. Nevertheless, an
+/// event that comes again changes nothing.
 ///
 /// After `EVT_BATTLE_FINISHED` the caller, still in this unit, makes the state of the battle the new state of the city and
 /// closes the battle stage.
-pub async fn on_event(_unit: &mut Unit, _stage: StreamKey, _event: &SimEvent) -> Result<()> {
-    Ok(())
+pub async fn on_event(unit: &mut Unit, stage: StreamKey, event: &SimEvent) -> Result<()> {
+    let [low, high, ref args @ ..] = event.args[..] else { bail!("an event without a reference: {event:?}") };
+    let reference = ref_from_args(low, high);
+    // legions also come and go while their city is besieged
+    match (event.kind, args) {
+        (EVT_LEGION_DEPARTED, &[_formation, figure_type, alive, max, morale, training]) => {
+            let departure = marches::Departure { figure_type, alive, max, morale, training };
+            return marches::on_departed(unit, reference, &departure).await;
+        }
+        (EVT_LEGION_HOME, &[_formation, alive]) => return marches::on_home(unit, reference, alive).await,
+        _ => {}
+    }
+    ensure!(stage == StreamKey::Battle(reference), "an event of another battle: {event:?}");
+    match (event.kind, args) {
+        (EVT_BATTLE_LEGION, &[faction, slot, figure_type, initial, alive, morale]) => {
+            sieges::on_legion(unit, reference, [faction, slot, figure_type, initial, alive, morale]).await
+        }
+        (EVT_BATTLE_ENDED, &[winner, reason, destroyed, _]) => {
+            sieges::on_ended(unit, reference, winner, reason, destroyed).await
+        }
+        (EVT_BATTLE_LOOT, &[resource, amount]) => sieges::on_loot(unit, reference, resource, amount).await,
+        (EVT_BATTLE_FINISHED, _) => sieges::on_finished(unit, reference).await,
+        _ => bail!("an event that nobody understands: {event:?}"),
+    }
 }
 
 /// The faction (`kinds::FACTION_*`) that an account plays in a battle. `None` if it may not enter.
-pub async fn faction_of(_unit: &Unit, _battle: BattleId, _account: AccountId) -> Result<Option<u8>> {
-    Ok(None)
+pub async fn faction_of(unit: &Unit, battle: BattleId, account: AccountId) -> Result<Option<u8>> {
+    sieges::faction_of(unit, battle, account).await
 }
 
 /// Called about once per second.
-pub async fn on_timer(_unit: &mut Unit) -> Result<()> {
-    Ok(())
+pub async fn on_timer(unit: &mut Unit) -> Result<()> {
+    timer::run(unit).await
 }
 
-/// Every march and battle that this player may see, sent when connecting.
-pub async fn snapshot(_unit: &Unit, _account: AccountId) -> Result<Vec<WorldUpdate>> {
-    Ok(Vec::new())
+/// Every march and battle that this player may see, sent when connecting. The same as receiving every update since the
+/// beginning.
+pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
+    let mut updates = sieges::snapshot(unit).await?;
+    updates.extend(marches::snapshot(unit, account).await?);
+    Ok(updates)
+}
+
+/// A city that begins now has time to grow before anybody can attack it. The caller publishes the city.
+pub async fn protect_new_city(unit: &Unit, city: CityId) -> Result<()> {
+    cities::raise_shield(unit, city, config().shield.new_city).await?;
+    Ok(())
 }
