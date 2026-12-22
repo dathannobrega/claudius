@@ -61,6 +61,11 @@ if [ "$1" = hashes ]; then
     exit
 fi
 
+if [ -n "$C3_DATA" ] && [ ! -d "$C3_DATA/assets" ]; then
+    echo "$C3_DATA has no assets: the windows never finish drawing without them" >&2
+    exit 1
+fi
+
 case ${1:-quick} in
     quick)
         maps='^(Tripontium|Portus_Ostiensis|Berenice)[.]map$'
