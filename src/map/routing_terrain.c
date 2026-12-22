@@ -15,13 +15,9 @@
 #include "map/terrain.h"
 #include "online/sim.h"
 
-static void map_routing_update_land_noncitizen(void);
+static unsigned int noncitizen_version = 1;
 
-/** Tiles between which there is a way for enemies that destroy everything. Only calculated from terrain_land_noncitizen */
-static struct {
-    grid_u16 ids;
-    int is_valid;
-} noncitizen_areas;
+static void map_routing_update_land_noncitizen(void);
 
 void map_routing_update_all(void)
 {
@@ -142,7 +138,7 @@ void map_routing_update_land_citizen(void)
                 if (!map_building_at(grid_offset)) {
                     // shouldn't happen
                     terrain_land_noncitizen.items[grid_offset] = CITIZEN_4_CLEAR_TERRAIN; // BUG: should be citizen?
-                    noncitizen_areas.is_valid = 0;
+                    noncitizen_version++;
                     map_terrain_remove(grid_offset, TERRAIN_BUILDING);
                     map_image_set(grid_offset, (map_random_get(grid_offset) & 7) + image_group(GROUP_TERRAIN_GRASS_1));
                     map_property_mark_draw_tile(grid_offset);
@@ -227,9 +223,14 @@ static int get_land_type_noncitizen(int grid_offset)
     return type;
 }
 
+unsigned int map_routing_noncitizen_version(void)
+{
+    return noncitizen_version;
+}
+
 static void map_routing_update_land_noncitizen(void)
 {
-    noncitizen_areas.is_valid = 0;
+    noncitizen_version++;
     map_grid_init_i8(terrain_land_noncitizen.items, -1);
     int grid_offset = map_data.start_offset;
     for (int y = 0; y < map_data.height; y++, grid_offset += map_data.border_size) {
@@ -423,6 +424,39 @@ int map_routing_noncitizen_is_passable(int grid_offset)
     return terrain_land_noncitizen.items[grid_offset] >= NONCITIZEN_0_PASSABLE;
 }
 
+int map_routing_is_fort(int grid_offset)
+{
+    return terrain_land_noncitizen.items[grid_offset] == NONCITIZEN_5_FORT;
+}
+
+int map_routing_is_destroyable(int grid_offset)
+{
+    return terrain_land_noncitizen.items[grid_offset] > NONCITIZEN_0_PASSABLE &&
+        terrain_land_noncitizen.items[grid_offset] != NONCITIZEN_5_FORT;
+}
+
+int map_routing_get_destroyable(int grid_offset)
+{
+    switch (terrain_land_noncitizen.items[grid_offset]) {
+        case NONCITIZEN_1_BUILDING:
+            return DESTROYABLE_BUILDING;
+        case NONCITIZEN_2_CLEARABLE:
+            return DESTROYABLE_AQUEDUCT_GARDEN;
+        case NONCITIZEN_3_WALL:
+            return DESTROYABLE_WALL;
+        case NONCITIZEN_4_GATEHOUSE:
+            return DESTROYABLE_GATEHOUSE;
+        default:
+            return DESTROYABLE_NONE;
+    }
+}
+
+/** Tiles between which there is a way for enemies that destroy everything. Only calculated from terrain_land_noncitizen */
+static struct {
+    grid_u16 ids;
+    unsigned int version;
+} noncitizen_areas;
+
 static void calculate_noncitizen_areas(void)
 {
     static const int NEIGHBORS[] = {
@@ -450,7 +484,7 @@ static void calculate_noncitizen_areas(void)
             }
         }
     }
-    noncitizen_areas.is_valid = 1;
+    noncitizen_areas.version = noncitizen_version;
 }
 
 int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
@@ -464,32 +498,10 @@ int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
     if (!map_grid_is_valid_offset(src_offset) || !map_routing_noncitizen_is_passable(src_offset)) {
         return 1; // standing where it could not walk to
     }
-    if (!noncitizen_areas.is_valid) {
+    if (noncitizen_areas.version != noncitizen_version) {
         calculate_noncitizen_areas();
     }
     return noncitizen_areas.ids.items[src_offset] == noncitizen_areas.ids.items[dst_offset];
-}
-
-int map_routing_is_destroyable(int grid_offset)
-{
-    return terrain_land_noncitizen.items[grid_offset] > NONCITIZEN_0_PASSABLE &&
-        terrain_land_noncitizen.items[grid_offset] != NONCITIZEN_5_FORT;
-}
-
-int map_routing_get_destroyable(int grid_offset)
-{
-    switch (terrain_land_noncitizen.items[grid_offset]) {
-        case NONCITIZEN_1_BUILDING:
-            return DESTROYABLE_BUILDING;
-        case NONCITIZEN_2_CLEARABLE:
-            return DESTROYABLE_AQUEDUCT_GARDEN;
-        case NONCITIZEN_3_WALL:
-            return DESTROYABLE_WALL;
-        case NONCITIZEN_4_GATEHOUSE:
-            return DESTROYABLE_GATEHOUSE;
-        default:
-            return DESTROYABLE_NONE;
-    }
 }
 
 void map_routing_terrain_save_state(buffer *buf)
@@ -504,7 +516,7 @@ void map_routing_terrain_load_state(buffer *buf)
 {
     map_grid_load_state_i8(terrain_land_citizen.items, buf);
     map_grid_load_state_i8(terrain_land_noncitizen.items, buf);
-    noncitizen_areas.is_valid = 0;
+    noncitizen_version++;
     map_grid_load_state_i8(terrain_water.items, buf);
     map_grid_load_state_i8(terrain_walls.items, buf);
 }

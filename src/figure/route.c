@@ -92,12 +92,12 @@ void figure_route_add(figure *f)
         int can_travel;
         switch (f->terrain_usage) {
             case TERRAIN_USAGE_ENEMY:
+                // check to see if we can reach our destination by going around the city walls
                 if (sim_is_online() && !map_routing_noncitizen_may_find_a_way(
                     map_grid_offset(f->x, f->y), map_grid_offset(f->destination_x, f->destination_y))) {
                     can_travel = 0; // what the searches would say, after going over the whole map three times
                     break;
                 }
-                // check to see if we can reach our destination by going around the city walls
                 can_travel = map_routing_noncitizen_can_travel_over_land(f->x, f->y,
                     f->destination_x, f->destination_y, direction_limit, f->destination_building_id, 5000);
                 if (!can_travel) {
