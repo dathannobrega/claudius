@@ -2645,7 +2645,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ARMY_APPROACHES, "¡Un ejército se acerca a %1! Llega en %2." },
     { TR_ONLINE_ARMY_OF, "%2 {2:soldado|soldados} de %1" },
     { TR_ONLINE_ARMY_ARRIVES_IN, "Llegada en %1" },
-    { TR_ONLINE_ARMY_AT_GATES, "Acampados a las puertas, esperan las horas de asedio" },
+    { TR_ONLINE_ARMY_AT_GATES, "A las puertas hasta el asedio" },
     { TR_ONLINE_CITY_UNDER_SIEGE, "¡%1 está asediada!" },
     { TR_ONLINE_SIEGE_OF, "Asedio de %1" },
     { TR_ONLINE_SIEGE_DEFENDER, "Las legiones de %2 han llegado a %1. Sin ti, tus oficiales la defienden como les ordenaste." },
