@@ -117,34 +117,38 @@ function(online_setup target)
     if(APPLE)
         list(APPEND environment "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
     endif()
-    set(libraries "")
-    set(packages "")
     foreach(rust_target ${ONLINE_RUST_TARGETS})
-        list(APPEND packages --target ${rust_target})
-        list(APPEND libraries "${cargo_directory}/${rust_target}/client/${CMAKE_STATIC_LIBRARY_PREFIX}claudius_net${CMAKE_STATIC_LIBRARY_SUFFIX}")
         if(MINGW OR CMAKE_CROSSCOMPILING AND NOT APPLE)
             # its few C files, with the compiler of the game
             string(REPLACE "-" "_" name ${rust_target})
             list(APPEND environment "CC_${name}=${CMAKE_C_COMPILER}" "AR_${name}=${CMAKE_AR}")
         endif()
     endforeach()
-
     set(cargo ${CMAKE_COMMAND} -E env ${environment} "${CARGO_EXECUTABLE}")
     set(cargo_options --locked --profile client --target-dir "${cargo_directory}")
+
+    set(libraries "")
+    set(commands "")
+    foreach(rust_target ${ONLINE_RUST_TARGETS})
+        # With all the crate types of its manifest there would be no LTO, and a library of four times the size
+        list(APPEND commands COMMAND ${cargo} rustc ${cargo_options} -p claudius-net --lib --crate-type staticlib
+            --target ${rust_target})
+        list(APPEND libraries "${cargo_directory}/${rust_target}/client/${CMAKE_STATIC_LIBRARY_PREFIX}claudius_net${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    endforeach()
     set(library ${libraries})
-    set(join_commands "")
     list(LENGTH libraries count)
     if(count GREATER 1)
         # an application for several architectures
         set(library "${directory}/libclaudius_net.a")
-        set(join_commands COMMAND lipo -create ${libraries} -output "${library}")
+        list(APPEND commands
+            COMMAND lipo -create ${libraries} -output "${library}.new"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${library}.new" "${library}")
     endif()
 
     # Always run: only cargo knows whether something changed. It touches nothing if not
     add_custom_target(online_library
         COMMAND ${cargo} run --quiet ${cargo_options} -p claudius-sim-id -- "${build_id}"
-        COMMAND ${cargo} build ${cargo_options} -p claudius-net ${packages}
-        ${join_commands}
+        ${commands}
         BYPRODUCTS "${build_id}" "${library}"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
         COMMENT "Network library of the online game"
