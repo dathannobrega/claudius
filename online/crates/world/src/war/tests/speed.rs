@@ -127,7 +127,7 @@ async fn everybody_at_war() {
         assert!(times.len() < 1000, "they do not begin");
     }
     println!("{waiting} armies wait for the same moment: all fight after {:.2?} of units", started.elapsed());
-    report("20 sieges begin", times);
+    report("ten sieges begin", times);
 
     let started = Instant::now();
     let unit = scene.unit().await;

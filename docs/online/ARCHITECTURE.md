@@ -184,7 +184,7 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   `battle_patience` apart: the city goes on as it was before the siege, the army goes home as it came, and nobody gets a shield
   nor loot. The patience begins again when the battle advances and when it has a winner. The time that the server was stopped
   is given back to battles, to armies that wait and to cities that have to answer.
-- **The timer** takes the things that are due in the order in which they were, at most 20 in a unit, each in a savepoint
+- **The timer** takes the things that are due in the order in which they were, at most 10 in a unit, each in a savepoint
   (`Unit::mark`): one that fails is tried again a minute later, and does not stop the others.
 - `claudius-world audit` also checks that every army and every siege has a way to its end.
 
@@ -243,6 +243,9 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   home or in the list of the fallen, and no load is missing. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`
   makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities, and `tests/world/real_war.rs` has
   two wars between cities of the real engine, one with a server that dies three times. They need the programs of `economy.rs`.
+- `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
+  With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
+  sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:

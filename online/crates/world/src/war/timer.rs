@@ -11,8 +11,8 @@ use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::Millis;
 
-/// Of one unit.
-const MAX_TASKS: i64 = 20;
+/// Of one unit. The beginning of a siege is some fifteen trips to the database, and everybody else waits meanwhile.
+const MAX_TASKS: i64 = 10;
 /// Without the timer for so long, the server was not running.
 pub const DOWNTIME: Millis = 5 * 60_000;
 /// The clock is not written every second.

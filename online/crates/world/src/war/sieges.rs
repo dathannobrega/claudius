@@ -11,6 +11,7 @@ use claudius_protocol::{
     ref_args, AccountId, Battle, BattleId, BattleOutcome, CityId, MarchId, Millis, Notice, Resource, SimInput,
     StreamKey, WorldUpdate,
 };
+use futures_util::future::try_join_all;
 use tokio_postgres::Row;
 
 /// Until an army looks again at a city that somebody else besieges. The end of that siege calls it earlier.
@@ -157,13 +158,16 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
     let [low, high] = ref_args(id);
     let args = [low, high, config.battle_ticks(), config.damage_cap_percent, CONTROL_AI, CONTROL_AI];
     siege.push(unit, &SimInput::new(SYS_BATTLE_BEGIN, FACTION_CITY, args)).await?;
+    let mut inputs = Vec::new();
     let sql = "select slot, figure_type, alive, max, morale, training from legions
                where march = $1 and state = 1 and alive > 0 order by slot";
     for row in unit.db().query(&unit.prepare(sql).await?, &[&army.id]).await? {
         let slot = row.get::<_, i16>(0).into();
         let args = [low, high, slot, row.get(1), row.get(2), row.get(3), row.get(4), row.get(5)];
-        siege.push(unit, &SimInput::new(SYS_BATTLE_ADD_LEGION, FACTION_ATTACKER, args)).await?;
+        inputs.push(SimInput::new(SYS_BATTLE_ADD_LEGION, FACTION_ATTACKER, args));
     }
+    // the statement is prepared by now, so they go together and in this order
+    try_join_all(inputs.iter().map(|input| siege.push(unit, input))).await?;
 
     unit.publish(siege.update());
     let was_seen = army.detect_at.is_none();
