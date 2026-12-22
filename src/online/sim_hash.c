@@ -18,6 +18,7 @@
 #include "online/sim_fields.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
+#include "online/upkeep.h"
 #include "online/war.h"
 
 #include <stdio.h>
@@ -317,6 +318,7 @@ static void visit_everything(void)
     visit_section("war", war_save_state);
     visit_section("absence", absence_save_state);
     visit_section("rock_clearing", rock_clearing_save_state);
+    visit_section("upkeep", upkeep_save_state);
 }
 
 uint64_t sim_hash(void)

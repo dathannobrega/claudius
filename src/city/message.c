@@ -403,6 +403,7 @@ message_advisor city_message_get_advisor(city_message_type message_type)
         case MESSAGE_SOLDIERS_STARVING_NO_MESS_HALL:
         case MESSAGE_GLADIATOR_REVOLT:
         case MESSAGE_GLADIATOR_REVOLT_FINISHED:
+        case MESSAGE_EQUIPMENT_RUNS_OUT:
             return MESSAGE_ADVISOR_MILITARY;
 
         case MESSAGE_CAESAR_REQUESTS_GOODS:

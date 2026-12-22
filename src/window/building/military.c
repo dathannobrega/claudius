@@ -27,6 +27,10 @@
 #include "window/city.h"
 #include "window/building/culture.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/upkeep.h"
+#endif
+
 static void button_return_to_fort(const generic_button *button);
 static void button_all_legions_return_to_fort(const generic_button *button);
 static void button_layout(const generic_button *button);
@@ -431,6 +435,13 @@ void window_building_draw_legion_info(building_info_context *c)
         text_draw_centered(translation_for(TR_BUILDING_LEGION_FOOD_BONUS),
             c->x_offset + 20, c->y_offset + 355, c->width_blocks * 16 - 40, FONT_NORMAL_BLACK, 0);
     }
+
+#ifdef CLAUDIUS_ONLINE
+    if (formation_is_city_legion(m) && window_online_upkeep_has_legions()) {
+        window_online_upkeep_draw_legion(m, c->x_offset + 100, c->x_offset + 290, c->y_offset + 160);
+        window_online_upkeep_draw_legion_supplies(c->x_offset + 20, c->y_offset + 373, c->width_blocks * 16 - 40);
+    }
+#endif
 
     if (m->num_figures) {
         // layout

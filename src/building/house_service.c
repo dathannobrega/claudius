@@ -3,6 +3,7 @@
 #include "building/building.h"
 #include "building/monument.h"
 #include "city/culture.h"
+#include "online/upkeep.h"
 
 static void decay(unsigned char *value)
 {
@@ -80,6 +81,9 @@ void house_service_calculate_culture_aggregates(void)
     int venus_module2 = building_monument_gt_module_is_active(VENUS_MODULE_2_DESIRABILITY_ENTERTAINMENT);
     int completed_colosseum = building_monument_working(BUILDING_COLOSSEUM);
     int completed_hippodrome = building_monument_working(BUILDING_HIPPODROME);
+    int is_venue_neglected = (completed_colosseum && upkeep_is_neglected(BUILDING_COLOSSEUM)) ||
+        (completed_hippodrome && upkeep_is_neglected(BUILDING_HIPPODROME));
+    int is_venus_neglected = venus_module2 && upkeep_is_neglected(BUILDING_GRAND_TEMPLE_VENUS);
 
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
@@ -136,6 +140,10 @@ void house_service_calculate_culture_aggregates(void)
             // Venus Module 2 Entertainment Bonus
             if (venus_module2 && b->data.house.temple_venus) {
                 b->data.house.entertainment += 10;
+            }
+
+            if (is_venue_neglected || (is_venus_neglected && b->data.house.temple_venus)) {
+                b->data.house.entertainment -= UPKEEP_MISSING_ENTERTAINMENT;
             }
 
             // Education

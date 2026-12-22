@@ -21,6 +21,7 @@
 #include "map/road_network.h"
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
+#include "online/upkeep.h"
 
 #define NON_STORABLE_RESOURCE_CARTPUSHER_MAX_WAIT_TICKS 300
 #define VALID_MONUMENT_RECHECK_TICKS 60
@@ -320,7 +321,8 @@ static int cartpusher_percentage_speed(figure *f)
     building *src_building = building_get(f->building_id);
     int src_building_type = src_building->type;
     if (src_building_type >= BUILDING_WHEAT_FARM && src_building_type <= BUILDING_PIG_FARM) {
-        if (building_monument_working(BUILDING_GRAND_TEMPLE_CERES)) {
+        if (building_monument_working(BUILDING_GRAND_TEMPLE_CERES) &&
+            !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_CERES)) {
             return 50;
         }
     }

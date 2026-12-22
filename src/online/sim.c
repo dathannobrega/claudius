@@ -31,6 +31,7 @@
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
 #include "online/state_check.h"
+#include "online/upkeep.h"
 #include "online/war.h"
 
 #include <stdlib.h>
@@ -78,6 +79,7 @@ static const struct {
     { war_reset, war_save_state, war_load_state },
     { absence_reset, absence_save_state, absence_load_state },
     { rock_clearing_reset, rock_clearing_save_state, rock_clearing_load_state },
+    { upkeep_reset, upkeep_save_state, upkeep_load_state },
 };
 
 #define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
@@ -103,6 +105,7 @@ void sim_set_online(int online)
         war_set_player_faction(SIM_FACTION_CITY);
         absence_reset();
         rock_clearing_reset();
+        upkeep_reset();
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();

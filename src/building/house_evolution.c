@@ -17,6 +17,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "online/absence.h"
+#include "online/upkeep.h"
 
 #define DEVOLVE_DELAY 2
 #define DEVOLVE_DELAY_WITH_VENUS 20
@@ -539,20 +540,23 @@ static void consume_resources(building *b)
 
     // mercury module 1 - pottery and furniture reduced by 20%
     if (building_monument_gt_module_is_active(MERCURY_MODULE_1_POTTERY_FURN)) {
-        consumption_reduction[RESOURCE_POTTERY] += 20;
-        consumption_reduction[RESOURCE_FURNITURE] += 20;
+        int saving = upkeep_saving(BUILDING_GRAND_TEMPLE_MERCURY, 20);
+        consumption_reduction[RESOURCE_POTTERY] += saving;
+        consumption_reduction[RESOURCE_FURNITURE] += saving;
     }
     // mercury module 2 - oil and wine reduced by 20%
     if (b->data.house.temple_mercury && building_monument_gt_module_is_active(MERCURY_MODULE_2_OIL_WINE)) {
-        consumption_reduction[RESOURCE_WINE] += 20;
-        consumption_reduction[RESOURCE_OIL] += 20;
+        int saving = upkeep_saving(BUILDING_GRAND_TEMPLE_MERCURY, 20);
+        consumption_reduction[RESOURCE_WINE] += saving;
+        consumption_reduction[RESOURCE_OIL] += saving;
     }
     // mars module 2 - all goods reduced by 10%
     if (b->data.house.temple_mars && building_monument_gt_module_is_active(MARS_MODULE_2_ALL_GOODS)) {
-        consumption_reduction[RESOURCE_WINE] += 10;
-        consumption_reduction[RESOURCE_OIL] += 10;
-        consumption_reduction[RESOURCE_POTTERY] += 10;
-        consumption_reduction[RESOURCE_FURNITURE] += 10;
+        int saving = upkeep_saving(BUILDING_GRAND_TEMPLE_MARS, 10);
+        consumption_reduction[RESOURCE_WINE] += saving;
+        consumption_reduction[RESOURCE_OIL] += saving;
+        consumption_reduction[RESOURCE_POTTERY] += saving;
+        consumption_reduction[RESOURCE_FURNITURE] += saving;
     }
 
     for (resource_type r = RESOURCE_MIN_NON_FOOD; r < RESOURCE_MAX_NON_FOOD; r++) {

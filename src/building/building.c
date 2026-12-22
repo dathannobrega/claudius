@@ -46,6 +46,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "online/sim.h"
+#include "online/upkeep.h"
 
 #define BUILDING_ARRAY_SIZE_STEP 2000
 
@@ -1056,7 +1057,7 @@ int building_get_levy(const building *b)
 
 
     // Pantheon base bonus
-    if (building_monument_working(BUILDING_PANTHEON) &&
+    if (building_monument_working(BUILDING_PANTHEON) && !upkeep_is_neglected(BUILDING_PANTHEON) &&
         ((b->type >= BUILDING_SMALL_TEMPLE_CERES && b->type <= BUILDING_LARGE_TEMPLE_VENUS) ||
             (b->type >= BUILDING_GRAND_TEMPLE_CERES && b->type <= BUILDING_GRAND_TEMPLE_VENUS) ||
             b->type == BUILDING_ORACLE || b->type == BUILDING_NYMPHAEUM || b->type == BUILDING_SMALL_MAUSOLEUM ||
@@ -1065,7 +1066,8 @@ int building_get_levy(const building *b)
     }
 
     // Mars module 1 bonus
-    if (building_monument_gt_module_is_active(MARS_MODULE_1_MESS_HALL)) {
+    if (building_monument_gt_module_is_active(MARS_MODULE_1_MESS_HALL) &&
+        !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_MARS)) {
         if (building_is_fort(b->type)) {
             levy = (levy / 4) * 3;
         }
@@ -1084,7 +1086,8 @@ int building_get_laborers(building_type type)
     const model_building *model = model_get_building(type);
     int workers = model->laborers;
     // Neptune GT bonus
-    if (type == BUILDING_FOUNTAIN && building_monument_working(BUILDING_GRAND_TEMPLE_NEPTUNE)) {
+    if (type == BUILDING_FOUNTAIN && building_monument_working(BUILDING_GRAND_TEMPLE_NEPTUNE) &&
+        !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_NEPTUNE)) {
         workers /= 2;
         if (workers == 0) {
             workers = 1;

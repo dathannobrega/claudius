@@ -605,6 +605,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
     ${PROJECT_SOURCE_DIR}/src/online/state_check.c
+    ${PROJECT_SOURCE_DIR}/src/online/upkeep.c
     ${PROJECT_SOURCE_DIR}/src/online/war.c
     ${PROJECT_SOURCE_DIR}/src/online/war_ai.c
     ${PROJECT_SOURCE_DIR}/src/online/war_battle.c
@@ -640,6 +641,7 @@ if(ONLINE)
         src/window/online/siege.c
         src/window/online/siege_window.c
         src/window/online/ui.c
+        src/window/online/upkeep.c
         src/window/online/war_view.c
     )
     # For tests, see test/online/README.md

@@ -14,6 +14,7 @@
 #include "game/time.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "online/upkeep.h"
 
 #define MAX_COVERAGE 96
 #define TOURISM_COOLDOWN 96
@@ -400,7 +401,7 @@ static void distribute_market_resources(building *b, building *market)
     int goods_no = 8;
 
     // Venus base stockpile bonus
-    if (building_monument_working(BUILDING_GRAND_TEMPLE_VENUS)) {
+    if (building_monument_working(BUILDING_GRAND_TEMPLE_VENUS) && !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_VENUS)) {
         goods_no = 12;
     }
 
