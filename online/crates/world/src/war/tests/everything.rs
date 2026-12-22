@@ -963,8 +963,12 @@ impl World {
                 let others = self.cities.iter().filter(|city| !allies.contains(&city.owner)).map(|city| city.id);
                 let others: Vec<CityId> = others.collect();
                 let helped: Vec<CityId> = others.iter().copied().filter(|city| self.camps[city].0 > 0).collect();
-                let to = match self.random.random_range(0..8) {
+                let payers = self.tributes.values().filter(|(payer, collector)| *collector == city && *payer != city);
+                let payers: Vec<CityId> = payers.map(|(payer, _)| *payer).collect();
+                let to = match self.random.random_range(0..9) {
                     0..4 if !helped.is_empty() => helped[self.random.random_range(0..helped.len())],
+                    // who repels its collector is free
+                    8 if !payers.is_empty() => payers[self.random.random_range(0..payers.len())],
                     0..7 => others[self.random.random_range(0..others.len())],
                     _ => self.cities[to].id,
                 };
@@ -1880,7 +1884,7 @@ async fn run(default_seed: u64) {
         assert!(count.small > 10 && count.freed > 0, "nobody was weak, or nobody became free");
         assert!(count.blockades > 3 && count.sea_battles > 0 && count.unpaid > 5, "not much happened at sea");
         assert!(count.peaces > 20 && count.called_off > 2 && count.rewards > 0, "nobody talks to anybody");
-        assert!(count.camped > 20 && count.came_late > 0 && count.helped > 2, "nobody helped anybody");
+        assert!(count.camped > 20 && count.came_late > 0 && count.helped > 5, "nobody helped anybody");
         assert!(count.forsaken > 5 && count.sent_home > 0 && count.warned > 5, "all help was welcome");
         assert!(count.held > 2 && count.captured > 0 && count.ends.len() > 2, "no fleet stopped anything");
         assert!(
