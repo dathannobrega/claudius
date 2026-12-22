@@ -168,7 +168,7 @@ static int can_trade(void)
 static void layout_goods(int x, int y)
 {
     ui_text(translation_for(TR_ONLINE_GOODS), x + 28, y, FONT_NORMAL_BLACK, 0);
-    ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 122, y, 58, FONT_NORMAL_BLACK, 0);
+    ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 127, y, 58, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_SELL), x + LIST_WIDTH - 62, y, 58, FONT_NORMAL_BLACK, 0);
     ui_tooltip(x + LIST_WIDTH - 122, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_BUY_TOOLTIP));
     ui_tooltip(x + LIST_WIDTH - 62, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_SELL_TOOLTIP));

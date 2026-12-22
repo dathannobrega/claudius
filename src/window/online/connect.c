@@ -21,6 +21,7 @@
 #define HEIGHT_BLOCKS 24
 #define MARGIN 24
 #define FINGERPRINT_GROUPS_PER_LINE 4
+#define FINGERPRINT_BLOCKS 4
 #define MAX_FINGERPRINT 200
 
 static uint8_t address[ONLINE_ADDRESS_SIZE];
@@ -84,7 +85,7 @@ static void draw_fingerprint(int y)
 {
     char lines[MAX_FINGERPRINT];
     const char *fingerprint = cn_server_fingerprint();
-    ui_inner_panel(data.x + MARGIN, y, (data.width - 2 * MARGIN) / 16, 6);
+    ui_inner_panel(data.x + MARGIN, y, (data.width - 2 * MARGIN) / 16, FINGERPRINT_BLOCKS);
     // grouped so that two people can compare it by voice
     int length = 0;
     int groups = 0;
@@ -121,7 +122,7 @@ static void layout_confirm(void)
     int y = data.y + 60;
     y = draw_paragraph(TR_ONLINE_FIRST_VISIT, y, FONT_NORMAL_BLACK);
     draw_fingerprint(y);
-    draw_paragraph(TR_ONLINE_FIRST_VISIT_CHECK, y + 6 * 16 + 14, FONT_NORMAL_BLACK);
+    draw_paragraph(TR_ONLINE_FIRST_VISIT_CHECK, y + FINGERPRINT_BLOCKS * 16 + 14, FONT_NORMAL_BLACK);
     int is_accepted;
     int is_refused;
     draw_two_buttons("accept", TR_ONLINE_TRUST_SERVER, &is_accepted, "refuse", TR_ONLINE_DO_NOT_CONNECT, &is_refused);
