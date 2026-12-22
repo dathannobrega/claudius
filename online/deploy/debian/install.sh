@@ -5,8 +5,9 @@
 #   mkdir /tmp/new && tar -xzf claudius-server-VERSION.tar.gz -C /tmp/new && sh /tmp/new/online/deploy/debian/install.sh
 #
 # Settings are in /etc/claudius/world.toml and the firewall in /etc/nftables.conf: neither is replaced when it is already
-# there. To go back to the version before: ln -sfn /opt/claudius/releases/OLD /opt/claudius/current, and restore the copy of
-# the database that is made here, because a newer version may have changed it.
+# there. What the settings say differently from those of the new version is shown. To go back to the version before:
+# ln -sfn /opt/claudius/releases/OLD /opt/claudius/current, and restore the copy of the database that is made here, because a
+# newer version may have changed it.
 set -eu
 new=$(cd "$(dirname "$0")/../../.." && pwd)
 version=$(cat "$new/VERSION")
@@ -30,7 +31,12 @@ if [ ! -e /etc/claudius/world.toml ]; then
         -e 's|^#: url = .*|url = "host=/run/postgresql user=claudius dbname=claudius"|' \
         "$to/online/config/world.toml" > /etc/claudius/world.toml
 fi
-(cd "$to" && runuser -u claudius -- bin/claudius-world --config /etc/claudius/world.toml check-config > /dev/null)
+# what the file that is kept says wins over the numbers of this version, also those that a version before put there
+settings() { (cd "$to" && runuser -u claudius -- bin/claudius-world --config "$1" check-config); }
+settings "$to/online/config/world.toml" > "$to/settings.new"
+settings /etc/claudius/world.toml > "$to/settings.kept"
+diff "$to/settings.new" "$to/settings.kept" > "$to/settings.diff" ||
+    { echo "/etc/claudius/world.toml is not as in $version (<), look at each one (>):"; cat "$to/settings.diff"; }
 
 if systemctl is-active -q claudius-world; then
     systemctl stop claudius-world
