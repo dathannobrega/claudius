@@ -64,16 +64,20 @@ pub fn of(notice: &Notice) -> Option<Missed> {
     }
 }
 
+/// What was missed: the key of the table without the account.
+type Subject = (i16, CityId, i16, i64);
+
 /// All of them at once: everybody else waits meanwhile, and an order may trade with hundreds of cities.
 pub async fn store(unit: &Unit, missed: &[(AccountId, Missed)]) -> Result<()> {
     if missed.is_empty() {
         return Ok(());
     }
     let is_last = |kind| kind == MissedKind::WarehousesFull;
-    let mut sums: BTreeMap<(AccountId, i16, CityId, i16, i64), (i32, i64, i64)> = BTreeMap::new();
+    // times, quantity and denarii
+    let mut sums: BTreeMap<(AccountId, Subject), (i32, i64, i64)> = BTreeMap::new();
     for (account, missed) in missed {
         let Missed { kind, city, resource, battle, times, quantity, denarii } = *missed;
-        let sum = sums.entry((*account, kind as i16, city, resource.into(), battle)).or_default();
+        let sum = sums.entry((*account, (kind as i16, city, resource.into(), battle))).or_default();
         *sum = (sum.0 + times, if is_last(kind) { quantity } else { sum.1 + quantity }, sum.2 + denarii);
     }
     let sql = "insert into missed (account, kind, city, resource, battle, times, quantity, denarii)
@@ -86,11 +90,11 @@ pub async fn store(unit: &Unit, missed: &[(AccountId, Missed)]) -> Result<()> {
                    times = missed.times + excluded.times,
                    quantity = excluded.quantity + case when missed.kind = $9 then 0 else missed.quantity end,
                    denarii = missed.denarii + excluded.denarii";
-    let accounts: Vec<AccountId> = sums.keys().map(|key| key.0).collect();
-    let kinds: Vec<i16> = sums.keys().map(|key| key.1).collect();
-    let cities: Vec<CityId> = sums.keys().map(|key| key.2).collect();
-    let resources: Vec<i16> = sums.keys().map(|key| key.3).collect();
-    let battles: Vec<i64> = sums.keys().map(|key| key.4).collect();
+    let accounts: Vec<AccountId> = sums.keys().map(|(account, _)| *account).collect();
+    let kinds: Vec<i16> = sums.keys().map(|(_, (kind, ..))| *kind).collect();
+    let cities: Vec<CityId> = sums.keys().map(|(_, (_, city, ..))| *city).collect();
+    let resources: Vec<i16> = sums.keys().map(|(_, (_, _, resource, _))| *resource).collect();
+    let battles: Vec<i64> = sums.keys().map(|(_, (.., battle))| *battle).collect();
     let times: Vec<i32> = sums.values().map(|sum| sum.0).collect();
     let quantities: Vec<i64> = sums.values().map(|sum| sum.1).collect();
     let denarii: Vec<i64> = sums.values().map(|sum| sum.2).collect();
