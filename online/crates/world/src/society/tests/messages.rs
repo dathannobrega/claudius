@@ -80,7 +80,7 @@ async fn no_number_is_the_room_of_somebody_else() {
 async fn nothing_to_say_and_too_much_of_it() {
     let mut scene = Scene::new().await;
     let [(a, _), (b, _)] = scene.governors().await;
-    for text in ["", "  \n", "\u{200b}\u{202e}"] {
+    for text in ["", "  \n", "\u{200b}\u{202e}", "\u{3164}"] {
         assert_eq!(scene.write(a, Player(b), text).await, Err(RequestError::Invalid));
     }
     scene.write(a, Player(b), &"é".repeat(2 * MAX_CHAT)).await.unwrap();

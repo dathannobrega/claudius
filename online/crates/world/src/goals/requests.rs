@@ -9,6 +9,8 @@ use claudius_protocol::{
     AccountId, CityId, GoalNotice, GoalUpdate, Millis, Notice, ReplyValue, RequestError, RequestId, RequestKind,
     Resource, RomanRequest, WorldUpdate, FIRST_STEPS,
 };
+use futures_util::future::try_join_all;
+use std::collections::BTreeMap;
 use tokio_postgres::Row;
 
 const HOUR: Millis = 3_600_000;
@@ -50,15 +52,16 @@ struct Record {
 }
 
 impl Record {
-    /// `None` for a city that the timer has not seen yet, and for those that nobody governs.
-    async fn load(unit: &Unit, city: CityId) -> Result<Option<Record>> {
+    /// Without cities that the timer has not seen yet, and those that nobody governs.
+    async fn load(unit: &Unit, cities: &[CityId]) -> Result<Vec<Record>> {
         let sql = "select c.owner, g.waits_for_report, g.population, g.culture, g.prosperity, g.food_months, g.legions,
                        g.best_population, g.best_culture, g.best_prosperity, g.has_sold, g.has_bought, g.steps, g.chosen,
-                       g.refill_at, g.exchange_at
-                   from goal_cities g join cities c on c.id = g.city where g.city = $1 and c.neighbour = 0";
-        let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&city]).await?;
-        Ok(row.map(|row| Record {
-            city,
+                       g.refill_at, g.exchange_at, g.city
+                   from goal_cities g join cities c on c.id = g.city where g.city = any($1) and c.neighbour = 0
+                   order by g.city";
+        let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
+        let record = |row: &Row| Record {
+            city: row.get(16),
             owner: row.get(0),
             waits_for_report: row.get(1),
             population: row.get(2),
@@ -75,7 +78,8 @@ impl Record {
             chosen: row.get(13),
             refill_at: row.get(14),
             exchange_at: row.get(15),
-        }))
+        };
+        Ok(rows.iter().map(record).collect())
     }
 
     async fn save(&self, unit: &Unit) -> Result<()> {
@@ -197,11 +201,60 @@ fn request(row: &Row) -> Result<RomanRequest> {
     })
 }
 
-async fn open_of(unit: &Unit, city: CityId) -> Result<Vec<Open>> {
-    let sql = "select id, kind, resource, target, progress, denarii, glory, step, partners from goal_requests
-               where city = $1 and state = 0 order by id";
-    let rows = unit.db().query(&unit.prepare(sql).await?, &[&city]).await?;
-    rows.iter().map(|row| Ok(Open { request: request(row)?, partners: row.get(8), is_changed: false })).collect()
+async fn open_of(unit: &Unit, cities: &[CityId]) -> Result<BTreeMap<CityId, Vec<Open>>> {
+    let sql = "select id, kind, resource, target, progress, denarii, glory, step, partners, city from goal_requests
+               where city = any($1) and state = 0 order by id";
+    let mut open: BTreeMap<CityId, Vec<Open>> = BTreeMap::new();
+    for row in unit.db().query(&unit.prepare(sql).await?, &[&cities]).await? {
+        let one = Open { request: request(&row)?, partners: row.get(8), is_changed: false };
+        open.entry(row.get(9)).or_default().push(one);
+    }
+    Ok(open)
+}
+
+/// A city that Rome asks for something, and what becomes of it.
+struct Case {
+    before: Record,
+    record: Record,
+    open: Vec<Open>,
+}
+
+impl Case {
+    /// Every deed begins here, so both questions travel together.
+    async fn load(unit: &Unit, cities: &[CityId]) -> Result<Vec<Case>> {
+        let (records, mut open) = tokio::try_join!(Record::load(unit, cities), open_of(unit, cities))?;
+        let case = |record: Record| {
+            let open = open.remove(&record.city).unwrap_or_default();
+            Case { before: record.clone(), record, open }
+        };
+        Ok(records.into_iter().map(case).collect())
+    }
+
+    fn has_progress(&self) -> bool {
+        self.open.iter().any(|open| open.is_changed)
+    }
+
+    /// Unless it knows already that it has to wait for the next one.
+    fn is_missing_one(&self, now: Millis) -> bool {
+        let is_waiting = self.record.waits_for_report || self.record.refill_at.is_some_and(|at| at > now);
+        self.open.len() < config().requests as usize && !is_waiting
+    }
+
+    /// Everything that is written needs no answer, so it travels together.
+    async fn save(&self, unit: &Unit) -> Result<()> {
+        let progress = |open: Open| async move {
+            let sql = "update goal_requests set progress = $2, partners = $3 where id = $1";
+            let Open { request, partners, .. } = open;
+            unit.db().execute(&unit.prepare(sql).await?, &[&request.id, &request.progress, &partners]).await?;
+            anyhow::Ok(())
+        };
+        let changed = self.open.iter().filter(|open| open.is_changed).cloned();
+        try_join_all(changed.map(progress)).await?;
+        if self.record != self.before {
+            self.record.save(unit).await?;
+        }
+        Ok(())
+    }
 }
 
 /// What Rome did for a city in the last days, the last one first.
@@ -233,91 +286,103 @@ impl Past {
     }
 }
 
-fn update(record: &Record, open: &[Open], past: &Past) -> WorldUpdate {
+fn update(Case { record, open, .. }: &Case, paid: i32) -> WorldUpdate {
     WorldUpdate::Goals(GoalUpdate::Requests {
         city: record.city,
         requests: open.iter().map(|open| open.request).collect(),
         next: record.refill_at,
         exchange: record.exchange_at,
-        paid: past.paid(),
+        paid,
         most: config().weekly_denarii,
     })
 }
 
+/// Keeps what became of some cities. Most of the time nothing is done nor missing, and all of them are one errand.
+async fn settle(unit: &mut Unit, cases: Vec<Case>) -> Result<()> {
+    let now = unit.now();
+    let mut quiet = Vec::new();
+    for case in cases {
+        if case.open.iter().any(Open::is_done) || case.is_missing_one(now) {
+            change_requests(unit, case, None).await?;
+        } else {
+            quiet.push(case);
+        }
+    }
+    let shared: &Unit = unit;
+    let told: Vec<CityId> = quiet.iter().filter(|case| case.has_progress()).map(|case| case.record.city).collect();
+    let (_, paid) = tokio::try_join!(try_join_all(quiet.iter().map(|case| case.save(shared))), paid(shared, &told))?;
+    for case in quiet.iter().filter(|case| case.has_progress()) {
+        let paid = paid.get(&case.record.city).copied().unwrap_or(0);
+        unit.publish_to(case.record.owner, update(case, paid));
+    }
+    Ok(())
+}
+
+/// The denarii that these cities got from Rome in the last days.
+async fn paid(unit: &Unit, cities: &[CityId]) -> Result<BTreeMap<CityId, i32>> {
+    if cities.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let sql = "select city, sum(paid)::int from goal_requests
+               where city = any($1) and state = 1 and closed > $2 group by city";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities, &(unit.now() - WEEK)]).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
 /// Pays what is done, gives what is missing, and keeps everything. `exchanged` is what one of them was, and then the new one
 /// comes at once and is something else.
-async fn settle(
-    unit: &mut Unit,
-    before: &Record,
-    mut record: Record,
-    mut open: Vec<Open>,
-    exchanged: Option<(RequestKind, Resource)>,
-) -> Result<()> {
+async fn change_requests(unit: &mut Unit, mut case: Case, exchanged: Option<(RequestKind, Resource)>) -> Result<()> {
     let now = unit.now();
-    let wanted = config().requests as usize;
-    let is_missing = |open: &[Open], record: &Record| open.len() < wanted && !record.waits_for_report;
-    let is_changed = exchanged.is_some() || open.iter().any(|open| open.is_changed);
-    if !is_changed && !is_missing(&open, &record) {
-        if record != *before {
-            record.save(unit).await?;
-        }
-        return Ok(());
-    }
-
-    let mut past = Past::load(unit, record.city).await?;
+    let mut past = Past::load(unit, case.record.city).await?;
     let mut last = exchanged;
     let mut is_free = exchanged.is_some();
     let mut situation = None;
-    let mut is_told = is_changed;
-    record.refill_at = None;
+    let mut is_told = exchanged.is_some() || case.has_progress();
+    case.record.refill_at = None;
     loop {
-        if let Some(index) = open.iter().position(Open::is_done) {
-            let done = open.remove(index);
+        if let Some(index) = case.open.iter().position(Open::is_done) {
+            let done = case.open.remove(index);
             last = Some(done.what());
-            fulfil(unit, &record, &done.request, &mut past).await?;
+            fulfil(unit, &case.record, &done.request, &mut past).await?;
             is_told = true;
             continue;
         }
-        if !is_missing(&open, &record) {
+        if !case.is_missing_one(now) {
             break;
         }
-        let wish = match record.next_step() {
+        let wish = match case.record.next_step() {
             Some(step) => step,
             None => {
                 let next = past.next(now);
                 if next > now && !is_free {
-                    record.refill_at = Some(next);
+                    case.record.refill_at = Some(next);
                     break;
                 }
+                let record = &case.record;
                 if situation.is_none() {
-                    situation = Some(look_around(unit, &record).await?);
+                    situation = Some(look_around(unit, record).await?);
                 }
-                let whats: Vec<_> = open.iter().map(Open::what).collect();
+                let whats: Vec<_> = case.open.iter().map(Open::what).collect();
                 // every city has an order of its own
                 let seed = (record.city as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(record.chosen as u64);
                 let situation = situation.as_ref().expect("just looked");
                 let Some(wish) = choice::choose(config(), situation, &whats, last, seed) else {
-                    record.refill_at = Some(now + HOUR);
+                    case.record.refill_at = Some(now + HOUR);
                     break;
                 };
                 is_free = false;
                 wish
             }
         };
-        let mut new = give(unit, &mut record, wish).await?;
-        new.look_at(&record);
-        open.push(new);
+        let mut new = give(unit, &mut case.record, wish).await?;
+        new.look_at(&case.record);
+        case.open.push(new);
         is_told = true;
     }
 
-    for open in open.iter().filter(|open| open.is_changed) {
-        let sql = "update goal_requests set progress = $2, partners = $3 where id = $1";
-        let statement = unit.prepare(sql).await?;
-        unit.db().execute(&statement, &[&open.request.id, &open.request.progress, &open.partners]).await?;
-    }
-    record.save(unit).await?;
-    if is_told || record.refill_at != before.refill_at {
-        unit.publish_to(record.owner, update(&record, &open, &past));
+    case.save(unit).await?;
+    if is_told || case.record.refill_at != case.before.refill_at {
+        unit.publish_to(case.record.owner, update(&case, past.paid()));
     }
     Ok(())
 }
@@ -372,65 +437,72 @@ async fn fulfil(unit: &mut Unit, record: &Record, request: &RomanRequest, past: 
     rankings::add_glory(unit, record.owner, request.glory).await
 }
 
-/// `None` for a city that Rome asks for nothing. Every deed begins here, so both questions travel together.
-async fn load(unit: &Unit, city: CityId) -> Result<Option<(Record, Vec<Open>)>> {
-    let (record, open) = tokio::try_join!(Record::load(unit, city), open_of(unit, city))?;
-    Ok(record.map(|record| (record, open)))
-}
-
 pub async fn on_month(unit: &mut Unit, city: CityId, report: &Report) -> Result<()> {
-    let Some((before, mut open)) = load(unit, city).await? else { return Ok(()) };
-    let mut record = before.clone();
+    let Some(mut case) = Case::load(unit, &[city]).await?.pop() else { return Ok(()) };
+    let record = &mut case.record;
     record.hear(report);
     if record.waits_for_report {
         record.waits_for_report = false;
         record.skip_steps();
     }
-    open.iter_mut().for_each(|open| open.look_at(&record));
+    case.open.iter_mut().for_each(|open| open.look_at(record));
     let is_ranked = |record: &Record| (record.population, record.culture + record.prosperity);
-    let has_changed = is_ranked(&before) != is_ranked(&record);
-    settle(unit, &before, record, open, None).await?;
+    let has_changed = is_ranked(&case.before) != is_ranked(record);
+    let owner = record.owner;
+    settle(unit, vec![case]).await?;
     if has_changed {
-        rankings::on_month(unit, before.owner).await?;
+        rankings::on_month(unit, owner).await?;
     }
     Ok(())
 }
 
-/// `with` is `None` for Rome. The other city belongs to somebody else.
-pub async fn on_trade(
-    unit: &mut Unit,
-    city: CityId,
-    with: Option<CityId>,
-    is_sale: bool,
-    resource: Resource,
-    quantity: i32,
-) -> Result<()> {
-    let Some((before, mut open)) = load(unit, city).await? else { return Ok(()) };
-    let mut record = before.clone();
-    if is_sale {
-        record.has_sold = true;
-    } else {
-        record.has_bought = true;
-    }
-    for open in &mut open {
-        let is_this = open.request.step == 0 && open.request.resource == resource;
-        match (open.request.kind, with) {
-            (RequestKind::Sell, _) if is_sale && is_this => open.add(quantity),
-            (RequestKind::Buy, Some(_)) if !is_sale && is_this => open.add(quantity),
-            (RequestKind::Partners, Some(with)) if !open.partners.contains(&with) => {
-                open.partners.push(with);
-                open.add(1);
+/// One side of a trade, that gives or gets goods. `with` is `None` for Rome. The other city belongs to somebody else.
+#[derive(Clone, Copy, Debug)]
+pub struct Exchange {
+    pub city: CityId,
+    pub with: Option<CityId>,
+    pub is_sale: bool,
+    pub resource: Resource,
+    pub quantity: i32,
+}
+
+pub async fn on_trades(unit: &mut Unit, exchanges: &[Exchange]) -> Result<()> {
+    let cities: Vec<CityId> = exchanges.iter().map(|exchange| exchange.city).collect();
+    let mut cases = Case::load(unit, &cities).await?;
+    for Case { record, open, .. } in &mut cases {
+        for &Exchange { with, is_sale, resource, quantity, .. } in
+            exchanges.iter().filter(|one| one.city == record.city)
+        {
+            if is_sale {
+                record.has_sold = true;
+            } else {
+                record.has_bought = true;
             }
-            _ => open.look_at(&record),
+            for open in open.iter_mut() {
+                let is_this = open.request.step == 0 && open.request.resource == resource;
+                match (open.request.kind, with) {
+                    (RequestKind::Sell, _) if is_sale && is_this => open.add(quantity),
+                    (RequestKind::Buy, Some(_)) if !is_sale && is_this => open.add(quantity),
+                    (RequestKind::Partners, Some(with)) if !open.partners.contains(&with) => {
+                        open.partners.push(with);
+                        open.add(1);
+                    }
+                    _ => open.look_at(record),
+                }
+            }
         }
     }
-    settle(unit, &before, record, open, None).await
+    settle(unit, cases).await
 }
 
 pub async fn on_victory(unit: &mut Unit, city: CityId) -> Result<()> {
-    let Some((record, mut open)) = load(unit, city).await? else { return Ok(()) };
-    open.iter_mut().filter(|open| open.request.kind == RequestKind::Victory).for_each(|open| open.add(1));
-    settle(unit, &record, record.clone(), open, None).await
+    let mut cases = Case::load(unit, &[city]).await?;
+    for open in cases.iter_mut().flat_map(|case| &mut case.open) {
+        if open.request.kind == RequestKind::Victory {
+            open.add(1);
+        }
+    }
+    settle(unit, cases).await
 }
 
 pub async fn exchange(unit: &mut Unit, account: AccountId, id: RequestId) -> Result<Result<ReplyValue, RequestError>> {
@@ -442,20 +514,29 @@ pub async fn exchange(unit: &mut Unit, account: AccountId, id: RequestId) -> Res
     if row.get::<_, AccountId>(9) != account {
         return Ok(Err(RequestError::NotYours));
     }
-    let Some((before, mut open)) = load(unit, row.get(8)).await? else { return Ok(Err(RequestError::NotFound)) };
-    open.retain(|open| open.request.id != id);
+    let Some(mut case) = Case::load(unit, &[row.get(8)]).await?.pop() else {
+        return Ok(Err(RequestError::NotFound));
+    };
+    case.open.retain(|open| open.request.id != id);
     let now = unit.now();
-    if before.exchange_at > now {
+    if case.record.exchange_at > now {
         return Ok(Err(RequestError::Cooldown));
     }
     let sql = "update goal_requests set state = 2, closed = $2 where id = $1";
     unit.db().execute(&unit.prepare(sql).await?, &[&id, &now]).await?;
     let RomanRequest { kind, resource, .. } = request(&row)?;
-    let mut record = before.clone();
-    record.exchange_at = now + config().exchange_every.as_millis() as Millis;
-    open.iter_mut().for_each(|open| open.look_at(&record));
-    settle(unit, &before, record, open, Some((kind, resource))).await?;
+    case.record.exchange_at = now + config().exchange_every.as_millis() as Millis;
+    case.open.iter_mut().for_each(|open| open.look_at(&case.record));
+    change_requests(unit, case, Some((kind, resource))).await?;
     Ok(Ok(ReplyValue::Done))
+}
+
+/// It is new, and Rome guides it from its first day. [`adopt`] would not know this once people live there.
+pub async fn on_founding(unit: &Unit, city: CityId, owner: AccountId) -> Result<()> {
+    let sql = "insert into goal_cities (city, waits_for_report, population, best_population, refill_at)
+               values ($1, false, 0, 0, $2) on conflict do nothing";
+    unit.db().execute(&unit.prepare(sql).await?, &[&city, &unit.now()]).await?;
+    rankings::on_month(unit, owner).await
 }
 
 /// Cities that nobody has looked at yet. One that has people is from before: what it has already done is in the ledger, and
@@ -483,33 +564,32 @@ pub async fn adopt(unit: &Unit) -> Result<()> {
 pub async fn refill(unit: &mut Unit) -> Result<()> {
     let sql = "select city from goal_cities where refill_at <= $1 order by refill_at, city limit $2";
     let rows = unit.db().query(&unit.prepare(sql).await?, &[&unit.now(), &AT_ONCE]).await?;
-    for row in rows {
-        let city = row.get(0);
-        match load(unit, city).await? {
-            Some((before, mut open)) => {
-                open.iter_mut().for_each(|open| open.look_at(&before));
-                let mut record = before.clone();
-                record.refill_at = None;
-                settle(unit, &before, record, open, None).await?;
-            }
-            // it is not the city of a player any more
-            None => {
-                let sql = "update goal_cities set refill_at = null where city = $1";
-                unit.db().execute(&unit.prepare(sql).await?, &[&city]).await?;
-            }
-        }
+    let cities: Vec<CityId> = rows.iter().map(|row| row.get(0)).collect();
+    if cities.is_empty() {
+        return Ok(());
+    }
+    let cases = Case::load(unit, &cities).await?;
+    // those that are not the city of a player any more
+    let gone: Vec<CityId> =
+        cities.into_iter().filter(|city| !cases.iter().any(|case| case.record.city == *city)).collect();
+    if !gone.is_empty() {
+        let sql = "update goal_cities set refill_at = null where city = any($1)";
+        unit.db().execute(&unit.prepare(sql).await?, &[&gone]).await?;
+    }
+    for mut case in cases {
+        case.open.iter_mut().for_each(|open| open.look_at(&case.record));
+        change_requests(unit, case, None).await?;
     }
     Ok(())
 }
 
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let sql = "select g.city from goal_cities g join cities c on c.id = g.city where c.owner = $1 order by g.city";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&account]).await?;
+    let cities: Vec<CityId> = rows.iter().map(|row| row.get(0)).collect();
     let mut updates = Vec::new();
-    for row in unit.db().query(&unit.prepare(sql).await?, &[&account]).await? {
-        let city = row.get(0);
-        if let Some((record, open)) = load(unit, city).await? {
-            updates.push(update(&record, &open, &Past::load(unit, city).await?));
-        }
+    for case in Case::load(unit, &cities).await? {
+        updates.push(update(&case, Past::load(unit, case.record.city).await?.paid()));
     }
     Ok(updates)
 }

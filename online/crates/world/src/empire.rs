@@ -80,6 +80,8 @@ pub struct Empire {
     outgoing: broadcast::Sender<Arc<Vec<Outgoing>>>,
     online: Online,
     metrics: Arc<Metrics>,
+    #[cfg(test)]
+    questions: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Empire {
@@ -93,7 +95,15 @@ impl Empire {
             outgoing,
             online: Online::default(),
             metrics: Arc::default(),
+            #[cfg(test)]
+            questions: Arc::default(),
         })
+    }
+
+    /// How often all the units asked the database for something. It does not depend on the computer, as the time does.
+    #[cfg(test)]
+    pub fn questions(&self) -> u64 {
+        self.questions.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Vec<Outgoing>>> {
@@ -153,6 +163,8 @@ impl Unit {
 
     /// Queries run inside the transaction.
     pub fn db(&self) -> &Client {
+        #[cfg(test)]
+        self.empire.questions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         &self.connection().client
     }
 
@@ -289,7 +301,8 @@ impl Unit {
 
     /// From here on the unit can be undone in parts: something that fails does not take with it what is already done.
     pub async fn mark(&self) -> Result<Mark> {
-        self.db().batch_execute("savepoint mark").await?;
+        // The first poll sends it. If it fails, so does whatever comes next in the transaction
+        let _ = self.db().batch_execute("savepoint mark").now_or_never();
         Ok(Mark { outgoing: self.outgoing.len(), missed: self.missed.len() })
     }
 
@@ -313,11 +326,9 @@ impl Unit {
     }
 
     async fn finish(mut self) -> Result<()> {
-        for (account, missed) in std::mem::take(&mut self.missed) {
-            if !self.empire.online.contains(account) {
-                missed::store(&self, account, &missed).await.context("what a player missed")?;
-            }
-        }
+        let mut missed = std::mem::take(&mut self.missed);
+        missed.retain(|(account, _)| !self.empire.online.contains(*account));
+        missed::store(&self, &missed).await.context("what players missed")?;
         if let Err(error) = self.db().batch_execute("commit").await {
             if error.code().is_none() && !self.outgoing.is_empty() {
                 let _ = self.empire.outgoing.send(Arc::new(vec![Outgoing::Unknown]));

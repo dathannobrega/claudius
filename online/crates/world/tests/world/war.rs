@@ -168,7 +168,8 @@ async fn wars_survive_crashes() -> Result<()> {
     let over = "select count(*) from battles where state = 2";
     let helped = "select count(*) from battle_helpers where has_fought";
     while started.elapsed() < Duration::from_secs(20)
-        || ((game.count(over).await < 8 || game.count(helped).await < 2) && started.elapsed() < Duration::from_secs(120))
+        || ((game.count(over).await < 8 || game.count(helped).await < 2)
+            && started.elapsed() < Duration::from_secs(120))
     {
         let empire = game.world().await.empire.clone();
         let is_help = random_range(0..5) < 2;

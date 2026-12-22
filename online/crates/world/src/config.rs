@@ -365,6 +365,28 @@ mod tests {
         toml::from_str::<Config>(&everything).unwrap().check().unwrap();
     }
 
+    /// Whoever updates a realm does not have to touch its file.
+    #[test]
+    fn a_file_of_before_is_good_too() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/world.toml");
+        let mut old = String::new();
+        let mut is_new = false;
+        for line in std::fs::read_to_string(path).unwrap().lines() {
+            if line.starts_with('[') {
+                let name = line.trim_start_matches('[');
+                is_new = ["neighbours", "goals", "society"].iter().any(|new| name.starts_with(new));
+            }
+            if !is_new {
+                old += line;
+                old += "\n";
+            }
+        }
+        assert!(old.contains("[war") && !old.contains("[neighbours") && !old.contains("[goals"));
+        let config: Config = toml::from_str(&old).unwrap();
+        config.check().unwrap();
+        assert_eq!(config, Config { rules: config.rules.clone(), ..Config::default() });
+    }
+
     #[test]
     fn defaults_survive_the_trip() {
         let config = Config::default();

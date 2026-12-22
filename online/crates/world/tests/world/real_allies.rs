@@ -6,14 +6,13 @@ use crate::real_war::soldiers;
 use crate::war::{ally, check_books, outcome, send, started, NOBODY_ON_THE_ROAD};
 use crate::Game;
 use anyhow::{bail, ensure, Context, Result};
-use claudius_protocol::kinds::{CMD_LEGION_MOVE, FACTION_CITY};
+use claudius_protocol::kinds::CMD_LEGION_MOVE;
 use claudius_protocol::{
     BattleOutcome, CityId, ClientMessage, MarchId, Mission, Notice, ReplyValue, RequestError, StreamKey, WorldUpdate,
 };
 use claudius_world::testing::TestClient;
 use std::collections::BTreeMap;
 
-const ATTACKERS: i32 = 64;
 const GARRISON: i32 = 32;
 const LEGION: i32 = 16;
 
