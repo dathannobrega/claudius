@@ -2702,6 +2702,16 @@ static translation_string all_strings[] = {
     { TR_ONLINE_WAREHOUSES_FULL, "The warehouses of %1 are full: %2 %3 wait outside." },
     { TR_ONLINE_BUY_FAILED, "%1 could not buy %2 %3." },
     { TR_ONLINE_SELL_FAILED, "%1 could not sell %2 %3." },
+    { TR_ONLINE_ROCK_ORDERED, "Workers will break the rocks. Right-click one of them to see how long it takes" },
+    { TR_ONLINE_ROCK_TOO_MANY, "No more rocks can be ordered until some of them are gone" },
+    { TR_ONLINE_ROCK_MINE_KEPT, "The last rock beside a mine was left where it is" },
+    { TR_ONLINE_ROCK_CONFIRM_MINE_TITLE, "The last rock of a mine" },
+    { TR_ONLINE_ROCK_CONFIRM_MINE, "Without rock beside it the mine goes on working, but it could never be built there again. Clear this rock too?" },
+    { TR_ONLINE_ROCK_CAN_BE_CLEARED, "The tool that clears land also takes this rock. It costs %1 Dn, and the workers need %2. They break up to %3 rocks at the same time." },
+    { TR_ONLINE_ROCK_IN_WORK, "Workers are breaking this rock, %1% is done. It will be gone in %2." },
+    { TR_ONLINE_ROCK_WAITING, "This rock is paid for, and waits until the workers finish others. It will be gone in %1." },
+    { TR_ONLINE_ROCK_MONTHS, "%1 months" },
+    { TR_ONLINE_ROCK_ONE_MONTH, "one month at most" },
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

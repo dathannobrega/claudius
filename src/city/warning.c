@@ -111,6 +111,12 @@ static const uint8_t *get_text_for_warning(warning_type type)
             return translation_for(TR_CITY_WARNING_QUICKSAVE_SUCCESS);
         case WARNING_QUICKLOAD_SUCCESS:
             return translation_for(TR_CITY_WARNING_QUICKLOAD_SUCCESS);
+        case WARNING_ROCK_CLEARING_ORDERED:
+            return translation_for(TR_ONLINE_ROCK_ORDERED);
+        case WARNING_ROCK_CLEARING_FULL:
+            return translation_for(TR_ONLINE_ROCK_TOO_MANY);
+        case WARNING_ROCK_CLEARING_MINE:
+            return translation_for(TR_ONLINE_ROCK_MINE_KEPT);
         default:
             return lang_get_string(19, type - 2);
     }

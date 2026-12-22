@@ -16,6 +16,9 @@ enum {
     RULE_NPC_TRADE,
     RULE_SCENARIO_INVASIONS,
     RULE_STARTING_TREASURY,
+    RULE_ROCK_CLEARING_COST,
+    RULE_ROCK_CLEARING_DAYS,
+    RULE_ROCK_CLEARING_TILES,
     RULE_MAX
 };
 
@@ -30,6 +33,9 @@ static const struct {
     [RULE_NPC_TRADE] = { "npc_trade", 0, 0, 1 },
     [RULE_SCENARIO_INVASIONS] = { "scenario_invasions", 0, 0, 1 },
     [RULE_STARTING_TREASURY] = { "starting_treasury", -1, -1, 1000000 },
+    [RULE_ROCK_CLEARING_COST] = { "rock_clearing_cost", 60, 1, 10000 },
+    [RULE_ROCK_CLEARING_DAYS] = { "rock_clearing_days", 48, 1, 10000 },
+    [RULE_ROCK_CLEARING_TILES] = { "rock_clearing_tiles", 4, 0, 100 },
 };
 
 static int rules[RULE_MAX];
@@ -132,4 +138,19 @@ int sim_rules_scenario_invasions(void)
 int sim_rules_starting_treasury(void)
 {
     return rules[RULE_STARTING_TREASURY];
+}
+
+int sim_rules_rock_clearing_cost(void)
+{
+    return rules[RULE_ROCK_CLEARING_COST];
+}
+
+int sim_rules_rock_clearing_days(void)
+{
+    return rules[RULE_ROCK_CLEARING_DAYS];
+}
+
+int sim_rules_rock_clearing_tiles(void)
+{
+    return rules[RULE_ROCK_CLEARING_TILES];
 }

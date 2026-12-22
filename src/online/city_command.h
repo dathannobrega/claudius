@@ -172,7 +172,8 @@ enum {
     CITY_CONSTRUCT_MONUMENTS = 2,   /**< clearing: also delete monuments */
     CITY_CONSTRUCT_BRIDGES = 4,     /**< clearing: also delete bridges */
     CITY_CONSTRUCT_REPAIR = 8,      /**< repairing: the price is accepted */
-    CITY_CONSTRUCT_ALL_FLAGS = 15
+    CITY_CONSTRUCT_MINES = 16,      /**< clearing: also the last rock beside a mine or a quarry */
+    CITY_CONSTRUCT_ALL_FLAGS = 31
 };
 
 enum {

@@ -2,6 +2,8 @@
 #define MAP_TILES_H
 
 void map_tiles_update_all_rocks(void);
+/** @param get_own_image Returns the image of a rock that is not to be joined with others, 0 for any other rock */
+void map_tiles_update_all_rocks_with(int (*get_own_image)(int grid_offset));
 
 void map_tiles_update_region_trees(int x_min, int y_min, int x_max, int y_max);
 void map_tiles_update_region_shrub(int x_min, int y_min, int x_max, int y_max);

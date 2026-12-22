@@ -178,6 +178,24 @@ void map_tiles_update_all_rocks(void)
     foreach_map_tile(set_rock_image);
 }
 
+static int (*get_own_rock_image)(int grid_offset);
+
+static void set_own_rock_image(int x, int y, int grid_offset)
+{
+    if (is_updatable_rock(grid_offset)) {
+        int image_id = get_own_rock_image(grid_offset);
+        clear_rock_image(x, y, grid_offset);
+        map_image_set(grid_offset, image_id);
+    }
+}
+
+void map_tiles_update_all_rocks_with(int (*get_own_image)(int grid_offset))
+{
+    get_own_rock_image = get_own_image;
+    foreach_map_tile(set_own_rock_image);
+    foreach_map_tile(set_rock_image);
+}
+
 static void update_tree_image(int x, int y, int grid_offset)
 {
     if (map_terrain_is(grid_offset, TERRAIN_TREE) &&

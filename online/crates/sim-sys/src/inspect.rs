@@ -28,6 +28,7 @@ extern "C" {
     fn land_last_attempts() -> c_int;
     fn land_kind_name(index: c_int) -> *const c_char;
     fn land_survey_measure(survey: *mut LandSurvey, pieces: *mut u8);
+    fn sim_snapshot_write_checksum(snapshot: *mut u8, size: usize);
 }
 
 const MAX_RESOURCES: usize = 32;
@@ -110,6 +111,13 @@ pub fn land_kinds() -> Vec<String> {
             (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_str().expect("UTF-8").to_owned())
         })
         .collect()
+}
+
+/// Makes a snapshot good again after a test changed it.
+pub fn write_checksum(snapshot: &mut [u8]) {
+    assert!(snapshot.len() > 28, "not even the header");
+    // SAFETY: writes in the header, and reads the rest
+    unsafe { sim_snapshot_write_checksum(snapshot.as_mut_ptr(), snapshot.len()) }
 }
 
 pub const PIECE_OTHER: u8 = 1;

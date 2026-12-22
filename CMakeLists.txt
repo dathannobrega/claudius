@@ -599,6 +599,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/land.c
     ${PROJECT_SOURCE_DIR}/src/online/land_survey.c
+    ${PROJECT_SOURCE_DIR}/src/online/rock_clearing.c
     ${PROJECT_SOURCE_DIR}/src/online/sim.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c

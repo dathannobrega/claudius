@@ -14,6 +14,9 @@
  *   npc_trade         0 or 1: whether the cities of the scenario's empire map still trade
  *   scenario_invasions 0 or 1: whether the scenario's own invasions happen
  *   starting_treasury initial denarii, -1 keeps the value of the map
+ *   rock_clearing_cost  denarii for each tile of rock that is cleared, see online/rock_clearing.h
+ *   rock_clearing_days  days of work until it is gone
+ *   rock_clearing_tiles how many are worked on at the same time. With 0 rocks stay for ever
  * Unknown keys are ignored with a warning, missing keys use the default.
  */
 
@@ -26,5 +29,8 @@ size_t sim_rules_write(char *out, size_t max);
 int sim_rules_npc_trade(void);
 int sim_rules_scenario_invasions(void);
 int sim_rules_starting_treasury(void);
+int sim_rules_rock_clearing_cost(void);
+int sim_rules_rock_clearing_days(void);
+int sim_rules_rock_clearing_tiles(void);
 
 #endif // ONLINE_SIM_RULES_H

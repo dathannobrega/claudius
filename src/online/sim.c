@@ -26,6 +26,7 @@
 #include "online/extra_state.h"
 #include "online/founding.h"
 #include "online/land.h"
+#include "online/rock_clearing.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
 #include "online/state_check.h"
@@ -74,9 +75,11 @@ static const struct {
     { extra_state_reset, extra_state_save_state, extra_state_load_state },
     { economy_reset, economy_save_state, economy_load_state },
     { war_reset, war_save_state, war_load_state },
+    { rock_clearing_reset, rock_clearing_save_state, rock_clearing_load_state },
 };
 
 #define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
+#define NUM_FIRST_SECTIONS 3 // the others are not in the oldest snapshots
 
 const char *sim_build_id(void)
 {
@@ -96,6 +99,7 @@ void sim_set_online(int online)
         // the next city may be of a single player game
         war_reset();
         war_set_player_faction(SIM_FACTION_CITY);
+        rock_clearing_reset();
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
@@ -135,6 +139,9 @@ static void reset_sections(void)
 static int load_sections(const uint8_t *bytes, size_t size)
 {
     for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        if (!size && i >= NUM_FIRST_SECTIONS) {
+            return 1; // the rest was reset
+        }
         if (size < sizeof(uint32_t)) {
             return 0;
         }
