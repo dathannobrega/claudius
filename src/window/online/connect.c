@@ -1,8 +1,10 @@
 #include "connect.h"
 
+#include "core/config.h"
 #include "core/encoding.h"
 #include "core/image_group.h"
 #include "core/string.h"
+#include "game/game.h"
 #include "graphics/image.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
@@ -11,6 +13,7 @@
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "translation/language_choice.h"
 #include "window/main_menu.h"
 #include "window/online/ui.h"
 
@@ -18,8 +21,9 @@
 #include <string.h>
 
 #define WIDTH_BLOCKS 32
-#define HEIGHT_BLOCKS 24
+#define HEIGHT_BLOCKS 28
 #define MARGIN 24
+#define LANGUAGE_GAP 8
 #define FINGERPRINT_GROUPS_PER_LINE 4
 #define FINGERPRINT_BLOCKS 4
 #define MAX_FINGERPRINT 200
@@ -163,6 +167,27 @@ static void layout_status(int y)
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 
+/** Whoever does not understand the game yet has to find it: no list to open, and each language written in itself */
+static int layout_languages(int y)
+{
+    if (!language_choice_is_possible()) {
+        return y;
+    }
+    int width = (data.width - 2 * MARGIN - (LANGUAGE_CHOICE_MAX - 1) * LANGUAGE_GAP) / LANGUAGE_CHOICE_MAX;
+    language_choice current = language_choice_get();
+    ui_text(translation_for(TR_ONLINE_LANGUAGE), data.x + MARGIN, y, FONT_NORMAL_BLACK, 0);
+    for (int i = 0; i < LANGUAGE_CHOICE_MAX; i++) {
+        if (ui_button(ui_name("language", i), data.x + MARGIN + i * (width + LANGUAGE_GAP), y + 16, width, 26,
+            language_choice_name(i), i == current ? UI_SELECTED : 0) && i != current) {
+            game_choose_text_language(i);
+            config_save();
+            window_invalidate();
+        }
+    }
+    ui_tooltip(data.x + MARGIN, y, data.width - 2 * MARGIN, 42, translation_for(TR_ONLINE_LANGUAGE_HELP));
+    return y + 60;
+}
+
 static void layout_form(void)
 {
     int blocks = (data.width - 2 * MARGIN) / 16;
@@ -171,7 +196,7 @@ static void layout_form(void)
     int is_accepted = ui_text_field("address", &address_box, data.x + MARGIN, y + 16, blocks);
     ui_text(translation_for(TR_ONLINE_GOVERNOR_NAME), data.x + MARGIN, y + 60, FONT_NORMAL_BLACK, 0);
     is_accepted |= ui_text_field("name", &name_box, data.x + MARGIN, y + 76, blocks);
-    layout_status(y + 122);
+    layout_status(layout_languages(y + 122));
     int is_connecting;
     int is_leaving;
     draw_two_buttons("connect", TR_ONLINE_CONNECT, &is_connecting, "back", TR_ONLINE_MAIN_MENU, &is_leaving);

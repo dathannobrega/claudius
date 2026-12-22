@@ -160,6 +160,22 @@ int resource_get_supply_chain_for_raw_material(resource_supply_chain *chain, res
     return current_position;
 }
 
+void resource_init_texts(void)
+{
+    resource_info[RESOURCE_NONE].text = lang_get_string(23, 0);
+    for (int i = RESOURCE_MIN; i < RESOURCE_MAX_LEGACY; i++) {
+        resource_info[resource_mappings[0][i]].text = lang_get_string(23, i);
+    }
+    resource_info[RESOURCE_FISH].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_FISH);
+    resource_info[RESOURCE_GOLD].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_GOLD);
+    resource_info[RESOURCE_STONE].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_STONE);
+    resource_info[RESOURCE_SAND].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_SAND);
+    resource_info[RESOURCE_CONCRETE].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_CONCRETE);
+    resource_info[RESOURCE_BRICKS].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_BRICKS);
+    resource_info[RESOURCE_DENARII].text = lang_get_string(23, 16);
+    resource_info[RESOURCE_TROOPS].text = lang_get_string(23, 17);
+}
+
 void resource_init(void)
 {
     memcpy(resource_info, resource_info_defaults, sizeof(resource_data) * RESOURCE_ALL);
@@ -169,7 +185,6 @@ void resource_init(void)
 
     for (int i = RESOURCE_MIN; i < RESOURCE_MAX_LEGACY; i++) {
         resource_data *info = &resource_info[resource_mappings[0][i]];
-        info->text = lang_get_string(23, i);
         info->image.cart.single_load = image_group(GROUP_FIGURE_CARTPUSHER_CART) + 8 * i;
         if (resource_is_food(info->type)) {
             info->image.cart.multiple_loads = image_group(GROUP_FIGURE_CARTPUSHER_CART_MULTIPLE_FOOD) + 8 * food_index;
@@ -187,7 +202,8 @@ void resource_init(void)
         info->image.editor.empire = image_group(GROUP_EDITOR_EMPIRE_RESOURCES) + i;
     }
 
-    resource_info[RESOURCE_FISH].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_FISH);
+    resource_init_texts();
+
     resource_info[RESOURCE_FISH].image.cart.single_load = image_group(GROUP_FIGURE_CARTPUSHER_CART) + 696;
     resource_info[RESOURCE_FISH].image.cart.multiple_loads = image_group(GROUP_FIGURE_CARTPUSHER_CART_MULTIPLE_FOOD) + 32;
     resource_info[RESOURCE_FISH].image.cart.eight_loads = image_group(GROUP_FIGURE_CARTPUSHER_CART_MULTIPLE_FOOD) + 72;
@@ -197,7 +213,6 @@ void resource_init(void)
     resource_info[RESOURCE_FISH].image.editor.icon = image_group(GROUP_EDITOR_RESOURCE_ICONS) + 17;
     resource_info[RESOURCE_FISH].image.editor.empire = image_group(GROUP_EDITOR_EMPIRE_RESOURCES) + 17;
 
-    resource_info[RESOURCE_GOLD].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_GOLD);
     resource_info[RESOURCE_GOLD].image.cart.single_load = assets_get_image_id("Industry", "Gold_Cart_NE");
     resource_info[RESOURCE_GOLD].image.cart.multiple_loads = assets_get_image_id("Industry", "Gold_Cart_Getting_NE");
     resource_info[RESOURCE_GOLD].image.cart.eight_loads = assets_get_image_id("Industry", "Gold_Cart_Getting_NE");
@@ -207,7 +222,6 @@ void resource_init(void)
     resource_info[RESOURCE_GOLD].image.editor.icon = assets_get_image_id("UI", "Panelling_Gold_01");
     resource_info[RESOURCE_GOLD].image.editor.empire = assets_get_image_id("UI", "Panelling_Gold_02");
 
-    resource_info[RESOURCE_STONE].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_STONE);
     resource_info[RESOURCE_STONE].image.cart.single_load = assets_get_image_id("Industry", "Stone_Cart_NE");
     resource_info[RESOURCE_STONE].image.cart.multiple_loads = assets_get_image_id("Industry", "Stone_Cart_Getting_NE");
     resource_info[RESOURCE_STONE].image.cart.eight_loads = assets_get_image_id("Industry", "Stone_Cart_Getting_NE");
@@ -217,7 +231,6 @@ void resource_init(void)
     resource_info[RESOURCE_STONE].image.editor.icon = assets_get_image_id("UI", "Panelling_Stone_01");
     resource_info[RESOURCE_STONE].image.editor.empire = assets_get_image_id("UI", "Panelling_Stone_02");
     
-    resource_info[RESOURCE_SAND].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_SAND);
     resource_info[RESOURCE_SAND].image.cart.single_load = assets_get_image_id("Industry", "Sand_Cart_NE");
     resource_info[RESOURCE_SAND].image.cart.multiple_loads = assets_get_image_id("Industry", "Sand_Cart_Getting_NE");
     resource_info[RESOURCE_SAND].image.cart.eight_loads = assets_get_image_id("Industry", "Sand_Cart_Getting_NE");
@@ -227,7 +240,6 @@ void resource_init(void)
     resource_info[RESOURCE_SAND].image.editor.icon = assets_get_image_id("UI", "Panelling_Sand_01");
     resource_info[RESOURCE_SAND].image.editor.empire = assets_get_image_id("UI", "Panelling_Sand_02");
 
-    resource_info[RESOURCE_CONCRETE].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_CONCRETE);
     resource_info[RESOURCE_CONCRETE].image.cart.single_load = assets_get_image_id("Industry", "Concrete_Cart_NE");
     resource_info[RESOURCE_CONCRETE].image.cart.multiple_loads = assets_get_image_id("Industry", "Concrete_Cart_Getting_NE");
     resource_info[RESOURCE_CONCRETE].image.cart.eight_loads = assets_get_image_id("Industry", "Concrete_Cart_Getting_NE");
@@ -236,7 +248,6 @@ void resource_init(void)
     resource_info[RESOURCE_CONCRETE].image.editor.icon = assets_get_image_id("UI", "Panelling_Concrete_01");
     resource_info[RESOURCE_CONCRETE].image.editor.empire = assets_get_image_id("UI", "Panelling_Concrete_02");
 
-    resource_info[RESOURCE_BRICKS].text = lang_get_string(CUSTOM_TRANSLATION, TR_RESOURCE_BRICKS);
     resource_info[RESOURCE_BRICKS].image.cart.single_load = assets_get_image_id("Industry", "Brick_Cart_NE");
     resource_info[RESOURCE_BRICKS].image.cart.multiple_loads = assets_get_image_id("Industry", "Brick_Cart_Getting_NE");
     resource_info[RESOURCE_BRICKS].image.cart.eight_loads = assets_get_image_id("Industry", "Brick_Cart_Getting_NE");
@@ -245,14 +256,9 @@ void resource_init(void)
     resource_info[RESOURCE_BRICKS].image.empire = assets_get_image_id("UI", "Panelling_Bricks_02");
     resource_info[RESOURCE_BRICKS].image.editor.icon = assets_get_image_id("UI", "Panelling_Bricks_01");
     resource_info[RESOURCE_BRICKS].image.editor.empire = assets_get_image_id("UI", "Panelling_Bricks_02");
-    
-    resource_info[RESOURCE_NONE].text = lang_get_string(23, 0);
 
     resource_info[RESOURCE_DENARII].image.icon = image_group(GROUP_RESOURCE_ICONS) + 16;
     resource_info[RESOURCE_DENARII].image.editor.icon = image_group(GROUP_EDITOR_RESOURCE_ICONS) + 16;
-    resource_info[RESOURCE_DENARII].text = lang_get_string(23, 16);
-
-    resource_info[RESOURCE_TROOPS].text = lang_get_string(23, 17);
 }
 
 resource_data *resource_get_data(resource_type resource)

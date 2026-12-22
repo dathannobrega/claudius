@@ -115,7 +115,7 @@ static void layout_legion(const online_legion *legion, int x, int y, int width)
     ui_image_in(legion->image_id, x + 4, y + 3, 32, 32);
     font_t font = is_available ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN;
     color_t color = is_available ? 0 : UI_COLOR_DIM;
-    ui_text_fit(legion->name, x + 44, y + 5, width - 200, font, color);
+    ui_text_fit(online_text_legion(legion->name_group, legion->name_id), x + 44, y + 5, width - 200, font, color);
     const uint8_t *place = translation_for(!legion->sim.in_city ? TR_ONLINE_LEGION_AWAY :
         legion->sim.alive > 0 ? TR_ONLINE_LEGION_IN_CITY : TR_ONLINE_LEGION_EMPTY);
     ui_text_fit(place, x + 44, y + 21, width - 200, FONT_NORMAL_PLAIN, UI_COLOR_DIM);

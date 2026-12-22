@@ -12,6 +12,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/client/text.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -223,8 +224,8 @@ int ui_spinner(const char *name, int x, int y, int width, int value, int min, in
         value = value + step > max ? max : value + step;
     }
     if (data.is_drawing) {
-        text_draw_number_centered(value, x + SPINNER_BUTTON_WIDTH, y + 6, width - 2 * SPINNER_BUTTON_WIDTH,
-            FONT_NORMAL_BLACK);
+        ui_text_centered(online_text_number(value), x + SPINNER_BUTTON_WIDTH, y + 6, width - 2 * SPINNER_BUTTON_WIDTH,
+            FONT_NORMAL_BLACK, 0);
     }
     return value;
 }

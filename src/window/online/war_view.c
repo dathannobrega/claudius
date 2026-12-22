@@ -3,7 +3,6 @@
 #include "city/view.h"
 #include "core/calc.h"
 #include "core/image_group.h"
-#include "core/lang.h"
 #include "core/time.h"
 #include "figure/formation.h"
 #include "figure/type.h"
@@ -220,7 +219,7 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     }
     ui_bar(x + 36, y + 22, width - 42, 7, is_gone ? 0 : legion->morale, morale_color(legion->morale));
     ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP,
-        lang_get_string(legion->name_group, legion->name_id), soldiers, online_text_number(legion->morale)));
+        online_text_legion(legion->name_group, legion->name_id), soldiers, online_text_number(legion->morale)));
     return state & UI_CLICKED ? 1 : 0;
 }
 
