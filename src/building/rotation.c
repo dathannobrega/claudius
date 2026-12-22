@@ -187,7 +187,7 @@ void building_rotation_remove_rotation(void)
 
 int building_rotation_get_building_orientation(int building_rotation)
 {
-    return (2 * building_rotation + city_view_orientation()) % 8;
+    return (2 * building_rotation + city_view_construction_orientation()) % 8;
 }
 
 int building_rotation_get_delta_with_rotation(int default_delta)

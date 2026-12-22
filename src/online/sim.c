@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/random.h"
+#include "core/time.h"
 #include "empire/city.h"
 #include "figure/formation.h"
 #include "game/file.h"
@@ -21,6 +22,7 @@
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/founding.h"
+#include "online/sim_hash.h"
 #include "online/sim_rules.h"
 #include "online/war.h"
 
@@ -28,7 +30,9 @@
 #include <string.h>
 
 #define SNAPSHOT_MAGIC 0x4e534c43 // "CLSN"
-#define SNAPSHOT_VERSION 1
+#define SNAPSHOT_VERSION 2
+#define SNAPSHOT_CHECKSUM_OFFSET 8 // after the magic number and the version
+#define SNAPSHOT_HEADER_SIZE 28 // without the rules
 #define MAX_RULES_SIZE 8192
 #define MAX_EVENTS 4096
 
@@ -39,6 +43,7 @@
 static struct {
     int online;
     int has_city;
+    int is_running;
     int is_stepping;
     uint32_t tick;
     struct {
@@ -76,9 +81,29 @@ void sim_set_online(int online)
 {
     data.online = online;
     if (!online) {
+        time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
     }
+}
+
+/** Whatever runs between these two must do the same on every computer */
+static void begin_simulation(void)
+{
+    data.is_running = 1;
+    time_next_update_stamp();
+    random_set_deterministic(1);
+}
+
+static void end_simulation(void)
+{
+    random_set_deterministic(0);
+    data.is_running = 0;
+}
+
+int sim_is_running(void)
+{
+    return data.is_running;
 }
 
 static void reset_sections(void)
@@ -118,16 +143,9 @@ static void clear_events(void)
     data.events.seq = 0;
 }
 
-int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
+static int found_city(const char *map_path, uint32_t seed)
 {
     static const uint8_t NAME[] = "Online";
-    data.online = 1;
-    data.has_city = 0;
-    clear_events();
-    if (!sim_rules_set(rules)) {
-        return SIM_ERR_BAD_ARGS;
-    }
-    reset_sections();
     random_init();
     if (!game_file_start_scenario_from_path(NAME, map_path)) {
         return SIM_ERR_BAD_MAP;
@@ -140,6 +158,35 @@ int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
     data.tick = 0;
     data.has_city = 1;
     return SIM_OK;
+}
+
+int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
+{
+    data.online = 1;
+    data.has_city = 0;
+    clear_events();
+    if (!sim_rules_set(rules)) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    reset_sections();
+    begin_simulation();
+    int result = found_city(map_path, seed);
+    end_simulation();
+    return result;
+}
+
+static uint64_t snapshot_checksum(const uint8_t *snapshot, size_t size)
+{
+    size_t start = SNAPSHOT_CHECKSUM_OFFSET + sizeof(uint64_t);
+    return sim_hash_bytes(snapshot + start, size - start);
+}
+
+void sim_snapshot_write_checksum(uint8_t *snapshot, size_t size)
+{
+    uint64_t checksum = snapshot_checksum(snapshot, size);
+    for (int i = 0; i < 8; i++) {
+        snapshot[SNAPSHOT_CHECKSUM_OFFSET + i] = (uint8_t) (checksum >> (8 * i));
+    }
 }
 
 int sim_save(uint8_t **out, size_t *out_size)
@@ -156,7 +203,7 @@ int sim_save(uint8_t **out, size_t *out_size)
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer sections[NUM_SECTIONS];
-    size_t size = 5 * sizeof(uint32_t) + rules_size + state_size;
+    size_t size = SNAPSHOT_HEADER_SIZE + rules_size + state_size;
     for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
         SECTIONS[i].save(&sections[i]);
         size += sections[i].size;
@@ -173,6 +220,8 @@ int sim_save(uint8_t **out, size_t *out_size)
     buffer_init(&buf, result, size);
     buffer_write_u32(&buf, SNAPSHOT_MAGIC);
     buffer_write_u32(&buf, SNAPSHOT_VERSION);
+    buffer_write_u32(&buf, 0); // checksum
+    buffer_write_u32(&buf, 0);
     buffer_write_u32(&buf, data.tick);
     buffer_write_u32(&buf, (uint32_t) rules_size);
     buffer_write_raw(&buf, rules, rules_size);
@@ -183,18 +232,19 @@ int sim_save(uint8_t **out, size_t *out_size)
         buffer_write_raw(&buf, sections[i].data, sections[i].size);
         free(sections[i].data);
     }
+    sim_snapshot_write_checksum(result, size);
     *out = result;
     *out_size = size;
     return SIM_OK;
 }
 
-int sim_load(const uint8_t *snapshot, size_t size)
+static int load_snapshot(const uint8_t *snapshot, size_t size)
 {
     static char rules[MAX_RULES_SIZE + 1];
     data.has_city = 0;
     data.online = 1;
     clear_events();
-    if (size < 5 * sizeof(uint32_t)) {
+    if (size < SNAPSHOT_HEADER_SIZE) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer buf;
@@ -205,15 +255,20 @@ int sim_load(const uint8_t *snapshot, size_t size)
     if (buffer_read_u32(&buf) != SNAPSHOT_VERSION) {
         return SIM_ERR_VERSION;
     }
+    uint64_t checksum = buffer_read_u32(&buf);
+    checksum |= (uint64_t) buffer_read_u32(&buf) << 32;
+    if (checksum != snapshot_checksum(snapshot, size)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
     uint32_t tick = buffer_read_u32(&buf);
     uint32_t rules_size = buffer_read_u32(&buf);
-    if (rules_size > MAX_RULES_SIZE || rules_size > size - 5 * sizeof(uint32_t)) {
+    if (rules_size > MAX_RULES_SIZE || rules_size > size - SNAPSHOT_HEADER_SIZE) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer_read_raw(&buf, rules, rules_size);
     rules[rules_size] = 0;
     uint32_t state_size = buffer_read_u32(&buf);
-    size_t header_size = 5 * sizeof(uint32_t) + rules_size;
+    size_t header_size = SNAPSHOT_HEADER_SIZE + rules_size;
     if (state_size > size - header_size) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
@@ -232,6 +287,14 @@ int sim_load(const uint8_t *snapshot, size_t size)
     return SIM_OK;
 }
 
+int sim_load(const uint8_t *snapshot, size_t size)
+{
+    begin_simulation();
+    int result = load_snapshot(snapshot, size);
+    end_simulation();
+    return result;
+}
+
 void sim_free(void *ptr)
 {
     free(ptr);
@@ -245,7 +308,10 @@ int sim_apply(const sim_input *input)
     if (input->argc > SIM_MAX_ARGS) {
         return SIM_ERR_BAD_ARGS;
     }
-    return command_apply(input);
+    begin_simulation();
+    int result = command_apply(input);
+    end_simulation();
+    return result;
 }
 
 void sim_step(void)
@@ -255,7 +321,9 @@ void sim_step(void)
     }
     data.tick++;
     data.is_stepping = 1;
+    begin_simulation();
     game_tick_run();
+    end_simulation();
     data.is_stepping = 0;
     data.events.seq = 0;
 }

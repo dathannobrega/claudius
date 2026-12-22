@@ -122,6 +122,12 @@ elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND "${CMAKE_BUILD_TYPE}" MATCHES "D
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=undefined -Wall -Wextra -Wpedantic -Wdocumentation -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-but-set-variable")
 endif()
 
+# The server of an online city and its clients must calculate exactly the same, whatever the compiler and the CPU.
+# Keep these flags equal to those in online/crates/sim-sys/build.rs
+if(NOT MSVC)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffp-contract=off -fsigned-char -fwrapv -fno-strict-aliasing")
+endif()
+
 set(PROJECT_VERSION_MAJOR 4)
 set(PROJECT_VERSION_MINOR 0)
 set(PROJECT_VERSION_PATCH 0)
@@ -583,6 +589,8 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/city_command.c
     ${PROJECT_SOURCE_DIR}/src/online/command.c
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
+    ${PROJECT_SOURCE_DIR}/src/online/portable_math.c
+    ${PROJECT_SOURCE_DIR}/src/online/presentation.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/sim.c

@@ -20,6 +20,13 @@ const terrain_image *map_image_context_get_wall(int grid_offset);
 const terrain_image *map_image_context_get_wall_gatehouse(int grid_offset);
 const terrain_image *map_image_context_get_dirt_road(int grid_offset);
 const terrain_image *map_image_context_get_paved_road(int grid_offset);
+/**
+ * What decides whether something fits under or over an aqueduct or a road, without looking at the image on the map
+ * @return Offset in its group of the image that the tile would have if the camera faced north
+ */
+int map_image_context_get_aqueduct_shape(int grid_offset);
+int map_image_context_get_road_shape(int grid_offset);
+
 const terrain_image *map_image_context_get_aqueduct(int grid_offset, int include_construction);
 
 #endif // MAP_IMAGE_CONTEXT_H

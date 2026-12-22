@@ -233,7 +233,7 @@ int scenario_event_conditional_execute(scenario_event_t *event)
         if (scenario_event_can_repeat(event)) {
             scenario_event_init(event);
             event->state = EVENT_STATE_PAUSED;
-            event->days_until_active = random_between_from_stdlib(event->repeat_days_min, event->repeat_days_max);
+            event->days_until_active = random_between_from_simulation(event->repeat_days_min, event->repeat_days_max);
         } else {
             event->state = EVENT_STATE_DISABLED;
         }

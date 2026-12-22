@@ -26,6 +26,7 @@
 #include "core/calc.h"
 #include "core/config.h"
 #include "core/image.h"
+#include "core/random.h"
 #include "figure/figure.h"
 #include "figure/formation_legion.h"
 #include "figure/movement.h"
@@ -215,7 +216,7 @@ static void spawn_plebian(building *b)
                 }
             }
             // random spawn check
-            if (rand() % 100 < chance) {
+            if (random_from_simulation() % 100 < chance) {
                 figure *f = figure_create(FIGURE_PLEBIAN, road.x, road.y, DIR_4_BOTTOM);
                 f->action_state = FIGURE_ACTION_125_ROAMING;
                 f->building_id = b->id;
@@ -257,7 +258,7 @@ static void spawn_dog(building *b)
                 }
             }
             // random spawn check
-            if (rand() % 100 < chance) {
+            if (random_from_simulation() % 100 < chance) {
                 figure *f = figure_create(FIGURE_DOG, road.x, road.y, DIR_4_BOTTOM);
                 f->action_state = FIGURE_ACTION_125_ROAMING;
                 f->building_id = b->id;
@@ -2356,4 +2357,16 @@ void building_figure_generate(void)
             }
         }
     }
+}
+
+void building_figure_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.beggar_counter);
+    buffer_write_i32(buf, data.houses_needed_per_beggar);
+}
+
+void building_figure_load_extra_state(buffer *buf)
+{
+    data.beggar_counter = buffer_read_i32(buf);
+    data.houses_needed_per_beggar = buffer_read_i32(buf);
 }

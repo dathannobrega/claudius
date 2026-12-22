@@ -1,5 +1,6 @@
 #include "property.h"
 
+#include "map/building.h"
 #include "map/grid.h"
 #include "map/random.h"
 
@@ -306,4 +307,27 @@ void map_property_load_state_u8(buffer *bitfields, buffer *edge)
         bitfields_grid.items[i] = value &= BIT_NO_FUTURE_EARTHQUAKE;
     }
     map_grid_load_state_u8(edge_grid.items, edge);
+}
+
+uint8_t map_property_simulation_edge(uint8_t edge, int is_building)
+{
+    return edge & (is_building ? EDGE_NATIVE_LAND | EDGE_MASK_XY : EDGE_NATIVE_LAND);
+}
+
+uint16_t map_property_simulation_bits(uint16_t bits, int is_building)
+{
+    return bits & ~(BIT_CONSTRUCTION | BIT_DELETED | (is_building ? 0 : BIT_SIZES));
+}
+
+void map_property_restore_simulation_state(buffer *bitfields, buffer *edge)
+{
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        int is_building = map_building_at(i) != 0;
+        uint16_t bits = bitfields_grid.items[i];
+        bitfields_grid.items[i] = map_property_simulation_bits(buffer_read_u16(bitfields), is_building) |
+            (bits & ~map_property_simulation_bits(bits, is_building));
+        uint8_t edges = edge_grid.items[i];
+        edge_grid.items[i] = map_property_simulation_edge(buffer_read_u8(edge), is_building) |
+            (edges & ~map_property_simulation_edge(edges, is_building));
+    }
 }

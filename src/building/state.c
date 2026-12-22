@@ -10,6 +10,8 @@
 #include "map/grid.h"
 #include "map/image.h"
 
+#include <string.h>
+
 #define TYPE_DATA_ORIGINAL_BUFFER_SIZE 42
 #define TYPE_DATA_CURRENT_BUFFER_SIZE 26
 
@@ -828,4 +830,16 @@ void migrate_fort_rotations(void)
             }
         }
     }
+}
+
+void building_state_get_as_saved(const building *b, building *out)
+{
+    uint8_t bytes[BUILDING_STATE_CURRENT_BUFFER_SIZE];
+    buffer buf;
+    buffer_init(&buf, bytes, sizeof(bytes));
+    building_state_save_to_buffer(&buf, b);
+    buffer_reset(&buf);
+    memset(out, 0, sizeof(building));
+    out->id = b->id;
+    building_state_load_from_buffer(&buf, out, BUILDING_STATE_CURRENT_BUFFER_SIZE, SAVE_GAME_CURRENT_VERSION, 0);
 }

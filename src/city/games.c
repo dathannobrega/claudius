@@ -116,6 +116,7 @@ static void end_games(void)
 void city_games_schedule(int game_id)
 {
     games_type *game = city_games_get_game_type(game_id);
+    city_data.games.selected_games_id = game_id;
     city_emperor_decrement_personal_savings(city_games_money_cost(game_id));
 
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
