@@ -218,7 +218,7 @@ async fn two_cities_attack_each_other() {
     let mut scene = Scene::new().await;
     let (roma, capua) = scene.two_cities().await;
     scene.march(roma, capua.1, &[16], None).await;
-    scene.march(capua, roma.1, &[15], None).await;
+    scene.march(capua, roma.1, &[16], None).await;
     scene.after(7 * HOUR).await;
     let battles = scene.battles().await;
     assert_eq!(battles.len(), 2);
