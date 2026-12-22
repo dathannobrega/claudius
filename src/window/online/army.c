@@ -24,6 +24,7 @@
 static struct {
     int64_t from;
     int64_t to;
+    int mission;                             /**< cn_mission */
     int demand;                              /**< Resource, 0 = only the loot */
     int formations[MAX_MARCHING];            /**< The chosen ones */
     int num_formations;
@@ -76,8 +77,8 @@ static void on_sent(int reply_code, int64_t id)
 {
     data.is_waiting = 0;
     if (reply_code == CN_REPLY_OK) {
-        online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_ARMY_SENT, online_empire_city_name(data.to), 0,
-            0));
+        translation_key key = data.mission == CN_MISSION_SIEGE ? TR_ONLINE_ARMY_SENT : TR_ONLINE_FLEET_SENT;
+        online_notices_add(ONLINE_NOTICE_GOOD, online_text(key, online_empire_city_name(data.to), 0, 0));
         if (window_is(WINDOW_ONLINE_ARMY)) {
             window_go_back();
         }
@@ -91,7 +92,10 @@ static void send_army(void)
         formations[i] = data.formations[i];
     }
     data.is_waiting = 1;
-    online_session_await(cn_send_march(data.from, data.to, formations, data.num_formations, data.demand), on_sent);
+    int request = data.mission == CN_MISSION_SIEGE ?
+        cn_send_march(data.from, data.to, formations, data.num_formations, data.demand) :
+        cn_send_fleet(data.from, data.to, formations, data.num_formations, data.mission);
+    online_session_await(request, on_sent);
 }
 
 static void layout_legion(const online_legion *legion, int x, int y, int width)
@@ -172,13 +176,36 @@ static int layout_demand(const online_slot *slot, int x, int y)
     return y + ui_text_lines(explanation, x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
 }
 
+static void layout_fleet(int x, int y)
+{
+    translation_key key = data.mission == CN_MISSION_BLOCKADE ? TR_ONLINE_CLOSE_PORT_EXPLANATION :
+        TR_ONLINE_ESCORT_EXPLANATION;
+    y += ui_text_lines(translation_for(key), x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0) + 12;
+    // for one legion before any is chosen
+    int legions = data.num_formations ? data.num_formations : 1;
+    ui_text(online_text(TR_ONLINE_FLEET_COST, online_text_number(legions * cn_fleet_cost(data.mission)), 0, 0), x, y,
+        FONT_NORMAL_BLACK, 0);
+}
+
+/** Of the player, and with ships if they are needed */
+static int can_send(const online_city *city)
+{
+    return city->net.mine && (data.mission == CN_MISSION_SIEGE || online_empire_is_coastal(city));
+}
+
 static int num_own_cities(void)
 {
     int count = 0;
     for (int i = 0; i < online_empire_city_count(); i++) {
-        count += online_empire_city(i)->net.mine != 0;
+        count += can_send(online_empire_city(i));
     }
     return count;
+}
+
+static int fewest_soldiers(void)
+{
+    const online_city *target = online_empire_find_city(data.to);
+    return target && data.mission == CN_MISSION_BLOCKADE ? target->net.blockade_soldiers : CN_MIN_ARMY_SOLDIERS;
 }
 
 static void choose_next_city(void)
@@ -192,7 +219,7 @@ static void choose_next_city(void)
     }
     for (int i = 1; i <= count; i++) {
         const online_city *city = online_empire_city((current + i) % count);
-        if (city->net.mine) {
+        if (can_send(city)) {
             data.from = city->net.id;
             data.num_formations = 0;
             return;
@@ -203,7 +230,10 @@ static void choose_next_city(void)
 static void layout(void)
 {
     int x, y;
-    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, online_text(TR_ONLINE_ARMY_AGAINST, online_empire_city_name(data.to), 0, 0),
+    static const translation_key titles[] = {
+        TR_ONLINE_ARMY_AGAINST, TR_ONLINE_CLOSE_PORT_OF, TR_ONLINE_ESCORT_PORT_OF
+    };
+    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, online_text(titles[data.mission], online_empire_city_name(data.to), 0, 0),
         &x, &y);
     int bottom = y + HEIGHT_BLOCKS * 16 - 44;
     x += MARGIN;
@@ -220,7 +250,11 @@ static void layout(void)
     drop_missing_legions(legions, count);
     layout_legions(legions, count, x, y);
     y += LIST_BLOCKS * 16 + 10;
-    layout_demand(online_empire_slot_of_city(data.to), x, y);
+    if (data.mission == CN_MISSION_SIEGE) {
+        layout_demand(online_empire_slot_of_city(data.to), x, y);
+    } else {
+        layout_fleet(x, y);
+    }
 
     int soldiers = 0;
     for (int i = 0; i < count; i++) {
@@ -229,9 +263,10 @@ static void layout(void)
         }
     }
     // the server counts them again when they leave, and too few turn back
-    int is_too_small = data.num_formations && soldiers < CN_MIN_ARMY_SOLDIERS;
+    int is_too_small = data.num_formations && soldiers < fewest_soldiers();
     const uint8_t *summary = is_too_small ?
-        online_text(TR_ONLINE_FEW_SOLDIERS, online_text_number(soldiers), online_text_number(CN_MIN_ARMY_SOLDIERS), 0) :
+        online_text(data.mission == CN_MISSION_BLOCKADE ? TR_ONLINE_FEW_SOLDIERS_PORT : TR_ONLINE_FEW_SOLDIERS,
+            online_text_number(soldiers), online_text_number(fewest_soldiers()), 0) :
         online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
             online_text_number(MAX_MARCHING), online_text_number(soldiers));
     ui_text(summary, x, bottom - 22, is_too_small ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
@@ -239,7 +274,8 @@ static void layout(void)
     int width = (TEXT_WIDTH - 16) / 2;
     int cannot_send = data.is_waiting || !data.num_formations || is_too_small;
     if (ui_button("send it", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING :
-        TR_ONLINE_SEND_ARMY), cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
+        data.mission == CN_MISSION_SIEGE ? TR_ONLINE_SEND_ARMY : TR_ONLINE_SEND_FLEET),
+        cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
         send_army();
     }
     if (ui_button("cancel", x + width + 16, bottom, width, 27, translation_for(TR_ONLINE_CANCEL), 0)) {
@@ -266,19 +302,20 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
 }
 
-void window_online_army_show(int64_t target_city)
+static void show(int64_t target_city, int mission)
 {
     const online_city *from = 0;
+    memset(&data, 0, sizeof(data));
+    data.mission = mission;
     if (online_session_is_open() && online_session_place() == ONLINE_PLACE_CITY) {
         from = online_empire_find_city(online_session_place_id());
     }
-    if (!from) {
-        from = online_empire_first_own_city();
+    if (!from || !can_send(from)) {
+        from = mission == CN_MISSION_SIEGE ? online_empire_first_own_city() : online_empire_first_own_port();
     }
     if (!from || !online_empire_find_city(target_city)) {
         return;
     }
-    memset(&data, 0, sizeof(data));
     data.from = from->net.id;
     data.to = target_city;
     window_type window = {
@@ -289,4 +326,16 @@ void window_online_army_show(int64_t target_city)
         ui_get_tooltip
     };
     window_show(&window);
+}
+
+void window_online_army_show(int64_t target_city)
+{
+    show(target_city, CN_MISSION_SIEGE);
+}
+
+void window_online_army_show_fleet(int64_t port, int mission)
+{
+    if (mission == CN_MISSION_BLOCKADE || mission == CN_MISSION_ESCORT) {
+        show(port, mission);
+    }
 }

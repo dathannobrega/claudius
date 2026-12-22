@@ -391,9 +391,11 @@ static void layout_shipments(int x, int y, int height)
             online_text_number(own[i].quantity), online_text_resource(own[i].resource),
             online_empire_city_name(is_incoming ? own[i].from : own[i].to)), x + 48, row_y + 5, RIGHT_WIDTH - 90,
             FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_text(own[i].by_sea ? TR_ONLINE_ARRIVES_BY_SEA : TR_ONLINE_ARRIVES_BY_LAND,
-            online_text_until(own[i].arrives), 0, 0), x + 48, row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_PLAIN,
-                UI_COLOR_DIM);
+        int is_held = own[i].held_until != 0;
+        translation_key key = is_held ? TR_ONLINE_HELD_FOR : own[i].by_sea ? TR_ONLINE_ARRIVES_BY_SEA :
+            TR_ONLINE_ARRIVES_BY_LAND;
+        ui_text_fit(online_text(key, online_text_until(is_held ? own[i].held_until : own[i].arrives), 0, 0), x + 48,
+            row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_PLAIN, is_held ? UI_COLOR_ALERT : UI_COLOR_DIM);
     }
 }
 
@@ -409,6 +411,18 @@ static void layout_header(int x, int y)
             x + 420, y + 20, WIDTH_BLOCKS * 16 - 420 - 134, FONT_NORMAL_BLACK, 0);
         ui_tooltip(x + 420, y + 12, WIDTH_BLOCKS * 16 - 420 - 134, 24, translation_for(TR_ONLINE_ESCROW_TOOLTIP));
     }
+}
+
+/** The newest notices, after what matters the most to a merchant: that no ship leaves or arrives */
+static void layout_messages(int x, int y, int width)
+{
+    cn_blockade blockade;
+    if (data.city && online_notices_count() < 2 && online_empire_find_blockade(data.city, &blockade)) {
+        ui_text_fit(online_text(TR_ONLINE_MARKET_CLOSED, online_text_until(blockade.ends), 0, 0), x, y, width,
+            FONT_NORMAL_PLAIN, 0xffa01000);
+        y += 16;
+    }
+    window_online_notices_layout_last(x, y, width);
 }
 
 static void layout_resource_title(int x, int y)
@@ -445,7 +459,7 @@ static void layout(void)
     }
     int top = y + 84;
     int bottom = y + HEIGHT_BLOCKS * 16 - NOTICES_HEIGHT;
-    window_online_notices_layout_last(x + MARGIN + 4, bottom + 5, WIDTH_BLOCKS * 16 - 2 * MARGIN - 8);
+    layout_messages(x + MARGIN + 4, bottom + 5, WIDTH_BLOCKS * 16 - 2 * MARGIN - 8);
     if (data.tab == TAB_OWN_ORDERS) {
         layout_own_orders(right, top, bottom - top);
         return;

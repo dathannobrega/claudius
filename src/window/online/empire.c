@@ -237,6 +237,12 @@ static int position_of_city(int64_t id, float *x, float *y)
     return 1;
 }
 
+static int is_own_city(int64_t id)
+{
+    const online_city *city = online_empire_find_city(id);
+    return city && city->net.mine;
+}
+
 static int slot_at(int x, int y)
 {
     int best = 0;
@@ -312,6 +318,30 @@ static void draw_city(const online_city *city, int x, int y, int is_producer)
     }
     if (city->battle && time_get_millis() / 400 % 2) {
         draw_mark(x, y - 4, 26, COLOR_FONT_RED);
+    }
+}
+
+static void draw_ship(int x, int y, flag_color flag, int64_t id)
+{
+    image_draw(images.sea, x - 20, y - 28, COLOR_MASK_NONE, SCALE_NONE);
+    int frame = (int) ((time_get_millis() / MILLIS_PER_FRAME + id) % FLAG_FRAMES);
+    image_draw(images.flags[flag][frame], x - 2, y - 38, COLOR_MASK_NONE, SCALE_NONE);
+}
+
+/** Everybody sees which ports are closed: the ships are in front of them */
+static void draw_blockades(void)
+{
+    for (int i = 0; i < cn_blockade_count(); i++) {
+        cn_blockade blockade;
+        float map_x, map_y;
+        if (!cn_blockade_get(i, &blockade) || !position_of_city(blockade.port, &map_x, &map_y)) {
+            continue;
+        }
+        int x = screen_x(map_x);
+        int y = screen_y(map_y);
+        graphics_draw_rect(x - 25, y - 30, 51, 51, COLOR_BLACK);
+        draw_mark(x, y - 5, 23, 0xffff9030);
+        draw_ship(x + 34, y + 14, is_own_city(blockade.from) ? FLAG_YELLOW : FLAG_RED, blockade.id);
     }
 }
 
@@ -402,7 +432,7 @@ static void draw_shipments(void)
 
 static int is_against_player(const cn_march *march)
 {
-    if (march->mine || march->state == CN_MARCH_RETURNING) {
+    if (march->mine || march->state == CN_MARCH_RETURNING || march->mission == CN_MISSION_ESCORT) {
         return 0;
     }
     const online_city *target = online_empire_find_city(march->to);
@@ -421,7 +451,12 @@ static void draw_marches(void)
         color_t color = march.mine ? COLOR_FONT_YELLOW : is_against_player(&march) ? COLOR_FONT_RED : COLOR_WHITE;
         draw_route(from_x, from_y, to_x, to_y, color);
         float part = 0;
-        if (march.state == CN_MARCH_WAITING || march.state == CN_MARCH_FIGHTING) {
+        if (march.state == CN_MARCH_STATIONED && march.mission == CN_MISSION_BLOCKADE) {
+            // drawn for everybody
+            continue;
+        }
+        if (march.state == CN_MARCH_WAITING || march.state == CN_MARCH_FIGHTING ||
+            march.state == CN_MARCH_STATIONED) {
             part = 1;
         } else if (march.state == CN_MARCH_MARCHING) {
             part = travelled(march.departed, march.arrives);
@@ -430,6 +465,11 @@ static void draw_marches(void)
         }
         int x = screen_x(from_x + (to_x - from_x) * part);
         int y = screen_y(from_y + (to_y - from_y) * part);
+        if (march.mission != CN_MISSION_SIEGE) {
+            draw_ship(x + (part >= 1 ? 34 : 0), y + (part >= 1 ? 14 : 0),
+                march.mine ? FLAG_YELLOW : is_against_player(&march) ? FLAG_RED : FLAG_BLUE, march.id);
+            continue;
+        }
         const image *img = image_get(image_group(GROUP_EMPIRE_ROMAN_ARMY));
         image_draw(image_group(march.mine ? GROUP_EMPIRE_ROMAN_ARMY : GROUP_EMPIRE_ENEMY_ARMY),
             x - img->original.width / 2, y - img->original.height + 6, COLOR_MASK_NONE, SCALE_NONE);
@@ -487,6 +527,7 @@ static void draw_map(void)
         draw_rome();
     }
     draw_names();
+    draw_blockades();
     draw_marches();
     graphics_reset_clip_rectangle();
 }
@@ -636,10 +677,35 @@ static int shield_and_siege_rows(const online_city *city, int y)
     return row(TR_ONLINE_SIEGE_HOURS, hours, y);
 }
 
+/** Who closes the port, or how long nobody can */
+static int port_state(const online_city *city, int y)
+{
+    cn_blockade blockade;
+    if (online_empire_find_blockade(city->net.id, &blockade)) {
+        return paragraph(online_text(TR_ONLINE_PORT_CLOSED, online_empire_city_name(blockade.from),
+            online_text_number(blockade.soldiers), online_text_until(blockade.ends)), y + 4, FONT_NORMAL_RED);
+    }
+    if (city->net.truce_until > cn_server_time()) {
+        y = row(TR_ONLINE_PORT_TRUCE, online_text_until(city->net.truce_until), y);
+    }
+    return y;
+}
+
+/** The same button for the own port and for that of another governor. @return 1 if the panel is no longer there */
+static int escort_button(const online_city *city, int y)
+{
+    if (!panel_button("escort port", TR_ONLINE_ESCORT_PORT, y, online_empire_first_own_port() ? 0 : UI_DISABLED)) {
+        return 0;
+    }
+    window_online_army_show_fleet(city->net.id, CN_MISSION_ESCORT);
+    return 1;
+}
+
 static void layout_own_city(const online_city *city, const online_slot *slot, int y)
 {
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
+    y = port_state(city, y);
     if (city->net.escrow) {
         y = row(TR_ONLINE_ESCROW, online_text_number(city->net.escrow), y);
     }
@@ -672,6 +738,10 @@ static void layout_own_city(const online_city *city, const online_slot *slot, in
     }
     if (panel_button("siege window", TR_ONLINE_CHANGE_SIEGE_HOURS, y, 0)) {
         window_online_siege_window_show(city->net.id);
+        return;
+    }
+    if (slot->net.coastal) {
+        escort_button(city, y + 31);
     }
 }
 
@@ -681,6 +751,7 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
     y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
+    y = port_state(city, y);
     y = products(slot, y + 6);
     y = city_tributes(city->net.id, y);
     if (city->battle) {
@@ -700,11 +771,29 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
         window_online_army_show(city->net.id);
         return;
     }
-    y += 34;
+    y += 31;
+    if (slot->net.coastal) {
+        cn_blockade blockade;
+        int is_mine = online_empire_find_blockade(city->net.id, &blockade) && is_own_city(blockade.from);
+        int can_close = !has_shield && !is_mine && online_empire_first_own_port() &&
+            city->net.truce_until <= cn_server_time();
+        if (panel_button("close port", TR_ONLINE_CLOSE_PORT, y, can_close ? UI_IMPORTANT : UI_DISABLED)) {
+            window_online_army_show_fleet(city->net.id, CN_MISSION_BLOCKADE);
+            return;
+        }
+        y += 31;
+        if (escort_button(city, y)) {
+            return;
+        }
+        y += 31;
+    }
+    y += 3;
     if (has_shield) {
         paragraph(translation_for(TR_ONLINE_SHIELD_EXPLANATION), y, FONT_NORMAL_BLACK);
     } else if (!has_city) {
         paragraph(translation_for(TR_ONLINE_NEEDS_CITY), y, FONT_NORMAL_BLACK);
+    } else if (slot->net.coastal && !online_empire_first_own_port()) {
+        paragraph(translation_for(TR_ONLINE_NEEDS_COAST), y, FONT_NORMAL_BLACK);
     }
 }
 
@@ -777,11 +866,32 @@ static int march_priority(const cn_march *march)
     return is_against_player(march) ? 0 : march->mine ? 1 : 2;
 }
 
+static const uint8_t *purpose_of(const cn_march *march)
+{
+    const uint8_t *soldiers = online_text_number(march->soldiers);
+    switch (march->mission) {
+        case CN_MISSION_BLOCKADE:
+            return march->soldiers > 0 ? online_text(TR_ONLINE_SOLDIERS_CLOSE_PORT, soldiers, 0, 0) :
+                translation_for(TR_ONLINE_CLOSE_PORT);
+        case CN_MISSION_ESCORT:
+            return march->soldiers > 0 ? online_text(TR_ONLINE_SOLDIERS_ESCORT, soldiers, 0, 0) :
+                translation_for(TR_ONLINE_ESCORT_PORT);
+        default:
+            break;
+    }
+    if (march->soldiers > 0) {
+        return online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT, soldiers,
+            online_text_resource(march->demand), 0);
+    }
+    return march->demand ? online_text(TR_ONLINE_MARCH_FOR, online_text_resource(march->demand), 0, 0) :
+        translation_for(TR_ONLINE_MARCH_FOR_LOOT);
+}
+
 static void layout_march(const cn_march *march, int y)
 {
     static const translation_key states[] = {
         TR_ONLINE_MARCH_MOBILIZING, TR_ONLINE_MARCH_MARCHING, TR_ONLINE_MARCH_WAITING, TR_ONLINE_MARCH_FIGHTING,
-        TR_ONLINE_MARCH_RETURNING
+        TR_ONLINE_MARCH_RETURNING, TR_ONLINE_FLEET_STATIONED
     };
     int x = panel_x() + 6;
     int width = PANEL_TEXT_WIDTH - 40;
@@ -791,22 +901,18 @@ static void layout_march(const cn_march *march, int y)
         0),
         x, y + 6, width, font, color);
     int can_recall = march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
-        march->state == CN_MARCH_WAITING);
+        march->state == CN_MARCH_WAITING || march->state == CN_MARCH_STATIONED);
     // until all the soldiers are out of the city nobody knows when they arrive, nor how many they are
-    int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING;
-    const uint8_t *state = translation_for(states[march->state >= 0 && march->state <= CN_MARCH_RETURNING ?
-        march->state : 0]);
-    ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, online_text_until(march->arrives), 0) : state,
-        x, y + 22, can_recall ? width - 84 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-    const uint8_t *purpose;
-    if (march->soldiers > 0) {
-        purpose = online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT,
-            online_text_number(march->soldiers), online_text_resource(march->demand), 0);
-    } else {
-        purpose = march->demand ? online_text(TR_ONLINE_MARCH_FOR, online_text_resource(march->demand), 0, 0) :
-            translation_for(TR_ONLINE_MARCH_FOR_LOOT);
-    }
-    ui_text_fit(purpose, x, y + 38, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    int is_in_port = march->state == CN_MARCH_STATIONED;
+    int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING || is_in_port;
+    int is_fleet_waiting = march->state == CN_MARCH_WAITING && march->mission != CN_MISSION_SIEGE;
+    const uint8_t *state = translation_for(is_fleet_waiting ? TR_ONLINE_FLEET_WAITING :
+        states[march->state >= 0 && march->state <= CN_MARCH_STATIONED ? march->state : 0]);
+    // hours in a port, and the button leaves little space
+    const uint8_t *time = is_in_port ? online_text_until_short(march->until) : online_text_until(march->arrives);
+    ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, time, 0) : state, x, y + 22,
+        can_recall ? width - 84 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    ui_text_fit(purpose_of(march), x, y + 38, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     if (can_recall && ui_button(ui_name("recall", (int) march->id), x + width - 78, y + 15, 80, 22,
         translation_for(TR_ONLINE_RECALL), UI_FILLED)) {
         data.march_to_recall = march->id;
@@ -851,16 +957,11 @@ static void layout_movements_tab(int y)
         ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(shipment.from),
             online_empire_city_name(shipment.to), 0), panel_x() + 36, row_y + 6, PANEL_TEXT_WIDTH - 70,
             FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_text(TR_ONLINE_SHIPMENT_TIME, online_text_number(shipment.quantity),
-            online_text_resource(shipment.resource), online_text_until(shipment.arrives)), panel_x() + 36, row_y + 24,
-            PANEL_TEXT_WIDTH - 70, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        ui_text_fit(online_text(shipment.held_until ? TR_ONLINE_SHIPMENT_HELD : TR_ONLINE_SHIPMENT_TIME,
+            online_text_number(shipment.quantity), online_text_resource(shipment.resource),
+            online_text_until(shipment.arrives)), panel_x() + 36, row_y + 24, PANEL_TEXT_WIDTH - 70,
+            FONT_NORMAL_PLAIN, shipment.held_until ? UI_COLOR_ALERT : UI_COLOR_DIM);
     }
-}
-
-static int is_own_city(int64_t id)
-{
-    const online_city *city = online_empire_find_city(id);
-    return city && city->net.mine;
 }
 
 static void layout_tributes_tab(int y)
@@ -1122,7 +1223,11 @@ static void layout_tooltip(void)
     }
     const online_city *city = online_empire_city(slot->city_index);
     const uint8_t *text;
-    if (!city) {
+    cn_blockade blockade;
+    if (city && online_empire_find_blockade(city->net.id, &blockade)) {
+        text = online_text(TR_ONLINE_TOOLTIP_CLOSED, city->name, online_empire_city_name(blockade.from),
+            online_text_until(blockade.ends));
+    } else if (!city) {
         text = online_text(TR_ONLINE_TOOLTIP_FREE, slot->name, 0, 0);
     } else if (city->net.mine) {
         text = online_text(TR_ONLINE_TOOLTIP_OWN, city->name, online_text_number(city->net.population), 0);

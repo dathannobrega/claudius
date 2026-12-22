@@ -329,6 +329,64 @@ static void handle_closed_stream(const cn_event *event)
     }
 }
 
+static void announce_open_port(const cn_event *event, const uint8_t *port)
+{
+    static const translation_key reasons[] = {
+        TR_ONLINE_BLOCKADE_TIME_OVER, TR_ONLINE_BLOCKADE_RECALLED, TR_ONLINE_BLOCKADE_BROKEN,
+        TR_ONLINE_BLOCKADE_DEFEATED, TR_ONLINE_BLOCKADE_SHIELDED
+    };
+    int reason = event->value >= 0 && event->value <= CN_BLOCKADE_SHIELDED ? event->value : CN_BLOCKADE_TIME_OVER;
+    online_notices_add(ONLINE_NOTICE_INFO, online_text(reasons[reason], port, 0, 0));
+    if (event->extra) {
+        online_notices_add(ONLINE_NOTICE_INFO, online_text(TR_ONLINE_BLOCKADE_CAPTURED, port,
+            online_text_number(event->extra), 0));
+    }
+}
+
+/** Fleets, closed ports and the goods that wait for them */
+static void handle_sea_event(const cn_event *event, const uint8_t *port)
+{
+    const online_city *city = online_empire_find_city(event->city);
+    switch (event->type) {
+        case CN_EVENT_FLEET_APPROACHING:
+            sound_effect_play(SOUND_EFFECT_FANFARE_URGENT);
+            // inside the city there is a countdown
+            if (data.place != ONLINE_PLACE_CITY || data.place_id != event->city) {
+                online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_FLEET_APPROACHES, port,
+                    online_text_until(event->time), 0));
+            }
+            break;
+        case CN_EVENT_FLEET_UNPAID:
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_FLEET_UNPAID, port,
+                online_text_number(event->value), 0));
+            break;
+        case CN_EVENT_BLOCKADE_STARTED:
+            online_notices_add(city && city->net.mine ? ONLINE_NOTICE_BAD : ONLINE_NOTICE_GOOD,
+                online_text(TR_ONLINE_BLOCKADE_STARTED, port, online_text_until(event->time), 0));
+            break;
+        case CN_EVENT_BLOCKADE_OVER:
+            announce_open_port(event, port);
+            break;
+        case CN_EVENT_CARGO_HELD:
+            if (event->extra) {
+                online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_CARGO_CAPTURED, port,
+                    online_text_number(event->extra), online_text_resource(event->resource)));
+            }
+            if (event->value) {
+                online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_CARGO_HELD, port,
+                    online_text_number(event->value), online_text_resource(event->resource)));
+            }
+            break;
+        case CN_EVENT_SEA_BATTLE:
+            online_notices_add(event->value ? ONLINE_NOTICE_GOOD : ONLINE_NOTICE_BAD,
+                online_text(event->value ? TR_ONLINE_SEA_BATTLE_WON : TR_ONLINE_SEA_BATTLE_LOST, port,
+                    online_text_number(event->extra), online_text_number(event->id)));
+            break;
+        default:
+            break;
+    }
+}
+
 static void handle_event(const cn_event *event)
 {
     const uint8_t *city = online_empire_city_name(event->city);
@@ -398,9 +456,17 @@ static void handle_event(const cn_event *event)
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_WAREHOUSES_FULL, city,
                 online_text_number(event->value), online_text_resource(event->resource)));
             break;
+        case CN_EVENT_FLEET_APPROACHING:
+        case CN_EVENT_FLEET_UNPAID:
+        case CN_EVENT_BLOCKADE_STARTED:
+        case CN_EVENT_BLOCKADE_OVER:
+        case CN_EVENT_CARGO_HELD:
+        case CN_EVENT_SEA_BATTLE:
+            handle_sea_event(event, city);
+            break;
         case CN_EVENT_ARMY_TOO_SMALL:
             online_notices_add(ONLINE_NOTICE_BAD, event->value ? online_text(TR_ONLINE_ARMY_TOO_SMALL, city,
-                online_text_number(event->value), online_text_number(CN_MIN_ARMY_SOLDIERS)) :
+                online_text_number(event->value), online_text_number(event->extra)) :
                 online_text(TR_ONLINE_ARMY_COULD_NOT_LEAVE, city, 0, 0));
             break;
         case CN_EVENT_SERVER_RESTART:
