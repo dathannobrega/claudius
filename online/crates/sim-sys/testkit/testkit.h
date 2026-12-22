@@ -108,6 +108,12 @@ int testkit_block_exit(void);
  */
 void testkit_wars_before_tick(uint32_t tick);
 
+/**
+ * Makes a snapshot like those of the versions without wars, which had nothing in the section of the war, the last one.
+ * @return The new size
+ */
+size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
+
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);
 

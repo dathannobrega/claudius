@@ -418,7 +418,12 @@ static int is_valid_state(void)
 
 int war_load_state(buffer *buf)
 {
-    if (buffer_load_dynamic(buf) != sizeof(war_state)) {
+    size_t size = buffer_load_dynamic(buf);
+    if (!size) {
+        war_reset(); // saved before there were wars
+        return 1;
+    }
+    if (size != sizeof(war_state)) {
         return 0;
     }
     int32_t *numbers = (int32_t *) &war;

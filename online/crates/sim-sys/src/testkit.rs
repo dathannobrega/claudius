@@ -25,6 +25,7 @@ extern "C" {
     fn war_set_player_faction(faction: c_int);
     fn war_get_player_faction() -> c_int;
     fn war_in_battle() -> c_int;
+    fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn sim_set_online(online: c_int);
 }
 
@@ -186,6 +187,15 @@ impl Sim {
             sim_set_online(1);
             result
         }
+    }
+
+    /// A snapshot as the versions without wars wrote it.
+    pub fn save_without_war(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_war_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
     }
 
     /// Figures and formations of an invading player.

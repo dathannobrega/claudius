@@ -888,6 +888,23 @@ fn the_calendar_stops_during_a_siege() {
     });
 }
 
+/// Cities founded before this version existed go on, also after another one that is under siege.
+#[test]
+fn cities_saved_before_there_were_wars_can_be_loaded() {
+    with_city(|sim| {
+        garrison(sim, 3, 16);
+        let (hash, old) = (sim.hash(), sim.save_without_war());
+        begin(sim, 3_000, 30, HUMAN, HUMAN, &army(2));
+        run(sim, 200);
+        sim.load(&old).expect("an old snapshot");
+        assert_eq!(sim.hash(), hash);
+        assert_eq!(sim.summary().expect("summary").in_battle, 0);
+        begin(sim, 3_000, 30, AI, AI, &army(2));
+        fight(sim);
+        finish(sim, 0, 0);
+    });
+}
+
 /// The orders to defend the city are only in the state of the war, so this is what says if the hash covers it.
 #[test]
 fn the_hash_covers_the_war() {
