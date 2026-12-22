@@ -9,7 +9,8 @@ Two options of CMake, for tests only:
 
 ```sh
 cmake -B build-fake -DONLINE_FAKE_NET=ON -DONLINE_UI_SCRIPT=ON && cmake --build build-fake
-python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/city.txt --screens shots
+python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/city.txt --screens shots \
+    CLAUDIUS_FAKE_OWN_CITY=1
 ```
 
 `play.py` opens no window, and works on a copy of the original game with a home of its own.
