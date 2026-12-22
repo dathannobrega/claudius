@@ -294,6 +294,14 @@ static int64_t stat_value(const char *name)
         return own ? own->net.id : 0;
     } else if (strcmp(name, "cities") == 0) {
         return online_empire_city_count();
+    } else if (strcmp(name, "armies") == 0) {
+        // those of others that are on their way to the city of the player
+        int count = 0;
+        for (int i = 0; own && i < cn_march_count(); i++) {
+            cn_march march;
+            count += cn_march_get(i, &march) && march.to == own->net.id && march.state == CN_MARCH_MARCHING;
+        }
+        return count;
     } else if (strcmp(name, "open") == 0) {
         return online_session_is_open();
     } else if (strcmp(name, "place") == 0) {
