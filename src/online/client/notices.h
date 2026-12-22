@@ -46,6 +46,8 @@ void online_notices_add_with_button(online_notice_kind kind, const uint8_t *text
 int online_notices_count(void);
 const online_notice *online_notices_get(int index);
 void online_notices_dismiss(int index);
+/** Dismisses those with this button and this id, because the player saw it elsewhere. `id` 0: whatever it is */
+void online_notices_forget(void (*on_click)(int64_t id), const int64_t *id);
 /** Dismisses the notice and does what its button says */
 void online_notices_press(int index);
 

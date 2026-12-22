@@ -172,7 +172,10 @@ async fn a_city_that_answers_late() {
         scene.event(StreamKey::City(a.1), EVT_EXPORTED, &[low, high, resource, amount, amount]).await;
     }
     assert_eq!(scene.number("select coalesce(sum(quantity), 0)::bigint from shipments").await, 30);
-    let is_seen = |outgoing: &Outgoing| matches!(outgoing, Outgoing::Private(account, WorldUpdate::Shipment(_)) if *account == b.0);
+    let is_seen = |outgoing: &Outgoing| match outgoing {
+        Outgoing::Private(account, WorldUpdate::Shipment(_)) => *account == b.0,
+        _ => false,
+    };
     assert!(scene.listen().iter().any(is_seen), "like any other shipment");
     scene.pass(HOUR).await;
     assert_eq!(scene.take_in(b.1).await, [(i32::from(WHEAT), 30)]);

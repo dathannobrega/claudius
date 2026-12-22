@@ -1,0 +1,44 @@
+# Livia comes back, and everything waits for an answer. For test/online/server-society.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Livia
+press address
+erase 40
+text @SERVER@
+press connect
+wait_window empire 20000
+wait 1500
+shot real-society-back
+press notice button 0
+wait_window diplomacy
+wait 500
+shot real-society-proposals
+press accept 0
+wait 1500
+press accept 0
+wait 1500
+expect_no_name accept 0
+shot real-society-accepted
+press tab messages
+press talk private
+wait 300
+press conversation 0
+wait 1500
+press chat
+text Paz! E obrigada pelo convite
+key Return
+wait 1500
+press talk alliance
+wait 300
+press chat
+text Agora somos duas cidades
+key Return
+wait 1500
+shot real-society-answered

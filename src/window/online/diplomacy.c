@@ -72,6 +72,7 @@ static void go_to(diplomacy_tab tab)
 static void close_window(void)
 {
     ui_release_keyboard();
+    online_society_forget_notices();
     window_go_back();
 }
 
@@ -527,6 +528,7 @@ static void show(diplomacy_tab tab)
     go_to(tab);
     data.is_founding = 0;
     data.is_name_missing = 0;
+    online_society_forget_notices();
     if (window_is(WINDOW_ONLINE_DIPLOMACY)) {
         window_invalidate();
         return;

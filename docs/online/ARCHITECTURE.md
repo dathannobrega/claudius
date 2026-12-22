@@ -274,7 +274,7 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
 Pacts, alliances, messages and gifts are in `online/crates/world/src/society/`, their tables in `migrations/0009_society.sql` and
 their numbers in `[society]`. The simulation knows nothing about them. Only who has a city takes part, and Rome's cities never do.
 
-- **Peace** (`pacts::are_at_peace`) is a pact between two players, or being in the same alliance. The war asks for it when an
+- **Peace** (`society::are_at_peace`) is a pact between two players, or being in the same alliance. The war asks for it when an
   army or a fleet leaves and when it arrives. When peace is made, what is on its way turns back and a closed port is opened;
   a siege that has begun goes on, and so do tributes and escorts.
 - **Nobody is stabbed in the back.** Ending a pact, leaving an alliance or being removed from it leaves a row in `pacts` with an

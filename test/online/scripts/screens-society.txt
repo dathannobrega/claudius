@@ -143,6 +143,8 @@ wait 300
 shot society-talk-alliance
 press close
 wait_window empire
+wait 300
+expect_no_name notice button 0
 # the same on the map
 fake chat
 wait 300

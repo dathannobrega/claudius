@@ -38,7 +38,10 @@ impl Room {
 
 /// One line, without anything that is not seen or that changes how the rest is shown.
 pub fn clean(text: &str) -> String {
-    let is_invisible = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let is_invisible = |c: char| match c {
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}' => true,
+        c => ['\u{200b}'..='\u{200f}', '\u{2028}'..='\u{202e}', '\u{2060}'..='\u{206f}'].iter().any(|r| r.contains(&c)),
+    };
     let visible = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c });
     let line: String = visible.filter(|&c| !c.is_control() && !is_invisible(c)).take(MAX_CHAT).collect();
     line.trim().into()
@@ -215,7 +218,8 @@ pub async fn silence(
     let with = Conversation::Alliance;
     if room(unit, account, with).await?.is_some() {
         let all = conversations(unit, account).await?;
-        let is_it = |update: &SocietyUpdate| matches!(update, SocietyUpdate::Conversation { with, .. } if *with == Conversation::Alliance);
+        let is_it =
+            |update: &SocietyUpdate| matches!(update, SocietyUpdate::Conversation { with: Conversation::Alliance, .. });
         let nothing = SocietyUpdate::Conversation { with, unread: 0, last: 0 };
         publish_to(unit, account, all.into_iter().find(is_it).unwrap_or(nothing));
     }

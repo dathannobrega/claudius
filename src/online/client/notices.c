@@ -28,6 +28,15 @@ void online_notices_dismiss(int index)
     memmove(&data.notices[index], &data.notices[index + 1], (data.num_notices - index) * sizeof(online_notice));
 }
 
+void online_notices_forget(void (*on_click)(int64_t id), const int64_t *id)
+{
+    for (int i = data.num_notices - 1; i >= 0; i--) {
+        if (data.notices[i].on_click == on_click && (!id || data.notices[i].id == *id)) {
+            online_notices_dismiss(i);
+        }
+    }
+}
+
 /** The oldest one, but those that wait for an answer only if there is no other */
 static int least_important(void)
 {

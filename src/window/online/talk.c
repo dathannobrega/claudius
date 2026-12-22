@@ -304,8 +304,8 @@ static void layout_private(int x, int y, int width, int height)
             online_society_silence(governor.account, 0);
         }
     }
-    ui_text_fit(name, x + BACK_WIDTH + 8, y + 6, width - BACK_WIDTH - 8 - (governor.silenced ? 138 : 0), FONT_NORMAL_PLAIN,
-        COLOR_FONT_YELLOW);
+    ui_text_fit(name, x + BACK_WIDTH + 8, y + 6, width - BACK_WIDTH - 8 - (governor.silenced ? 138 : 0),
+        FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
     layout_conversation(x, y + 26, width, height - 26);
 }
 
@@ -356,6 +356,7 @@ void window_online_talk_layout(int x, int y, int width, int height, int corner)
     if (is_seen && (data.account || data.room == ROOM_ALLIANCE)) {
         data.seen_at = system_get_ticks();
         cn_see_messages(data.account);
+        online_society_forget_messages(data.account);
     }
     if (data.room == ROOM_ALLIANCE) {
         layout_conversation(x, y, width, height);

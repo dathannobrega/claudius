@@ -1,0 +1,65 @@
+# Lucius founds another one, offers peace and writes, while Livia is away. For test/online/server-society.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Lucius
+press address
+erase 40
+text @SERVER@
+press connect
+wait_name accept @20000
+wait 200
+press accept
+wait_window empire 20000
+wait 1500
+click 360 628
+wait 300
+press found
+wait_window found_city
+press city name
+erase 40
+text Panormus
+press found it
+wait_window city 60000
+wait 1500
+key_until menu Escape
+press diplomacy
+wait_window diplomacy
+press governor 0
+wait 300
+press peace
+wait 1000
+shot real-society-offer
+press write
+wait 300
+press chat
+text Salve, Livia! Paz entre nós?
+key Return
+wait 1500
+shot real-society-written
+# a city that has just been founded has nothing to give
+press tab governors
+wait 200
+press send goods
+wait_window send_goods
+press goods 12
+wait 300
+shot real-society-no-goods
+press cancel
+wait_window diplomacy
+press tab alliances
+press alliance name
+text Foedus Insularum
+press found alliance
+wait 1500
+shot real-society-alliance
+press tab governors
+press invite
+wait 1500
+shot real-society-invited

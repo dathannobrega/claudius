@@ -13,6 +13,10 @@
 void online_society_handle_event(const cn_event *event);
 /** Right after connecting: what waits since the last time */
 void online_society_greet(void);
+/** The player sees everything that waits, so there is no need for the notices about it */
+void online_society_forget_notices(void);
+/** The same for a conversation: with an account, or 0 for the own alliance */
+void online_society_forget_messages(int64_t with);
 /** How many proposals and messages the player should look at */
 int online_society_attention(void);
 

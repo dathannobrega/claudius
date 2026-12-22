@@ -196,6 +196,21 @@ void online_society_greet(void)
     }
 }
 
+void online_society_forget_notices(void)
+{
+    // the end of a peace, with the id of a governor, is worth being told again
+    const int64_t nobody = 0;
+    online_notices_forget(accept_peace, 0);
+    online_notices_forget(accept_invitation, 0);
+    online_notices_forget(show_governor, &nobody);
+    online_notices_forget(answer_message, 0);
+}
+
+void online_society_forget_messages(int64_t with)
+{
+    online_notices_forget(answer_message, &with);
+}
+
 int online_society_attention(void)
 {
     cn_society society;
