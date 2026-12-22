@@ -84,7 +84,9 @@ async fn runs_saves_and_stops() -> Result<()> {
 
     program.signal(libc::SIGTERM);
     ensure!(client.end().await? == Some(claudius_protocol::GoodbyeReason::ShuttingDown));
-    ensure!(client.notices.len() == 1);
+    // besides what Rome says about its requests
+    client.notices.retain(|notice| !matches!(notice, claudius_protocol::Notice::Goals(_)));
+    ensure!(client.notices.len() == 1, "{:?}", client.notices);
     let status = tokio::time::timeout(Duration::from_secs(20), program.process.wait()).await??;
     ensure!(status.code() == Some(0), "{status}");
     let db = database.client().await;

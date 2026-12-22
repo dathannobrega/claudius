@@ -61,7 +61,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
-| `online/crates/world` | `claudius-world`, the server |
+| `online/crates/world` | `claudius-world`, the server. `src/goals.rs`: seasons, rankings and what Rome asks for |
 | `online/crates/net` | `libclaudius_net`, implements `src/online/client/net.h` |
 | `online/crates/loadtest` | Simulated players, fault injection |
 
@@ -269,6 +269,32 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
 - `claudius-world audit` checks that each closed port has its fleet, that it holds only what it may and not for ever, and that what
   it took is what the ledger says.
 
+## Goals
+
+Why to go on after the first hour: what Rome asks for, rankings, and seasons with winners. Nothing here punishes anybody, and glory
+buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migrations/0008_goals.sql`, its numbers in `[goals]` of
+`online/config/world.toml`, and the screen in `src/window/online/goals.c`.
+
+- It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a month of a city, a trade, a siege with a
+  winner) in the unit where it happened, so it counts once like the event itself. No city is asked for anything. If the counting
+  fails, its part of the unit is undone and logged, and the trade or the siege goes on.
+- **Requests.** Every city has three open ones. A new city begins with six first steps, in order; one that existed before skips
+  those it has already done, which its next monthly report and the ledger tell. The others are chosen in `choice.rs`, a pure
+  function of what the city is: goods that its land gives or lacks, a bit more people, culture or prosperity than ever, some
+  trading partners. Winning a siege is only for cities of 1500 people, and never chosen as the only thing to do. Nothing expires.
+- A fulfilled request pays by itself: glory, and denarii from Rome in the ledger with the name `request <id>`. After five in
+  24 hours the next ones wait, and a city gets at most 12,000 Dn in 7 days, then only glory. One request can be exchanged
+  every 12 hours. A city of 1000 people that does what it always does gets some 1000 to 2000 Dn a day, and pays 8000 Dn of
+  wages in one hour.
+- **Rankings** are of governors: people, trade, culture with prosperity, war and glory. Trade counts what the goods are worth and not
+  what was paid, 5000 Dn a day for each pair of cities at most, and nothing between own cities. A siege counts by its merit
+  (`war::merit`), half as much each time that the same city loses again. What is done with a neighbour counts half, and neighbours
+  are never in a ranking. The first ten and the own place are sent to who asks, never to everybody.
+- **Seasons** last 28 days. When one ends (or when the server starts, if it was stopped) the first three of each ranking get a title
+  that everybody sees on the map during the next one, and that `titles` keeps for ever. Of two with the same points the first is
+  who had them before. Only the points of trade, war and glory begin again: cities go on.
+- `claudius-world audit` checks that Rome paid what each request says and nothing else.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
@@ -341,6 +367,8 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+- `cargo test -p claudius-world --lib goals` is about requests, rankings and seasons with a clock that is set. With `--nocapture`,
+  `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

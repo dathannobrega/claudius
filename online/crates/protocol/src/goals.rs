@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 pub type RequestId = i64;
 
+/// Requests that guide a new city, before all others.
+pub const FIRST_STEPS: u8 = 6;
+
 /// What Rome can ask of a city.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RequestKind {

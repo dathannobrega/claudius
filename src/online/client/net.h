@@ -23,6 +23,7 @@
 
 #define CN_NAME_SIZE 132
 #define CN_TEXT_SIZE 1204
+#define CN_FIRST_STEPS 6         /**< Requests of Rome that guide a new city */
 #define CN_MIN_ARMY_SOLDIERS 10 /**< An army that leaves with fewer turns back at once, see CN_EVENT_ARMY_TOO_SMALL */
 
 typedef enum {
@@ -382,8 +383,8 @@ void cn_send_chat(const char *text);
 /** What CN_EVENT_GOALS is about */
 typedef enum {
     CN_GOAL_SEASON_OVER = 0,   /**< value: its number */
-    CN_GOAL_FULFILLED,         /**< a request of Rome. city, value: denarii that Rome paid, extra: glory, id: cn_request_kind,
-                                    resource, time: target, request: step */
+    CN_GOAL_FULFILLED,         /**< a request of Rome. city, value: denarii that Rome paid, extra: glory,
+                                    id: cn_request_kind, resource, time: target, request: step */
     CN_GOAL_TITLE              /**< the player has one. value: place, extra: cn_ranking, id: number of the season */
 } cn_goal_event;
 

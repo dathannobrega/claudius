@@ -127,6 +127,9 @@ static void read_cities(void)
         online_text_copy_from_utf8(city->net.owner, city->owner, CN_NAME_SIZE);
         city->slot_index = -1;
         city->battle = 0;
+        if (!cn_title_of_city(city->net.id, &city->title)) {
+            city->title.place = 0;
+        }
         for (int slot = 0; slot < data.num_slots; slot++) {
             if (data.slots[slot].net.id == city->net.slot) {
                 city->slot_index = slot;

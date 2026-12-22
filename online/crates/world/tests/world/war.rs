@@ -87,7 +87,8 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     let battle = started(&defender).context("a battle")?;
     assert_eq!(defender.closed, [(StreamKey::City(city), CloseReason::Besieged(battle))]);
     let approaching = |notice: &Notice| matches!(notice, Notice::ArmyApproaching { soldiers: 48, .. });
-    assert!(approaching(&defender.notices[0]), "{:?}", defender.notices);
+    let first = defender.notices.iter().find(|notice| !matches!(notice, Notice::Goals(_)));
+    assert!(first.is_some_and(approaching), "{:?}", defender.notices);
     let enter = |request| ClientMessage::EnterBattle { request, battle };
     assert_eq!(stranger.request(enter).await?, Err(RequestError::NotYours));
     // soldiers with a human fight better, in the fake world

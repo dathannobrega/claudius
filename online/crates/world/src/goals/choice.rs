@@ -6,9 +6,6 @@ use claudius_protocol::{RequestKind, Resource};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-/// The guide of the first hour.
-pub const STEPS: u8 = 6;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wish {
     /// From 1 on. 0: not one of the first steps.
@@ -18,7 +15,7 @@ pub struct Wish {
     pub target: i32,
 }
 
-/// The first steps in their order, from 1 to [`STEPS`].
+/// The guide of the first hour in its order, from 1 to `FIRST_STEPS`.
 pub fn step(config: &GoalsConfig, step: u8) -> Wish {
     let (kind, target) = match step {
         1 => (RequestKind::People, config.first_steps.settlers),

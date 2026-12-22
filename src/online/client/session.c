@@ -15,6 +15,7 @@
 #include "online/client/battle_info.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
+#include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/preferences.h"
@@ -476,6 +477,9 @@ static void handle_event(const cn_event *event)
             break;
         case CN_EVENT_AWAY:
             data.away_from = event->city;
+            break;
+        case CN_EVENT_GOALS:
+            online_goals_handle_event(event);
             break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),

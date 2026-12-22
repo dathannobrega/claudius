@@ -48,8 +48,8 @@ A command per line, `#` starts a comment. A command that waits for something fai
 
 ## Seeing every screen
 
-`screens.txt`, `screens-attack.txt` and `screens-sea.txt` (closed ports and escorts) go through all of them at 1024x768. They need
-a city with soldiers:
+`screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts) and `screens-goals.txt` (requests of Rome, rankings
+and titles, also at other sizes) go through all of them at 1024x768. They need a city with soldiers:
 
 ```sh
 (cd online && cargo build --release -p claudius-sim-sys --examples)
@@ -57,6 +57,9 @@ online/target/release/examples/citygen res/maps/Tripontium.map town.clsn --seed 
 python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/screens.txt --screens shots \
     CLAUDIUS_FAKE_OWN_CITY=1 CLAUDIUS_FAKE_CITY=$PWD/town.clsn
 ```
+
+The language is that of `c3.eng` in the copy of the game (`play/game` in the build directory, or `--work`): Portuguese if its text
+for "New Game" is "Novo jogo".
 
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.

@@ -1,13 +1,13 @@
 //! The requests of Rome: they are given, counted, paid and exchanged.
 
-use super::choice::{self, Situation, Wish, STEPS};
+use super::choice::{self, Situation, Wish};
 use super::{config, rankings};
 use crate::economy;
 use crate::empire::Unit;
 use anyhow::{Context, Result};
 use claudius_protocol::{
     AccountId, CityId, GoalNotice, GoalUpdate, Millis, Notice, ReplyValue, RequestError, RequestId, RequestKind,
-    Resource, RomanRequest, WorldUpdate,
+    Resource, RomanRequest, WorldUpdate, FIRST_STEPS,
 };
 use tokio_postgres::Row;
 
@@ -131,14 +131,14 @@ impl Record {
     }
 
     fn next_step(&mut self) -> Option<Wish> {
-        let step = (1..=STEPS).find(|step| self.steps & (1 << step) == 0)?;
+        let step = (1..=FIRST_STEPS).find(|step| self.steps & (1 << step) == 0)?;
         self.steps |= 1 << step;
         Some(choice::step(config(), step))
     }
 
     /// A city that existed before is not told to do what it has already done.
     fn skip_steps(&mut self) {
-        for step in 1..=STEPS {
+        for step in 1..=FIRST_STEPS {
             let wish = choice::step(config(), step);
             let best = if wish.kind == RequestKind::People { Some(self.best_population) } else { self.progress(&wish) };
             if best.is_some_and(|best| best >= wish.target) {

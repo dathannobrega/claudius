@@ -1,15 +1,18 @@
 #include "hud.h"
 
+#include "building/construction.h"
 #include "city/view.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
+#include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
 #include "window/online/defence.h"
+#include "window/online/goals.h"
 #include "window/online/notices.h"
 #include "window/online/ui.h"
 #include "window/online/war_view.h"
@@ -21,6 +24,8 @@
 #define MAX_ARMIES 3
 #define BANNER_WIDTH 380
 #define ALERT_HEIGHT 24
+#define GOAL_WIDTH 420
+#define GOAL_HEIGHT 32
 
 static int is_alert_shown;
 
@@ -106,6 +111,48 @@ static void layout_status(void)
     ui_text(text, view.x + MARGIN + 8, y + 6, FONT_NORMAL_WHITE, 0);
 }
 
+static int is_banner_shown(void)
+{
+    return online_session_is_reconnecting() || online_driver_is_catching_up();
+}
+
+/** The next request of Rome, above the state of the connection */
+static void layout_goal(void)
+{
+    cn_roman_request request;
+    if (!online_preferences_get()->show_goals || online_session_place() != ONLINE_PLACE_CITY || is_banner_shown() ||
+        !online_goals_next_request(online_session_place_id(), &request)) {
+        return;
+    }
+    int x = view.x + MARGIN;
+    int y = view.y + view.height - GOAL_HEIGHT - (online_preferences_get()->show_status ? 30 : 4);
+    const uint8_t *progress = online_text(TR_ONLINE_GOALS_PROGRESS, online_text_number(request.progress),
+        online_text_number(request.target), 0);
+    int progress_width = ui_text_width(progress, FONT_NORMAL_PLAIN);
+    const uint8_t *text = online_text(TR_ONLINE_GOALS_SIGN, online_goals_request(request.kind, request.step,
+        request.resource, request.target), 0, 0);
+    int width = ui_text_width(text, FONT_NORMAL_WHITE) + progress_width + 36;
+    int most = view.width - 2 * MARGIN < GOAL_WIDTH ? view.width - 2 * MARGIN : GOAL_WIDTH;
+    width = width > most ? most : width;
+    ui_glass(x, y, width, GOAL_HEIGHT);
+    ui_glass(x, y, width, GOAL_HEIGHT);
+    ui_text_fit(text, x + 8, y + 7, width - 28 - progress_width, FONT_NORMAL_WHITE, 0);
+    ui_text_right(progress, x + width - 8 - progress_width, y + 7, progress_width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    ui_bar(x + 6, y + GOAL_HEIGHT - 9, width - 12, 5, online_goals_percent(&request), 0xffe8c040);
+    // a road that is being built may end below it
+    if (building_construction_in_progress()) {
+        return;
+    }
+    int state = ui_area("goal", x, y, width, GOAL_HEIGHT);
+    ui_tooltip(x, y, width, GOAL_HEIGHT, translation_for(TR_ONLINE_GOALS_SIGN_HELP));
+    if (!ui_is_drawing() && state) {
+        ui_use_input();
+        if (state & UI_CLICKED) {
+            window_online_goals_show();
+        }
+    }
+}
+
 static void layout_banner(void)
 {
     const uint8_t *text = 0;
@@ -138,6 +185,7 @@ static void layout(void)
     }
     window_online_notices_layout(x, y, width);
     layout_status();
+    layout_goal();
     layout_banner();
 }
 

@@ -104,6 +104,11 @@ static void layout(void)
         preferences->show_status = !preferences->show_status;
         online_preferences_save();
     }
+    if (ui_checkbox("show goals", next.x, next.y + 28, BUTTON_WIDTH, translation_for(TR_ONLINE_SHOW_GOALS),
+        preferences->show_goals)) {
+        preferences->show_goals = !preferences->show_goals;
+        online_preferences_save();
+    }
 }
 
 static void draw_background(void)

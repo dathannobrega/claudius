@@ -108,6 +108,7 @@ fn types_are_those_of_the_headers() {
     compare_values!(
         all,
         CN_NAME_SIZE = NAME_SIZE,
+        CN_FIRST_STEPS = FIRST_STEPS,
         CN_TEXT_SIZE = TEXT_SIZE,
         CN_MIN_ARMY_SOLDIERS = MIN_ARMY_SOLDIERS,
         SIM_MAX_ARGS = claudius_net::abi::SIM_MAX_ARGS,
