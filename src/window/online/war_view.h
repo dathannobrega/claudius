@@ -15,7 +15,7 @@
 
 #define WAR_PANEL_WIDTH 162
 /** What is written over the map at the top of a battle */
-#define WAR_STATUS_HEIGHT 74
+#define WAR_STATUS_HEIGHT 122
 #define WAR_PANEL_CONTENT_Y 178
 #define WAR_TOP_BAR_HEIGHT 24
 #define WAR_MAX_LEGIONS 40

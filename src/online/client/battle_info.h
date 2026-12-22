@@ -23,6 +23,13 @@ typedef struct {
     int objective_y;
     int objective_radius;
     int capture_percent;
+    int64_t capture_millis;   /**< How long the invaders have held it, and for how long they need to */
+    int64_t capture_millis_needed;
+    int stage;                /**< war_stage: what they are fighting for */
+    int is_garrison_broken;   /**< No legion of the city fights: it is lost if none comes back in time */
+    int64_t garrison_millis_left;
+    int breach_x;             /**< The wall that is being brought down, 0 if there is none */
+    int breach_y;
     int buildings_destroyed;
     int damage_percent;       /**< Of all the buildings that there were */
     int damage_cap_percent;   /**< Not more than this can be destroyed, 0 if it is not known */
@@ -36,6 +43,9 @@ typedef struct {
     int alive;
     int morale;
     int is_broken;            /**< It runs, and does not obey */
+    int can_rally;            /**< Broken, but it will fight again */
+    int is_fighting;
+    int is_under_fire;
     int is_retreating;
     int layout;
     int x;

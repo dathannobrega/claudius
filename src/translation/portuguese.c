@@ -2730,6 +2730,29 @@ static translation_string all_strings[] = {
     // diplomacy
     { TR_ONLINE_DIPLOMACY, "Diplomacia" },
     // battles
+    { TR_ONLINE_STAGE_APPROACH, "1. A chegada" },
+    { TR_ONLINE_STAGE_BREACH, "2. As muralhas" },
+    { TR_ONLINE_STAGE_STREETS, "3. As ruas" },
+    { TR_ONLINE_STAGE_HEART, "4. O centro" },
+    { TR_ONLINE_ATTACK_APPROACH, "Reúna suas legiões e entre com todas juntas." },
+    { TR_ONLINE_ATTACK_BREACH, "Mande a infantaria a um muro ou portão. As outras esperam longe." },
+    { TR_ONLINE_ATTACK_STREETS, "Vocês entraram. Lute com duas contra uma e tome o centro." },
+    { TR_ONLINE_ATTACK_HEART, "Fique no centro e não deixe os defensores entrarem." },
+    { TR_ONLINE_ATTACK_GARRISON_BROKEN, "Nenhuma legião defende mais a cidade. Ela será sua em %1." },
+    { TR_ONLINE_DEFEND_APPROACH, "Eles estão chegando. Ponha suas legiões atrás dos muros." },
+    { TR_ONLINE_DEFEND_BREACH, "Eles estão nos muros. Espere por eles atrás da brecha." },
+    { TR_ONLINE_DEFEND_STREETS, "Eles entraram. Detenha-os e ajude as legiões que lutam." },
+    { TR_ONLINE_DEFEND_HEART, "Eles estão no centro! Uma legião sua ali os detém." },
+    { TR_ONLINE_DEFEND_GARRISON_BROKEN, "Todas as suas legiões fugiram! A cidade cai em %1." },
+    { TR_ONLINE_TIME_OF_TIME, "%1 de %2" },
+    { TR_ONLINE_BREACH, "Brecha" },
+    { TR_ONLINE_LEGION_FIGHTING, "Lutando" },
+    { TR_ONLINE_LEGION_UNDER_FIRE, "Alvejada" },
+    { TR_ONLINE_LEGION_RALLYING, "Reunindo" },
+    { TR_ONLINE_LEGION_WILL_RALLY, "Perdeu a coragem e corre para um lugar seguro. Longe dos inimigos, logo se recupera e volta a obedecer." },
+    { TR_ONLINE_LEGION_WILL_NOT_RALLY, "Restam poucos soldados. Esta legião não luta mais nesta batalha." },
+    { TR_ONLINE_SIEGE_ATTACKER_WINS, "A cidade é sua se você ocupar o centro por dois minutos, ou se nenhuma legião a defender mais." },
+    { TR_ONLINE_SIEGE_DEFENDER_WINS, "Você vence se eles não ocuparem o centro por dois minutos e suas legiões resistirem até o fim." },
     // upkeep
 };
 

@@ -1,0 +1,79 @@
+# The stages of a siege, for whoever defends and for whoever attacks. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+size 1024 768
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+fake siege
+wait_window siege
+wait 300
+shot battle-siege
+press command battle
+wait_window battle 20000
+wait 2500
+press legion 1
+press legion 1
+wait 300
+shot battle-defence-1
+fake hurry 1500
+wait 10000
+shot battle-defence-2
+fake end lost
+wait_window report 20000
+wait 700
+shot battle-defence-report
+press close
+wait 1000
+key_until empire Escape
+wait 500
+fake attack
+wait_window siege
+wait 300
+shot battle-attack-siege
+press command battle
+wait_window battle 20000
+wait 2500
+press legion 1
+press legion 1
+wait 300
+shot battle-attack-1
+press legion 2
+wait 200
+size 1920 1080
+# nobody gives orders: they wait where they arrived, and the garrison comes for them
+fake hurry 1500
+wait 12000
+press legion 2
+wait 300
+shot battle-attack-2-wide
+fake hurry 1500
+wait 12000
+press legion 3
+press legion 3
+wait 300
+shot battle-attack-3-wide
+size 1024 768
+fake hurry 1500
+wait 12000
+press legion 3
+press legion 3
+wait 300
+shot battle-attack-4

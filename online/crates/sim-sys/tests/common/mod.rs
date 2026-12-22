@@ -49,8 +49,8 @@ pub const MOP_UP: i32 = 6;
 pub const HUMAN: i32 = 0;
 pub const AI: i32 = 1;
 pub const BATTLE: i32 = 77;
-/// 15 minutes, what the server uses.
-pub const LONG: i32 = 18_000;
+/// 20 minutes, what the server uses.
+pub const LONG: i32 = 24_000;
 
 pub fn send(sim: &mut Sim, faction: u8, kind: u16, args: &[i32]) -> Result<(), SimError> {
     let mut input = RawInput { kind, faction, argc: args.len() as u8, args: [0; MAX_ARGS] };

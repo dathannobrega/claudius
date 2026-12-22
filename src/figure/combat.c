@@ -12,6 +12,7 @@
 #include "game/difficulty.h"
 #include "map/figure.h"
 #include "map/routing_terrain.h"
+#include "online/war.h"
 #include "sound/effect.h"
 
 static int is_attacking_native(const figure *f)
@@ -71,6 +72,7 @@ static void hit_opponent(figure *f)
     } else {
         f->attack_image_offset = 0;
     }
+    f->attack_image_offset = war_first_image_of_blow(f, f->attack_image_offset);
     int figure_attack = props->attack_value;
     int opponent_defense = opponent_props->defense_value;
 
@@ -133,7 +135,7 @@ static void hit_opponent(figure *f)
     if (net_attack < 0) {
         net_attack = 0;
     }
-    opponent->damage += net_attack;
+    opponent->damage += war_blow_damage(opponent, net_attack);
     if (opponent->damage <= max_damage) {
         figure_play_hit_sound(f->type);
     } else {
@@ -507,6 +509,9 @@ void figure_combat_attack_figure_at(figure *f, int grid_offset)
             attack = 1;
         }
         if (attack && opponent->action_state == FIGURE_ACTION_150_ATTACK && opponent->num_attackers >= 2) {
+            attack = 0;
+        }
+        if (attack && !war_can_catch(f, opponent)) {
             attack = 0;
         }
         if (attack) {

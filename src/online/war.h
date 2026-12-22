@@ -50,7 +50,49 @@ void war_building_destroyed(building *b);
 /** @return 1 if a soldier can be there. An invader without destroying anything */
 int war_can_stand_at(int x, int y, int is_invader);
 
+/* How the fights of a siege differ from the other ones. They change nothing outside of it, see war_rules.c */
+
+/** @return Whom a soldier attacks who looks for enemies by himself, 0 if nobody is close enough */
+int war_find_target(const figure *f, int max_distance);
+
+/** @return 0 if one of the two is running away, and the other cannot stop him */
+int war_can_catch(const figure *f, const figure *opponent);
+
+/** @return Speed of a soldier, both in hundredths of the slowest one */
+int war_march_speed(const figure *f, int speed);
+
+/** @return What a blow takes from the soldier who gets it */
+int war_blow_damage(const figure *target, int damage);
+
+/** @return What a missile takes from the soldier who gets it */
+int war_missile_damage(const figure *missile, const figure *target, int damage);
+
+/** @return Where a soldier begins his next blow: the ones of a siege take longer */
+int war_first_image_of_blow(const figure *f, int offset);
+
+/**
+ * An invader works to bring down what is in his way
+ * @param strength How much it resists. Changed if it is another in a siege
+ * @return 1 if it loses one point of it now
+ */
+int war_does_breach(const figure *f, int grid_offset, int *strength);
+
+/** @return 1 if a broken legion runs to its standard, behind its own lines, instead of to its fort or camp */
+int war_has_refuge(int formation_id);
+
+/** @return How much of the change of courage of all the legions there is, when one of them breaks */
+int war_shared_morale(int amount);
+
 /* For the interface of the player. Nothing here changes the simulation */
+
+/** What they are fighting for */
+typedef enum {
+    WAR_STAGE_APPROACH = 0,     /**< The attackers are on their way */
+    WAR_STAGE_BREACH = 1,       /**< They are in front of the walls */
+    WAR_STAGE_STREETS = 2,      /**< They are inside, or there were no walls */
+    WAR_STAGE_HEART = 3,        /**< They are where they win by staying */
+    WAR_STAGE_MAX = 4
+} war_stage;
 
 typedef struct {
     uint32_t battle_lo;
@@ -70,6 +112,11 @@ typedef struct {
     int damage_cap_percent;
     int city_control;           /**< SIM_CONTROL_* */
     int attacker_control;       /**< SIM_CONTROL_* */
+    int stage;                  /**< war_stage */
+    int rout_ticks;             /**< For how long nobody has been defending the city... */
+    int rout_ticks_needed;      /**< ...and when it is lost because of that */
+    int wall_x;                 /**< What the attackers are bringing down, 0 if nothing */
+    int wall_y;
 } war_battle_info;
 
 /** @return 0 if there is no battle */
@@ -83,6 +130,7 @@ typedef struct {
     int alive;                  /**< Those that left alive included */
     int morale;
     int is_broken;              /**< It lost its courage and runs, it does not obey */
+    int can_rally;              /**< It will fight again if it is left alone for a while */
     int is_retreating;          /**< Leaving the city, for good */
 } war_legion_info;
 

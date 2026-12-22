@@ -21,15 +21,16 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Instant;
 
+/// In all of them the legions can walk from their forts to the center, also with the walls and their gates.
 const CITIES: [(&str, u32); 8] = [
-    ("Tripontium.map", 1),
-    ("land:valley", 2),
+    ("Tripontium.map", 5),
+    ("land:valley", 3),
     ("land:hills", 3),
     ("land:coast", 1),
     ("land:plain-desert", 2),
-    ("Tripontium.map", 3),
-    ("land:valley", 3),
-    ("land:forest", 1),
+    ("land:valley", 5),
+    ("land:forest", 3),
+    ("land:desert", 3),
 ];
 const WALLS: [Option<i32>; 5] = [None, Some(0), Some(4), Some(8), Some(16)];
 /// Legions of the attacker and of the city in the kinds of battles that matter the most.
@@ -401,9 +402,12 @@ fn trace(args: &[String]) {
         }
         let battle = info(sim);
         println!(
-            "{:.1} min (tick {tick}) capture {} destroyed {} towers {}",
+            "{:.1} min (tick {tick}) {} capture {} wall {},{} destroyed {} towers {}",
             f64::from(tick) / 1200.0,
+            ["approach", "breach", "streets", "heart"][battle.stage as usize],
             battle.capture_ticks,
+            battle.wall_x,
+            battle.wall_y,
             battle.buildings_destroyed,
             sim.count_manned_towers()
         );

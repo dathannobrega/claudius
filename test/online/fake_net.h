@@ -3,7 +3,7 @@
 
 /**
  * Makes something happen in the invented empire: "army", "siege", "attack", "end won", "end lost", "drop 3000",
- * "resync", "full", "restart", "chat", "late 800", "refuse", "lost", "tribute", "away", "away quiet"; at sea: "port NAME",
+ * "resync", "full", "restart", "chat", "late 800", "hurry 1200" (ticks), "refuse", "lost", "tribute", "away", "away quiet"; at sea: "port NAME",
  * "fleet", "closed", "open", "cargo", "close other", "escort", "truce". See README.md
  */
 void fake_net_command(const char *command);

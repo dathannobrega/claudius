@@ -84,6 +84,12 @@ pub struct BattleInfo {
     pub damage_cap_percent: i32,
     pub city_control: i32,
     pub attacker_control: i32,
+    /// `war_stage`: 0 approach, 1 breach, 2 streets, 3 heart.
+    pub stage: i32,
+    pub rout_ticks: i32,
+    pub rout_ticks_needed: i32,
+    pub wall_x: i32,
+    pub wall_y: i32,
 }
 
 /// Mirror of `war_legion_info` in `src/online/war.h`.
@@ -97,6 +103,7 @@ pub struct BattleLegion {
     pub alive: i32,
     pub morale: i32,
     pub is_broken: i32,
+    pub can_rally: i32,
     pub is_retreating: i32,
 }
 

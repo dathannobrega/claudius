@@ -9,7 +9,7 @@
 #include "window/online/ui.h"
 
 #define WIDTH_BLOCKS 28
-#define HEIGHT_BLOCKS 14
+#define HEIGHT_BLOCKS 17
 #define MARGIN 24
 #define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
 
@@ -43,6 +43,8 @@ static void layout(void)
     const uint8_t *text = is_attacker ? online_text(TR_ONLINE_SIEGE_ATTACKER, city, 0, 0) :
         online_text(TR_ONLINE_SIEGE_DEFENDER, city, enemy_name(&battle), 0);
     y += 10 + ui_text_lines(text, x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
+    y += 10 + ui_text_lines(translation_for(is_attacker ? TR_ONLINE_SIEGE_ATTACKER_WINS :
+        TR_ONLINE_SIEGE_DEFENDER_WINS), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
     ui_text(online_text(TR_ONLINE_ENDS_IN, online_text_until(battle.ends), 0, 0), x, y, FONT_NORMAL_BROWN, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;

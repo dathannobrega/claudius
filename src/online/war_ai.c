@@ -3,10 +3,10 @@
 #include "building/building.h"
 #include "city/map.h"
 #include "core/calc.h"
+#include "figure/movement.h"
 #include "map/grid.h"
 #include "map/routing.h"
 #include "map/routing_data.h"
-#include "map/routing_path.h"
 #include "map/routing_terrain.h"
 #include "online/war_internal.h"
 
@@ -27,19 +27,52 @@
 
 /** Tiles that the attackers walk before they wait for each other, and how long they wait */
 #define ADVANCE_STEPS 10
-#define TICKS_TO_WAIT_FOR_OTHERS 500
+#define TICKS_TO_WAIT_FOR_OTHERS 600
+#define TICKS_TO_WAIT_IN_ASSAULT 200
+#define TICKS_UNTIL_STUCK 2000
+
+/** Nobody goes further in the first minute, so that whoever defends sees where they are and can give his orders */
+#define TICKS_IN_CAMP 1200
+
+/** With an enemy in front of them they form up for so long, and then all of them go for him */
+#define TICKS_TO_FORM 500
+
+/** Tiles between the towers and those who prepare the assault, and between the wall and those who shoot meanwhile */
+#define ASSAULT_DISTANCE 3
+#define COVER_DISTANCE 7
+
+/** For how long the others wait for the legions that ran away, and how many times */
+#define MAX_TICKS_TO_REGROUP 1500
+#define MAX_REGROUPS 2
+
+/** They only wait for them if those who are left have less than this percentage of the strength of the enemies */
+#define STRENGTH_TO_GO_ON 70
+
+/** Tiles that a legion walks to help another one */
+#define HELP_DISTANCE 30
+
+/** Where the defenders expect the assault. They look at it again while the attackers are in front of the walls */
+#define DISTANCE_BEHIND_WALL 8
+#define TICKS_BETWEEN_DEFENSES 400
 
 /** Distances in tiles at which a legion takes care of an enemy legion */
-#define ATTACK_ENGAGE_DISTANCE 14
+#define FOCUS_DISTANCE 22
 #define GATE_ENGAGE_DISTANCE 13
 #define CENTER_ENGAGE_DISTANCE 11
 #define SELF_DEFENSE_DISTANCE 8
+#define MARCH_DEFENSE_DISTANCE 2
 #define OBJECTIVE_ALARM_DISTANCE 13
+
+/** The defenders go out to drive away an army when they have this percentage of its strength */
+#define STRENGTH_TO_SALLY 150
 
 /** Soldiers that mop up look for enemies in 20 tiles */
 #define MELEE_DISTANCE 18
 
 #define MIN_MORALE_TO_FIGHT_AGAIN 35
+
+/** Nobody goes further than this for a legion that broke */
+#define DISTANCE_TO_BROKEN 5
 
 typedef enum {
     ORDER_NONE = 0,
@@ -55,12 +88,14 @@ typedef struct {
     int y;
     int strength;
     int can_act; /**< It is there and obeys */
+    int is_rallying; /**< It broke, but it will come back */
 } ai_legion;
 
 typedef struct {
     ai_legion legions[WAR_MAX_PARTICIPANTS];
     int num_legions;
     int strength; /**< Of those that can act */
+    int rallying_strength;
 } ai_side;
 
 static int is_ranged(const formation *m)
@@ -97,8 +132,12 @@ static void look_at_side(int faction, ai_side *side)
         legion->y = m->y_home;
         legion->strength = get_strength(m, participant->alive);
         legion->can_act = !m->in_distant_battle && !m->cursed_by_mars && !formation_has_low_morale(m);
+        legion->is_rallying = !legion->can_act && !m->in_distant_battle && !m->cursed_by_mars &&
+            war_battle_can_rally(participant);
         if (legion->can_act) {
             side->strength += legion->strength;
+        } else if (legion->is_rallying) {
+            side->rallying_strength += legion->strength;
         }
     }
 }
@@ -119,6 +158,9 @@ static const ai_legion *find_closest(const ai_side *side, int x, int y, int max_
     for (int i = 0; i < side->num_legions; i++) {
         const ai_legion *legion = &side->legions[i];
         int distance = calc_maximum_distance(x, y, legion->x, legion->y);
+        if (!legion->can_act && distance > DISTANCE_TO_BROKEN) {
+            continue; // let them run
+        }
         if (distance < min_distance && !is_inside_fort(legion) && legion->m->in_distant_battle != LEGION_ON_MARCH &&
             (!only_inside || map_routing_invader_has_open_way(legion->x, legion->y, x, y))) {
             min_distance = distance;
@@ -203,7 +245,10 @@ static void engage(ai_legion *legion, const ai_legion *enemy, int is_invader)
     }
     int range = legion->m->figure_type == FIGURE_FORT_ARCHER ? 10 : 8;
     int line = get_line(legion->m, legion->x, legion->y, enemy->x, enemy->y);
-    if (is_ranged(legion->m) && distance <= range) {
+    // nobody throws through a wall or a house
+    int can_throw = is_ranged(legion->m) &&
+        figure_movement_can_launch_cross_country_missile(legion->x, legion->y, enemy->x, enemy->y);
+    if (can_throw && distance <= range) {
         if (legion->participant->ai_order != ORDER_ENGAGE) {
             legion->participant->ai_order = ORDER_ENGAGE;
             war_order_layout(legion->m, line);
@@ -211,7 +256,7 @@ static void engage(ai_legion *legion, const ai_legion *enemy, int is_invader)
         }
         return;
     }
-    int steps = is_ranged(legion->m) ? range - 1 : 2;
+    int steps = is_ranged(legion->m) && (can_throw || distance > range) ? range - 1 : 2;
     int x = enemy->x + (legion->x - enemy->x) * steps / distance;
     int y = enemy->y + (legion->y - enemy->y) * steps / distance;
     map_point place;
@@ -230,43 +275,28 @@ static void get_place_in_group(int index, int *x, int *y)
     *y += PLACES[index % 12][1];
 }
 
-/** A tile next to the building to capture where a legion can stand */
-static int find_place_at_objective(int is_invader, map_point *place)
+int war_find_place_at_objective(int is_invader, int index, map_point *place)
 {
     int center = war.battle.objective_size / 2;
-    return find_open_place(war.battle.objective_x + center, war.battle.objective_y + center, center + 4,
-        is_invader, place);
-}
-
-/** @return Tiles between the two, and in `path` each of them in order, without the first one. 0 if there is no way */
-static int find_path(int x_from, int y_from, int x_to, int y_to, map_point *path, int max)
-{
-    int found = 0;
-    for (invader_route_type type = INVADER_ROUTE_AROUND; type <= INVADER_ROUTE_THROUGH_COMBAT && !found; type++) {
-        found = map_routing_invader_can_travel(x_from, y_from, x_to, y_to, 8, type);
-    }
-    figure_path_data data;
-    memset(&data, 0, sizeof(data));
-    if (!found || !map_routing_get_path(&data, x_to, y_to, 8)) {
+    if (!find_open_place(war.battle.objective_x + center, war.battle.objective_y + center, center + 4,
+        is_invader, place)) {
         return 0;
     }
-    static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
-    static const int8_t DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
-    int length = 0;
-    for (unsigned int i = 0; i < data.total_directions; i++) {
-        int direction = data.directions[i] >> ROUTING_PATH_DIRECTION_BIT_OFFSET;
-        int count = (data.directions[i] & ROUTING_PATH_DIRECTION_COUNT_BIT_MASK) + 1;
-        for (int step = 0; step < count && length < max; step++) {
-            x_from += DX[direction];
-            y_from += DY[direction];
-            path[length++] = (map_point) { x_from, y_from };
+    if (index) {
+        map_point other;
+        int x = place->x;
+        int y = place->y;
+        get_place_in_group(index, &x, &y);
+        if (find_open_place(x, y, 4, is_invader, &other)) {
+            *place = other;
         }
     }
-    free(data.directions);
-    return length;
+    return 1;
 }
 
 /* Attack */
+
+static war_path siege_path;
 
 static int is_group_together(const ai_side *side)
 {
@@ -280,63 +310,191 @@ static int is_group_together(const ai_side *side)
     return 1;
 }
 
-static void choose_next_advance(const ai_side *side)
+static void set_advance(int x, int y)
+{
+    war.battle.ai_advance_x = x;
+    war.battle.ai_advance_y = y;
+    war.battle.ai_advance_ticks = 0;
+    war.siege.ai_is_charging = 0;
+}
+
+static void start_advance(const ai_side *side)
+{
+    const ai_legion *closest = 0;
+    int min_distance = INT_MAX;
+    for (int i = 0; i < side->num_legions; i++) {
+        const ai_legion *legion = &side->legions[i];
+        int distance = war_battle_distance_to_objective(legion->x, legion->y);
+        if (legion->can_act && distance < min_distance) {
+            min_distance = distance;
+            closest = legion;
+        }
+    }
+    if (closest) {
+        set_advance(closest->x, closest->y);
+    }
+}
+
+/** They do not have to bring down anything to get there */
+static int is_open_way(int x, int y)
+{
+    return map_routing_invader_has_open_way(war.battle.ai_advance_x, war.battle.ai_advance_y, x, y);
+}
+
+/** What they were bringing down is gone, or something else is */
+static int has_breached(void)
+{
+    int grid_offset = map_grid_offset(war.siege.ai_breach_x, war.siege.ai_breach_y);
+    return !war_path_is_obstacle(grid_offset) || !war_can_destroy(grid_offset) ||
+        is_open_way(war.siege.ai_inside_x, war.siege.ai_inside_y);
+}
+
+/** On both sides of a wall it is dangerous to wait */
+static int is_time_to_go_on(const ai_side *own)
+{
+    if (war.battle.ticks < TICKS_IN_CAMP) {
+        return 0;
+    }
+    int patience = war.siege.ai_is_assault ? TICKS_TO_WAIT_IN_ASSAULT : TICKS_TO_WAIT_FOR_OTHERS;
+    return war.battle.ai_advance_ticks >= patience || is_group_together(own);
+}
+
+static void choose_next_advance(const ai_side *own)
 {
     war_battle *battle = &war.battle;
-    if (!battle->ai_advance_x && !battle->ai_advance_y) {
-        const ai_legion *closest = 0;
-        int min_distance = INT_MAX;
-        for (int i = 0; i < side->num_legions; i++) {
-            const ai_legion *legion = &side->legions[i];
-            int distance = war_battle_distance_to_objective(legion->x, legion->y);
-            if (legion->can_act && distance < min_distance) {
-                min_distance = distance;
-                closest = legion;
-            }
-        }
-        if (!closest) {
+    battle->ai_advance_ticks += TICKS_BETWEEN_DECISIONS;
+    if (war.siege.ai_breach_x) {
+        if (!has_breached()) {
             return;
         }
-        battle->ai_advance_x = closest->x;
-        battle->ai_advance_y = closest->y;
-    }
-    battle->ai_advance_ticks += TICKS_BETWEEN_DECISIONS;
-    if (!is_group_together(side) && battle->ai_advance_ticks < TICKS_TO_WAIT_FOR_OTHERS) {
+        war.siege.ai_breach_x = 0;
+        war.siege.ai_breach_y = 0;
+    } else if (!is_time_to_go_on(own)) {
         return;
     }
     map_point goal;
-    map_point path[ADVANCE_STEPS];
-    if (!find_place_at_objective(1, &goal)) {
+    if (!war_find_place_at_objective(1, 0, &goal) ||
+        !war_path_find(battle->ai_advance_x, battle->ai_advance_y, goal.x, goal.y, &siege_path)) {
         return;
     }
-    int length = find_path(battle->ai_advance_x, battle->ai_advance_y, goal.x, goal.y, path, ADVANCE_STEPS);
-    // the last one may be a wall. Behind it there is a place
-    for (int i = length - 1; i >= 0; i--) {
-        if (war_can_stand_at(path[i].x, path[i].y, 1)) {
-            battle->ai_advance_x = path[i].x;
-            battle->ai_advance_y = path[i].y;
-            battle->ai_advance_ticks = 0;
+    int obstacle = 0;
+    while (obstacle < siege_path.length && !siege_path.tiles[obstacle].is_obstacle) {
+        obstacle++;
+    }
+    int has_wall = 0;
+    int first_danger = siege_path.length;
+    for (int i = siege_path.length - 1; i >= 0; i--) {
+        has_wall |= siege_path.tiles[i].is_wall;
+        first_danger = siege_path.tiles[i].danger ? i : first_danger;
+    }
+    if (!has_wall) {
+        war.siege.ai_is_assault = 0;
+    } else if (!war.siege.ai_is_assault) {
+        // they gather where the towers do not reach them, and go for the wall all at the same time
+        int stop = first_danger < obstacle ? first_danger : obstacle;
+        if (stop > ASSAULT_DISTANCE) {
+            stop = stop - ASSAULT_DISTANCE < ADVANCE_STEPS ? stop - ASSAULT_DISTANCE : ADVANCE_STEPS;
+            set_advance(siege_path.tiles[stop - 1].x, siege_path.tiles[stop - 1].y);
             return;
         }
+        war.siege.ai_is_assault = 1;
     }
-    if (length) {
-        // thick walls: the place is what has to be broken
-        battle->ai_advance_x = path[length - 1].x;
-        battle->ai_advance_y = path[length - 1].y;
-        battle->ai_advance_ticks = 0;
+    if (obstacle < siege_path.length && (war.siege.ai_is_assault || obstacle < ADVANCE_STEPS)) {
+        int inside = obstacle;
+        while (inside < siege_path.length - 1 && siege_path.tiles[inside].is_obstacle) {
+            inside++;
+        }
+        const war_path_tile *behind = &siege_path.tiles[inside];
+        if (is_open_way(behind->x, behind->y)) {
+            set_advance(behind->x, behind->y);
+            return;
+        }
+        // their standard goes to the other side, so that every soldier has to get through
+        war.siege.ai_inside_x = behind->x;
+        war.siege.ai_inside_y = behind->y;
+        war.siege.ai_breach_x = siege_path.tiles[obstacle].x;
+        war.siege.ai_breach_y = siege_path.tiles[obstacle].y;
+        if (obstacle > COVER_DISTANCE) {
+            const war_path_tile *cover = &siege_path.tiles[obstacle - COVER_DISTANCE];
+            set_advance(cover->x, cover->y);
+        }
+        return;
     }
+    int step = siege_path.length < ADVANCE_STEPS ? siege_path.length : ADVANCE_STEPS;
+    set_advance(siege_path.tiles[step - 1].x, siege_path.tiles[step - 1].y);
+}
+
+/**
+ * When too many ran away the others do not go on to die one by one: they wait for them where they gather
+ * @return 1 while they wait
+ */
+static int is_regrouping(const ai_side *own, const ai_side *enemies)
+{
+    war_siege *siege = &war.siege;
+    if (siege->ai_regroup_ticks) {
+        siege->ai_regroup_ticks += TICKS_BETWEEN_DECISIONS;
+        if (own->rallying_strength && siege->ai_regroup_ticks < MAX_TICKS_TO_REGROUP) {
+            return 1;
+        }
+        siege->ai_regroup_ticks = 0;
+        return 0;
+    }
+    if (!own->rallying_strength || siege->ai_num_regroups >= MAX_REGROUPS ||
+        own->strength * 100 >= enemies->strength * STRENGTH_TO_GO_ON) {
+        return 0;
+    }
+    for (int i = 0; i < own->num_legions; i++) {
+        const ai_legion *legion = &own->legions[i];
+        if (legion->is_rallying && war_has_refuge(legion->m->id)) {
+            siege->ai_num_regroups++;
+            siege->ai_regroup_ticks = TICKS_BETWEEN_DECISIONS;
+            siege->ai_breach_x = 0;
+            siege->ai_breach_y = 0;
+            siege->ai_is_assault = 0;
+            set_advance(legion->m->standard_x, legion->m->standard_y);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** @return 1 if nobody has been fighting for so long that whoever they are looking at cannot be reached */
+static int is_stuck(const ai_side *own)
+{
+    for (int i = 0; i < own->num_legions; i++) {
+        if (own->legions[i].m->recent_fight || own->legions[i].m->missile_fired) {
+            return 0;
+        }
+    }
+    return war.battle.ai_advance_ticks > TICKS_UNTIL_STUCK;
 }
 
 static void attack(ai_side *own, const ai_side *enemies)
 {
-    if (own->strength > war.battle.ai_strength) {
-        war.battle.ai_strength = own->strength;
+    int strength = own->strength + own->rallying_strength;
+    if (strength > war.battle.ai_strength) {
+        war.battle.ai_strength = strength;
     }
-    if (own->strength * 4 < war.battle.ai_strength && own->strength * 3 < enemies->strength) {
+    if (strength * 4 < war.battle.ai_strength && strength * 3 < enemies->strength + enemies->rallying_strength) {
         war_battle_retreat_all();
         return;
     }
-    choose_next_advance(own);
+    if (!own->strength) {
+        return; // nobody obeys now
+    }
+    if (!war.battle.ai_advance_x && !war.battle.ai_advance_y) {
+        start_advance(own);
+    }
+    int is_waiting = is_regrouping(own, enemies);
+    // all of them against the same one: that is how a battle is won
+    const ai_legion *focus = is_waiting || is_stuck(own) ? 0 : find_closest(enemies, war.battle.ai_advance_x,
+        war.battle.ai_advance_y, FOCUS_DISTANCE, 1);
+    if (focus) {
+        war.battle.ai_advance_ticks += TICKS_BETWEEN_DECISIONS;
+        war.siege.ai_is_charging |= war.battle.ai_advance_ticks >= TICKS_TO_FORM || is_group_together(own);
+    } else if (!is_waiting) {
+        choose_next_advance(own);
+    }
 
     int is_at_objective =
         war_battle_distance_to_objective(war.battle.ai_advance_x, war.battle.ai_advance_y) <= 5;
@@ -347,14 +505,23 @@ static void attack(ai_side *own, const ai_side *enemies)
             if (!legion->can_act || is_ranged(legion->m) != ranged) {
                 continue;
             }
-            int x = war.battle.ai_advance_x;
-            int y = war.battle.ai_advance_y;
-            const ai_legion *enemy = find_closest(enemies, legion->x, legion->y, ATTACK_ENGAGE_DISTANCE, 0);
+            const ai_legion *enemy = find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, 1);
+            if (!enemy && war.siege.ai_is_charging) {
+                enemy = focus;
+            }
             if (enemy) {
                 engage(legion, enemy, 1);
                 index++;
                 continue;
             }
+            if (war.siege.ai_breach_x && (!ranged || !index)) {
+                order_move(legion, war.siege.ai_inside_x, war.siege.ai_inside_y,
+                    get_line(legion->m, legion->x, legion->y, war.siege.ai_breach_x, war.siege.ai_breach_y));
+                index++;
+                continue;
+            }
+            int x = war.battle.ai_advance_x;
+            int y = war.battle.ai_advance_y;
             get_place_in_group(index++, &x, &y);
             map_point place;
             if (!find_open_place(x, y, 3, 1, &place)) {
@@ -371,25 +538,41 @@ static void attack(ai_side *own, const ai_side *enemies)
 
 /* Defense */
 
-/** Behind the walls that the attackers will find in their way, or halfway if there are none */
-static void choose_defense(void)
+/** The enemies that are the closest to the city, or the road from Rome before they come */
+static map_point get_origin_of_attack(const ai_side *enemies)
 {
-    static map_point path[GRID_SIZE * 4];
     const map_tile *entry = city_map_entry_point();
+    map_point origin = { entry->x, entry->y };
+    int min_distance = INT_MAX;
+    for (int i = 0; i < enemies->num_legions; i++) {
+        const ai_legion *enemy = &enemies->legions[i];
+        int distance = war_battle_distance_to_objective(enemy->x, enemy->y);
+        if (enemy->can_act && distance < min_distance) {
+            min_distance = distance;
+            origin = (map_point) { enemy->x, enemy->y };
+        }
+    }
+    return origin;
+}
+
+/** Behind the walls that the attackers will find in their way, or halfway if there are none */
+static void choose_defense(const ai_side *enemies)
+{
+    war.siege.ai_defense_ticks = war.battle.ticks;
     map_point goal;
-    if (!find_place_at_objective(0, &goal)) {
+    if (!war_find_place_at_objective(0, 0, &goal)) {
         goal = (map_point) { war.battle.objective_x, war.battle.objective_y };
     }
-    int length = find_path(goal.x, goal.y, entry->x, entry->y, path, GRID_SIZE * 4);
-    int position = length / 2 < 25 ? length / 2 : 25;
-    for (int i = 0; i < length; i++) {
-        int terrain = terrain_land_noncitizen.items[map_grid_offset(path[i].x, path[i].y)];
-        if (terrain == NONCITIZEN_3_WALL || terrain == NONCITIZEN_4_GATEHOUSE) {
-            position = i > 5 ? i - 5 : 0;
+    map_point origin = get_origin_of_attack(enemies);
+    int length = war_path_find(origin.x, origin.y, goal.x, goal.y, &siege_path);
+    int position = length - 1 - (length / 2 < 25 ? length / 2 : 25);
+    for (int i = length - 1; i >= 0; i--) {
+        if (siege_path.tiles[i].is_wall) {
+            position = i + DISTANCE_BEHIND_WALL < length ? i + DISTANCE_BEHIND_WALL : length - 1;
             break;
         }
     }
-    map_point place = length ? path[position] : goal;
+    map_point place = length ? (map_point) { siege_path.tiles[position].x, siege_path.tiles[position].y } : goal;
     if (!find_open_place(place.x, place.y, 5, 0, &place)) {
         place = goal;
     }
@@ -434,7 +617,7 @@ static int get_post(const ai_legion *legion, int index, int doctrine, defense_po
     }
     place = (map_point) { war.battle.ai_defense_x, war.battle.ai_defense_y };
     // with the gates to defend, one of every three stays in the center
-    if ((doctrine != SIM_DOCTRINE_DEFEND_GATES || index % 3 == 2) && !find_place_at_objective(0, &place)) {
+    if ((doctrine != SIM_DOCTRINE_DEFEND_GATES || index % 3 == 2) && !war_find_place_at_objective(0, 0, &place)) {
         return 0;
     }
     get_place_in_group(doctrine == SIM_DOCTRINE_DEFEND_GATES ? index / 3 * 2 + index % 3 % 2 : index,
@@ -449,20 +632,51 @@ static int get_post(const ai_legion *legion, int index, int doctrine, defense_po
     return 1;
 }
 
+/**
+ * Others of the own side may need help. Nobody leaves the walls for that
+ * @param post Where the helper has to be
+ * @return The enemy legion that they fight against, 0 if there is no fight close to the helper
+ */
+static const ai_legion *find_fight(const ai_side *own, const ai_side *enemies, const ai_legion *helper,
+    const defense_post *post)
+{
+    const ai_legion *closest = 0;
+    int min_distance = HELP_DISTANCE + 1;
+    for (int i = 0; i < own->num_legions; i++) {
+        const ai_legion *legion = &own->legions[i];
+        int distance = calc_maximum_distance(helper->x, helper->y, legion->x, legion->y);
+        if (legion == helper || !legion->m->recent_fight || distance >= min_distance) {
+            continue;
+        }
+        const ai_legion *enemy = find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, 1);
+        if (enemy && map_routing_invader_has_open_way(post->x, post->y, enemy->x, enemy->y)) {
+            min_distance = distance;
+            closest = enemy;
+        }
+    }
+    return closest;
+}
+
 static void defend(ai_side *own, const ai_side *enemies)
 {
-    if (!war.battle.ai_defense_x && !war.battle.ai_defense_y) {
-        choose_defense();
+    if ((!war.battle.ai_defense_x && !war.battle.ai_defense_y) ||
+        (war.siege.stage == WAR_STAGE_BREACH &&
+        war.battle.ticks - war.siege.ai_defense_ticks >= TICKS_BETWEEN_DEFENSES)) {
+        choose_defense(enemies);
     }
     int doctrine = war.doctrine;
     if (doctrine == SIM_DOCTRINE_AGGRESSIVE_SALLY && own->strength * 2 < enemies->strength) {
         doctrine = SIM_DOCTRINE_HOLD_CENTER; // outside they would only die
     }
-    int center = war.battle.objective_size / 2;
-    int x_center = war.battle.objective_x + center;
-    int y_center = war.battle.objective_y + center;
-    const ai_legion *closest_to_center =
-        find_closest(enemies, x_center, y_center, OBJECTIVE_ALARM_DISTANCE + center, 1);
+    // a few who only annoy are driven away, also by those who have a place of their own
+    int is_far_stronger = war.battle.ticks >= TICKS_IN_CAMP &&
+        own->strength * 100 >= (enemies->strength + enemies->rallying_strength) * STRENGTH_TO_SALLY;
+    if (is_far_stronger) {
+        doctrine = SIM_DOCTRINE_AGGRESSIVE_SALLY;
+    }
+    map_point heart;
+    const ai_legion *closest_to_center = war_find_place_at_objective(0, 0, &heart) ?
+        find_closest(enemies, heart.x, heart.y, OBJECTIVE_ALARM_DISTANCE, 1) : 0;
 
     int index = 0;
     for (int i = 0; i < own->num_legions; i++) {
@@ -481,10 +695,17 @@ static void defend(ai_side *own, const ai_side *enemies)
         }
         // the walls and the towers do their work as long as nobody goes out to fight in front of them
         int stays_inside = doctrine != SIM_DOCTRINE_AGGRESSIVE_SALLY;
-        const ai_legion *enemy = find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, stays_inside);
+        // on the way to its place it only stops for whoever stops it: outside of the walls it would be alone
+        int is_on_its_way = !legion->m->recent_fight &&
+            calc_maximum_distance(legion->x, legion->y, post.x, post.y) > GATE_ENGAGE_DISTANCE;
+        const ai_legion *enemy = find_closest(enemies, legion->x, legion->y,
+            is_on_its_way ? MARCH_DEFENSE_DISTANCE : SELF_DEFENSE_DISTANCE, stays_inside);
         if (!enemy) {
             enemy = closest_to_center ? closest_to_center :
-                find_closest(enemies, post.x, post.y, post.distance, stays_inside);
+                find_closest(enemies, post.x, post.y, is_far_stronger ? GRID_SIZE : post.distance, stays_inside);
+        }
+        if (!enemy) {
+            enemy = find_fight(own, enemies, legion, &post);
         }
         if (enemy) {
             engage(legion, enemy, 0);

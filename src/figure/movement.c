@@ -245,7 +245,8 @@ static void advance_route_tile(figure *f, int roaming_enabled)
             } else if (cause_damage) {
                 f->attack_direction = f->direction;
                 f->direction = DIR_FIGURE_ATTACK;
-                if (!(game_time_tick() & 3)) {
+                if (figure_is_invader(f) ? war_does_breach(f, target_grid_offset, &max_damage) :
+                    !(game_time_tick() & 3)) {
                     building_destroy_increase_enemy_damage(target_grid_offset, max_damage);
                 }
             }

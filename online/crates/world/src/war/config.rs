@@ -132,7 +132,7 @@ impl Default for WarConfig {
             warning: seconds(900),
             max_marches: 3,
             longest_wait: seconds(DAY + DAY / 2),
-            battle_duration: seconds(900),
+            battle_duration: seconds(1200),
             damage_cap_percent: 20,
             news: seconds(DAY),
             answer_timeout: seconds(600),

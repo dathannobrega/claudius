@@ -538,6 +538,8 @@ void fake_net_command(const char *command)
         set_state(CN_STATE_CONNECTING, number);
     } else if (sscanf(command, "late %d", &number) == 1) {
         net.late_millis = number;
+    } else if (sscanf(command, "hurry %d", &number) == 1) {
+        net.allowed_tick += number;
     } else if (strcmp(command, "resync") == 0) {
         net.is_streaming = 0;
         net.has_dropped = 1;

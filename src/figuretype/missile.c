@@ -9,6 +9,7 @@
 #include "figure/sound.h"
 #include "map/figure.h"
 #include "map/point.h"
+#include "online/war.h"
 #include "sound/effect.h"
 
 static const int CLOUD_TILE_OFFSETS[] = { 0, 0, 0, 1, 1, 2, 2, 3 };
@@ -156,6 +157,8 @@ static void missile_hit_target(figure *f, int target_id, figure_type legionary_t
         (f->faction_id == FIGURE_FACTION_INVADER || figure_is_invader(target)));
     if (is_legionary && m->is_halted && m->layout == FORMATION_COLUMN) {
         damage_inflicted = 1;
+    } else {
+        damage_inflicted = war_missile_damage(f, target, damage_inflicted);
     }
     int target_damage = damage_inflicted + target->damage;
     if (target_damage <= max_damage) {
@@ -269,6 +272,7 @@ void figure_bolt_action(figure *f)
         if (damage_inflicted < 0) {
             damage_inflicted = 0;
         }
+        damage_inflicted = war_missile_damage(f, target, damage_inflicted);
         int target_damage = damage_inflicted + target->damage;
         if (target_damage <= max_damage) {
             target->damage = target_damage;

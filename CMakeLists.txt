@@ -609,6 +609,8 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/war_ai.c
     ${PROJECT_SOURCE_DIR}/src/online/war_battle.c
     ${PROJECT_SOURCE_DIR}/src/online/war_march.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_path.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_rules.c
 )
 # What only the game of the player has. The server worker does not compile it
 # Without PROJECT_SOURCE_DIR: the scripts that compile the simulation alone take the files that have it

@@ -185,6 +185,19 @@ static color_t morale_color(int morale)
     return morale >= 60 ? 0xff3f9f3f : morale >= 30 ? 0xffd9a520 : 0xffc02a1a;
 }
 
+/** What it is doing, in a word. @return 0 if there is nothing to say */
+static const uint8_t *legion_state(const online_battle_legion *legion)
+{
+    if (legion->alive <= 0) {
+        return 0;
+    }
+    return legion->is_retreating ? translation_for(TR_ONLINE_LEGION_RETREATING) :
+        legion->can_rally ? translation_for(TR_ONLINE_LEGION_RALLYING) :
+        legion->is_broken ? translation_for(TR_ONLINE_LEGION_BROKEN) :
+        legion->is_fighting ? translation_for(TR_ONLINE_LEGION_FIGHTING) :
+        legion->is_under_fire ? translation_for(TR_ONLINE_LEGION_UNDER_FIRE) : 0;
+}
+
 int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y, int width, int is_selected)
 {
     int state = ui_area(ui_name("legion", legion->number), x, y, width, WAR_LEGION_ROW_HEIGHT - 3);
@@ -196,9 +209,11 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     ui_image_in(legion->image_id, x + 3, y + 3, 28, 28);
     const uint8_t *soldiers = online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->alive),
         online_text_number(legion->initial), 0);
-    if (legion->is_broken || legion->is_retreating) {
-        ui_text_fit(translation_for(legion->is_broken ? TR_ONLINE_LEGION_BROKEN : TR_ONLINE_LEGION_RETREATING),
-            x + 36, y + 6, width - 40, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
+    const uint8_t *legion_does = legion_state(legion);
+    if (legion_does) {
+        ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
+        ui_text_fit(legion_does, x + 62, y + 6, width - 66, FONT_NORMAL_PLAIN,
+            legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,
             is_gone ? 0xff9a8f80 : 0);
@@ -220,6 +235,9 @@ void war_view_draw_banner(const online_battle_legion *legion, int is_enemy, int 
     int left = x - BANNER_WIDTH / 2;
     int top = y - BANNER_HEIGHT - 46 * 100 / city_view_get_scale();
     color_t color = is_enemy ? 0xffc02a1a : is_selected ? COLOR_FONT_YELLOW : 0xff4a78c8;
+    if (legion->is_broken && !is_selected) {
+        color = 0xff9a9a9a; // whoever runs is no danger now, and no help
+    }
     ui_fill(left, top, BANNER_WIDTH, BANNER_HEIGHT, 0xd0201810);
     ui_frame(left, top, BANNER_WIDTH, BANNER_HEIGHT, color);
     ui_frame(left + 1, top + 1, BANNER_WIDTH - 2, BANNER_HEIGHT - 2, color);

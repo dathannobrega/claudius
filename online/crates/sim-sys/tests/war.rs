@@ -368,7 +368,7 @@ fn the_attacker_wins_by_defeating_the_garrison() {
         assert_eq!(result.legions.iter().filter(|l| l.0 == 2).map(|l| l.1).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
         // the fight stops
         let alive = |sim: &mut Sim| sim.legions().iter().map(|l| l.alive).sum::<i32>();
-        run(sim, 50);
+        run(sim, 200);
         let left = alive(sim);
         let events = run(sim, 1_000);
         assert!(events.is_empty(), "{events:?}");
@@ -1189,7 +1189,7 @@ fn doctrines_and_rally_points() {
                 }
             }
             system(sim, ADD_LEGION, &[BATTLE, 0, 0, LEGIONARY, 16, 16, 90, 1]).expect("add legion");
-            run(sim, 500);
+            run(sim, 1_100);
             let distance = |x: i32, y: i32, to: (i32, i32)| (x - to.0).abs().max((y - to.1).abs());
             let enemy = legions_of(sim, FACTION_ATTACKER)[0];
             let legions: Vec<Legion> = ids.iter().map(|&id| legion(sim, id)).collect();
