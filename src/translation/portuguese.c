@@ -2537,6 +2537,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ENEMY_IS_PLAYER, "%1 inimigos e seu governador" },
     { TR_ONLINE_ENEMY_IS_COMPUTER, "%1 inimigos e seus oficiais" },
     { TR_ONLINE_OBJECTIVE_HELD, "Centro tomado" },
+    { TR_ONLINE_OBJECTIVE_TOOLTIP, "Os invasores vencem se ocuparem o centro da cidade por tempo suficiente. Clique para vê-lo." },
     { TR_ONLINE_DAMAGE, "Cidade destruída" },
     { TR_ONLINE_DAMAGE_CAP, "Edifícios destruídos: %2. Não mais que %1% da cidade pode ser destruída" },
     { TR_ONLINE_SELECT_LEGION, "Escolha uma legião na lista ou no mapa e depois clique para onde ela deve ir." },

@@ -67,6 +67,17 @@ static int is_attacker(void)
     return data.info.my_faction == SIM_FACTION_ATTACKER;
 }
 
+/** @return 1 if there is somebody left who can still be told to leave */
+static int has_legions_to_retreat(void)
+{
+    for (int i = 0; i < data.num_own; i++) {
+        if (data.own[i].alive > 0 && !data.own[i].is_retreating) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int can_give_orders(void)
 {
     return !data.info.has_ended && !online_session_is_reconnecting();
@@ -154,6 +165,9 @@ static void layout_status(void)
     ui_bar(x + 12 + label_width, y + 50, bar_width, 12, cap > 0 ? damage * 100 / cap : damage, 0xffd9a520);
     ui_text_right(online_text(TR_ONLINE_PERCENT, online_text_number(damage), 0, 0), x + width - 62, y + 50, 50,
         FONT_NORMAL_WHITE, 0);
+    if (data.info.has_objective) {
+        ui_tooltip(x, y + 24, width, 22, translation_for(TR_ONLINE_OBJECTIVE_TOOLTIP));
+    }
     if (cap > 0) {
         ui_tooltip(x, y + 46, width, 20, online_text(TR_ONLINE_DAMAGE_CAP, online_text_number(cap),
             online_text_number(data.info.buildings_destroyed), 0));
@@ -209,7 +223,7 @@ static void layout_panel(void)
         }
     } else if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS),
-        UI_FILLED | (can_give_orders() ? UI_IMPORTANT : UI_DISABLED))) {
+        UI_FILLED | (can_give_orders() && has_legions_to_retreat() ? UI_IMPORTANT : UI_DISABLED))) {
         window_popup_dialog_show_confirmation(translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_QUESTION :
             TR_ONLINE_ALL_TO_FORTS_QUESTION), translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_TEXT :
             TR_ONLINE_ALL_TO_FORTS_TEXT), 0, on_retreat_all_confirmed);

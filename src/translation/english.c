@@ -2614,6 +2614,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ENEMY_IS_PLAYER, "%1 enemies led by a governor" },
     { TR_ONLINE_ENEMY_IS_COMPUTER, "%1 enemies led by officers" },
     { TR_ONLINE_OBJECTIVE_HELD, "City center taken" },
+    { TR_ONLINE_OBJECTIVE_TOOLTIP, "The invaders win if they hold the center of the city for long enough. Click to see it." },
     { TR_ONLINE_DAMAGE, "City destroyed" },
     { TR_ONLINE_DAMAGE_CAP, "Buildings destroyed: %2. No more than %1% of the city can be destroyed" },
     { TR_ONLINE_SELECT_LEGION, "Choose a legion in the list or on the map, and then click where it has to go." },
