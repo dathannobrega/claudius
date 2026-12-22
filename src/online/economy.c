@@ -11,6 +11,7 @@
 #include "game/resource.h"
 #include "game/time.h"
 #include "online/sim.h"
+#include "online/war.h"
 
 #include <string.h>
 
@@ -21,7 +22,14 @@
 static struct {
     uint64_t refs[NUM_REMEMBERED_REFS];
     unsigned int next;
+    struct {
+        int percent;
+        int due;    /**< hundredths of a load, always less than one */
+        int taken;  /**< loads that the empire does not know about yet */
+    } tributes[RESOURCE_MAX];
 } data;
+
+#define STATE_SIZE (2 * sizeof(uint32_t) + NUM_REMEMBERED_REFS * sizeof(uint64_t) + RESOURCE_MAX * 3 * sizeof(int32_t))
 
 static int was_applied(uint64_t ref)
 {
@@ -66,8 +74,60 @@ static int import_goods(resource_type resource, int amount)
     return amount - remaining;
 }
 
+static void report_tribute(resource_type resource)
+{
+    if (data.tributes[resource].taken) {
+        sim_emit(SIM_EVT_TRIBUTE, 3,
+            (int32_t[]) { resource, data.tributes[resource].taken, data.tributes[resource].percent });
+        data.tributes[resource].taken = 0;
+    }
+}
+
+static int set_tribute(const sim_input *input)
+{
+    if (input->argc < 2) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    resource_type resource = input->args[0];
+    int percent = input->args[1];
+    if (input->args[0] < RESOURCE_MIN || input->args[0] >= RESOURCE_MAX || !resource_is_storable(resource) ||
+        (!resource_is_food(resource) && !resource_is_raw_material(resource)) ||
+        percent < 0 || percent > SIM_MAX_TRIBUTE_PERCENT) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    if (war_in_battle()) {
+        return SIM_ERR_NOT_ALLOWED;
+    }
+    if (percent != data.tributes[resource].percent) {
+        // what was taken belongs to the agreement that ends here
+        report_tribute(resource);
+        data.tributes[resource].percent = percent;
+        if (!percent) {
+            data.tributes[resource].due = 0;
+        }
+    }
+    return SIM_OK;
+}
+
+int economy_take_tribute(int resource)
+{
+    if (!sim_is_online() || !data.tributes[resource].percent) {
+        return 0;
+    }
+    data.tributes[resource].due += data.tributes[resource].percent;
+    if (data.tributes[resource].due < 100) {
+        return 0;
+    }
+    data.tributes[resource].due -= 100;
+    data.tributes[resource].taken++;
+    return 1;
+}
+
 int economy_apply(const sim_input *input)
 {
+    if (input->type == SIM_SYS_TRIBUTE) {
+        return set_tribute(input);
+    }
     int has_goods = input->type == SIM_SYS_EXPORT || input->type == SIM_SYS_IMPORT;
     if (!has_goods && input->type != SIM_SYS_TREASURY_CREDIT && input->type != SIM_SYS_TREASURY_DEBIT) {
         return SIM_ERR_UNKNOWN_INPUT;
@@ -114,6 +174,11 @@ void economy_report_month(void)
     if (!sim_is_online()) {
         return;
     }
+    if (!war_in_battle()) {
+        for (resource_type r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+            report_tribute(r);
+        }
+    }
     sim_emit(SIM_EVT_CITY_REPORT, 12, (int32_t[]) {
         game_time_year(), game_time_month(), city_population(), city_finance_treasury(),
         city_rating_culture(), city_rating_prosperity(), city_rating_peace(), city_rating_favor(),
@@ -129,17 +194,23 @@ void economy_reset(void)
 
 void economy_save_state(buffer *buf)
 {
-    buffer_init_dynamic(buf, sizeof(uint32_t) + NUM_REMEMBERED_REFS * sizeof(uint64_t));
+    buffer_init_dynamic(buf, STATE_SIZE);
     buffer_write_u32(buf, data.next);
     for (int i = 0; i < NUM_REMEMBERED_REFS; i++) {
         buffer_write_u32(buf, (uint32_t) data.refs[i]);
         buffer_write_u32(buf, (uint32_t) (data.refs[i] >> 32));
     }
+    buffer_write_u32(buf, RESOURCE_MAX);
+    for (int i = 0; i < RESOURCE_MAX; i++) {
+        buffer_write_i32(buf, data.tributes[i].percent);
+        buffer_write_i32(buf, data.tributes[i].due);
+        buffer_write_i32(buf, data.tributes[i].taken);
+    }
 }
 
 int economy_load_state(buffer *buf)
 {
-    if (buffer_load_dynamic(buf) != sizeof(uint32_t) + NUM_REMEMBERED_REFS * sizeof(uint64_t)) {
+    if (buffer_load_dynamic(buf) != STATE_SIZE) {
         return 0;
     }
     data.next = buffer_read_u32(buf);
@@ -147,5 +218,19 @@ int economy_load_state(buffer *buf)
         uint64_t low = buffer_read_u32(buf);
         data.refs[i] = low | (uint64_t) buffer_read_u32(buf) << 32;
     }
-    return data.next < NUM_REMEMBERED_REFS;
+    if (data.next >= NUM_REMEMBERED_REFS || buffer_read_u32(buf) != RESOURCE_MAX) {
+        return 0;
+    }
+    for (int i = 0; i < RESOURCE_MAX; i++) {
+        int percent = buffer_read_i32(buf);
+        int due = buffer_read_i32(buf);
+        int taken = buffer_read_i32(buf);
+        if (percent < 0 || percent > SIM_MAX_TRIBUTE_PERCENT || due < 0 || due >= 100 || taken < 0) {
+            return 0;
+        }
+        data.tributes[i].percent = percent;
+        data.tributes[i].due = due;
+        data.tributes[i].taken = taken;
+    }
+    return 1;
 }
