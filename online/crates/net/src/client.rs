@@ -188,6 +188,8 @@ impl Client {
 
     pub fn connect(&mut self, address: &str, name: &str) {
         self.leave_server();
+        // so that every attempt has its events, even if it ends as the one before
+        self.state = State::Offline;
         self.playback.desyncs = 0;
         self.is_world_old = true;
         self.server_name.clear();
@@ -211,7 +213,8 @@ impl Client {
 
     fn leave_server(&mut self) {
         self.session = self.session.wrapping_add(1);
-        self.events.clear();
+        // every request has its answer, wherever the player goes
+        self.events.retain(|event| event.kind == EventType::Reply);
         self.link_lost();
         self.playback.forget();
         self.error = ErrorCode::None;
@@ -430,6 +433,8 @@ impl Client {
                 _ => None,
             };
             self.playback.forget();
+            // if this was a change of city, for the server we are still in the old one
+            self.send(&ClientMessage::LeaveCity);
             if pending == Pending::Return {
                 let value = if siege.is_some() { CloseCode::Besieged } else { CloseCode::ServerError };
                 let id = siege.unwrap_or(0);
@@ -451,11 +456,14 @@ impl Client {
         if self.state != State::Online {
             return self.refuse(ReplyCode::Internal);
         }
+        // what was not told yet about the old place would be taken as something of the new one
+        self.events.retain(|event| !matches!(event.kind, EventType::Snapshot | EventType::StreamClosed));
         self.playback.enter(stream, Instant::now());
         self.follow_playback_as(Pending::Enter)
     }
 
     pub fn leave(&mut self) {
+        self.events.retain(|event| event.kind != EventType::Snapshot);
         self.playback.leave();
         self.follow_playback();
     }

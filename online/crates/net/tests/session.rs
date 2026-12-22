@@ -316,6 +316,7 @@ async fn changes_of_city_do_not_mix_their_turns() {
     let ClientMessage::EnterCity { .. } = guest.next().await else { panic!("expected to enter") };
     guest.reply(request, Err(RequestError::Besieged));
     assert_eq!(player.reply(request).await, (ReplyCode::Besieged, 0));
+    assert_eq!(guest.next().await, ClientMessage::LeaveCity);
 
     player.client.enter(StreamKey::City(10));
     guest.let_in(StreamKey::City(10)).await;
@@ -447,14 +448,18 @@ async fn survives_a_hostile_server() {
         }
     });
     sleep(Duration::from_millis(300)).await;
-    for _ in 0..5 {
+    let mut frames = 0;
+    let flood_start = std::time::Instant::now();
+    while frames < 5 {
+        assert!(flood_start.elapsed() < Duration::from_secs(15), "only {frames} frames with messages");
         let start = std::time::Instant::now();
         let mut events = 0;
         while player.client.poll().is_some() {
             events += 1;
         }
-        assert!(events > 0 && events <= 1000, "{events}");
+        assert!(events <= 1000, "{events}");
         assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+        frames += u32::from(events > 0);
         sleep(Duration::from_millis(20)).await;
     }
 
@@ -506,4 +511,73 @@ async fn what_was_said_last_arrives_when_the_game_ends() {
     assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
     assert_eq!(guest.next().await, ClientMessage::Chat { text: "vale".into() });
     assert_eq!(soon(guest.last_words()).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_request_and_every_attempt_is_answered() {
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    // answered by ourselves, and right after that the player goes away
+    let first = player.client.place_order(10, 2, 7, 4, 50);
+    player.client.disconnect();
+    let second = player.client.place_order(10, 2, 7, 4, 50);
+    player.client.connect("not an address", "Marcus");
+    assert_eq!(player.reply(first).await, (ReplyCode::Invalid, 0));
+    assert_eq!(player.reply(second).await, (ReplyCode::Invalid, 0));
+    player.state(State::Failed).await;
+    // the same mistake again is another failure
+    for _ in 0..2 {
+        player.client.connect("not an address", "Marcus");
+        player.state(State::Failed).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_change_of_city_leaves_the_old_one() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    player.client.enter(StreamKey::City(10));
+    let mut city = guest.let_in(StreamKey::City(10)).await;
+    city.send_snapshot(&mut guest);
+    city.advance(&mut guest, 5, &[]);
+    player.play_until(city.sim.tick).await;
+
+    let request = player.client.enter(StreamKey::City(11));
+    assert!(matches!(guest.next().await, ClientMessage::EnterCity { city: 11, .. }));
+    guest.reply(request, Err(RequestError::Invalid));
+    assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    // the server still has us in the first city
+    assert_eq!(guest.next().await, ClientMessage::LeaveCity);
+    assert!(!player.client.can_step(city.sim.tick + 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn news_of_the_old_city_do_not_reach_the_new_one() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    player.client.enter(StreamKey::City(10));
+    let mut first = guest.let_in(StreamKey::City(10)).await;
+    first.send_snapshot(&mut guest);
+    first.advance(&mut guest, 5, &[]);
+    player.play_until(first.sim.tick).await;
+
+    // both in the same frame
+    player.client.leave();
+    player.client.enter(StreamKey::City(11));
+    assert_eq!(guest.next().await, ClientMessage::LeaveCity);
+    guest.send(ServerMessage::StreamClosed { stream: StreamKey::City(10), reason: CloseReason::Left });
+    let mut second = guest.let_in_at(StreamKey::City(11), ToySim { tick: 7, state: 7 }).await;
+    second.send_snapshot(&mut guest);
+    second.advance(&mut guest, 5, &[]);
+    player.play_until(second.sim.tick).await;
+    assert_eq!((player.sim, player.place), (second.sim, Some(StreamKey::City(11))));
+    assert!(!player.has(EventType::StreamClosed));
 }

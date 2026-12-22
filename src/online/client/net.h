@@ -14,6 +14,11 @@
  *    change inside cn_poll(), so indexes stay valid between two calls.
  *  - Requests return a number > 0; the answer arrives as a CN_EVENT_REPLY with the same number.
  *  - Times are milliseconds since the Unix epoch in the server's clock, see cn_server_time().
+ *  - When the connection is lost the state goes back to CN_STATE_CONNECTING and the library tries again for some
+ *    minutes. The empire can still be read, no tick is allowed, and the requests without an answer get
+ *    CN_REPLY_INTERNAL. Once online again it enters the same city or battle by itself: a new CN_EVENT_SNAPSHOT arrives,
+ *    without a reply.
+ *  - With CN_STATE_FAILED and CN_STATE_OFFLINE the player is in no city. There is no CN_EVENT_STREAM_CLOSED for that.
  */
 
 #define CN_NAME_SIZE 132
@@ -44,11 +49,11 @@ typedef enum {
 
 typedef enum {
     CN_EVENT_NONE = 0,
-    CN_EVENT_STATE_CHANGED,    /**< value: cn_state */
+    CN_EVENT_STATE_CHANGED,    /**< value: cn_state, text: details of the error in English, for CN_STATE_FAILED */
     CN_EVENT_WORLD_CHANGED,    /**< something in the empire changed */
     CN_EVENT_REPLY,            /**< request, value: cn_reply_code, id: of what was created */
     CN_EVENT_SNAPSHOT,         /**< the city or battle to load. id, value: 1 if battle, data, size. Then call cn_snapshot_loaded() */
-    CN_EVENT_COMMAND_REFUSED,  /**< value: cn_reply_code */
+    CN_EVENT_COMMAND_REFUSED,  /**< value: cn_reply_code, request: count of commands sent in this connection, or 0 */
     CN_EVENT_STREAM_CLOSED,    /**< value: cn_close_reason, id: battle to enter for CN_CLOSE_BESIEGED */
     CN_EVENT_CHAT,             /**< name, text */
     CN_EVENT_ARMY_APPROACHING, /**< id: march, city, time: arrival, value: soldiers */
@@ -205,8 +210,10 @@ int64_t cn_server_time(void);
 int cn_poll(cn_event *event);
 
 /* ---- the city or battle being played ---- */
+/** Entering leaves the place before, also when the answer is an error. There is no CN_EVENT_STREAM_CLOSED for that. */
 int cn_enter_city(int64_t city);
 int cn_enter_battle(int64_t battle);
+/** CN_EVENT_STREAM_CLOSED with CN_CLOSE_LEFT comes in the next cn_poll(), unless another place is entered before. */
 void cn_leave(void);
 /** The snapshot of CN_EVENT_SNAPSHOT was loaded, at the given tick. A failed load is reported with ok = 0. */
 void cn_snapshot_loaded(int ok, uint32_t tick);

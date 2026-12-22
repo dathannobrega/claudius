@@ -318,6 +318,10 @@ impl Player {
         }
     }
 
+    pub fn has(&self, kind: EventType) -> bool {
+        self.waiting.iter().any(|event| event.kind == kind)
+    }
+
     pub async fn play_until(&mut self, tick: u32) {
         let start = Instant::now();
         while self.sim.tick != tick {
