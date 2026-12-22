@@ -139,19 +139,19 @@ building *building_first_of_type(building_type type)
 
 building *building_main(const building *b)
 {
-    building *part = array_item(data.buildings, b->id);
+    building *part = building_get(b->id);
     for (int guard = 0; guard < 9; guard++) {
         if (part->prev_part_building_id <= 0) {
             return part;
         }
-        part = array_item(data.buildings, part->prev_part_building_id);
+        part = building_get(part->prev_part_building_id);
     }
     return array_first(data.buildings);
 }
 
 building *building_next(building *b)
 {
-    return array_item(data.buildings, b->next_part_building_id);
+    return building_get(b->next_part_building_id);
 }
 
 static void fill_adjacent_types(building *b)

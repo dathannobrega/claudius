@@ -1,6 +1,7 @@
 #include "state_check.h"
 
 #include "building/building.h"
+#include "building/monument.h"
 #include "building/storage.h"
 #include "building/type.h"
 #include "city/data_private.h"
@@ -156,6 +157,9 @@ int state_check_city(void)
 {
     if (!check_map()) {
         return fail("map", 0);
+    }
+    if (!building_monument_has_valid_stages()) {
+        return fail("monuments", 0);
     }
     for (int i = 0; i < building_count(); i++) {
         if (!check_building(building_get(i))) {

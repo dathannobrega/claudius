@@ -349,6 +349,16 @@ void building_monument_load_stages(buffer *buf)
     buffer_read_raw(buf, MONUMENT_TYPES, buf_size);
 }
 
+int building_monument_has_valid_stages(void)
+{
+    for (int i = 0; i < TOTAL_MONUMENTS; i++) {
+        if (MONUMENT_TYPES[i].phases < 1 || MONUMENT_TYPES[i].phases > MAX_PHASES) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 void building_monument_stage_resource_set(building_type b_type, int stage, resource_type r, int amount)
 {
     monument_building_type m_type = get_monument_building_type(b_type);

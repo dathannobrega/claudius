@@ -167,3 +167,25 @@ fn damaged_snapshots_are_refused() {
     run("found", "Tripontium.map", &snapshot);
     run("damaged", "Tripontium.map", &snapshot);
 }
+
+/// A setting of the game that is not imposed would be the one of each player, and their city would not be the one of the
+/// server. All the imposed ones are written in every snapshot, as text.
+#[test]
+fn no_setting_of_the_game_is_left_to_the_player() {
+    let dir = TempDir::new("settings");
+    let snapshot = dir.0.join("city.clsn");
+    run("found", "Tripontium.map", &snapshot);
+    let snapshot = std::fs::read(&snapshot).expect("snapshot");
+    let snapshot = String::from_utf8_lossy(&snapshot);
+
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/core/config.c");
+    let config = std::fs::read_to_string(config).expect("config.c");
+    let names: Vec<&str> = config
+        .lines()
+        .filter(|line| line.trim_start().starts_with("[CONFIG_GP_"))
+        .filter_map(|line| line.split('"').nth(1))
+        .collect();
+    assert!(names.len() > 50, "only {} settings found", names.len());
+    let missing: Vec<&&str> = names.iter().filter(|name| !snapshot.contains(&format!("\n{name}="))).collect();
+    assert!(missing.is_empty(), "not imposed: {missing:?}");
+}
