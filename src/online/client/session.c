@@ -378,6 +378,14 @@ static void handle_event(const cn_event *event)
                 online_text_resource(event->resource), online_text_number(event->id)));
             break;
         }
+        case CN_EVENT_TRADE_FAILED:
+        {
+            translation_key key = event->side ? TR_ONLINE_SELL_FAILED : TR_ONLINE_BUY_FAILED;
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(key, city, online_text_number(event->id),
+                online_text_resource(event->resource)));
+            online_notices_add(ONLINE_NOTICE_BAD, online_text_reply((int) event->value));
+            break;
+        }
         case CN_EVENT_WAREHOUSES_FULL:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_WAREHOUSES_FULL, city,
                 online_text_number(event->value), online_text_resource(event->resource)));

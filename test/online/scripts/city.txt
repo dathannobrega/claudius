@@ -19,6 +19,8 @@ go_to_area 7 7
 wait 300
 # road
 click 994 314
+wait_window build_menu
+click 705 393
 wait 200
 tile_drag 0 6 6 6
 wait 600

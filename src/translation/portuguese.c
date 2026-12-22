@@ -2611,6 +2611,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_TRADE_SOLD, "Vendido: %1 %2 a %3 Dn." },
     { TR_ONLINE_TRADE_BOUGHT, "Comprado: %1 %2 a %3 Dn." },
     { TR_ONLINE_WAREHOUSES_FULL, "Os armazéns de %1 estão cheios: %2 %3 esperam do lado de fora." },
+    { TR_ONLINE_BUY_FAILED, "%1 não conseguiu comprar %2 %3." },
+    { TR_ONLINE_SELL_FAILED, "%1 não conseguiu vender %2 %3." },
 };
 
 void translation_portuguese(const translation_string **strings, int *num_strings)
