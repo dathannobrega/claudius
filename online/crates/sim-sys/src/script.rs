@@ -47,6 +47,17 @@ impl Symbols {
     pub fn id(&self, name: &str) -> i32 {
         self.get(name).unwrap_or_else(|| panic!("unknown name {name}"))
     }
+
+    /// Name and type of everything that may be a building, in the order of the types.
+    pub fn buildings(&self) -> Vec<(String, i32)> {
+        let mut types = parse_enum(BUILDING_TYPES, "BUILDING_");
+        types.retain(|(name, kind)| {
+            *kind > 0 && !["BUILDING_CLEAR_LAND", "BUILDING_REPAIR_LAND", "BUILDING_TYPE_MAX"].contains(&name.as_str())
+        });
+        types.sort_by_key(|(_, kind)| *kind);
+        types.dedup_by_key(|(_, kind)| *kind);
+        types
+    }
 }
 
 /// The enumerators that start with `prefix` in a C header.

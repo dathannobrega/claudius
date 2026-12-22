@@ -18,6 +18,10 @@ extern "C" {
     fn inspect_show_roamers(kind: c_int);
     fn inspect_hide_preview();
     fn inspect_release_mouse(kind: *mut u16, args: *mut i32) -> c_int;
+    fn inspect_make_prosperous();
+    fn inspect_employ();
+    fn inspect_collapse(building_id: c_int);
+    fn inspect_copy_settings(from_id: c_int, to_id: c_int, kind: *mut u16, args: *mut i32) -> c_int;
     fn inspect_rotate_camera(quarter_turns: c_int);
     fn inspect_tile_under_mouse(size: c_int, x: *mut c_int, y: *mut c_int);
 }
@@ -37,6 +41,8 @@ pub mod terrain {
     pub const ACCESS_RAMP: u32 = 1 << 10;
     pub const MEADOW: u32 = 1 << 11;
     pub const RUBBLE: u32 = 1 << 12;
+    pub const NOT_CLEAR: u32 =
+        TREE | ROCK | WATER | BUILDING | SHRUB | GARDEN | ROAD | AQUEDUCT | ELEVATION | ACCESS_RAMP | RUBBLE;
 }
 
 #[repr(C)]
@@ -148,6 +154,30 @@ impl Sim {
     pub fn release_mouse(&mut self) -> Option<RawInput> {
         let mut input = RawInput { kind: 0, faction: FACTION_CITY, argc: 0, args: [0; MAX_ARGS] };
         input.argc = unsafe { inspect_release_mouse(&mut input.kind, input.args.as_mut_ptr()) } as u8;
+        (input.argc > 0).then_some(input)
+    }
+
+    /// What a city only has after years: finished monuments, workers, soldiers, goods, savings, trade
+    /// routes, and the emperor asking for some of it.
+    pub fn make_prosperous(&mut self) {
+        unsafe { inspect_make_prosperous() }
+    }
+
+    /// Every building gets all its workers, until the city calculates them again at the end of the day.
+    pub fn employ(&mut self) {
+        unsafe { inspect_employ() }
+    }
+
+    /// The building falls down and leaves rubble that can be repaired.
+    pub fn collapse(&mut self, building: &Building) {
+        unsafe { inspect_collapse(building.id) }
+    }
+
+    /// Copies the settings of a building and pastes them on another one: the command that the client would send.
+    pub fn copy_settings(&mut self, from: &Building, to: &Building) -> Option<RawInput> {
+        let mut input = RawInput { kind: 0, faction: FACTION_CITY, argc: 0, args: [0; MAX_ARGS] };
+        let args = input.args.as_mut_ptr();
+        input.argc = unsafe { inspect_copy_settings(from.id, to.id, &mut input.kind, args) } as u8;
         (input.argc > 0).then_some(input)
     }
 

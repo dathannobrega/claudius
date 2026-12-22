@@ -1,9 +1,10 @@
 //! The commands of the governor: a city built only with them, and what happens with those that nobody should send.
 
 use claudius_sim_sys::commands::{self, command, construct};
-use claudius_sim_sys::inspect::{terrain, Building};
+use claudius_sim_sys::inspect::{terrain, Building, Map};
 use claudius_sim_sys::script::{self, Symbols};
 use claudius_sim_sys::{RawInput, Sim, SimError, MAX_ARGS};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 const SEED: u32 = 1;
 const MONTH: u32 = 800;
 const RICH: &str = "starting_treasury=1000000\n";
+const RICH_WITH_TRADE: &str = "starting_treasury=1000000\nnpc_trade=1\n";
 const SCRIPT: &str = include_str!("scripts/tripontium.txt");
 
 struct Engine(Sim);
@@ -278,31 +280,52 @@ enum Arg {
     Tiles,
     /// building_id, grid_offset
     Building,
-    Offset,
+    /// The same, of one of these types
+    BuildingOf(&'static [&'static str]),
+    Storage,
+    Rubble,
     Resource,
+    Legion,
     Range(i32, i32),
 }
 
 const ON: Arg = Arg::Range(0, 1);
+const SHOPS: &[&str] = &["MARKET", "TAVERN", "MESS_HALL", "CARAVANSERAI"];
+const BARRIERS: &[&str] = &["ROADBLOCK", "GATEHOUSE", "GRANARY", "WAREHOUSE"];
+const STORAGES: &[&str] = &["GRANARY", "WAREHOUSE"];
+const TEMPLES: &[&str] = &[
+    "GRAND_TEMPLE_CERES",
+    "GRAND_TEMPLE_NEPTUNE",
+    "GRAND_TEMPLE_MERCURY",
+    "GRAND_TEMPLE_MARS",
+    "GRAND_TEMPLE_VENUS",
+    "PANTHEON",
+];
 
 fn arguments_of(kind: u16) -> &'static [Arg] {
     use commands::*;
     use Arg::*;
     match kind {
         CONSTRUCT => &[BuildingType, Tiles, Range(0, 3), Range(0, 63), Range(1, 2), Range(0, 15)],
-        REPAIR => &[Offset],
-        BUILDING_MOTHBALL | MONUMENT_HALT | INDUSTRY_STOCKPILE | DISTRIBUTION_ALL => &[Building, ON],
-        BARRACKS_DELIVERY | ROADBLOCK_ALL | STORAGE_ALL | STORAGE_EMPTY => &[Building, ON],
-        DISTRIBUTION_GOOD => &[Building, Resource, ON],
-        DOCK_ROUTE => &[Building, Range(0, 20), ON],
-        BARRACKS_PRIORITY => &[Building, Range(0, 6)],
-        ROADBLOCK_PERMISSION | STORAGE_PERMISSION => &[Building, Range(0, 11), ON],
-        STORAGE_RESOURCE => &[Building, Resource, Range(-3, 3), Range(-3, 32)],
-        DEPOT_ORDER => &[Building, Resource, Range(-1, 200), Range(-1, 200), Range(-2, 3), Range(-3, 40)],
-        DEPOT_RECALL => &[Building, Range(0, 200)],
-        TEMPLE_MODULE => &[Building, Range(1, 2)],
-        MINT_OUTPUT => &[Building, Range(12, 22)],
-        BUILDING_PASTE => &[Building, Range(0, 12), ON, Range(0, 40), Range(0, 0x7fff), Range(-1, 40), Range(0, 4)],
+        REPAIR => &[Rubble],
+        BUILDING_MOTHBALL | MONUMENT_HALT => &[Building, ON],
+        INDUSTRY_STOCKPILE => &[BuildingOf(&["OIL_WORKSHOP", "WINE_WORKSHOP", "WHEAT_FARM"]), ON],
+        DISTRIBUTION_ALL => &[BuildingOf(SHOPS), ON],
+        DISTRIBUTION_GOOD => &[BuildingOf(SHOPS), Resource, ON],
+        DOCK_ROUTE => &[BuildingOf(&["DOCK"]), Range(0, 9), ON],
+        BARRACKS_PRIORITY => &[BuildingOf(&["BARRACKS", "GRAND_TEMPLE_MARS"]), Range(0, 6)],
+        BARRACKS_DELIVERY => &[BuildingOf(&["BARRACKS", "GRAND_TEMPLE_MARS"]), ON],
+        ROADBLOCK_PERMISSION => &[BuildingOf(BARRIERS), Range(0, 11), ON],
+        ROADBLOCK_ALL => &[BuildingOf(BARRIERS), ON],
+        STORAGE_RESOURCE => &[BuildingOf(STORAGES), Resource, Range(-3, 3), Range(-3, 0)],
+        STORAGE_ALL | STORAGE_EMPTY => &[BuildingOf(STORAGES), ON],
+        STORAGE_PERMISSION => &[BuildingOf(STORAGES), Range(0, 11), ON],
+        DEPOT_ORDER => &[BuildingOf(&["DEPOT"]), Resource, Storage, Storage, Range(-2, 3), Range(-3, 40)],
+        DEPOT_RECALL => &[BuildingOf(&["DEPOT"]), Range(0, 0)],
+        TEMPLE_MODULE => &[BuildingOf(TEMPLES), Range(1, 2)],
+        MINT_OUTPUT => &[BuildingOf(&["CITY_MINT"]), Range(1, 25)],
+        // the values only make sense together, see `random_paste`
+        BUILDING_PASTE => &[Building, Range(0, 12), ON, Range(0, 40)],
         TAX_RATE => &[Range(-25, 25), ON],
         WAGES => &[Range(-20, 100), ON],
         LABOR_PRIORITY => &[Range(0, 8), Range(0, 9)],
@@ -312,19 +335,19 @@ fn arguments_of(kind: u16) -> &'static [Arg] {
         FESTIVAL => &[Range(0, 4), Range(1, 3)],
         GAMES => &[Range(1, 3)],
         RACE_BET => &[Range(1, 4), Range(0, 300)],
-        REQUEST_DISPATCH => &[Range(0, 20), ON],
+        REQUEST_DISPATCH => &[Range(0, 8), ON],
         DISTANT_BATTLE => &[],
-        EMPIRE_SERVICE => &[Range(0, 20), ON],
+        EMPIRE_SERVICE => &[Legion, ON],
         RESOURCE_STOCKPILE | RESOURCE_MOTHBALL => &[Resource, ON],
         RESOURCE_TRADE => &[Resource, Range(1, 2), ON],
         RESOURCE_LIMIT => &[Resource, Range(1, 2), Range(-10, 100), ON],
-        TRADE_ROUTE_OPEN => &[Range(0, 40)],
+        TRADE_ROUTE_OPEN => &[Range(0, 60)],
         TRADE_POLICY => &[Range(0, 1), Range(1, 3)],
-        MESSAGE_READ | MESSAGE_DELETE => &[Range(0, 200)],
+        MESSAGE_READ | MESSAGE_DELETE => &[Range(0, 60)],
         MESSAGE_DELETE_ALL => &[ON],
-        LEGION_MOVE => &[Range(0, 20), Range(0, 79), Range(0, 79)],
-        LEGION_LAYOUT => &[Range(0, 20), Range(0, 9)],
-        LEGION_RETURN => &[Range(0, 20)],
+        LEGION_MOVE => &[Legion, Range(0, 79), Range(0, 79)],
+        LEGION_LAYOUT => &[Legion, Range(0, 9)],
+        LEGION_RETURN => &[Legion],
         _ => panic!("command {kind:#x} without arguments in this test"),
     }
 }
@@ -332,36 +355,111 @@ fn arguments_of(kind: u16) -> &'static [Arg] {
 const HOSTILE: [i32; 16] =
     [i32::MIN, i32::MIN + 1, -65536, -163, -4, -1, 0, 127, 255, 256, 4095, 26243, 26244, 65536, 1 << 30, i32::MAX];
 
-fn random_command(random: &mut Random, buildings: &[Building], size: (i32, i32), offset: i32) -> RawInput {
-    let kind = if random.chance(55) { commands::CONSTRUCT } else { random.pick(commands::ALL).1 };
-    let any = Building { id: 1, grid_offset: 9000, ..Building::default() };
+/// What a client knows of the city when it chooses a command.
+struct Knowledge<'a> {
+    ids: &'a Symbols,
+    map: Map,
+    /// By type, without the houses
+    buildings: BTreeMap<i32, Vec<Building>>,
+    storages: Vec<i32>,
+    legions: Vec<i32>,
+    rubble: Vec<i32>,
+}
+
+impl<'a> Knowledge<'a> {
+    fn new(sim: &mut Sim, ids: &'a Symbols) -> Knowledge<'a> {
+        let map = sim.map();
+        let mut knowledge = Knowledge {
+            ids,
+            map,
+            buildings: BTreeMap::new(),
+            storages: vec![0, 1],
+            legions: sim.legions().iter().map(|legion| legion.formation_id).chain([1]).collect(),
+            rubble: vec![0],
+        };
+        for building in sim.buildings().into_iter().filter(|b| b.house_population == 0) {
+            if [ids.id("GRANARY"), ids.id("WAREHOUSE")].contains(&building.kind) {
+                knowledge.storages.push(building.id);
+            }
+            knowledge.buildings.entry(building.kind).or_default().push(building);
+        }
+        for y in 0..map.height {
+            for x in 0..map.width {
+                if sim.terrain(x, y) & terrain::RUBBLE != 0 {
+                    knowledge.rubble.push(map.grid_offset(x, y));
+                }
+            }
+        }
+        knowledge
+    }
+
+    fn random_building(&self, random: &mut Random) -> Building {
+        let kinds: Vec<_> = self.buildings.values().collect();
+        match kinds.len() {
+            0 => Building { id: 1, grid_offset: 9000, ..Building::default() },
+            _ => {
+                let kind = random.pick(&kinds);
+                random.pick(kind)
+            }
+        }
+    }
+
+    fn building_of(&self, random: &mut Random, names: &[&str]) -> Building {
+        let kinds: Vec<_> = names.iter().filter_map(|name| self.buildings.get(&self.ids.id(name))).collect();
+        if kinds.is_empty() || random.chance(10) {
+            return self.random_building(random);
+        }
+        let kind = random.pick(&kinds);
+        random.pick(kind)
+    }
+}
+
+fn random_arguments(random: &mut Random, city: &Knowledge, kind: u16) -> Vec<i32> {
     let mut args = Vec::new();
     for arg in arguments_of(kind) {
         match *arg {
             Arg::BuildingType => args.push(random.range(1, 230)),
             Arg::Tiles => {
-                let from = (random.range(0, size.0 - 1), random.range(0, size.1 - 1));
+                let from = (random.range(0, city.map.width - 1), random.range(0, city.map.height - 1));
                 let reach = random.pick(&[0, 3, 12]);
                 let to = (from.0 + random.range(-reach, reach), from.1 + random.range(-reach, reach));
                 args.extend([from.0, from.1, to.0, to.1]);
             }
-            Arg::Building => {
-                let building = if buildings.is_empty() { any } else { random.pick(buildings) };
+            Arg::Building | Arg::BuildingOf(_) => {
+                let building = match *arg {
+                    Arg::BuildingOf(names) => city.building_of(random, names),
+                    _ => city.random_building(random),
+                };
                 let id = if random.chance(20) { 0 } else { building.id };
                 args.extend([id, building.grid_offset]);
             }
-            Arg::Offset => {
-                args.push(offset + random.range(0, size.0 - 1) + random.range(0, size.1 - 1) * commands::GRID_SIZE)
-            }
+            Arg::Storage => args.push(random.pick(&city.storages)),
+            Arg::Legion => args.push(random.pick(&city.legions)),
+            Arg::Rubble => args.push(random.pick(&city.rubble)),
             Arg::Resource => args.push(random.range(1, 21)),
             Arg::Range(min, max) => args.push(random.range(min, max)),
         }
     }
-    if random.chance(12) && !args.is_empty() {
-        let position = random.next() as usize % args.len();
-        args[position] = if random.chance(80) { random.pick(&HOSTILE) } else { random.next() as i32 };
+    args
+}
+
+/// Copies the settings of a building to another one of the same type, as the client does.
+fn random_paste(sim: &mut Sim, random: &mut Random, city: &Knowledge) -> Option<RawInput> {
+    let from = city.random_building(random);
+    let to = random.pick(city.buildings.get(&from.kind)?);
+    // they may be gone since
+    let (from, to) = (sim.building(from.id)?, sim.building(to.id)?);
+    sim.copy_settings(&from, &to)
+}
+
+fn random_command(sim: &mut Sim, random: &mut Random, city: &Knowledge) -> RawInput {
+    let kind = if random.chance(30) { commands::CONSTRUCT } else { random.pick(commands::ALL).1 };
+    let paste = if kind == commands::BUILDING_PASTE { random_paste(sim, random, city) } else { None };
+    let mut input = paste.unwrap_or_else(|| command(kind, &random_arguments(random, city, kind)));
+    if random.chance(12) && input.argc > 0 {
+        let position = random.next() as usize % usize::from(input.argc);
+        input.args[position] = if random.chance(80) { random.pick(&HOSTILE) } else { random.next() as i32 };
     }
-    let mut input = command(kind, &args);
     if random.chance(4) {
         input.argc = random.next() as u8;
     }
@@ -371,21 +469,99 @@ fn random_command(random: &mut Random, buildings: &[Building], size: (i32, i32),
     input
 }
 
+/// One building of every type that the map allows and the city has not, if possible next to a road. Returns what is missing.
+fn build_missing(sim: &mut Sim, ids: &Symbols) -> Vec<String> {
+    let map = sim.map();
+    let mut missing = Vec::new();
+    for (name, kind) in ids.buildings() {
+        if !sim.buildings_of(kind).is_empty() {
+            continue;
+        }
+        let place = |sim: &mut Sim, next_to_a_road: bool| {
+            for (x, y) in (1..map.height - 1).flat_map(|y| (1..map.width - 1).map(move |x| (x, y))) {
+                let here = sim.terrain(x, y);
+                let is_possible = here & terrain::NOT_CLEAR == 0 || here & terrain::WATER != 0;
+                let has_road = (sim.terrain(x - 1, y) | sim.terrain(x, y - 1)) & terrain::ROAD != 0;
+                if is_possible && (has_road || !next_to_a_road) {
+                    match sim.apply(&construct(kind, (x, y), (x, y), 0, 0)) {
+                        Err(SimError::Rejected) => {}
+                        _ => return true,
+                    }
+                }
+            }
+            false
+        };
+        if !place(sim, true) && !place(sim, false) {
+            missing.push(name);
+        }
+    }
+    missing
+}
+
+/// A city with everything, that has been there for some months and lost some buildings.
+fn build_everything(sim: &mut Sim, ids: &Symbols) {
+    build_missing(sim, ids);
+    for month in 0..3 {
+        sim.make_prosperous();
+        let buildings = sim.buildings();
+        for building in buildings.iter().skip(month).step_by(29).filter(|b| b.house_population == 0) {
+            sim.collapse(building);
+        }
+        for _ in 0..MONTH {
+            step(sim);
+        }
+    }
+    println!("no place for {:?}", build_missing(sim, ids));
+}
+
+/// Orders to carry something from one storage to another, and waits until the carts leave, so there is one to call back.
+fn keep_depots_busy(sim: &mut Sim, ids: &Symbols) {
+    const ALWAYS: i32 = 1;
+    let storages: Vec<_> = STORAGES.iter().flat_map(|name| sim.buildings_of(ids.id(name))).collect();
+    let stored = sim.goods();
+    let goods = (1..=21).filter(|resource| stored[*resource as usize] > 0).collect::<Vec<i32>>();
+    for depot in sim.buildings_of(ids.id("DEPOT")) {
+        let ways = storages.iter().flat_map(|from| storages.iter().map(move |to| (from.id, to.id)));
+        let orders =
+            ways.filter(|(from, to)| from != to).flat_map(|(from, to)| goods.iter().map(move |r| (*r, from, to)));
+        for (resource, from, to) in orders {
+            let args = [depot.id, depot.grid_offset, resource, from, to, ALWAYS, 0];
+            if sim.apply(&command(commands::DEPOT_ORDER, &args)).is_ok() {
+                break;
+            }
+        }
+    }
+    for _ in 0..MONTH / 2 {
+        sim.employ();
+        step(sim);
+    }
+    sim.make_prosperous();
+}
+
 struct Outcome {
     hash: u64,
-    accepted: usize,
+    /// By type of command
+    accepted: BTreeMap<u16, usize>,
     slowest: (Duration, RawInput),
 }
 
-fn send_anything(sim: &mut Sim, map: &str, rules: &str, seed: u64, count: usize) -> Outcome {
-    new_city(sim, map, rules);
+/// Sends commands to the city that is loaded, and looks after its treasury and its goods.
+/// Every thousand commands it goes back to the city of the beginning, because there is not much left of it by then.
+fn send_anything(sim: &mut Sim, ids: &Symbols, city: &[u8], seed: u64, count: usize) -> Outcome {
     let mut random = Random(seed);
-    let map = sim.map();
-    let mut buildings = sim.buildings();
+    let snapshot = city;
+    let mut city = Knowledge::new(sim, ids);
+    let mut hash = 0u64;
     let mut slowest = (Duration::ZERO, command(0, &[]));
-    let mut accepted = 0;
+    let mut accepted = BTreeMap::new();
     for number in 0..count {
-        let input = random_command(&mut random, &buildings, (map.width, map.height), map.start_offset);
+        if number % 1000 == 0 {
+            hash = hash.rotate_left(1) ^ sim.hash();
+            sim.load(snapshot).expect("load");
+            keep_depots_busy(sim, ids);
+            city = Knowledge::new(sim, ids);
+        }
+        let input = random_command(sim, &mut random, &city);
         let (denarii, goods) = (sim.denarii(), sim.goods());
         let start = Instant::now();
         let result = sim.apply(&input);
@@ -395,7 +571,7 @@ fn send_anything(sim: &mut Sim, map: &str, rules: &str, seed: u64, count: usize)
         }
         let about = || format!("command {number}: {:#06x} {:?}: {result:?}", input.kind, &input.args);
         match result {
-            Ok(()) => accepted += 1,
+            Ok(()) => *accepted.entry(input.kind).or_default() += 1,
             Err(
                 SimError::UnknownInput
                 | SimError::BadArgs
@@ -413,29 +589,52 @@ fn send_anything(sim: &mut Sim, map: &str, rules: &str, seed: u64, count: usize)
             step(sim);
         }
         if number % 64 == 0 {
-            buildings = sim.buildings();
+            city = Knowledge::new(sim, ids);
         }
     }
-    Outcome { hash: sim.hash(), accepted, slowest }
+    Outcome { hash: hash.rotate_left(1) ^ sim.hash(), accepted, slowest }
 }
 
 #[test]
 fn hostile_commands_do_no_harm() {
     let mut engine = engine();
     let sim = &mut engine.0;
-    // the sanitizers are slow
+    let ids = Symbols::default();
+    // fewer for the sanitizers, that are slow
     let count = std::env::var("HOSTILE_COMMANDS").map_or(20_000, |count| count.parse().expect("a number"));
-    let cases = [("Tripontium.map", RICH, 1), ("Rigomagus.mapx", RICH, 2), ("Berenice.map", "", 3)];
-    for (map, rules, seed) in cases {
-        let first = send_anything(sim, map, rules, seed, count);
+    let mut accepted: BTreeMap<u16, usize> = BTreeMap::new();
+    let mut try_city = |sim: &mut Sim, name: &str, seed: u64| {
+        let snapshot = sim.save().expect("save");
+        let outcomes: Vec<Outcome> = (0..2)
+            .map(|_| {
+                sim.load(&snapshot).expect("load");
+                send_anything(sim, &ids, &snapshot, seed, count)
+            })
+            .collect();
+        let [first, second] = &outcomes[..] else { unreachable!() };
+        let total: usize = first.accepted.values().sum();
         println!(
-            "{map}: {} of {count} accepted, the slowest took {:?}: {:#x} {:?}",
-            first.accepted, first.slowest.0, first.slowest.1.kind, first.slowest.1.args
+            "{name}: {total} of {count} accepted, the slowest took {:?}: {:#x} {:?}",
+            first.slowest.0, first.slowest.1.kind, first.slowest.1.args
         );
-        assert!(first.accepted > count / 50, "only {} accepted", first.accepted);
-        let second = send_anything(sim, map, rules, seed, count);
-        assert_eq!(first.hash, second.hash, "{map}: the same commands gave another city");
-    }
+        assert_eq!(first.hash, second.hash, "{name}: the same commands gave another city");
+        first.accepted.iter().for_each(|(kind, times)| *accepted.entry(*kind).or_default() += times);
+    };
+    run_script(sim, RICH, 5 * MONTH, |_| {});
+    sim.apply(&construct(ids.id("CLEAR_LAND"), (0, 0), (79, 38), 0, 0)).expect("clear the woods of the north");
+    build_everything(sim, &ids);
+    try_city(sim, "rich city", 1);
+    new_city(sim, "Godlike OasisV2.svx", RICH_WITH_TRADE);
+    build_everything(sim, &ids);
+    try_city(sim, "city with a dock", 2);
+    new_city(sim, "Arabia_Petrea_Canyon_of_the_Gods.svx", RICH_WITH_TRADE);
+    build_everything(sim, &ids);
+    try_city(sim, "city with neighbors", 3);
+
+    let never: Vec<_> = commands::ALL.iter().filter(|(_, kind)| !accepted.contains_key(kind)).map(|c| c.0).collect();
+    let times: Vec<_> = commands::ALL.iter().map(|(name, kind)| (name, accepted.get(kind).unwrap_or(&0))).collect();
+    println!("accepted: {times:?}");
+    assert!(never.is_empty(), "no city accepted {never:?}");
 }
 
 #[test]
