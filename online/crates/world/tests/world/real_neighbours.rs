@@ -120,6 +120,6 @@ async fn a_real_siege_of_a_neighbour() -> Result<()> {
     // the books of the empire say the same as the city
     let replay = Replay::of(&game, &town).await?;
     let sql = format!("select balance from ledger_accounts where kind = 0 and city = {} and commodity = 0", town.city);
-    assert_eq!(game.count(&sql).await, replay.denarii);
+    assert_eq!(game.count(&sql).await, replay.denarii + replay.waiting);
     Ok(())
 }

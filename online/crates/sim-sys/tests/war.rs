@@ -227,6 +227,115 @@ fn soldiers_that_die_on_the_way_are_not_reported_alive() {
     });
 }
 
+const STRIKER: i32 = 22;
+
+/// A strike in all the mines and workshops, from beginning to end. Returns the strikers.
+fn strike(sim: &mut Sim, old_striker: Option<i32>) -> Vec<i32> {
+    // strikes end in tick 20 of a day, and strikers come in tick 45
+    while sim.tick() % 50 != 30 {
+        run(sim, 1);
+    }
+    assert!(sim.strike(4, old_striker) > 0);
+    let mut strikers = Vec::new();
+    for _ in 0..500 {
+        run(sim, 1);
+        strikers.extend(sim.figures_of(STRIKER));
+        if sim.count_strikes() == 0 {
+            strikers.sort();
+            strikers.dedup();
+            return strikers;
+        }
+    }
+    panic!("{} buildings are still on strike", sim.count_strikes());
+}
+
+fn ids_of_soldiers(sim: &mut Sim) -> Vec<i32> {
+    [LEGIONARY, JAVELIN, MOUNTED, INFANTRY, ARCHER].iter().flat_map(|kind| sim.figures_of(*kind)).collect()
+}
+
+/// The barracks may have sent more in the meantime.
+fn missing(sim: &mut Sim, soldiers: &[i32]) -> usize {
+    let now = ids_of_soldiers(sim);
+    soldiers.iter().filter(|id| !now.contains(id)).count()
+}
+
+/// Those who come home get the ids of figures that are gone, and the industries remembered those of their strikers.
+#[test]
+fn the_end_of_a_strike_sends_only_the_strikers_away() {
+    with_city(|sim| {
+        garrison(sim, 4, 16);
+        let legions = legions_of(sim, FACTION_CITY).into_iter().filter(|l| l.alive > 0);
+        let ids: Vec<i32> = legions.map(|l| l.formation_id).collect();
+        for &id in &ids {
+            assert_eq!(dispatch(sim, id, id)[1], 16);
+        }
+        let strikers = strike(sim, None);
+        for &id in &ids {
+            assert_eq!(come_back(sim, id, id, 16, 80), 16);
+        }
+        let soldiers = ids_of_soldiers(sim);
+        assert!(soldiers.iter().any(|id| strikers.contains(id)), "{strikers:?}, {soldiers:?}");
+
+        let strikers = strike(sim, None);
+        assert_eq!(missing(sim, &soldiers), 0, "soldiers are missing");
+        assert_ne!(strikers, []);
+        assert_eq!(sim.figures_of(STRIKER), [], "strikers that stay for ever");
+    });
+}
+
+/// Cities of before have those ids in their snapshots.
+#[test]
+fn a_strike_of_an_old_snapshot_takes_no_soldier() {
+    with_city(|sim| {
+        garrison(sim, 1, 16);
+        let soldiers = ids_of_soldiers(sim);
+        assert_eq!(strike(sim, Some(soldiers[7])), []);
+        assert_eq!(missing(sim, &soldiers), 0, "soldiers are missing");
+        // and the next strike is as any other
+        assert_ne!(strike(sim, None), []);
+        assert_eq!(missing(sim, &soldiers), 0, "soldiers are missing");
+    });
+}
+
+/// The empire hears how many are home, and it knows how many it sent.
+#[test]
+fn a_strike_takes_nobody_who_is_walking_home() {
+    with_city(|sim| {
+        let id = garrison(sim, 1, 16);
+        assert_eq!(dispatch(sim, 1, id)[1], 16);
+        let others = ids_of_soldiers(sim);
+        system(sim, LEGION_RETURN, &[1, 9, id, 16, 80]).expect("return");
+        let mut events = run(sim, 1);
+        let mut walking = ids_of_soldiers(sim);
+        walking.retain(|id| !others.contains(id));
+        assert_eq!(walking.len(), 16);
+        assert!(sim.strike(1, Some(walking[7])) > 0);
+        while sim.count_strikes() > 0 {
+            events.extend(run(sim, 1));
+        }
+        assert_eq!(of_kind(&events, HOME), [[0; 0]; 0], "it was home too soon for this test");
+        assert_eq!(of_kind(&run_until(sim, HOME, MAX_MARCH), HOME), [[1, 9, id, 16]]);
+    });
+}
+
+/// They kill soldiers on the way to their forts, and the cities of the wars of the server count on this peace.
+#[test]
+fn natives_can_be_at_peace_for_a_whole_war() {
+    with_city(|sim| {
+        let mut at_war = 0;
+        for _ in 0..200 {
+            sim.step();
+            at_war = at_war.max(sim.count_natives_at_war());
+        }
+        assert!(at_war > 0, "nobody minds this city");
+        sim.pacify_natives();
+        for tick in 0..10_000 {
+            sim.step();
+            assert_eq!(sim.count_natives_at_war(), 0, "after {tick} ticks");
+        }
+    });
+}
+
 #[test]
 fn a_return_cannot_create_soldiers() {
     with_city(|sim| {
@@ -263,6 +372,34 @@ fn who_comes_back_to_a_siege_waits_outside() {
         finish(sim, 0, 0);
         assert_eq!(of_kind(&run_until(sim, HOME, MAX_MARCH), HOME), [[1, 9, id, 11]]);
         assert_eq!(legion(sim, id).alive, 11);
+    });
+}
+
+/// Those who are inside already fight, and whoever is alive at the end is in the report of the battle and in his fort.
+#[test]
+fn a_legion_that_is_walking_home_when_the_siege_begins_defends_its_city() {
+    with_city(|sim| {
+        let id = garrison(sim, 3, 16);
+        assert_eq!(dispatch(sim, 1, id)[1], 16);
+        system(sim, LEGION_RETURN, &[1, 9, id, 16, 70]).expect("return");
+        assert_eq!(of_kind(&run(sim, 30), HOME), [[0; 0]; 0], "it is home too soon for this test");
+        begin(sim, LONG, 30, AI, AI, &army(3));
+        let mut events = Vec::new();
+        while !events.iter().any(|event: &RawEvent| event.kind == ENDED) {
+            events.extend(run(sim, 1));
+        }
+        assert_eq!(of_kind(&events, HOME).len(), 1);
+        let result = outcome(&events, 0);
+        let report = result.legions.iter().find(|l| l.0 == 1 && l.1 == id).expect("it was in the battle");
+        assert_eq!(report.3, 16, "{result:?}");
+        assert!(result.alive(FACTION_CITY) < result.initial(FACTION_CITY), "nobody fell: {result:?}");
+        let soldiers: i32 = legions_of(sim, FACTION_CITY).iter().map(|l| l.alive).sum();
+        assert_eq!(soldiers, result.alive(FACTION_CITY));
+        finish(sim, 0, 0);
+        let survivors = ids_of_soldiers(sim);
+        assert_eq!(survivors.len() as i32, soldiers);
+        assert_eq!(of_kind(&run(sim, 200), HOME), [[0; 0]; 0]);
+        assert_eq!(missing(sim, &survivors), 0);
     });
 }
 

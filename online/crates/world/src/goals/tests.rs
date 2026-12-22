@@ -13,6 +13,20 @@ const WHEAT: Resource = 1;
 const IRON: Resource = 10;
 const POTTERY: Resource = 15;
 
+/// The timer that looks for new cities may be late, and then this one has people already.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_city_is_not_one_from_before() {
+    let mut scene = Scene::new().await;
+    let (owner, city) = scene.city("Roma", 0).await;
+    scene.deed(Deed::Founded { city, owner }).await;
+    scene.month(city, [60, 0, 0, 2, 0]).await;
+    scene.after(1).await;
+    assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 2, 150)]);
+    let steps: Vec<u8> = scene.requests(city).await.iter().map(|request| request.step).collect();
+    assert_eq!(steps, [3, 4, 5]);
+    assert_eq!(scene.places(owner).await[&Ranking::People], (1, 60));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_steps_guide_a_new_city() {
     let mut scene = Scene::new().await;
@@ -485,6 +499,37 @@ async fn the_snapshot_is_what_was_told() {
     assert_eq!(told, snapshot);
 }
 
+/// Everybody else waits while an order meets the others, so one more of them must cost next to nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_deals_at_once_are_one_errand() {
+    const SELLERS: u64 = 60;
+    let mut scene = Scene::new().await;
+    let (buyer, roma) = scene.city("Roma", 800).await;
+    let mut sellers = Vec::new();
+    for index in 0..SELLERS {
+        sellers.push(scene.city(&format!("Capua {index}"), 800).await);
+    }
+    for _ in 0..4 {
+        scene.after(1).await;
+    }
+    for &seller in &sellers {
+        scene.order(seller, Side::Sell, IRON, 1, 100).await;
+        // the first steps are behind them
+        scene.month(seller.1, [800, 0, 0, 3, 1]).await;
+        scene.trade(Some(seller.1), None, IRON, 1, 50).await;
+        scene.trade(None, Some(seller.1), IRON, 1, 200).await;
+    }
+    let mut questions = Vec::new();
+    for quantity in [1, SELLERS as i32 - 1] {
+        let before = scene.empire.questions();
+        scene.order((buyer, roma), Side::Buy, IRON, quantity, 100).await;
+        questions.push(scene.empire.questions() - before);
+    }
+    println!("{questions:?} questions for one deal, and for {}", SELLERS - 1);
+    assert!((questions[1] - questions[0]) / (SELLERS - 2) <= 3, "{questions:?}");
+    scene.check().await;
+}
+
 /// An empire as large as it can be, where everybody is in every ranking.
 async fn a_large_empire() -> (Scene, Vec<(CityId, AccountId)>) {
     let mut scene = Scene::new().await;
@@ -517,6 +562,14 @@ async fn a_thousand_cities() {
     let (mut scene, cities) = a_large_empire().await;
     scene.month(cities[0].0, [30, 10, 10, 0, 0]).await;
     assert!(scene.places(cities[500].1).await[&Ranking::People].0 > 10);
+    // the end of a season is one unit for all of them
+    scene.outgoing();
+    let before = scene.empire.questions();
+    scene.after(28 * DAY).await;
+    let questions = scene.empire.questions() - before;
+    assert!(questions < 100, "{questions} questions");
+    let over = |(_, notice): &(AccountId, Notice)| matches!(notice, Notice::Goals(GoalNotice::SeasonOver { .. }));
+    assert_eq!(scene.notices().iter().filter(|notice| over(notice)).count(), 1000);
 }
 
 /// A month of a city is what happens the most: a thousand of them say it every 40 seconds.

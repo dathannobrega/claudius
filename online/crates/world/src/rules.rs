@@ -2,6 +2,9 @@
 //!
 //! [`EmpireRules`] is the real thing: `economy` and `war`. Tests of the server put their own rules here.
 
+#[cfg(test)]
+mod tests;
+
 use crate::empire::Unit;
 use crate::{economy, goals, neighbours, society, war};
 use anyhow::Result;
@@ -21,6 +24,9 @@ pub trait Rules: Send + Sync + 'static {
         account: AccountId,
         request: &'a ClientMessage,
     ) -> RuleFuture<'a, Result<ReplyValue, RequestError>>;
+
+    /// A city was founded in this unit.
+    fn on_founding<'a>(&'a self, unit: &'a mut Unit, account: AccountId, city: CityId) -> RuleFuture<'a, ()>;
 
     /// Events from 0x100 on. Called once per event, in the same unit that marks it as seen.
     fn on_event<'a>(
@@ -63,6 +69,10 @@ impl Rules for EmpireRules {
                 _ => war::handle_request(unit, account, request).await,
             }
         })
+    }
+
+    fn on_founding<'a>(&'a self, unit: &'a mut Unit, account: AccountId, city: CityId) -> RuleFuture<'a, ()> {
+        Box::pin(goals::on_deed(unit, goals::Deed::Founded { city, owner: account }))
     }
 
     fn on_event<'a>(

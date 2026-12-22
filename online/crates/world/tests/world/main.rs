@@ -34,6 +34,10 @@ use tokio_postgres::Client;
 
 const PLACES: i32 = 8;
 
+/// Cities whose last state is not in a snapshot yet: it is what their journal says.
+const UNSAVED: &str = "select count(distinct stage) from journal j where kind = 0 and not quarantined
+    and tick > (select max(tick) from snapshots n where n.kind = 0 and n.stage = j.stage)";
+
 /// A server that can be stopped, killed and started again on the same database.
 pub struct Game {
     // before the database, so that it dies first
@@ -161,12 +165,16 @@ impl Game {
     pub async fn saved(&self, stage: StreamKey) -> Result<FakeCity> {
         let (kind, id) = stage_key(stage);
         let sql = "select data from snapshots where kind = $1 and stage = $2 order by tick desc limit 1";
-        let row = self.db.query_opt(sql, &[&kind, &id]).await?.context("no snapshot")?;
-        let mut city = FakeCity::default();
-        let state = zstd::decode_all(row.get::<_, &[u8]>(0))?;
-        claudius_ipc::Engine::load(&mut city, &state).map_err(|refusal| anyhow::anyhow!(refusal.message))?;
-        Ok(city)
+        decode(self.db.query_opt(sql, &[&kind, &id]).await?.context("no snapshot")?.get(0))
     }
+}
+
+/// A snapshot from the database.
+pub fn decode(snapshot: &[u8]) -> Result<FakeCity> {
+    let mut city = FakeCity::default();
+    claudius_ipc::Engine::load(&mut city, &zstd::decode_all(snapshot)?)
+        .map_err(|refusal| anyhow::anyhow!(refusal.message))?;
+    Ok(city)
 }
 
 pub fn kill(process: i32) {
