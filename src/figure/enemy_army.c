@@ -97,7 +97,7 @@ void enemy_army_calculate_roman_influence(void)
     map_soldier_strength_clear();
     for (int i = 1; i < formation_count(); i++) {
         const formation *m = formation_get(i);
-        if (m->in_use != 1 || !m->is_legion) {
+        if (m->in_use != 1 || !formation_is_city_legion(m)) {
             continue;
         }
         if (m->num_figures > 0) {

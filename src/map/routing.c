@@ -9,10 +9,13 @@
 #include "map/grid.h"
 #include "map/road_aqueduct.h"
 #include "map/routing_data.h"
+#include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/war.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define MAX_QUEUE GRID_SIZE * GRID_SIZE
 #define GUARD 50000
@@ -711,6 +714,110 @@ int map_routing_noncitizen_can_travel_through_everything(int src_x, int src_y, i
     ++stats.total_routes_calculated;
     route_queue_from_to(src_x, src_y, dst_x, dst_y, num_directions, 0, callback_travel_noncitizen_through_everything);
     return distance.determined.items[map_grid_offset(dst_x, dst_y)] != 0;
+}
+
+static int is_in_region(int offset, int is_through)
+{
+    int terrain = terrain_land_noncitizen.items[offset];
+    return is_through ? terrain >= NONCITIZEN_0_PASSABLE && terrain < NONCITIZEN_5_FORT :
+        terrain == NONCITIZEN_0_PASSABLE || terrain == NONCITIZEN_2_CLEARABLE;
+}
+
+/*
+ * Parts of the map that are connected for the invaders, without destroying anything and destroying everything. When a siege
+ * begins almost nobody can reach his target without breaking a wall, and to find that out by looking for a way costs
+ * milliseconds for each soldier. Calculated again when the terrain changes, so it always is a function of the terrain.
+ */
+static struct {
+    unsigned int version;
+    uint16_t around[GRID_SIZE * GRID_SIZE];
+    uint16_t through[GRID_SIZE * GRID_SIZE];
+} regions;
+
+static void fill_regions(uint16_t *region, int is_through)
+{
+    static int stack[GRID_SIZE * GRID_SIZE];
+    uint16_t id = 0;
+    memset(region, 0, sizeof(regions.around));
+    for (int y = 0; y < map_grid_height(); y++) {
+        for (int x = 0; x < map_grid_width(); x++) {
+            int start = map_grid_offset(x, y);
+            if (region[start] || !is_in_region(start, is_through)) {
+                continue;
+            }
+            int size = 0;
+            region[start] = ++id;
+            stack[size++] = start;
+            while (size) {
+                int offset = stack[--size];
+                for (int i = 0; i < DIRECTIONS_DIAGONALS; i++) {
+                    int next_offset = offset + ROUTE_OFFSETS[i];
+                    if (map_grid_is_valid_offset(next_offset) && !region[next_offset] &&
+                        is_in_region(next_offset, is_through)) {
+                        region[next_offset] = id;
+                        stack[size++] = next_offset;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** @return 0 if there is no way for sure, even if nobody fights in it */
+static int may_be_connected(int src, int dst, invader_route_type type)
+{
+    if (regions.version != map_routing_noncitizen_version()) {
+        regions.version = map_routing_noncitizen_version();
+        fill_regions(regions.around, 0);
+        fill_regions(regions.through, 1);
+    }
+    const uint16_t *region = type == INVADER_ROUTE_AROUND ? regions.around : regions.through;
+    if (!region[src] || region[src] == region[dst]) {
+        return 1; // from a strange place, such as a building that was built on the soldier
+    }
+    // the destination may be something to destroy
+    for (int i = 0; i < DIRECTIONS_DIAGONALS && !region[dst]; i++) {
+        if (region[dst + ROUTE_OFFSETS[i]] == region[src]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static invader_route_type invader_route;
+
+static int callback_travel_invader(int offset, int next_offset, int direction)
+{
+    if (invader_route != INVADER_ROUTE_THROUGH_COMBAT && has_fighting_enemy(next_offset)) {
+        return 0;
+    }
+    int8_t terrain = terrain_land_noncitizen.items[next_offset];
+    if (terrain == NONCITIZEN_0_PASSABLE) {
+        return 1;
+    }
+    if (terrain < NONCITIZEN_0_PASSABLE || terrain >= NONCITIZEN_5_FORT || !war_can_destroy(next_offset)) {
+        return 0;
+    }
+    return invader_route != INVADER_ROUTE_AROUND || terrain == NONCITIZEN_2_CLEARABLE ||
+        next_offset == map_grid_offset(distance.dst_x, distance.dst_y);
+}
+
+int map_routing_invader_can_travel(int src_x, int src_y, int dst_x, int dst_y, int num_directions, invader_route_type type)
+{
+    ++stats.total_routes_calculated;
+    ++stats.enemy_routes_calculated;
+    if (!may_be_connected(map_grid_offset(src_x, src_y), map_grid_offset(dst_x, dst_y), type)) {
+        clear_data();
+        return 0;
+    }
+    invader_route = type;
+    route_queue_from_to(src_x, src_y, dst_x, dst_y, num_directions, 0, callback_travel_invader);
+    return distance.determined.items[map_grid_offset(dst_x, dst_y)] != 0;
+}
+
+int map_routing_invader_has_open_way(int src_x, int src_y, int dst_x, int dst_y)
+{
+    return may_be_connected(map_grid_offset(src_x, src_y), map_grid_offset(dst_x, dst_y), INVADER_ROUTE_AROUND);
 }
 
 void map_routing_block(int x, int y, int size)

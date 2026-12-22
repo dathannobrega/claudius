@@ -14,9 +14,12 @@
 #include "figure/properties.h"
 #include "figure/route.h"
 #include "figuretype/missile.h"
+#include "game/time.h"
 #include "map/figure.h"
 #include "map/grid.h"
 #include "map/point.h"
+#include "map/routing_terrain.h"
+#include "online/war.h"
 
 static const map_point ALTERNATIVE_POINTS[] = { {-1, -6},
     {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1},
@@ -41,6 +44,8 @@ static const map_point ALTERNATIVE_POINTS[] = { {-1, -6},
     {-6, 4}, {-6, 3}, {-6, 2}, {-6, 1}, {-6, 0}, {-6, -1}, {-6, -2}, {-6, -3},
     {-6, -4}, {-6, -5}, {-6, -6}, {-5, -6}, {-4, -6}, {-3, -6}, {-2, -6}, {-1, -6},
 };
+
+#define MAX_ALTERNATIVE_POINTS 168
 
 
 
@@ -173,12 +178,14 @@ static void legionary_attack_adjacent_enemy(figure *f)
 static int find_mop_up_target(figure *f)
 {
     int target_id = f->target_figure_id;
-    if (figure_is_dead(figure_get(target_id))) {
+    if (figure_is_dead(figure_get(target_id)) || (war_in_battle() &&
+        figure_get(target_id)->created_sequence != f->target_figure_created_sequence)) {
         f->target_figure_id = 0;
         target_id = 0;
     }
     if (target_id <= 0) {
-        target_id = figure_combat_get_target_for_soldier(f->x, f->y, 20);
+        target_id = figure_is_invader(f) ? figure_combat_get_target_for_invader(f->x, f->y, 20) :
+            figure_combat_get_target_for_soldier(f->x, f->y, 20);
         if (target_id) {
             figure *target = figure_get(target_id);
             f->destination_x = target->x;
@@ -299,21 +306,8 @@ static void update_image_archer(figure *f, int dir)
 
 
 
-static void update_image(figure *f, const formation *m)
+static void update_image_by_type(figure *f, const formation *m, int dir)
 {
-    int dir;
-    if (f->action_state == FIGURE_ACTION_150_ATTACK) {
-        dir = f->attack_direction;
-    } else if (m->missile_fired) {
-        dir = f->direction;
-    } else if (f->action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD) {
-        dir = m->direction;
-    } else if (f->direction < 8) {
-        dir = f->direction;
-    } else {
-        dir = f->previous_tile_direction;
-    }
-    dir = figure_image_normalize_direction(dir);
     if (f->type == FIGURE_FORT_JAVELIN) {
         update_image_javelin(f, dir);
     } else if (f->type == FIGURE_FORT_MOUNTED) {
@@ -327,9 +321,35 @@ static void update_image(figure *f, const formation *m)
     }
 }
 
-static int soldier_percentage_speed(figure_type type)
+static void update_image(figure *f, const formation *m)
 {
-    if (city_games_naval_battle_active()) {
+    if (f->direction == DIR_FIGURE_ATTACK && f->action_state < FIGURE_ACTION_149_CORPSE) {
+        // breaking a wall looks like fighting against it
+        figure attacking = *f;
+        attacking.action_state = FIGURE_ACTION_150_ATTACK;
+        attacking.attack_image_offset = 12 + f->image_offset;
+        update_image_by_type(&attacking, m, figure_image_normalize_direction(f->attack_direction));
+        f->image_id = attacking.image_id;
+        return;
+    }
+    int dir;
+    if (f->action_state == FIGURE_ACTION_150_ATTACK) {
+        dir = f->attack_direction;
+    } else if (m->missile_fired) {
+        dir = f->direction;
+    } else if (f->action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD) {
+        dir = m->direction;
+    } else if (f->direction < 8) {
+        dir = f->direction;
+    } else {
+        dir = f->previous_tile_direction;
+    }
+    update_image_by_type(f, m, figure_image_normalize_direction(dir));
+}
+
+static int soldier_percentage_speed(figure_type type, int is_invader)
+{
+    if (!is_invader && city_games_naval_battle_active()) {
         switch (type) {
         case FIGURE_FORT_LEGIONARY:
             return 25;
@@ -355,18 +375,148 @@ static int soldier_percentage_speed(figure_type type)
     return 0;
 }
 
+/** In a siege an invader would destroy what stands where he should be, and one of the city would look for a way in vain */
+static int find_free_place(int x, int y, int index, int is_invader)
+{
+    if (!index && war_can_stand_at(x, y, is_invader)) {
+        return 0;
+    }
+    index = index ? index : 1;
+    while (index < MAX_ALTERNATIVE_POINTS &&
+        !war_can_stand_at(x + ALTERNATIVE_POINTS[index].x, y + ALTERNATIVE_POINTS[index].y, is_invader)) {
+        index++;
+    }
+    return index;
+}
+
+static void set_destination_at_standard(figure *f, const formation *m)
+{
+    if (figure_is_invader(f)) {
+        int standard = map_grid_offset(m->standard_x, m->standard_y);
+        if (map_routing_is_destroyable(standard) && war_can_destroy(standard)) {
+            // ordered to destroy what is there
+            f->destination_x = m->standard_x;
+            f->destination_y = m->standard_y;
+            return;
+        }
+    }
+    int x = m->standard_x + formation_layout_position_x(m->layout, f->index_in_formation);
+    int y = m->standard_y + formation_layout_position_y(m->layout, f->index_in_formation);
+    if (war_in_battle()) {
+        f->alternative_location_index = find_free_place(x, y, f->alternative_location_index, figure_is_invader(f));
+        if (f->alternative_location_index >= MAX_ALTERNATIVE_POINTS) {
+            // no place for him
+            f->alternative_location_index = 0;
+            f->destination_x = f->x;
+            f->destination_y = f->y;
+            return;
+        }
+    }
+    if (f->alternative_location_index) {
+        x += ALTERNATIVE_POINTS[f->alternative_location_index].x;
+        y += ALTERNATIVE_POINTS[f->alternative_location_index].y;
+    }
+    f->destination_x = x;
+    f->destination_y = y;
+}
+
+/**
+ * In a siege many soldiers may have no way to where they want to go, and to find that out means to look at the whole map. So
+ * they do not try again at once.
+ */
+static int is_waiting_to_look_for_a_way(figure *f)
+{
+    if (!war_in_battle() || f->wait_ticks <= 0) {
+        return 0;
+    }
+    switch (f->action_state) {
+        case FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT:
+        case FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD:
+        case FIGURE_ACTION_86_SOLDIER_MOPPING_UP:
+        case FIGURE_ACTION_148_FLEEING:
+            f->wait_ticks--;
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static void wait_to_look_for_a_way(figure *f, int ticks)
+{
+    if (war_in_battle()) {
+        f->wait_ticks = ticks;
+    }
+}
+
+static figure *fight_without_moving(figure *f)
+{
+    if (f->type == FIGURE_FORT_JAVELIN) {
+        f = soldier_launch_missile(f);
+    } else if (f->type == FIGURE_FORT_ARCHER) {
+        f = soldier_launch_missile(f);
+    } else if (f->type == FIGURE_FORT_LEGIONARY) {
+        legionary_attack_adjacent_enemy(f);
+        if (legionary_can_throw_javelin(f)) {
+            f = soldier_launch_missile(f);
+        }
+    } else if (f->type == FIGURE_FORT_INFANTRY || f->type == FIGURE_FORT_MOUNTED) {
+        legionary_attack_adjacent_enemy(f);
+    }
+    return f;
+}
+
+/** There is no way, but it may be opened later */
+static void give_up_for_now(figure *f)
+{
+    f->action_state = FIGURE_ACTION_84_SOLDIER_AT_STANDARD;
+    f->alternative_location_index = 0;
+    f->destination_x = f->x;
+    f->destination_y = f->y;
+    wait_to_look_for_a_way(f, 4 * GAME_TIME_TICKS_PER_DAY);
+}
+
+/** What is being attacked may fall by the hand of another soldier, so look again from time to time */
+static void look_for_another_way(figure *f)
+{
+    if (f->direction == DIR_FIGURE_ATTACK && game_time_tick() == (int) (f->id % GAME_TIME_TICKS_PER_DAY)) {
+        figure_route_remove(f);
+    }
+}
+
 void figure_soldier_action(figure *f)
 {
     formation *m = formation_get(f->formation_id);
-    city_figures_add_soldier();
-    f->terrain_usage = TERRAIN_USAGE_ANY;
+    int is_invader = figure_is_invader(f);
+    if (is_invader) {
+        city_figures_add_enemy();
+        f->terrain_usage = TERRAIN_USAGE_ENEMY;
+        if (!war_is_fighting() && f->action_state != FIGURE_ACTION_149_CORPSE) {
+            f->image_offset = 0;
+            update_image(f, m);
+            return;
+        }
+        look_for_another_way(f);
+    } else {
+        city_figures_add_soldier();
+        f->terrain_usage = TERRAIN_USAGE_ANY;
+    }
+    if (is_waiting_to_look_for_a_way(f)) {
+        f->image_offset = 0;
+        map_figure_update(f);
+        if (f->action_state == FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD ||
+            f->action_state == FIGURE_ACTION_86_SOLDIER_MOPPING_UP) {
+            f = fight_without_moving(f);
+        }
+        update_image(f, m);
+        return;
+    }
     figure_image_increase_offset(f, 12);
     f->cart_image_id = 0;
     if (m->in_use != 1) {
         f->action_state = FIGURE_ACTION_149_CORPSE;
     }
     int speed_factor;
-    int speed_factor_percentage = soldier_percentage_speed(f->type);
+    int speed_factor_percentage = soldier_percentage_speed(f->type, is_invader);
     if (f->type == FIGURE_FORT_MOUNTED) {
         speed_factor = 3;
     } else if (f->type == FIGURE_FORT_JAVELIN) {
@@ -380,6 +530,13 @@ void figure_soldier_action(figure *f)
     }
     f->formation_position_x.soldier = m->x + formation_layout_position_x(layout, f->index_in_formation);
     f->formation_position_y.soldier = m->y + formation_layout_position_y(layout, f->index_in_formation);
+    if (is_invader) {
+        int place = find_free_place(f->formation_position_x.soldier, f->formation_position_y.soldier, 0, 1);
+        if (place && place < MAX_ALTERNATIVE_POINTS) {
+            f->formation_position_x.soldier += ALTERNATIVE_POINTS[place].x;
+            f->formation_position_y.soldier += ALTERNATIVE_POINTS[place].y;
+        }
+    }
 
     switch (f->action_state) {
         case FIGURE_ACTION_150_ATTACK:
@@ -411,7 +568,11 @@ void figure_soldier_action(figure *f)
             } else if (f->direction == DIR_FIGURE_REROUTE) {
                 figure_route_remove(f);
             } else if (f->direction == DIR_FIGURE_LOST) {
-                f->state = FIGURE_STATE_DEAD;
+                if (war_in_battle()) {
+                    give_up_for_now(f);
+                } else {
+                    f->state = FIGURE_STATE_DEAD;
+                }
             }
             break;
         case FIGURE_ACTION_82_SOLDIER_RETURNING_TO_BARRACKS:
@@ -428,12 +589,7 @@ void figure_soldier_action(figure *f)
         case FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD:
             f->attack_image_offset = 0;
             f->formation_at_rest = 0;
-            f->destination_x = m->standard_x + formation_layout_position_x(m->layout, f->index_in_formation);
-            f->destination_y = m->standard_y + formation_layout_position_y(m->layout, f->index_in_formation);
-            if (f->alternative_location_index) {
-                f->destination_x += ALTERNATIVE_POINTS[f->alternative_location_index].x;
-                f->destination_y += ALTERNATIVE_POINTS[f->alternative_location_index].y;
-            }
+            set_destination_at_standard(f, m);
             f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
             figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION) {
@@ -443,7 +599,13 @@ void figure_soldier_action(figure *f)
                 figure_route_remove(f);
             } else if (f->direction == DIR_FIGURE_LOST) {
                 f->alternative_location_index++;
-                if (f->alternative_location_index > 168) {
+                if (war_in_battle()) {
+                    if (f->alternative_location_index > 40) {
+                        give_up_for_now(f);
+                    } else {
+                        wait_to_look_for_a_way(f, 10);
+                    }
+                } else if (f->alternative_location_index > MAX_ALTERNATIVE_POINTS) {
                     f->state = FIGURE_STATE_DEAD;
                 }
                 f->image_offset = 0;
@@ -453,11 +615,10 @@ void figure_soldier_action(figure *f)
             f->formation_at_rest = 0;
             f->image_offset = 0;
             map_figure_update(f);
-            f->destination_x = m->standard_x + formation_layout_position_x(m->layout, f->index_in_formation);
-            f->destination_y = m->standard_y + formation_layout_position_y(m->layout, f->index_in_formation);
-            if (f->alternative_location_index) {
-                f->destination_x += ALTERNATIVE_POINTS[f->alternative_location_index].x;
-                f->destination_y += ALTERNATIVE_POINTS[f->alternative_location_index].y;
+            if (war_in_battle() && f->wait_ticks > 0) {
+                f->wait_ticks--;
+            } else {
+                set_destination_at_standard(f, m);
             }
             if (f->x != f->destination_x || f->y != f->destination_y) {
                 if (m->missile_fired <= 0 && m->recent_fight <= 0 && m->missile_attack_timeout <= 0) {
@@ -466,18 +627,7 @@ void figure_soldier_action(figure *f)
                 }
             }
             if (f->action_state != FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD) {
-                if (f->type == FIGURE_FORT_JAVELIN) {
-                    f = soldier_launch_missile(f);
-                } else if (f->type == FIGURE_FORT_ARCHER) {
-                    f = soldier_launch_missile(f);
-                } else if (f->type == FIGURE_FORT_LEGIONARY) {
-                    legionary_attack_adjacent_enemy(f);
-                    if (legionary_can_throw_javelin(f)) {
-                        f = soldier_launch_missile(f);
-                    }
-                } else if (f->type == FIGURE_FORT_INFANTRY || f->type == FIGURE_FORT_MOUNTED) {
-                    legionary_attack_adjacent_enemy(f);
-                }
+                f = fight_without_moving(f);
             }
             break;
         case FIGURE_ACTION_85_SOLDIER_GOING_TO_MILITARY_ACADEMY:
@@ -502,6 +652,9 @@ void figure_soldier_action(figure *f)
                     f->destination_y = target->y;
                     figure_route_remove(f);
                 } else if (f->direction == DIR_FIGURE_REROUTE || f->direction == DIR_FIGURE_LOST) {
+                    if (f->direction == DIR_FIGURE_LOST) {
+                        wait_to_look_for_a_way(f, 4 * GAME_TIME_TICKS_PER_DAY);
+                    }
                     f->action_state = FIGURE_ACTION_84_SOLDIER_AT_STANDARD;
                     f->target_figure_id = 0;
                     f->image_offset = 0;
@@ -510,7 +663,7 @@ void figure_soldier_action(figure *f)
             break;
         case FIGURE_ACTION_87_SOLDIER_GOING_TO_DISTANT_BATTLE:
             {
-                const map_tile *exit = city_map_exit_point();
+                const map_tile *exit = is_invader ? city_map_entry_point() : city_map_exit_point();
                 f->formation_at_rest = 0;
                 f->destination_x = exit->x;
                 f->destination_y = exit->y;
@@ -521,7 +674,11 @@ void figure_soldier_action(figure *f)
                 } else if (f->direction == DIR_FIGURE_REROUTE) {
                     figure_route_remove(f);
                 } else if (f->direction == DIR_FIGURE_LOST) {
-                    f->state = FIGURE_STATE_DEAD;
+                    if (m->in_distant_battle == LEGION_ON_MARCH) {
+                        f->action_state = FIGURE_ACTION_89_SOLDIER_AT_DISTANT_BATTLE;
+                    } else {
+                        f->state = FIGURE_STATE_DEAD;
+                    }
                 }
                 break;
             }
@@ -537,7 +694,7 @@ void figure_soldier_action(figure *f)
                 f->action_state = FIGURE_ACTION_80_SOLDIER_AT_REST;
             } else if (f->direction == DIR_FIGURE_REROUTE) {
                 figure_route_remove(f);
-            } else if (f->direction == DIR_FIGURE_LOST) {
+            } else if (f->direction == DIR_FIGURE_LOST && !war_place_returning_soldier(f)) {
                 f->state = FIGURE_STATE_DEAD;
             }
             break;

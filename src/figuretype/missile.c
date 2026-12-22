@@ -62,6 +62,9 @@ void figure_create_missile(int figure_id, int x, int y, int x_dst, int y_dst, fi
             f->missile_height = 10;
         }
         f->building_id = figure_id;
+        if (launcher->faction_id == FIGURE_FACTION_INVADER) {
+            f->faction_id = FIGURE_FACTION_INVADER;
+        }
         f->destination_x = x_dst;
         f->destination_y = y_dst;
         figure_movement_set_cross_country_direction(
@@ -72,8 +75,7 @@ void figure_create_missile(int figure_id, int x, int y, int x_dst, int y_dst, fi
 
 static int is_citizen(figure *f)
 {
-    const figure_properties *target_props = figure_properties_for_type(f->type);
-    const figure_category category = target_props->category;
+    const figure_category category = figure_get_category(f);
     if (f->action_state != FIGURE_ACTION_149_CORPSE) {
         if (category & FIGURE_CATEGORY_CITIZEN || category & FIGURE_CATEGORY_CRIMINAL) {
             return f->id;
@@ -109,6 +111,13 @@ static int get_non_citizen_on_tile(int grid_offset)
     return map_figure_foreach_until(grid_offset, is_non_citizen);
 }
 
+/** Legions of both players throw the same missiles */
+static int get_target_of_soldier_on_tile(const figure *missile)
+{
+    return missile->faction_id == FIGURE_FACTION_INVADER ?
+        get_citizen_on_tile(missile->grid_offset) : get_non_citizen_on_tile(missile->grid_offset);
+}
+
 void figure_explosion_cloud_action(figure *f)
 {
     f->use_cross_country = 1;
@@ -142,7 +151,10 @@ static void missile_hit_target(figure *f, int target_id, figure_type legionary_t
     if (damage_inflicted < 0) {
         damage_inflicted = 0;
     }
-    if (target->type == legionary_type && m->is_halted && m->layout == FORMATION_COLUMN) {
+    int is_legionary = target->type == legionary_type ||
+        (target->type == FIGURE_FORT_LEGIONARY &&
+        (f->faction_id == FIGURE_FACTION_INVADER || figure_is_invader(target)));
+    if (is_legionary && m->is_halted && m->layout == FORMATION_COLUMN) {
         damage_inflicted = 1;
     }
     int target_damage = damage_inflicted + target->damage;
@@ -207,7 +219,7 @@ void figure_friendly_arrow_action(figure *f)
         f->state = FIGURE_STATE_DEAD;
     }
     int should_die = figure_movement_move_ticks_cross_country(f, 4);
-    int target_id = get_non_citizen_on_tile(f->grid_offset);
+    int target_id = get_target_of_soldier_on_tile(f);
     if (target_id) {
         missile_hit_target(f, target_id, FIGURE_ENEMY_CAESAR_LEGIONARY);
         sound_effect_play(SOUND_EFFECT_ARROW_HIT);
@@ -227,7 +239,7 @@ void figure_javelin_action(figure *f)
         f->state = FIGURE_STATE_DEAD;
     }
     int should_die = figure_movement_move_ticks_cross_country(f, 4);
-    int target_id = get_non_citizen_on_tile(f->grid_offset);
+    int target_id = get_target_of_soldier_on_tile(f);
     if (target_id) {
         missile_hit_target(f, target_id, FIGURE_ENEMY_CAESAR_LEGIONARY);
         sound_effect_play(SOUND_EFFECT_JAVELIN);

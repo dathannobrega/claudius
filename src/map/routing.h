@@ -41,6 +41,18 @@ int map_routing_noncitizen_can_travel_over_land(
     int src_x, int src_y, int dst_x, int dst_y, int num_directions, int only_through_building_id, int max_tiles);
 int map_routing_noncitizen_can_travel_through_everything(int src_x, int src_y, int dst_x, int dst_y, int num_directions);
 
+typedef enum {
+    INVADER_ROUTE_AROUND = 0,       /**< Only the destination may be something to destroy */
+    INVADER_ROUTE_THROUGH = 1,      /**< Through everything that they are allowed to destroy, but never a fort */
+    INVADER_ROUTE_THROUGH_COMBAT = 2 /**< The same, and also where others are already fighting */
+} invader_route_type;
+
+/** For the legions of an invading player */
+int map_routing_invader_can_travel(int src_x, int src_y, int dst_x, int dst_y, int num_directions, invader_route_type type);
+
+/** @return 0 if the invaders have to destroy something to go from one place to the other. Fast */
+int map_routing_invader_has_open_way(int src_x, int src_y, int dst_x, int dst_y);
+
 void map_routing_block(int x, int y, int size);
 
 void map_routing_save_state(buffer *buf);

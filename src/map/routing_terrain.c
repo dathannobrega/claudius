@@ -15,6 +15,8 @@
 #include "map/terrain.h"
 #include "online/sim.h"
 
+static unsigned int noncitizen_version = 1;
+
 static void map_routing_update_land_noncitizen(void);
 
 void map_routing_update_all(void)
@@ -136,6 +138,7 @@ void map_routing_update_land_citizen(void)
                 if (!map_building_at(grid_offset)) {
                     // shouldn't happen
                     terrain_land_noncitizen.items[grid_offset] = CITIZEN_4_CLEAR_TERRAIN; // BUG: should be citizen?
+                    noncitizen_version++;
                     map_terrain_remove(grid_offset, TERRAIN_BUILDING);
                     map_image_set(grid_offset, (map_random_get(grid_offset) & 7) + image_group(GROUP_TERRAIN_GRASS_1));
                     map_property_mark_draw_tile(grid_offset);
@@ -220,8 +223,14 @@ static int get_land_type_noncitizen(int grid_offset)
     return type;
 }
 
+unsigned int map_routing_noncitizen_version(void)
+{
+    return noncitizen_version;
+}
+
 static void map_routing_update_land_noncitizen(void)
 {
+    noncitizen_version++;
     map_grid_init_i8(terrain_land_noncitizen.items, -1);
     int grid_offset = map_data.start_offset;
     for (int y = 0; y < map_data.height; y++, grid_offset += map_data.border_size) {
@@ -415,6 +424,11 @@ int map_routing_noncitizen_is_passable(int grid_offset)
     return terrain_land_noncitizen.items[grid_offset] >= NONCITIZEN_0_PASSABLE;
 }
 
+int map_routing_is_fort(int grid_offset)
+{
+    return terrain_land_noncitizen.items[grid_offset] == NONCITIZEN_5_FORT;
+}
+
 int map_routing_is_destroyable(int grid_offset)
 {
     return terrain_land_noncitizen.items[grid_offset] > NONCITIZEN_0_PASSABLE &&
@@ -449,6 +463,7 @@ void map_routing_terrain_load_state(buffer *buf)
 {
     map_grid_load_state_i8(terrain_land_citizen.items, buf);
     map_grid_load_state_i8(terrain_land_noncitizen.items, buf);
+    noncitizen_version++;
     map_grid_load_state_i8(terrain_water.items, buf);
     map_grid_load_state_i8(terrain_walls.items, buf);
 }

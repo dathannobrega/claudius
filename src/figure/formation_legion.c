@@ -12,6 +12,8 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "map/routing.h"
+#include "map/routing_terrain.h"
+#include "online/war.h"
 #include "scenario/distant_battle.h"
 
 int formation_legion_create_for_fort(building *fort)
@@ -35,6 +37,7 @@ void formation_legion_delete_for_fort(building *fort)
     if (fort->formation_id > 0) {
         formation *m = formation_get(fort->formation_id);
         if (m->in_use) {
+            war_legion_deleted(m->id);
             if (m->standard_figure_id) {
                 figure_delete(figure_get(m->standard_figure_id));
             }
@@ -63,6 +66,9 @@ void formation_legion_update_recruit_status(building *fort)
     formation *m = formation_get(fort->formation_id);
     m->legion_recruit_type = LEGION_RECRUIT_NONE;
     if (!m->is_at_fort || m->cursed_by_mars || m->num_figures == m->max_figures) {
+        return;
+    }
+    if (m->in_distant_battle == LEGION_ON_MARCH || war_in_battle()) {
         return;
     }
     if (m->num_figures < m->max_figures) {
@@ -116,14 +122,25 @@ static int prepare_to_move(formation *m)
     return 1;
 }
 
-void formation_legion_move_to(formation *m, const map_tile *tile)
+static int can_move_to(const formation *m, const map_tile *tile)
 {
+    if (formation_is_invader(m)) {
+        return map_routing_noncitizen_is_passable(tile->grid_offset); // or what they can break
+    }
     map_routing_calculate_distances(m->x_home, m->y_home);
     if (map_routing_distance(tile->grid_offset) <= 0) {
-        return; // unable to route there
+        return 0; // unable to route there
     }
     if (tile->x == m->x_home && tile->y == m->y_home) {
-        return; // use formation_legion_return_home
+        return 0; // use formation_legion_return_home
+    }
+    return 1;
+}
+
+void formation_legion_move_to(formation *m, const map_tile *tile)
+{
+    if (!can_move_to(m, tile)) {
+        return;
     }
     if (m->cursed_by_mars) {
         return;
@@ -158,6 +175,7 @@ void formation_legion_move_to(formation *m, const map_tile *tile)
         }
         if (prepare_to_move(m)) {
             f->alternative_location_index = 0;
+            f->wait_ticks = 0;
             f->action_state = FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD;
             figure_route_remove(f);
         }
@@ -166,7 +184,7 @@ void formation_legion_move_to(formation *m, const map_tile *tile)
 
 int formation_legion_can_return_to_position(const formation *m)
 {
-    return m->in_use && m->is_legion && !m->in_distant_battle && !m->cursed_by_mars &&
+    return m->in_use && formation_is_city_legion(m) && !m->in_distant_battle && !m->cursed_by_mars &&
         m->is_at_fort && m->num_figures > 0 &&
         (m->standard_x != m->x || m->standard_y != m->y) &&
         map_grid_is_valid_offset(map_grid_offset(m->standard_x, m->standard_y));
@@ -194,9 +212,11 @@ void formation_legion_return_to_position_all(void)
 
 void formation_legion_return_home(formation *m)
 {
-    map_routing_calculate_distances(m->x_home, m->y_home);
-    if (map_routing_distance(map_grid_offset(m->x, m->y)) <= 0) {
-        return; // unable to route home
+    if (!formation_is_invader(m)) {
+        map_routing_calculate_distances(m->x_home, m->y_home);
+        if (map_routing_distance(map_grid_offset(m->x, m->y)) <= 0) {
+            return; // unable to route home
+        }
     }
     if (m->cursed_by_mars) {
         return;
@@ -211,6 +231,7 @@ void formation_legion_return_home(formation *m)
         }
         if (prepare_to_move(m)) {
             f->action_state = FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT;
+            f->wait_ticks = 0;
             figure_route_remove(f);
             f->formation_at_rest = 1;
         }
@@ -221,7 +242,7 @@ void formation_legion_return_home_all(void)
 {
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use && m->is_legion && !m->is_at_fort && !m->in_distant_battle) {
+        if (m->in_use && formation_is_city_legion(m) && !m->is_at_fort && !m->in_distant_battle) {
             formation_legion_return_home(m);
         }
     }
@@ -257,7 +278,8 @@ void formation_legions_dispatch_to_distant_battle(void)
     int roman_strength = 0;
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use && m->is_legion && m->empire_service && m->num_figures > 0) {
+        if (m->in_use && formation_is_city_legion(m) && m->empire_service && m->num_figures > 0 &&
+            m->in_distant_battle != LEGION_ON_MARCH) {
             roman_strength += dispatch_soldiers(m);
             num_legions++;
         }
@@ -298,7 +320,7 @@ void formation_legions_kill_in_distant_battle(int kill_percentage)
 {
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use && m->is_legion && m->in_distant_battle) {
+        if (m->in_use && m->is_legion && m->in_distant_battle == LEGION_IN_DISTANT_BATTLE) {
             kill_soldiers(m, kill_percentage);
         }
     }
@@ -322,7 +344,7 @@ void formation_legions_return_from_distant_battle(void)
 {
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use && m->is_legion && m->in_distant_battle) {
+        if (m->in_use && m->is_legion && m->in_distant_battle == LEGION_IN_DISTANT_BATTLE) {
             return_soldiers(m);
         }
     }
@@ -334,7 +356,7 @@ int formation_legion_curse(void)
     int best_legion_weight = 0;
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use == 1 && m->is_legion) {
+        if (m->in_use == 1 && formation_is_city_legion(m)) {
             int weight = m->num_figures;
             if (m->figure_type == FIGURE_FORT_LEGIONARY) {
                 weight *= 2;
@@ -360,8 +382,8 @@ int formation_legion_curse(void)
 
 static int is_legion(figure *f)
 {
-    if (figure_is_legion(f) || f->type == FIGURE_FORT_STANDARD) {
-        return f->formation_id;
+    if (figure_is_legion(f) || figure_is_invader(f) || f->type == FIGURE_FORT_STANDARD) {
+        return war_is_legion_of_player(f->formation_id) ? f->formation_id : 0;
     }
     return 0;
 }
@@ -408,13 +430,16 @@ void formation_legion_update(void)
             continue;
         }
         formation_decrease_monthly_counters(m);
-        if (city_figures_enemies() <= 0) {
+        if (city_figures_enemies() <= 0 && !formation_is_invader(m)) {
             formation_clear_monthly_counters(m);
         }
         for (int n = 0; n < MAX_FORMATION_FIGURES; n++) {
             if (figure_get(m->figures[n])->action_state == FIGURE_ACTION_150_ATTACK) {
                 formation_record_fight(m);
             }
+        }
+        if (m->in_distant_battle == LEGION_ON_MARCH) {
+            continue;
         }
         if (formation_has_low_morale(m)) {
             // flee back to fort
@@ -428,7 +453,7 @@ void formation_legion_update(void)
                 }
             }
         } else if (m->layout == FORMATION_MOP_UP) {
-            if (enemy_army_total_enemy_formations() +
+            if (formation_is_invader(m) || enemy_army_total_enemy_formations() +
                 city_figures_rioters() +
                 city_figures_attacking_natives() > 0) {
                 for (int n = 0; n < MAX_FORMATION_FIGURES; n++) {

@@ -18,6 +18,19 @@ enum {
     LEGION_RECRUIT_ARCHER = 5,
 };
 
+/** Values of `faction_id` */
+enum {
+    FORMATION_FACTION_OTHERS = 0,
+    FORMATION_FACTION_CITY = 1,
+    FORMATION_FACTION_INVADER = 2 /**< A legion of another player that attacks the city */
+};
+
+/** Values of `in_distant_battle` */
+enum {
+    LEGION_IN_DISTANT_BATTLE = 1, /**< Of the scenario */
+    LEGION_ON_MARCH = 2 /**< On its way to another city of the online empire, or back from the one it was attacking */
+};
+
 typedef enum {
     FORMATION_ATTACK_FOOD_CHAIN = 0,
     FORMATION_ATTACK_GOLD_STORES = 1,
@@ -54,12 +67,12 @@ typedef struct {
  */
 typedef struct {
     unsigned int id; /**< ID of the formation */
-    int faction_id; /**< 1 = player, 0 = everyone else */
+    int faction_id; /**< FORMATION_FACTION_* */
 
     /* General variables */
     int in_use; /**< Flag whether this entry is in use */
     int is_herd; /**< Flag to indicate herd */
-    int is_legion; /**< Flag to indicate (own) legion */
+    int is_legion; /**< Flag to indicate legion, of the city or of an invading player. See formation_is_city_legion() */
     int legion_id; /**< Legion ID > 0 for own troops */
     int layout;
     int direction;
@@ -109,7 +122,7 @@ typedef struct {
 
     /* Legion-related */
     int empire_service; /**< Flag to indicate this legion is selected for empire service */
-    int in_distant_battle; /**< Flag to indicate this legion is away in a distant battle */
+    int in_distant_battle; /**< Not 0 if this legion is away or leaving: LEGION_IN_DISTANT_BATTLE or LEGION_ON_MARCH */
     int cursed_by_mars; /**< Flag to indicate this legion is cursed */
     int has_military_training; /**< Flag to indicate this legion has had military training */
     int legion_recruit_type; /**< Recruit type: none if this legion is fully occupied */
@@ -146,6 +159,15 @@ void formations_clear(void);
 void formation_clear(int formation_id);
 
 formation *formation_create_legion(int building_id, figure_type type);
+
+/**
+ * Creates a legion of an invading player. It has no fort, x and y are where it camps
+ * @return 0 if there is no memory
+ */
+formation *formation_create_invader(figure_type type, int x, int y);
+
+int formation_is_city_legion(const formation *m);
+int formation_is_invader(const formation *m);
 int formation_create_herd(figure_type type, int x, int y, int num_animals);
 int formation_create_enemy(figure_type type, int x, int y, int layout, int orientation,
                            int enemy_type, int attack_type, int invasion_id, int invasion_sequence);
@@ -181,6 +203,7 @@ void formation_caesar_retreat(void);
 int formation_get_num_legions_cached(void);
 void formation_calculate_legion_totals(void);
 
+/** Legions of the city, wherever they are */
 int formation_get_num_legions(void);
 int formation_get_max_legions(void);
 

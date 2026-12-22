@@ -19,6 +19,12 @@ int map_routing_citizen_is_highway(int grid_offset);
 int map_routing_citizen_is_passable_terrain(int grid_offset);
 int map_routing_is_gate_transformable(int grid_offset);
 int map_routing_noncitizen_is_passable(int grid_offset);
+
+/** @return A number that changes when what enemies can walk on changes, to know if what was calculated from it is still valid */
+unsigned int map_routing_noncitizen_version(void);
+
+/** Inside a fort no enemy can reach the soldiers */
+int map_routing_is_fort(int grid_offset);
 int map_routing_is_destroyable(int grid_offset);
 
 enum {
