@@ -6,6 +6,7 @@
  *   --rules TEXT       "key=value key=value...", see online/sim_rules.h
  *   --build            builds a whole city on the map
  *   --grow N           simulates N months, helping the city to grow, before anything else
+ *   --clear-rocks      then orders the clearing of as many rocks as possible
  *   --after-other N    first founds the same city, builds it and runs N months, to see that nothing of it is left
  *   --ticks N          then runs N ticks
  *   --events           with the script of events of testkit_before_tick()
@@ -36,6 +37,8 @@
 #include "city/view.h"
 #include "core/log.h"
 #include "game/orientation.h"
+#include "map/grid.h"
+#include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "online/sim_hash.h"
 #include "online/state_check.h"
@@ -281,6 +284,9 @@ int main(int count, char **values)
         testkit_build_city(number("--seed", 1));
     }
     grow(number("--grow", 0));
+    if (has_flag("--clear-rocks")) {
+        printf("%d rocks ordered\n", rock_clearing_order(0, 0, map_grid_width() - 1, map_grid_height() - 1, 1));
+    }
     unsigned int ticks = number("--ticks", 0);
     unsigned int every = number("--every", 0);
     unsigned int reload_every = number("--reload-every", 0);
