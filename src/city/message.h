@@ -247,6 +247,16 @@ void city_message_mark_read(int message_id);
 
 void city_message_delete(int message_id);
 
+/**
+ * @return index of the message with this sequence, or -1
+ */
+int city_message_find(int sequence);
+
+/**
+ * Deletes the messages already read, or all but the ones written for the scenario
+ */
+void city_message_delete_all(int only_read);
+
 int city_message_count(void);
 
 int city_message_problem_area_count(void);

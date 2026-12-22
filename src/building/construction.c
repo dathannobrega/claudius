@@ -40,8 +40,13 @@
 #include "map/tiles.h"
 #include "map/water.h"
 #include "map/water_supply.h"
+#include "online/city_command.h"
+#include "online/city_preview.h"
+#include "online/sim.h"
 #include "scenario/allowed_building.h"
 #include "scenario/map.h"
+
+#include <string.h>
 
 #define MAX_CYCLE_SIZE 10
 
@@ -85,7 +90,14 @@ static struct {
     int cycle_step;
 } data;
 
-static int last_items_cleared;
+/** What the player was about to build, kept apart while an online city is being simulated */
+static struct {
+    int in_simulation;
+    char construction[sizeof(data)];
+    int rotation;
+    int variant;
+    int road_orientation;
+} suspended;
 
 static const int FORT_X_OFFSET[4][4] = { {3,4,4,3},{-1,0,0,-1},{-4,-3,-3,4},{0,1,1,0} };
 static const int FORT_Y_OFFSET[4][4] = { {-1,-1,0,0},{-4,-4,-3,-3},{0,0,1,1},{3,3,4,4} };
@@ -241,6 +253,22 @@ int building_construction_cycle_back(void)
 
                 return 1;
             }
+        }
+    }
+    return 0;
+}
+
+int building_construction_cycles_with(building_type type, building_type other_type)
+{
+    for (unsigned int i = 0; i < BUILDING_CYCLES; i++) {
+        int has_type = 0;
+        int has_other_type = 0;
+        for (unsigned int j = 0; j < building_cycles[i].size; j++) {
+            has_type |= building_cycles[i].array[j] == type;
+            has_other_type |= building_cycles[i].array[j] == other_type;
+        }
+        if (has_type && has_other_type) {
+            return 1;
         }
     }
     return 0;
@@ -649,11 +677,8 @@ int building_construction_can_rotate(void)
     return building_rotation_type_has_rotations(data.type);
 }
 
-void building_construction_set_type(building_type type, int setup_rotation)
+static void set_type(building_type type)
 {
-    if (type != data.type) {
-        building_rotation_remove_rotation();
-    }
     data.type = type;
     data.in_progress = 0;
     data.start.x = 0;
@@ -702,9 +727,69 @@ void building_construction_set_type(building_type type, int setup_rotation)
                 break;
         }
     }
+}
+
+void building_construction_set_type(building_type type, int setup_rotation)
+{
+    if (type != data.type) {
+        building_rotation_remove_rotation();
+    }
+    set_type(type);
     if (building_construction_can_rotate()) {
         building_rotation_setup_rotation(setup_rotation);
     }
+}
+
+void building_construction_enter_simulation(void)
+{
+    if (suspended.in_simulation) {
+        return;
+    }
+    memcpy(suspended.construction, &data, sizeof(data));
+    building_rotation_get_state(&suspended.rotation, &suspended.variant, &suspended.road_orientation);
+    suspended.in_simulation = 1;
+    memset(&data, 0, sizeof(data));
+    building_rotation_set_state(0, 0, 1);
+}
+
+void building_construction_leave_simulation(void)
+{
+    if (!suspended.in_simulation) {
+        return;
+    }
+    suspended.in_simulation = 0;
+    memcpy(&data, suspended.construction, sizeof(data));
+    building_rotation_set_state(suspended.rotation, suspended.variant, suspended.road_orientation);
+}
+
+int building_construction_view_orientation(void)
+{
+    return suspended.in_simulation ? DIR_0_TOP : city_view_orientation();
+}
+
+void building_construction_prepare(building_type type, int rotation, int variant, int road_orientation)
+{
+    set_type(type);
+    building_rotation_set_state(rotation, variant, road_orientation);
+    if (type == BUILDING_HIPPODROME) {
+        building_rotation_force_two_orientations();
+    }
+}
+
+int building_construction_measure(int x_start, int y_start, int x_end, int y_end)
+{
+    data.start.x = x_start;
+    data.start.y = y_start;
+    data.start.grid_offset = map_grid_offset(x_start, y_start);
+    data.in_progress = 1;
+    if (building_type_is_bridge(data.type)) {
+        map_bridge_find(x_end, y_end);
+    }
+    building_construction_update(x_end, y_end, map_grid_offset(x_end, y_end));
+    data.in_progress = 0;
+    int cost = data.cost_preview;
+    data.cost_preview = 0;
+    return cost;
 }
 
 void building_construction_clear_type(void)
@@ -762,7 +847,12 @@ void building_construction_start(int x, int y, int grid_offset)
     data.start.x = data.end.x = x;
     data.start.y = data.end.y = y;
 
-    if (game_undo_start_build(data.type)) {
+    if (sim_is_online()) {
+        // nothing to undo, and the map is copied again for every preview: it changes while the player drags the mouse
+        city_preview_restart();
+        game_undo_backup_map();
+    }
+    if (sim_is_online() || game_undo_start_build(data.type)) {
         data.in_progress = 1;
         int can_start = 1;
         switch (data.type) {
@@ -842,10 +932,16 @@ int building_construction_is_updatable(void)
 
 void building_construction_cancel(void)
 {
-    map_property_clear_constructing_and_deleted();
+    if (sim_is_online()) {
+        city_preview_discard();
+    } else {
+        map_property_clear_constructing_and_deleted();
+    }
     if (data.in_progress && building_construction_is_updatable()) {
-        game_undo_restore_building_state();
-        game_undo_restore_map(1);
+        if (!sim_is_online()) {
+            game_undo_restore_building_state();
+            game_undo_restore_map(1);
+        }
         data.in_progress = 0;
         data.cost_preview = 0;
     } else {
@@ -911,6 +1007,10 @@ void building_construction_update(int x, int y, int grid_offset)
         y = data.end.y;
         grid_offset = data.end.grid_offset;
     }
+    if (sim_is_online()) {
+        city_preview_restart();
+        game_undo_backup_map();
+    }
     if (!type || city_finance_out_of_money()) {
         data.cost_preview = 0;
         return;
@@ -932,7 +1032,7 @@ void building_construction_update(int x, int y, int grid_offset)
 
     int repaired_buildings = 0;
     if (type == BUILDING_CLEAR_LAND) {
-        int items_placed = last_items_cleared = building_construction_clear_select(data.start.x, data.start.y, x, y);
+        int items_placed = building_construction_clear_select(data.start.x, data.start.y, x, y);
         if (items_placed >= 0) {
             current_cost *= items_placed;
         }
@@ -1122,11 +1222,10 @@ void building_construction_update(int x, int y, int grid_offset)
     data.cost_preview = current_cost;
 }
 
-figure_type building_construction_nearby_enemy_type(grid_slice *slice)
+static figure_type nearby_enemy_type(int x_start, int y_start, int x_end, int y_end)
 {
-    if (!slice || slice->size == 0) {
-        return FIGURE_NONE;
-    }
+    int x_min, x_max, y_min, y_max;
+    map_grid_start_end_to_area(x_start, y_start, x_end, y_end, &x_min, &y_min, &x_max, &y_max);
 
     for (unsigned int i = 1; i < figure_count(); i++) {
         figure *f = figure_get(i);
@@ -1140,27 +1239,29 @@ figure_type building_construction_nearby_enemy_type(grid_slice *slice)
 
         int distance = f->type == FIGURE_WOLF ? 6 : 12;
 
-        // Check if figure is within distance of any tile in the grid slice
-        for (int j = 0; j < slice->size; j++) {
-            int grid_offset = slice->grid_offsets[j];
-            int tile_x = map_grid_offset_to_x(grid_offset);
-            int tile_y = map_grid_offset_to_y(grid_offset);
-
-            int dx = (f->x > tile_x) ? (f->x - tile_x) : (tile_x - f->x);
-            int dy = (f->y > tile_y) ? (f->y - tile_y) : (tile_y - f->y);
-
-            if (dx <= distance && dy <= distance) {
-                return f->type;
-            }
+        // Check if figure is within distance of any tile in the area
+        if (f->x >= x_min - distance && f->x <= x_max + distance &&
+            f->y >= y_min - distance && f->y <= y_max + distance) {
+            return f->type;
         }
     }
 
     return FIGURE_NONE;
 }
 
+figure_type building_construction_nearby_enemy_type(grid_slice *slice)
+{
+    int top_left, bottom_right;
+    if (!map_grid_get_corner_offsets_from_grid_slice(slice, &top_left, &bottom_right)) {
+        return FIGURE_NONE;
+    }
+    return nearby_enemy_type(map_grid_offset_to_x(top_left), map_grid_offset_to_y(top_left),
+        map_grid_offset_to_x(bottom_right), map_grid_offset_to_y(bottom_right));
+}
+
 void building_construction_offset_start_from_orientation(int *x, int *y, int size)
 {
-    switch (city_view_orientation()) {
+    switch (building_construction_view_orientation()) {
         case DIR_2_RIGHT: *x = *x - size + 1; break;
         case DIR_4_BOTTOM: *x = *x - size + 1; *y = *y - size + 1; break;
         case DIR_6_LEFT: *y = *y - size + 1; break;
@@ -1186,35 +1287,55 @@ static unsigned int remove_aqueduct_tiles_for_reservoir(int x, int y)
     return removed_aqueduct_tiles;
 }
 
-void building_construction_place(void)
-{
-    data.cost_preview = 0;
-    data.in_progress = 0;
-    int x_start = data.start.x;
-    int y_start = data.start.y;
-    int x_end = data.end.x;
-    int y_end = data.end.y;
-    grid_slice *slice = map_grid_get_grid_slice_from_corners(x_start, y_start, x_end, y_end);
-    building_type type = building_construction_type();
-    building_construction_warning_reset();
-    if (!type) {
-        return;
-    }
+/** The construction the player has asked for, while a dialog is open */
+static struct {
+    building_type type;
+    int x_start;
+    int y_start;
+    int x_end;
+    int y_end;
+    int rotation;
+    int variant;
+    int road_orientation;
+} clicked;
 
-    if (city_finance_out_of_money()) {
-        if (type == BUILDING_WELL && building_count_total(BUILDING_WELL) < 5) {
-            // allow wells even when out of money, but limit to 5
-        } else {
-            // For all other buildings or if we already have 5+ wells
-            map_property_clear_constructing_and_deleted();
-            city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
-            return;
+static int is_out_of_money(building_type type)
+{
+    if (!city_finance_out_of_money()) {
+        return 0;
+    }
+    // allow wells even when out of money, but limit to 5
+    return type != BUILDING_WELL || building_count_total(BUILDING_WELL) >= 5;
+}
+
+static figure_type blocking_enemy_type(building_type type, int x_start, int y_start, int x_end, int y_end)
+{
+    return type == BUILDING_CLEAR_LAND ? FIGURE_NONE : nearby_enemy_type(x_start, y_start, x_end, y_end);
+}
+
+static void auto_cycle(void)
+{
+    if (building_construction_type_can_cycle(data.type) &&
+        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
+        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
+            building_rotation_rotate_forward();
         }
     }
+}
 
-    figure_type enemy_figure_type = building_construction_nearby_enemy_type(slice);
+int building_construction_execute(building_type type, int x_start, int y_start, int x_end, int y_end, int flags)
+{
+    building_construction_warning_reset();
 
-    if (type != BUILDING_CLEAR_LAND && enemy_figure_type != FIGURE_NONE) {
+    if (is_out_of_money(type)) {
+        map_property_clear_constructing_and_deleted();
+        city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
+        return 0;
+    }
+
+    figure_type enemy_figure_type = blocking_enemy_type(type, x_start, y_start, x_end, y_end);
+
+    if (enemy_figure_type != FIGURE_NONE) {
         if (type == BUILDING_WALL || type == BUILDING_ROAD || type == BUILDING_AQUEDUCT || type == BUILDING_HIGHWAY) {
             game_undo_restore_map(0);
         } else if (type == BUILDING_PLAZA || type == BUILDING_GARDENS ||
@@ -1226,11 +1347,11 @@ void building_construction_place(void)
             map_property_clear_constructing_and_deleted();
         }
         city_warning_show(enemy_figure_type == FIGURE_WOLF ? WARNING_WOLF_NEARBY : WARNING_ENEMY_NEARBY, NEW_WARNING_SLOT);
-        return;
+        return 0;
     }
 
     int placement_cost = model_get_building(type)->cost;
-    int repaired_buildings = 0;
+    int clear_after_paying = 0;
 
     if (type == BUILDING_TOWER) {
         for (int x = x_end; x <= x_end + 1; x++) {
@@ -1245,18 +1366,25 @@ void building_construction_place(void)
     if (type == BUILDING_CLEAR_LAND) {
         // BUG in original (keep this behaviour): if confirmation has to be asked (bridge/fort),
         // the previous cost is deducted from treasury and if user chooses 'no', they still pay for removal.
-        // If we don't do it this way, the user doesn't pay for the removal at all since we don't come back
-        // here when the user says yes.
-        int items_placed = building_construction_clear_land(x_start, y_start, x_end, y_end);
-        if (items_placed == BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED) {
-            items_placed = last_items_cleared;
+        // In an online city the player only pays for what is removed.
+        int items_placed;
+        int has_mini_monument;
+        map_property_clear_constructing_and_deleted();
+        if (!sim_is_online() &&
+            building_construction_clear_land_dialog(x_start, y_start, x_end, y_end, &has_mini_monument)) {
+            items_placed = building_construction_clear_select(x_start, y_start, x_end, y_end);
+            clear_after_paying = 1;
+        } else {
+            items_placed = building_construction_clear_land(x_start, y_start, x_end, y_end, flags);
         }
         placement_cost *= items_placed;
         map_property_clear_constructing_and_deleted();
     } else if (type == BUILDING_REPAIR_LAND) {
-        building_construction_repair_land(0, data.start.x, data.start.y, x_end, y_end, &repaired_buildings);
-        //cost processed inside the repair land function
-        map_property_clear_constructing_and_deleted();
+        // The repairs are paid one by one. In the original game asking for them has a price too, even if the player
+        // refuses in the end
+        if (sim_is_online()) {
+            placement_cost = 0;
+        }
     } else if (type == BUILDING_WALL) {
         placement_cost *= place_wall(x_start, y_start, x_end, y_end, 0, 1);
     } else if (type == BUILDING_ROAD) {
@@ -1279,14 +1407,14 @@ void building_construction_place(void)
         int length = map_bridge_add(x_end, y_end, 0);
         if (length <= 1) {
             city_warning_show(WARNING_SHORE_NEEDED, NEW_WARNING_SLOT);
-            return;
+            return 0;
         }
         placement_cost *= length;
     } else if (type == BUILDING_SHIP_BRIDGE) {
         int length = map_bridge_add(x_end, y_end, 1);
         if (length <= 1) {
             city_warning_show(WARNING_SHORE_NEEDED, NEW_WARNING_SLOT);
-            return;
+            return 0;
         }
         placement_cost *= length;
     } else if (type == BUILDING_AQUEDUCT) {
@@ -1294,7 +1422,7 @@ void building_construction_place(void)
         if (!building_construction_place_aqueduct(0, x_start, y_start, x_end, y_end, &cost)) {
             city_warning_show(WARNING_CLEAR_LAND_NEEDED, NEW_WARNING_SLOT);
             building_construction_auto_clear_finalize();
-            return;
+            return 0;
         }
         placement_cost = cost;
         map_tiles_update_all_aqueducts(0);
@@ -1305,7 +1433,7 @@ void building_construction_place(void)
             map_property_clear_constructing_and_deleted();
             city_warning_show(WARNING_CLEAR_LAND_NEEDED, NEW_WARNING_SLOT);
             building_construction_auto_clear_finalize();
-            return;
+            return 0;
         }
         unsigned int removed_aqueduct_tiles = 0;
         if (info.place_reservoir_at_start == PLACE_RESERVOIR_YES) {
@@ -1374,20 +1502,111 @@ void building_construction_place(void)
         placement_cost *= place_houses(0, x_start, y_start, x_end, y_end);
     } else if (!building_construction_place_building(type, x_end, y_end, 0)) {
         building_construction_auto_clear_finalize();
-        return;
+        return 0;
     }
 
-    if (building_construction_type_can_cycle(data.type) &&
-        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
-        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
-            building_rotation_rotate_forward();
-        }
+    int has_changes = placement_cost != 0 || model_get_building(type)->cost == 0;
+    if (!sim_is_online()) {
+        auto_cycle();
     }
     formation_move_herds_away(x_end, y_end);
     city_finance_process_construction(placement_cost);
     building_construction_auto_clear_finalize();
     game_undo_finish_build(placement_cost);
+
+    if (clear_after_paying) {
+        building_construction_clear_land(x_start, y_start, x_end, y_end, flags);
+    } else if (type == BUILDING_REPAIR_LAND && (flags & CITY_CONSTRUCT_REPAIR)) {
+        has_changes = building_construction_repair_land(0, x_start, y_start, x_end, y_end, 0) > 0;
+    }
+    return has_changes;
 }
+
+/** Size of the building when the tile under the mouse is the one closest to the player, 1 if it is the exact tile */
+static int size_from_mouse_tile(building_type type)
+{
+    if (building_construction_is_updatable() || building_type_is_bridge(type)) {
+        return 1;
+    }
+    return type == BUILDING_WAREHOUSE ? 3 : building_properties_for_type(type)->size;
+}
+
+static void send_construction(int flags)
+{
+    building_type type = clicked.type;
+    int result = city_command_construct(type, clicked.x_start, clicked.y_start, clicked.x_end, clicked.y_end,
+        clicked.rotation, clicked.variant, clicked.road_orientation, flags);
+    if (sim_is_online() && result == SIM_OK && data.type == type) {
+        // in a single player game this is part of the construction
+        if (type == BUILDING_TRIUMPHAL_ARCH) {
+            building_construction_clear_type();
+        } else {
+            auto_cycle();
+        }
+    }
+}
+
+static void send_repair(int flags)
+{
+    // without anything to repair there is nothing to do online
+    if (flags || !sim_is_online()) {
+        send_construction(flags);
+    }
+}
+
+void building_construction_place(void)
+{
+    int cost = data.cost_preview;
+    building_type type = building_construction_type();
+    int x_start = clicked.x_start = data.start.x;
+    int y_start = clicked.y_start = data.start.y;
+    int x_end = clicked.x_end = data.end.x;
+    int y_end = clicked.y_end = data.end.y;
+    clicked.type = type;
+    building_rotation_get_state(&clicked.rotation, &clicked.variant, &clicked.road_orientation);
+    data.cost_preview = 0;
+    data.in_progress = 0;
+    building_construction_warning_reset();
+    if (sim_is_online()) {
+        city_preview_discard();
+    }
+    if (!type) {
+        return;
+    }
+    int is_refused = is_out_of_money(type);
+    if (sim_is_online()) {
+        // the command does not depend on the camera
+        int size = size_from_mouse_tile(type);
+        building_construction_offset_start_from_orientation(&clicked.x_end, &clicked.y_end, size);
+        if (!building_construction_is_updatable()) {
+            clicked.x_start = clicked.x_end;
+            clicked.y_start = clicked.y_end;
+        }
+        // these rules are checked again when the command is applied. Here they save a useless trip
+        if (is_refused || (type != BUILDING_WELL && !city_finance_can_afford(cost))) {
+            city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
+            return;
+        }
+        figure_type enemy_type = blocking_enemy_type(type, x_start, y_start, x_end, y_end);
+        if (enemy_type != FIGURE_NONE) {
+            city_warning_show(enemy_type == FIGURE_WOLF ? WARNING_WOLF_NEARBY : WARNING_ENEMY_NEARBY,
+                NEW_WARNING_SLOT);
+            return;
+        }
+    }
+    if (!is_refused && type == BUILDING_CLEAR_LAND) {
+        map_property_clear_constructing_and_deleted();
+        building_construction_ask_clear_land(x_start, y_start, x_end, y_end, send_construction);
+    } else if (!is_refused && type == BUILDING_REPAIR_LAND &&
+        blocking_enemy_type(type, x_start, y_start, x_end, y_end) == FIGURE_NONE) {
+        city_preview_protect();
+        building_construction_ask_repair_land(x_start, y_start, x_end, y_end, send_repair);
+        city_preview_discard();
+    } else {
+        send_construction(0);
+    }
+}
+
 
 static void set_warning(int *warning_id, int warning)
 {

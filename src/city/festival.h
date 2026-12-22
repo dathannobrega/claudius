@@ -35,7 +35,7 @@ int city_festival_games_remaining_duration(void);
 int city_festival_games_planning_time(void);
 int city_festival_games_cooldown(void);
 
-void city_festival_schedule(void);
+void city_festival_schedule(int god_id, int size);
 
 void city_festival_update(void);
 void city_festival_calculate_costs(void);

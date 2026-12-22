@@ -2,6 +2,7 @@
 
 #include "assets/assets.h"
 #include "building/connectable.h"
+#include "building/construction.h"
 #include "building/house.h"
 #include "building/image.h"
 #include "building/properties.h"
@@ -22,6 +23,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "map/water.h"
+#include "online/city_preview.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -50,6 +52,7 @@ static void determine_leftmost_tile(void)
 
 void map_orientation_change(int counter_clockwise)
 {
+    city_preview_discard();
     map_tiles_remove_entry_exit_flags();
     game_undo_disable();
     determine_leftmost_tile();
@@ -87,7 +90,7 @@ void map_orientation_change(int counter_clockwise)
 
 int map_orientation_for_gatehouse(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (building_construction_view_orientation()) {
         case DIR_2_RIGHT: x--; break;
         case DIR_4_BOTTOM: x--; y--; break;
         case DIR_6_LEFT: y--; break;
@@ -177,7 +180,7 @@ int map_orientation_for_gatehouse(int x, int y)
 
 int map_orientation_for_triumphal_arch(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (building_construction_view_orientation()) {
         case DIR_2_RIGHT: x -= 2; break;
         case DIR_4_BOTTOM: x -= 2; y -= 2; break;
         case DIR_6_LEFT: y -= 2; break;

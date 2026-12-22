@@ -225,9 +225,8 @@ void city_emperor_calculate_gift_costs(void)
     city_data.emperor.gifts[GIFT_LAVISH].cost = savings / GIFT_DATA[GIFT_LAVISH].savings_divisor + calc_adjust_with_percentage(GIFT_DATA[GIFT_LAVISH].base, city_data.emperor.caesar_salary);
 }
 
-void city_emperor_send_gift(void)
+void city_emperor_send_gift(int size)
 {
-    int size = city_data.emperor.selected_gift_size;
     if (size < GIFT_MODEST || size > GIFT_LAVISH) {
         return;
     }
@@ -404,10 +403,10 @@ void city_emperor_change_donation_amount(int change)
     city_emperor_set_donation_amount(city_data.emperor.donate_amount + change);
 }
 
-void city_emperor_donate_savings_to_city(void)
+void city_emperor_donate_savings_to_city(int amount)
 {
-    city_finance_process_donation(city_data.emperor.donate_amount);
-    city_data.emperor.personal_savings -= city_data.emperor.donate_amount;
+    city_finance_process_donation(amount);
+    city_data.emperor.personal_savings -= amount;
     city_finance_calculate_totals();
 }
 

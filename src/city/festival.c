@@ -131,10 +131,12 @@ int city_festival_select_size(int size)
     return 1;
 }
 
-void city_festival_schedule(void)
+void city_festival_schedule(int god_id, int size)
 {
-    city_data.festival.planned.god = city_data.festival.selected.god;
-    city_data.festival.planned.size = city_data.festival.selected.size;
+    city_data.festival.selected.god = god_id;
+    city_data.festival.selected.size = size;
+    city_data.festival.planned.god = god_id;
+    city_data.festival.planned.size = size;
     int cost;
     if (city_data.festival.selected.size == FESTIVAL_SMALL) {
         city_data.festival.planned.months_to_go = 2;

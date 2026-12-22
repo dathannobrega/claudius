@@ -56,3 +56,10 @@ void map_sprite_load_state(buffer *buf, buffer *backup)
     map_grid_load_state_u8(sprite.items, buf);
     map_grid_load_state_u8(sprite_backup.items, backup);
 }
+
+int map_sprite_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &sprite, sizeof(sprite) };
+    return count;
+}

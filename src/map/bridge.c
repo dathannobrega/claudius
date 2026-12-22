@@ -135,6 +135,14 @@ int map_bridge_calculate_length_direction(int x, int y, int *length, int *direct
     return 0;
 }
 
+void map_bridge_find(int x, int y)
+{
+    int length, direction;
+    static grid_slice blocking_tiles;
+    blocking_tiles.size = 0;
+    map_bridge_calculate_length_direction(x, y, &length, &direction, &blocking_tiles);
+}
+
 static int get_number_of_bridge_sections(void)
 {
     if (bridge.length < MINIMUM_DISTANCE_FOR_PILLARS) {
@@ -562,4 +570,11 @@ int map_bridge_height(int grid_offset)
                 return 36;
         }
     }
+}
+
+int map_bridge_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &bridge, sizeof(bridge) };
+    return count;
 }

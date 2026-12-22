@@ -1,5 +1,6 @@
 #include "sim.h"
 
+#include "building/construction.h"
 #include "city/finance.h"
 #include "city/labor.h"
 #include "city/population.h"
@@ -17,6 +18,7 @@
 #include "game/settings.h"
 #include "game/tick.h"
 #include "game/time.h"
+#include "online/city_preview.h"
 #include "online/command.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
@@ -74,6 +76,7 @@ int sim_is_online(void)
 
 void sim_set_online(int online)
 {
+    city_preview_discard();
     data.online = online;
     if (!online) {
         config_stop_imposing_gameplay();
@@ -118,9 +121,29 @@ static void clear_events(void)
     data.events.seq = 0;
 }
 
+/**
+ * What the governor is doing at the user interface of this computer must have no influence on the simulation: neither
+ * the preview on the map, nor the building selected in the menu and its rotation.
+ */
+static void enter_simulation(void)
+{
+    if (data.online) {
+        city_preview_discard();
+        building_construction_enter_simulation();
+    }
+}
+
+static void leave_simulation(void)
+{
+    if (data.online) {
+        building_construction_leave_simulation();
+    }
+}
+
 int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
 {
     static const uint8_t NAME[] = "Online";
+    city_preview_discard();
     data.online = 1;
     data.has_city = 0;
     clear_events();
@@ -147,6 +170,7 @@ int sim_save(uint8_t **out, size_t *out_size)
     if (!data.has_city) {
         return SIM_ERR_NO_CITY;
     }
+    city_preview_discard();
     static char rules[MAX_RULES_SIZE];
     size_t rules_size = sim_rules_write(rules, sizeof(rules));
 
@@ -191,6 +215,7 @@ int sim_save(uint8_t **out, size_t *out_size)
 int sim_load(const uint8_t *snapshot, size_t size)
 {
     static char rules[MAX_RULES_SIZE + 1];
+    city_preview_discard();
     data.has_city = 0;
     data.online = 1;
     clear_events();
@@ -245,7 +270,10 @@ int sim_apply(const sim_input *input)
     if (input->argc > SIM_MAX_ARGS) {
         return SIM_ERR_BAD_ARGS;
     }
-    return command_apply(input);
+    enter_simulation();
+    int result = command_apply(input);
+    leave_simulation();
+    return result;
 }
 
 void sim_step(void)
@@ -255,7 +283,9 @@ void sim_step(void)
     }
     data.tick++;
     data.is_stepping = 1;
+    enter_simulation();
     game_tick_run();
+    leave_simulation();
     data.is_stepping = 0;
     data.events.seq = 0;
 }

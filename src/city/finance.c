@@ -105,6 +105,11 @@ void city_finance_treasury_add_miscellaneous(int amount)
     city_data.finance.misc_this_year += amount;
 }
 
+int city_finance_can_afford(int cost)
+{
+    return city_data.finance.treasury - (int64_t) cost >= -5000;
+}
+
 int city_finance_out_of_money(void)
 {
     return city_data.finance.treasury <= -5000;

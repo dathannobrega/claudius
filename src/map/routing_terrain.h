@@ -1,6 +1,8 @@
 #ifndef MAP_ROUTING_TERRAIN_H
 #define MAP_ROUTING_TERRAIN_H
 
+#include "map/grid.h"
+
 void map_routing_update_all(void);
 void map_routing_update_land(void);
 void map_routing_update_land_citizen(void);
@@ -26,5 +28,11 @@ enum {
     DESTROYABLE_NONE,
 };
 int map_routing_get_destroyable(int grid_offset);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_routing_terrain_memory(map_memory_area *areas);
 
 #endif // MAP_ROUTING_TERRAIN_H

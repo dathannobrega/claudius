@@ -21,6 +21,7 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "translation/translation.h"
 #include "window/advisors.h"
 #include "window/city.h"
@@ -179,7 +180,7 @@ static void button_close(int param1, int param2)
 static void button_hold_games(int param1, int param2)
 {
     if (data.game_possible) {
-        city_games_schedule(city_data.games.selected_games_id);
+        city_command_games(city_festival_selected_game_id());
         close_window();
     }
 }

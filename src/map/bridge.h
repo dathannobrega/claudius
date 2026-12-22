@@ -14,6 +14,9 @@ void map_bridge_reset_building_length(void);
 int map_bridge_calculate_length_direction(int x, int y, int *length, int *direction, grid_slice *blocking_tiles);
 
 int map_bridge_get_sprite_id(int index, int length, int direction, int is_ship_bridge);
+/** Looks for the bridge that starts at this tile: the one that map_bridge_add() builds */
+void map_bridge_find(int x, int y);
+
 /**
  * Adds a bridge to the terrain
  * @param x Map X
@@ -38,5 +41,11 @@ int map_bridge_has_figures(int grid_offset);
 int map_is_bridge(int grid_offset);
 
 int map_bridge_height(int grid_offset);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_bridge_memory(map_memory_area *areas);
 
 #endif // MAP_BRIDGE_H

@@ -682,3 +682,10 @@ void map_terrain_load_state(buffer *buf, int expanded_terrain_data, buffer *imag
     }
     determine_original_trees(images, legacy_image_buffer);
 }
+
+int map_terrain_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &terrain_grid, sizeof(terrain_grid) };
+    return count;
+}
