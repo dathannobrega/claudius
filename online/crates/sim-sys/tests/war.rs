@@ -283,6 +283,21 @@ fn the_end_of_a_strike_sends_only_the_strikers_away() {
     });
 }
 
+/// In a city that is neither angry nor happy four days pass at once, and what is left need not be a multiple of four.
+#[test]
+fn a_strike_ends_in_a_city_that_is_almost_content() {
+    with_city(|sim| {
+        for days in 4..8 {
+            assert!(sim.strike(days, None) > 0);
+            for _ in 0..3 * 50 {
+                sim.set_sentiment(58);
+                run(sim, 1);
+            }
+            assert_eq!(sim.count_strikes(), 0, "a strike of {days} days goes on");
+        }
+    });
+}
+
 /// Cities of before have those ids in their snapshots.
 #[test]
 fn a_strike_of_an_old_snapshot_takes_no_soldier() {

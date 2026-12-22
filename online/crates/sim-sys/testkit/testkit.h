@@ -113,6 +113,9 @@ int testkit_strike(int days, int striker_id);
 /** @return Buildings on strike */
 int testkit_count_strikes(void);
 
+/** What the city thinks of its governor, 0 to 100, until the game calculates it again */
+void testkit_set_sentiment(int value);
+
 /** @return Natives that are on their way to attack, or that fight */
 int testkit_count_natives_at_war(void);
 

@@ -263,7 +263,9 @@ void building_industry_update_production(int new_day)
                 if (new_day) {
                     b->strike_duration_days--;
                     if (city_data.sentiment.value > 50) {
-                        b->strike_duration_days -= 3;
+                        // without a sign: below 0 the strike would begin again, for ever
+                        int days = sim_is_online() ? calc_bound(b->strike_duration_days, 0, 3) : 3;
+                        b->strike_duration_days -= days;
                     }
                     if (city_data.sentiment.value > 65) {
                         b->strike_duration_days = 0;

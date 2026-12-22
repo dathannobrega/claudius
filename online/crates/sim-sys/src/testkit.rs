@@ -25,6 +25,7 @@ extern "C" {
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
     fn testkit_count_strikes() -> c_int;
+    fn testkit_set_sentiment(value: c_int);
     fn testkit_count_natives_at_war() -> c_int;
     fn testkit_pacify_natives();
     fn testkit_get_figures(kind: c_int, ids: *mut i32, max: c_int) -> c_int;
@@ -270,6 +271,12 @@ impl Sim {
     pub fn count_strikes(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_strikes() }
+    }
+
+    /// What the city thinks of its governor, 0 to 100, until the game calculates it again.
+    pub fn set_sentiment(&mut self, value: i32) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_set_sentiment(value) }
     }
 
     /// Natives that are on their way to attack, or that fight.

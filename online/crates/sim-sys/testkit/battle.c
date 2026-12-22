@@ -401,6 +401,11 @@ int testkit_count_strikes(void)
     return total;
 }
 
+void testkit_set_sentiment(int value)
+{
+    city_data.sentiment.value = value;
+}
+
 int testkit_get_figures(int type, int32_t *ids, int max)
 {
     int total = 0;
