@@ -1,9 +1,10 @@
 //! Measures how much room a land leaves for a city, and draws it.
 //!
-//! landsurvey <map or land>... [--seeds N] [--uses] [--pictures DIR]
+//! landsurvey <map or land>... [--first SEED] [--seeds N] [--uses] [--pictures DIR]
 //!
-//! A map is a file, and a land is a name such as `land:valley`. In the picture, light green is the main piece of land, orange the pieces that cannot be reached
-//! without a bridge or that rocks cut off, grey rock, brown elevations, blue water, and red the road from the entry to the exit.
+//! A map is a file, and a land is a name such as `land:valley`. In the picture, light green is the main piece of land,
+//! orange the pieces that cannot be reached without a bridge or that rocks cut off, grey rock, brown elevations, blue
+//! water, and red the road from the entry to the exit.
 
 use claudius_sim_sys::inspect::{terrain, PIECE_MAIN, PIECE_OTHER};
 use claudius_sim_sys::{map_path, Sim};
@@ -13,6 +14,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let seeds: u32 = option("--seeds").map_or(1, |v| v.parse().expect("seeds"));
+    let first: u32 = option("--first").map_or(1, |v| v.parse().expect("seed"));
     let pictures = option("--pictures");
     let lands = args.iter().take_while(|a| !a.starts_with("--"));
 
@@ -26,7 +28,7 @@ fn main() {
         "land", "tiles", "free%", "main%", "room%", "other%", "pockets", "rock%", "water%", "raised"
     );
     for land in &lands {
-        for seed in 1..=seeds {
+        for seed in first..first + seeds {
             if let Err(error) = sim.new_city(land, "", seed) {
                 println!("{} {seed}: {error}", land.display());
                 continue;

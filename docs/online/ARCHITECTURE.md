@@ -275,7 +275,8 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   garbage in the memory, other compilers, Linux in a container, the engine of the client with the original graphics, sieges, and
   damaged snapshots. `cargo test --release -p claudius-sim-sys` is the short version. Run it after any change of the simulation.
   To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
-- `online/target/release/examples/landsurvey <map or land>... [--seeds N] [--uses] [--pictures DIR]` measures and draws lands.
+- `online/target/release/examples/landsurvey <map or land>... [--first SEED] [--seeds N] [--uses] [--pictures DIR]` measures
+  and draws lands.
   `cargo test --release -p claudius-sim-sys --test lands` checks what every land must have, and `every_kind_of_land_can_be_besieged` in
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
