@@ -1,7 +1,8 @@
 use super::scene::{brief, reference, DAY, HOUR, MINUTE};
 use super::Scene;
+use crate::empire::Outgoing;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ClientMessage, MarchState, Notice, ReplyValue, RequestError, StreamKey};
+use claudius_protocol::{ClientMessage, MarchState, Notice, ReplyValue, RequestError, StreamKey, WorldUpdate};
 
 const WHEAT: u8 = 1;
 const IRON: u8 = 10;
@@ -220,9 +221,14 @@ async fn a_lost_input_is_sent_again() {
     let seen = scene.only_march(roma.0).await;
     assert_eq!((seen.state, seen.soldiers), (MarchState::Marching, 16));
     // which left after all, and goes back
+    scene.outgoing();
     scene.departed(roma.1, &inputs[1], 14).await;
-    assert_eq!(scene.only_march(roma.0).await.state, MarchState::Marching);
+    // nobody hears that the army has grown
+    assert_eq!(scene.only_march(roma.0).await, seen);
+    let told = Outgoing::Private(roma.0, WorldUpdate::March(seen.clone()));
+    assert!(scene.outgoing().iter().all(|outgoing| *outgoing == told));
     assert_eq!(scene.come_home(roma.1).await, [(2, 14)]);
+    assert_eq!(scene.only_march(roma.0).await, seen);
 
     scene.recall(roma.0, seen.id).await.unwrap();
     scene.after(MINUTE).await;

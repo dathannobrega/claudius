@@ -312,6 +312,42 @@ async fn a_battle_that_does_not_end() {
 }
 
 /// `EVT_BATTLE_ENDED` never came: the input that begins the battle broke the simulation.
+/// The patience that was lost before a battle could begin is not missing when it is decided.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_battle_that_begins_late() {
+    begin_late(false).await;
+    begin_late(true).await;
+}
+
+async fn begin_late(is_fast: bool) {
+    let mut scene = Scene::new().await;
+    let (roma, _, battle) = siege(&mut scene, &[16], None).await;
+    let looks = "select looks::bigint from battles";
+    // fifteen minutes of battle, and as much for each look
+    scene.after(80 * MINUTE).await;
+    assert_eq!(scene.number(looks).await, 4);
+    let sql = "insert into snapshots (kind, stage, tick, sim_build, data) values (1, $1, 1000, 'test', '')";
+    scene.client.execute(sql, &[&battle]).await.unwrap();
+    // it goes on, and then it takes too long. Or it has already taken too long when somebody looks for the first time
+    for ticks in if is_fast { vec![30_000] } else { vec![5000, 30_000] } {
+        scene.execute(&format!("update stages set confirmed_tick = {ticks} where kind = 1")).await;
+        scene.after(15 * MINUTE).await;
+        assert_eq!(scene.number(looks).await, i64::from(ticks == 30_000));
+    }
+    scene.decide(battle, FACTION_ATTACKER, &[(0, 16)]).await;
+    // the order to finish gets lost, and comes again
+    for _ in 0..2 {
+        let inputs = scene.inbox(StreamKey::Battle(battle)).await;
+        assert_eq!(brief(&inputs).last(), Some(&(SYS_BATTLE_FINISH, vec![20, 10])));
+        scene.after(16 * MINUTE).await;
+    }
+    scene.finish(battle, &[(1, 7)]).await;
+    assert!(scene.battles().await[0].outcome.as_ref().unwrap().attacker_won);
+    scene.after(HOUR).await;
+    assert_eq!(scene.come_home(roma.1).await, [(1, 16)]);
+    scene.check_peace().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_battle_without_a_winner() {
     let mut scene = Scene::new().await;

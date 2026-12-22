@@ -53,6 +53,12 @@ create table legions (
 );
 create index legions_look_at on legions (look_at) where look_at is not null;
 
+-- Those who are with the army. A legion that left too late goes home on its own
+create function soldiers_of(army marches) returns integer language sql stable as $$
+    select coalesce(sum(alive), 0)::integer from legions
+    where march = army.id and (state = 1 or (state = 2 and army.state = 4))
+$$;
+
 create table battles (
     id bigint primary key, -- one of the sequence `refs`, the simulation knows it too
     march bigint not null unique references marches,

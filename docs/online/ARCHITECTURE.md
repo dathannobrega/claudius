@@ -180,9 +180,10 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   in the last days, or if it demanded a tribute, which is the prize then. The loser always keeps most of what it had.
 - **When something breaks.** A legion that does not answer is asked again three times, `answer_timeout` apart, but not while its
   city is besieged, stopped by a failure, or has not read its inbox. After that its soldiers count as lost, and if it answers
-  later the record is corrected. A battle that does not advance is told once more to finish, and is then given up: the city goes
-  on as it was before the siege, the army goes home as it came, and nobody gets a shield nor loot. The time that the server was
-  stopped is given back to battles, to armies that wait and to cities that have to answer.
+  later the record is corrected. A battle that does not advance is told once more to finish, and is given up after five looks,
+  `battle_patience` apart: the city goes on as it was before the siege, the army goes home as it came, and nobody gets a shield
+  nor loot. The patience begins again when the battle advances and when it has a winner. The time that the server was stopped
+  is given back to battles, to armies that wait and to cities that have to answer.
 - **The timer** takes the things that are due in the order in which they were, at most 20 in a unit, each in a savepoint
   (`Unit::mark`): one that fails is tried again a minute later, and does not stop the others.
 - `claudius-world audit` also checks that every army and every siege has a way to its end.
@@ -240,7 +241,8 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle of
   the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
   home or in the list of the fallen, and no load is missing. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`
-  makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities.
+  makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities, and `tests/world/real_war.rs` has
+  two wars between cities of the real engine, one with a server that dies three times. They need the programs of `economy.rs`.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:

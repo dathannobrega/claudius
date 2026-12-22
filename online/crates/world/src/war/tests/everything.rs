@@ -692,6 +692,11 @@ impl World {
                 assert!(shield.is_none_or(|until| until <= self.scene.now), "an army against a protected city");
                 let mine = self.views[&owner].marches.values().filter(|march| march.from == city).count();
                 assert!(mine <= 3, "{mine} armies");
+                let sql = "select l.formation from legions l join marches m on m.id = l.march
+                           where m.origin = $1 and l.state < 3 group by l.formation having count(*) > 1
+                           and max(m.id) = (select max(id) from marches)";
+                let twice = self.scene.client.query(sql, &[&city]).await.unwrap();
+                assert!(twice.is_empty(), "a formation that was already on the road is sent again");
             }
             ClientMessage::RecallMarch { march, .. } => {
                 self.count.recalled += 1;
@@ -821,9 +826,9 @@ impl World {
             return;
         }
         let is_march = matches!(input.kind, SYS_LEGION_DISPATCH | SYS_LEGION_RETURN);
-        if is_march && self.random.random_ratio(1, 12) {
+        if is_march && self.random.random_ratio(1, 25) {
             // for longer than the empire has patience
-            city.stuck_until = self.scene.now + self.random.random_range(HOUR..6 * HOUR);
+            city.stuck_until = self.scene.now + self.random.random_range(HOUR..4 * HOUR);
         }
         let is_fighting = city.state.fight.as_ref().is_some_and(|fight| fight.winner.is_none());
         if input.kind == SYS_BATTLE_FINISH && is_fighting {

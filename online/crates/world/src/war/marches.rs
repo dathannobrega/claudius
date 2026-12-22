@@ -53,9 +53,8 @@ pub struct Army {
 }
 
 const COLUMNS: &str = "m.id, m.owner, m.origin, m.target, m.demand, m.state, m.journey, m.departed, m.arrives, m.due,
-    m.detect_at, m.waiting_since,
-    (select coalesce(sum(l.alive), 0) from legions l where l.march = m.id and l.state in (1, 2))::int,
-    (select b.id from battles b where b.march = m.id), (select c.owner from cities c where c.id = m.target)";
+    m.detect_at, m.waiting_since, soldiers_of(m), (select b.id from battles b where b.march = m.id),
+    (select c.owner from cities c where c.id = m.target)";
 
 fn army(row: &Row) -> Result<Army> {
     let state = match row.get::<_, i16>(5) {
@@ -121,14 +120,14 @@ impl Army {
     }
 
     /// Writes how the army is now and tells whoever may know. `was_seen` is how it was before.
-    pub async fn save(&self, unit: &mut Unit, was_seen: bool) -> Result<()> {
-        let sql = "update marches set state = $2, departed = $3, arrives = $4, due = $5, detect_at = $6,
-                       waiting_since = $7 where id = $1";
+    pub async fn save(&mut self, unit: &mut Unit, was_seen: bool) -> Result<()> {
+        let sql = "update marches m set state = $2, departed = $3, arrives = $4, due = $5, detect_at = $6,
+                       waiting_since = $7 where id = $1 returning soldiers_of(m)";
         let statement = unit.prepare(sql).await?;
         let state = self.state as i16;
         let args: [&(dyn tokio_postgres::types::ToSql + Sync); 7] =
             [&self.id, &state, &self.departed, &self.arrives, &self.due, &self.detect_at, &self.waiting_since];
-        unit.db().execute(&statement, &args).await?;
+        self.soldiers = unit.db().query_one(&statement, &args).await?.get(0);
         match self.state {
             State::Over => unit.publish_to(self.owner, WorldUpdate::MarchGone(self.id)),
             _ => unit.publish_to(self.owner, self.update()?),

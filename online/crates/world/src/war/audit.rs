@@ -40,9 +40,10 @@ const CHECKS: &[(&str, &str)] = &[
              or (l.state = 0 and m.state not in (0, 4))",
     ),
     (
+        // one that is still called does not count: if it left late with an army that was given up, its city says that it is out
         "a legion is in two armies",
         "select format('formation %s of the city %s: %s times', l.formation, m.origin, count(*))
-         from legions l join marches m on m.id = l.march where l.state < 3
+         from legions l join marches m on m.id = l.march where l.state in (1, 2)
          group by l.formation, m.origin having count(*) > 1",
     ),
     (

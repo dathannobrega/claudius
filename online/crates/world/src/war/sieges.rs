@@ -227,7 +227,7 @@ pub async fn on_ended(unit: &mut Unit, battle: BattleId, winner: i32, reason: i3
         (siege.goods_percent, siege.denarii_percent) = (goods, denarii);
     }
     let sql = "update battles set state = $8, attacker_won = $2, reason = $3, buildings_destroyed = $4,
-                   goods_percent = $5, denarii_percent = $6, look_at = $7 where id = $1";
+                   goods_percent = $5, denarii_percent = $6, look_at = $7, looks = 0 where id = $1";
     let look_at = unit.now() + millis(config().battle_patience);
     let args: [&(dyn tokio_postgres::types::ToSql + Sync); 8] =
         [&battle, &has_won, &reason, &destroyed, &siege.goods_percent, &siege.denarii_percent, &look_at, &DECIDED];
@@ -340,6 +340,10 @@ pub async fn look(unit: &mut Unit, battle: BattleId) -> Result<()> {
     let (tick, first_tick): (i64, Option<i64>) = (row.get(0), row.get(1));
     let has_advanced = tick > siege.seen_tick;
     let has_time_left = first_tick.is_none_or(|first| tick - first < i64::from(config().battle_ticks()) + EXTRA_TICKS);
+    if siege.state == FIGHTING && has_advanced && (has_time_left || siege.seen_tick == 0) {
+        // the times that it did not advance are over. Maybe it could not even begin until now
+        siege.looks = 0;
+    }
     if siege.state == FIGHTING && has_advanced && has_time_left {
         tracing::warn!(battle, tick, ?first_tick, "a battle is late, but it goes on");
     } else {
