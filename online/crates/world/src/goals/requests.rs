@@ -374,7 +374,7 @@ async fn fulfil(unit: &mut Unit, record: &Record, request: &RomanRequest, past: 
 
 /// `None` for a city that Rome asks for nothing. Every deed begins here, so both questions travel together.
 async fn load(unit: &Unit, city: CityId) -> Result<Option<(Record, Vec<Open>)>> {
-    let (record, open) = futures_util::try_join!(Record::load(unit, city), open_of(unit, city))?;
+    let (record, open) = tokio::try_join!(Record::load(unit, city), open_of(unit, city))?;
     Ok(record.map(|record| (record, open)))
 }
 
