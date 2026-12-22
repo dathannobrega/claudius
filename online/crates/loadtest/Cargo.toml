@@ -1,0 +1,15 @@
+[package]
+name = "claudius-loadtest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "claudius-bots"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+claudius-ipc.workspace = true
+claudius-net = { path = "../net" }
+claudius-protocol.workspace = true

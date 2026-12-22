@@ -1,11 +1,16 @@
 use crate::trust::{provider, spki_sha256, TLS_VERSIONS};
 use crate::{secret_file, TransportError};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
+use ring::hmac;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 const KEY_FILE: &str = "server-key.pem";
+/// After a crash every player needs one, and all at the same time.
+const MIN_RESET_INTERVAL: Duration = Duration::from_millis(1);
 
 /// The key of the server, and a certificate signed with it. Players recognize the server by [`Self::spki_sha256`], so the
 /// file `server-key.pem` must be kept for as long as the empire lives.
@@ -40,6 +45,21 @@ impl ServerIdentity {
 
     pub fn spki_sha256(&self) -> [u8; 32] {
         self.spki_sha256
+    }
+
+    /// The QUIC endpoint after a crash speaks for the one before: it tells the players at once that their connections are
+    /// gone, instead of leaving them to wait for the idle timeout. Whoever knows these keys can end connections, so they
+    /// come from the private key.
+    pub(crate) fn endpoint_config(&self) -> quinn::EndpointConfig {
+        let root = hmac::Key::new(hmac::HMAC_SHA256, self.key.secret_pkcs8_der());
+        let reset_key = hmac::sign(&root, b"claudius quic stateless reset");
+        let cid_key = hmac::sign(&root, b"claudius quic connection id");
+        let cid_key = u64::from_le_bytes(cid_key.as_ref()[..8].try_into().expect("8 bytes"));
+        let mut config = quinn::EndpointConfig::new(Arc::new(hmac::Key::new(hmac::HMAC_SHA256, reset_key.as_ref())));
+        config
+            .cid_generator(move || Box::new(quinn_proto::HashedConnectionIdGenerator::from_key(cid_key)))
+            .min_reset_interval(MIN_RESET_INTERVAL);
+        config
     }
 
     pub(crate) fn server_config(&self) -> Result<rustls::ServerConfig, rustls::Error> {

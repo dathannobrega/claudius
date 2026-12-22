@@ -258,6 +258,11 @@ impl Client {
         }
     }
 
+    /// Hashes of the server that were compared with ours since the program started.
+    pub fn hashes_compared(&self) -> u32 {
+        self.playback.compared
+    }
+
     pub fn server_time(&mut self) -> Millis {
         self.clock.now()
     }
