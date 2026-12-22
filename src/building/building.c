@@ -726,6 +726,10 @@ void building_update_state(void)
         if ((b->type == BUILDING_LOW_BRIDGE || b->type == BUILDING_SHIP_BRIDGE)
             && (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_MOTHBALLED)
             && (map_building_at(b->grid_offset) != b->id)) {
+                if (sim_is_online()) {
+                    // it would stay in the list of its type, but not in the list made by loading the city
+                    remove_adjacent_types(b);
+                }
                 b->state = BUILDING_STATE_UNUSED;
         }
 
