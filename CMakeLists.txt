@@ -107,6 +107,8 @@ endif()
 
 set(CMAKE_C_STANDARD 99)
 
+include("${PROJECT_SOURCE_DIR}/cmake/Online.cmake")
+
 if(CMAKE_COMPILER_IS_GNUCC OR MINGW)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Werror=implicit-function-declaration")
     if(CMAKE_COMPILER_IS_GNUCC AND CMAKE_C_COMPILER_VERSION VERSION_GREATER 5.0)
@@ -593,6 +595,12 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
     ${PROJECT_SOURCE_DIR}/src/online/war.c
 )
+# What only the game of the player has. The server worker does not compile it
+set(ONLINE_CLIENT_FILES "")
+if(ONLINE)
+    set(ONLINE_CLIENT_FILES
+    )
+endif()
 
 set(GRAPHICS_FILES
     ${PROJECT_SOURCE_DIR}/src/graphics/arrow_button.c
@@ -856,6 +864,7 @@ set(SOURCE_FILES
     ${ASSETS_FILES}
     ${SCENARIO_FILES}
     ${ONLINE_FILES}
+    ${ONLINE_CLIENT_FILES}
     ${GRAPHICS_FILES}
     ${SOUND_FILES}
     ${WIDGET_FILES}
@@ -1172,6 +1181,10 @@ else()
     endif()
 
     target_link_libraries(${SHORT_NAME} ${EASYAV1_LIBRARY})
+
+    if(ONLINE)
+        online_setup(${SHORT_NAME})
+    endif()
 
     if(NOT APPLE AND NOT ${TARGET_PLATFORM} STREQUAL "android")
         install(TARGETS ${SHORT_NAME} RUNTIME DESTINATION bin)

@@ -52,7 +52,8 @@ int city_resource_count_food_on_granaries(resource_type food)
 
 int city_resource_count_warehouses_amount(resource_type resource)
 {
-    return city_data.resource.stored_in_warehouses[resource];
+    // Denarii are the product of the city mint, but they are not kept in warehouses
+    return resource < RESOURCE_MAX ? city_data.resource.stored_in_warehouses[resource] : 0;
 }
 
 int city_resource_get_total_amount(resource_type resource, int respect_maintaining)
