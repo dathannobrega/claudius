@@ -29,8 +29,8 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     simulation.errand_grace = Duration::from_millis(500);
     simulation.control_grace = Duration::from_millis(300);
     simulation.parallel_starts = 3;
-    // a test that wants cities of the server asks for them
-    config.neighbours.count = 0;
+    // they only come where there is a lot of room, as in the real atlas
+    config.neighbours.settling = Duration::from_secs(2);
     // the first server of the process decides for the others: `economy::configure`
     let economy = &mut config.economy;
     economy.land_crossing = Duration::from_secs(4);

@@ -27,7 +27,10 @@ struct Scene {
 
 impl Scene {
     async fn new(places: i16) -> Scene {
-        let database = TestDatabase::create().await;
+        Scene::on(TestDatabase::create().await, places).await
+    }
+
+    async fn on(database: TestDatabase, places: i16) -> Scene {
         let empire = database.empire().await;
         let updates = empire.subscribe();
         let client = database.client().await;
@@ -442,4 +445,63 @@ async fn the_loot_is_of_its_land() {
         assert_eq!(loot[0], (0, config().strength(row.get(2)).loot_denarii));
     }
     assert!(super::garrisons() != WorldUpdate::Garrisons(Vec::new()));
+}
+
+/// Two players founded their cities before there were neighbours.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_realm_gets_them_too() {
+    let database = TestDatabase::create().await;
+    let client = database.client().await;
+    let old = [
+        ("0001_core", include_str!("../../migrations/0001_core.sql")),
+        ("0002_economy", include_str!("../../migrations/0002_economy.sql")),
+        ("0003_war", include_str!("../../migrations/0003_war.sql")),
+        ("0004_world", include_str!("../../migrations/0004_world.sql")),
+        ("0005_sea", include_str!("../../migrations/0005_sea.sql")),
+        ("0006_absence", include_str!("../../migrations/0006_absence.sql")),
+    ];
+    client
+        .batch_execute("create table migrations (name text primary key, applied_at timestamptz default now())")
+        .await
+        .unwrap();
+    for (name, sql) in old {
+        client.batch_execute(sql).await.unwrap();
+        client.execute("insert into migrations (name) values ($1)", &[&name]).await.unwrap();
+    }
+    let cities = "insert into accounts (public_key, name, name_key) values ('\\x01', 'Ana', 'ana'), ('\\x02', 'Rui', 'rui');
+         insert into slots (id, name, x, y, map, seed, produces, coastal)
+             values (1, 'Old 1', 500, 500, 'old.map', 1, '{1, 7}', false), (2, 'Old 2', 520, 500, 'old.map', 2, '{2, 10}', true);
+         insert into cities (slot, owner, name, population, treasury) values (1, 1, 'Roma', 820, 1300), (2, 2, 'Capua', 700, 1200);
+         insert into stages (kind, id, city, confirmed_tick) values (0, 1, 1, 5000), (0, 2, 2, 4000);
+         insert into rome_quotas (resource, renews, buys, sells, bought, sold) values (10, 1700000100000, 16, 16, 3, 16);";
+    client.batch_execute(cities).await.unwrap();
+    let look = "select string_agg(concat_ws(' ', c.id, slot, owner, c.name, population, treasury, s.confirmed_tick), ', ' order by c.id)
+                from cities c join stages s on s.kind = 0 and s.id = c.id where c.owner < 3";
+    let before: String = client.query_one(look, &[]).await.unwrap().get(0);
+
+    let mut scene = Scene::on(database, 0).await;
+    let places = "insert into slots (id, name, x, y, map, seed, produces, coastal)
+                  select i, 'Place ' || i, i % 10 * 100, i / 10 * 100, 'test.map', i, array[1 + i % 14]::smallint[], false
+                  from generate_series(3, 99) i";
+    scene.client.batch_execute(places).await.unwrap();
+    // what Rome had promised for this period stays as it was, and it helps in the next one
+    assert_eq!(scene.number("select buys::bigint from rome_quotas where resource = 10 and bought = 3").await, 16);
+    scene.settle().await;
+    assert_eq!(scene.number("select count(*) from neighbours").await, 20);
+    assert_eq!(scene.number("select count(*) from accounts").await, 3);
+    assert!(scene.number("select buys::bigint from rome_quotas where resource = 10 and cities = 2").await > 16);
+    let after: String = scene.client.query_one(look, &[]).await.unwrap().get(0);
+    assert_eq!(after, before);
+    let near = scene
+        .number(
+            "select count(*) from cities c join slots s on s.id = c.slot
+                             where neighbour > 0 and abs(x - 510) <= 250 and abs(y - 500) <= 250",
+        )
+        .await;
+    assert!(near >= 6, "only {near} near the players");
+    // they trade with them at once
+    let (seller, wood) = ((1, 1), 7);
+    scene.order(seller, Side::Sell, wood, 50, 45).await;
+    assert_eq!(scene.answer(1).await, 50 * 45);
+    scene.check().await;
 }
