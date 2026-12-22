@@ -10,6 +10,7 @@ use claudius_transport::{
 };
 use common::{soon, LossyProxy, NetworkPath, Server, TempDir};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -232,6 +233,43 @@ async fn silence_is_noticed() {
         drop(frozen_tx);
         thread.join().unwrap();
     }
+}
+
+/// A server that is killed says nothing. The one that starts in its place does it, as soon as it hears from the client.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_starts_again_ends_the_old_connections() {
+    let dir = TempDir::new();
+    let start = |addr: std::net::SocketAddr| {
+        let identity = ServerIdentity::load_or_create(&dir.0).unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let bind = async move {
+            let listener = Listener::bind(addr, &identity, Limits::default()).await.unwrap();
+            (Arc::new(listener), identity.spki_sha256())
+        };
+        let (listener, key) = std::thread::scope(|scope| scope.spawn(|| runtime.block_on(bind)).join().unwrap());
+        (runtime, listener, key)
+    };
+    let (runtime, listener, key) = start("127.0.0.1:0".parse().unwrap());
+    let address = listener.local_addr();
+    let accepting = {
+        let listener = listener.clone();
+        runtime.spawn(async move { listener.accept().await })
+    };
+    let options = ConnectOptions { only: Some(Kind::Quic), ..Default::default() };
+    let mut client =
+        soon(connect_with("127.0.0.1", address.port(), Trust::Pinned(key), options)).await.unwrap().connection;
+    let server = soon(accepting).await.unwrap().unwrap();
+    server.sender.send(vec![1]).unwrap();
+    assert_eq!(control(&mut client).await, vec![1]);
+    // the end of its process: nobody closes anything
+    runtime.shutdown_background();
+
+    let (runtime, _listener, _) = start(address);
+    client.sender.send(vec![2]).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(4), client.receiver.recv()).await;
+    assert_eq!(end.expect("the client still waits for the dead server"), None);
+    drop((server, listener));
+    runtime.shutdown_background();
 }
 
 #[tokio::test(flavor = "multi_thread")]

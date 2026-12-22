@@ -1,0 +1,155 @@
+//! Players without a screen: they use the network library of the game against a real server.
+//!
+//! Every player founds a city, enters it and follows it as the game does. Some of them, the mirrors, also run the real
+//! simulation and compare its hashes with those of the server; the others only follow the turns, because one computer
+//! cannot simulate a hundred cities twice. It ends with an error if somebody could not play.
+
+mod player;
+mod simulation;
+
+use anyhow::{bail, ensure, Context, Result};
+use player::{Player, Report};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [options]
+
+  --server ADDRESS    host:port, or an invitation (claudius://...)
+  --worker PROGRAM    claudius-sim-worker, the same version as the server's
+  --players N         how many (default 10)
+  --mirrors N         how many of them run the simulation (default 1)
+  --seconds N         how long they play once all are in their cities (default 60)
+  --ramp N            milliseconds between one player and the next (default 100)
+  --data DIRECTORY    keys of the players; with the same directory the same players come back (default: bots)
+  --name TEXT         beginning of their names (default: Bot)";
+
+pub struct Options {
+    pub server: String,
+    pub worker: PathBuf,
+    pub players: usize,
+    pub mirrors: usize,
+    pub time: Duration,
+    pub ramp: Duration,
+    pub data: PathBuf,
+    pub name: String,
+}
+
+fn options() -> Result<Options> {
+    let mut options = Options {
+        server: String::new(),
+        worker: PathBuf::new(),
+        players: 10,
+        mirrors: 1,
+        time: Duration::from_secs(60),
+        ramp: Duration::from_millis(100),
+        data: "bots".into(),
+        name: "Bot".into(),
+    };
+    let mut args = std::env::args().skip(1);
+    while let Some(option) = args.next() {
+        let value = args.next().with_context(|| format!("{option} needs a value"))?;
+        match option.as_str() {
+            "--server" => options.server = value,
+            "--worker" => options.worker = std::path::absolute(value)?,
+            "--players" => options.players = value.parse()?,
+            "--mirrors" => options.mirrors = value.parse()?,
+            "--seconds" => options.time = Duration::from_secs(value.parse()?),
+            "--ramp" => options.ramp = Duration::from_millis(value.parse()?),
+            "--data" => options.data = value.into(),
+            "--name" => options.name = value,
+            _ => bail!("unknown option {option}"),
+        }
+    }
+    ensure!(!options.server.is_empty() && options.worker.is_file(), "--server and --worker are needed");
+    ensure!(options.players > 0, "at least one player");
+    Ok(options)
+}
+
+fn main() -> ExitCode {
+    let options = match options() {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("{error:#}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(options) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("{error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(options: Options) -> Result<bool> {
+    let sim_build = simulation::identify(&options.worker)?;
+    println!("simulation {sim_build}");
+    let options = Arc::new(options);
+    let stop = Arc::new(AtomicBool::new(false));
+    let (entered, entries) = std::sync::mpsc::channel();
+    let started = Instant::now();
+    let mut threads = Vec::new();
+    for number in 0..options.players {
+        let (settings, stop, entered, sim_build) = (options.clone(), stop.clone(), entered.clone(), sim_build.clone());
+        let play = move || Player::new(number, &settings, sim_build)?.play(&stop, entered);
+        threads.push(std::thread::Builder::new().name(format!("player {number}")).spawn(play)?);
+        std::thread::sleep(options.ramp);
+    }
+    // it ends early if a player gives up
+    drop(entered);
+    let inside = entries.iter().take(options.players).count();
+    println!("{inside} of {} players in their cities after {:.1?}", options.players, started.elapsed());
+    std::thread::sleep(options.time);
+    stop.store(true, Ordering::Relaxed);
+
+    let mut reports = Vec::new();
+    let mut failures = 0;
+    for (number, thread) in threads.into_iter().enumerate() {
+        match thread.join().expect("no panic") {
+            Ok(report) => reports.push(report),
+            Err(error) => {
+                failures += 1;
+                println!("player {number}: {error:#}");
+            }
+        }
+    }
+    Ok(show(&reports) && failures == 0)
+}
+
+/// Whether everything went well.
+fn show(reports: &[Report]) -> bool {
+    let row = |name: &str, unit: &str, value: fn(&Report) -> f64| {
+        let mut values: Vec<f64> = reports.iter().map(value).collect();
+        values.sort_by(f64::total_cmp);
+        let at =
+            |part: f64| values.get(((values.len().max(1) - 1) as f64 * part).round() as usize).unwrap_or(&f64::NAN);
+        println!("{name:<28} median {:>9.1}  95% {:>9.1}  worst {:>9.1} {unit}", at(0.5), at(0.95), at(1.0));
+    };
+    row("connect", "ms", |r| r.connected_in.as_secs_f64() * 1e3);
+    row("found the city", "ms", |r| r.founded_in.as_secs_f64() * 1e3);
+    row("enter the city", "ms", |r| r.entered_in.as_secs_f64() * 1e3);
+    row("round trip", "ms", |r| r.round_trip as f64);
+    row("longest wait for a turn", "ms", |r| r.longest_wait.as_secs_f64() * 1e3);
+    row("speed", "ticks/s", |r| r.ticks as f64 / r.followed_for.as_secs_f64().max(1e-3));
+    let sum = |value: fn(&Report) -> u64| reports.iter().map(value).sum::<u64>();
+    let (compared, desyncs) = (sum(|r| r.compared), sum(|r| r.desyncs));
+    let mirrors = reports.iter().filter(|r| r.is_mirror).count();
+    println!(
+        "{} players with QUIC of {}, {} snapshots, {} connections lost",
+        sum(|r| r.is_quic.into()),
+        reports.len(),
+        sum(|r| r.snapshots),
+        sum(|r| r.lost),
+    );
+    println!("{mirrors} mirrors: {compared} hashes compared, {desyncs} different");
+    let is_compared = reports.iter().all(|r| !r.is_mirror || r.compared > 0);
+    if !is_compared {
+        println!("a mirror compared nothing: play for longer");
+    }
+    desyncs == 0 && is_compared
+}
