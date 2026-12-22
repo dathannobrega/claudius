@@ -188,6 +188,10 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. With each player giving an
   order per second (`--commands 1`), 1.2 cores, 1.5 GB, the longest wait 365 ms, no ticks dropped, all the hashes the same. After `kill -9` of
   the server, 40 players were back in their cities 2 seconds later, the start of the new server included.
+- The same 100 players also trading (`--orders 0.5`, 50 requests per second in the empire): the market answers in 23 ms (median),
+  242 ms (95%), 470 ms (worst), and `claudius-world audit` finds the books right. That needs the database next to the server:
+  through the port forwarding of Docker Desktop each unit took 17 ms instead of 5, and 20 requests per second waited 0.7 s.
+- 30 minutes of 12 grown cities on Linux followed by the simulation on macOS, one order per second each: 4296 hashes, all the same.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.
