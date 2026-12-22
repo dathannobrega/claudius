@@ -67,6 +67,7 @@ pub enum EventType {
     TradeDone,
     WarehousesFull,
     ServerRestart,
+    TradeFailed,
 }
 
 #[repr(i32)]

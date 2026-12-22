@@ -61,7 +61,9 @@ typedef enum {
     CN_EVENT_BATTLE_OVER,      /**< id: battle, city. Details with cn_battle_get() */
     CN_EVENT_TRADE_DONE,       /**< city, value: quantity, id: unit price, resource, side */
     CN_EVENT_WAREHOUSES_FULL,  /**< city, resource, value: waiting */
-    CN_EVENT_SERVER_RESTART    /**< time */
+    CN_EVENT_SERVER_RESTART,   /**< time */
+    CN_EVENT_TRADE_FAILED      /**< an order or a trade with Rome that was accepted, but the city did not have the denarii or the goods.
+                                    city, value: cn_reply_code, id: quantity, resource, side */
 } cn_event_type;
 
 typedef enum {

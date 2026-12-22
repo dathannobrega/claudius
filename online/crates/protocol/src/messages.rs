@@ -465,6 +465,15 @@ pub enum Notice {
     ServerRestart {
         at: Millis,
     },
+    /// An order or a trade with Rome came to nothing: the city did not have the denarii (`NoMoney`) or the goods
+    /// (`NoGoods`). The request itself was already answered.
+    TradeFailed {
+        city: CityId,
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+        reason: RequestError,
+    },
 }
 
 /// Bytes signed by the client: bound to this server and to this connection's challenge.

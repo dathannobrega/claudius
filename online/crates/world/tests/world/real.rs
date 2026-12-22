@@ -20,10 +20,15 @@ pub fn repository() -> PathBuf {
 }
 
 async fn real_game(places: usize, change: impl FnOnce(&mut Config)) -> Game {
+    real_game_as(false, places, change).await
+}
+
+/// With the real market and war, or with rules that write down what happens.
+pub async fn real_game_as(has_empire_rules: bool, places: usize, change: impl FnOnce(&mut Config)) -> Game {
     let maps = repository().join("res/maps");
     let mut all = atlas::read(&repository().join("online/config/atlas.toml"), &maps).unwrap();
     all.truncate(places);
-    Game::start_with(&real_worker(), all, |config| {
+    Game::start_as(has_empire_rules, &real_worker(), all, |config| {
         config.simulation.maps = maps;
         config.simulation.ticks_per_second = 400.0;
         config.simulation.turn = Duration::from_millis(25);
@@ -32,7 +37,7 @@ async fn real_game(places: usize, change: impl FnOnce(&mut Config)) -> Game {
     .await
 }
 
-async fn join(game: &Game, player: &Player) -> Result<TestClient> {
+pub async fn join(game: &Game, player: &Player) -> Result<TestClient> {
     // not the program of the game, which is where `Game::workers` finds the workers of the server
     let copy = Copy::Process(Worker::spawn(&simulation(), "mirror")?);
     let connection = game.connect().await.expect("running");
@@ -220,7 +225,7 @@ async fn saving_changes_nothing() -> Result<()> {
     Ok(())
 }
 
-fn simulation() -> SimulationConfig {
+pub fn simulation() -> SimulationConfig {
     SimulationConfig { worker: real_worker(), ..Default::default() }
 }
 

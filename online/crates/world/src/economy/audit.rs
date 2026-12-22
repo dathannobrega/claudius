@@ -1,0 +1,141 @@
+//! Whether the books are right. Nothing here changes anything.
+
+use super::ledger::Account;
+use anyhow::Result;
+use claudius_protocol::{Millis, Resource};
+use std::collections::BTreeMap;
+use tokio_postgres::{Client, IsolationLevel};
+
+/// What [`audit`] found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Audit {
+    /// Empty if everything is right.
+    pub problems: Vec<String>,
+    /// For each commodity (0 is denarii), what the empire holds: escrow, market and transit.
+    pub held: BTreeMap<Resource, i64>,
+    /// For each commodity, what Rome has brought into the empire, minus what it took out.
+    pub from_rome: BTreeMap<Resource, i64>,
+    /// Questions that a city has not answered, and since when the oldest one waits. A city that is asleep or besieged does
+    /// not answer, but if it is awake and there is something old here, an input was lost: see `journal.quarantined`.
+    pub waiting: i64,
+    pub oldest: Option<Millis>,
+}
+
+/// Every query returns one line of text for each problem.
+const CHECKS: &[(&str, &str)] = &[
+    (
+        "the accounts of a commodity do not add up to 0",
+        "select format('commodity %s: %s', commodity, sum(balance)) from ledger_accounts
+         group by commodity having sum(balance) <> 0",
+    ),
+    (
+        "a balance is not the sum of its entries",
+        "with sides as (
+             select from_kind as kind, from_city as city, commodity, -amount as amount from ledger_entries
+             union all select to_kind, to_city, commodity, amount from ledger_entries),
+         sums as (select kind, city, commodity, sum(amount) as amount from sides group by 1, 2, 3)
+         select format('account %s of %s, commodity %s: %s instead of %s',
+                       kind, city, commodity, a.balance, s.amount)
+         from ledger_accounts a full join sums s using (kind, city, commodity)
+         where a.balance is distinct from s.amount",
+    ),
+    (
+        "somebody gave what they did not have",
+        "select format('account %s of %s, commodity %s: %s', kind, city, commodity, balance)
+         from ledger_accounts where balance < 0 and kind not in (0, 1)",
+    ),
+    (
+        "the escrow of a city is not what its buy orders need",
+        "with needed as (
+             select city, sum(remaining::bigint * unit_price) as amount from orders
+             where is_open and not is_sell group by city),
+         held as (select city, balance from ledger_accounts where kind = 2 and balance <> 0)
+         select format('city %s: %s instead of %s', city, balance, amount)
+         from held full join needed using (city) where balance is distinct from amount",
+    ),
+    (
+        "the market does not hold what the sell orders offer",
+        "with offered as (
+             select city, resource as commodity, sum(remaining) as amount from orders
+             where is_open and is_sell group by 1, 2),
+         held as (select city, commodity, balance from ledger_accounts where kind = 3 and balance <> 0)
+         select format('city %s, commodity %s: %s instead of %s', city, commodity, balance, amount)
+         from held full join offered using (city, commodity) where balance is distinct from amount",
+    ),
+    (
+        "what is in transit is not what travels, waits at the gates or was gathered",
+        "with goods as (
+             select destination as city, resource as commodity, quantity from shipments
+             union all select collector, resource, loads from tributes where loads > 0),
+         expected as (select city, commodity, sum(quantity) as amount from goods group by 1, 2),
+         held as (select city, commodity, balance from ledger_accounts where kind = 4 and balance <> 0)
+         select format('city %s, commodity %s: %s instead of %s', city, commodity, balance, amount)
+         from held full join expected using (city, commodity) where balance is distinct from amount",
+    ),
+    (
+        "an order waits for an answer that nobody was asked for, or the other way around",
+        "with waiting as (select id from orders where not is_open),
+              asked as (select subject as id from crossings where purpose = 0)
+         select format('order %s: %s waiting, %s asked', id, count(w.id), count(a.id))
+         from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
+    ),
+    (
+        "a trade with Rome waits for an answer that nobody was asked for, or the other way around",
+        "with waiting as (select id from rome_trades), asked as (select subject as id from crossings where purpose = 1)
+         select format('trade %s: %s waiting, %s asked', id, count(w.id), count(a.id))
+         from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
+    ),
+    (
+        "goods at the gates that the city was not asked to take, or the other way around",
+        "with goods as (select destination as city, resource, sum(quantity) as amount from shipments
+                        where at_gates group by 1, 2),
+              asked as (select city, resource, sum(amount) as amount, count(*) as times from crossings
+                        where purpose = 2 group by 1, 2)
+         select format('city %s, resource %s: %s at the gates, %s asked, next try %s', city, resource,
+                       goods.amount, asked.amount, gates.next_try)
+         from goods full join gates using (city, resource) full join asked using (city, resource)
+         where goods.amount is null or gates.city is null or coalesce(asked.times, 0) > 1
+             or asked.amount > goods.amount or (gates.next_try is null) <> (asked.times is not null)",
+    ),
+    (
+        "two cities agree on a price and did not trade",
+        "select format('resource %s: order %s buys at %s, order %s sells at %s', s.resource, b.id, b.unit_price,
+                       s.id, s.unit_price)
+         from orders s join orders b on b.resource = s.resource and b.unit_price >= s.unit_price and b.city <> s.city
+         where s.is_open and s.is_sell and b.is_open and not b.is_sell limit 20",
+    ),
+    (
+        "the quota of Rome is not what the cities used",
+        "with used as (select resource, sum(bought) as bought, sum(sold) as sold from rome_used group by 1)
+         select format('resource %s: bought %s and sold %s, the cities %s and %s', resource, q.bought, q.sold,
+                       u.bought, u.sold)
+         from rome_quotas q full join used u using (resource)
+         where coalesce(u.bought, 0) is distinct from q.bought or coalesce(u.sold, 0) is distinct from q.sold",
+    ),
+];
+
+/// Looks at the whole ledger and compares it with the orders, the shipments and the tributes. The empire can go on
+/// meanwhile, but reading a long journal takes time: not to be used all the time.
+pub async fn audit(client: &mut Client) -> Result<Audit> {
+    let tx = client.build_transaction().isolation_level(IsolationLevel::RepeatableRead).read_only(true).start().await?;
+    // the journal of years is longer than any other query of the server
+    tx.batch_execute("set local statement_timeout = '10min'").await?;
+    let mut audit = Audit::default();
+    for (problem, sql) in CHECKS {
+        for row in tx.query(*sql, &[]).await? {
+            audit.problems.push(format!("{problem}: {}", row.get::<_, &str>(0)));
+        }
+    }
+    let (rome, _) = Account::Rome.key();
+    let sql = "select commodity, coalesce(sum(balance) filter (where kind > 1), 0)::bigint,
+                   coalesce(-sum(balance) filter (where kind = $1), 0)::bigint
+               from ledger_accounts group by commodity";
+    for row in tx.query(sql, &[&rome]).await? {
+        let commodity = row.get::<_, i16>(0) as Resource;
+        audit.held.insert(commodity, row.get(1));
+        audit.from_rome.insert(commodity, row.get(2));
+    }
+    let row = tx.query_one("select count(*), min(at) from crossings", &[]).await?;
+    (audit.waiting, audit.oldest) = (row.get(0), row.get(1));
+    Ok(audit)
+}
