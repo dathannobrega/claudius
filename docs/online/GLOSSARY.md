@@ -56,6 +56,7 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | advisor | asesor | conselheiro | |
 | entertainment | entretenimiento | entretenimento | |
 | great monument | gran monumento | grande monumento | |
+| road | carretera | estrada | |
 | rock | roca | rocha | |
 | quarry | cantera | pedreira | |
 
