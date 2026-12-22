@@ -316,4 +316,23 @@ mod tests {
         }
         assert!(!is_good_name(&"a".repeat(33)));
     }
+
+    #[test]
+    fn maps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (atlas, maps) = (dir.path().join("atlas.toml"), dir.path().join("maps"));
+        std::fs::create_dir(&maps).unwrap();
+        std::fs::write(maps.join("Roma.map"), "").unwrap();
+        let read = |map: &str| {
+            let text = format!("[[place]]\nid = 1\nname = \"Roma\"\nx = 1\ny = 1\nmap = {map:?}\nseed = 1\n");
+            std::fs::write(&atlas, text).unwrap();
+            super::read(&atlas, &maps)
+        };
+        for good in ["Roma.map", "land:valley", "land:coast-northern"] {
+            assert_eq!(read(good).unwrap()[0].map, good);
+        }
+        for bad in ["", "Capua.map", "../atlas.toml", "Land:valley"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+    }
 }

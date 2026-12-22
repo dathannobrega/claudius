@@ -77,6 +77,48 @@ async fn the_atlas_is_good() -> Result<()> {
     Ok(())
 }
 
+/// The empire got better lands when it already had players.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_with_a_city_keeps_its_land() -> Result<()> {
+    let mut game = real_game(3, |_| {}).await;
+    game.stop().await;
+    let lands = std::mem::take(&mut game.places);
+    let old = |place: &atlas::Place| atlas::Place { map: "Trajans Bridge.svx".into(), seed: 5, ..place.clone() };
+    game.places = lands.iter().map(old).collect();
+    game.start_again().await;
+    let player = a_player(&game, "Lucius").await;
+    let mut client = join(&game, &player).await?;
+    let city = client.found_city(1, "Florentia").await?;
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(1000).await?;
+    let reached = client.mirror.tick;
+    game.stop().await;
+    let sql = "select id, map, seed, produces from slots order by id";
+    let before = game.db.query(sql, &[]).await?;
+
+    game.places = lands.clone();
+    game.start_again().await;
+    let after = game.db.query(sql, &[]).await?;
+    assert_eq!(after[0].get::<_, &str>(1), "Trajans Bridge.svx");
+    assert_eq!(after[0].get::<_, i32>(2), 5);
+    assert_eq!(after[0].get::<_, Vec<i16>>(3), before[0].get::<_, Vec<i16>>(3));
+    for (row, place) in after.iter().zip(&lands).skip(1) {
+        assert_eq!((row.get::<_, &str>(1), row.get::<_, i32>(2)), (&place.map[..], place.seed));
+        assert!(place.map.starts_with("land:"), "{}", place.map);
+    }
+
+    let mut client = join(&game, &player).await?;
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(1000).await?;
+    assert!(client.mirror.tick > reached);
+    report("on the old land", &client)?;
+    let mut other = join(&game, &a_player(&game, "Livia").await).await?;
+    let city = other.found_city(2, "Capua").await?;
+    other.enter(StreamKey::City(city)).await?;
+    other.follow(1000).await?;
+    report("on a new land", &other)
+}
+
 /// Server and player load the same snapshots and stay together, through crashes of the worker and of the server.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_city_lives() -> Result<()> {
@@ -237,6 +279,8 @@ fn maps() -> Result<Vec<PathBuf>> {
     // the other file is a text
     maps.retain(|path| path.extension().is_some());
     maps.sort();
+    let kinds = ["valley", "coast", "plain", "hills", "forest", "desert"];
+    maps.extend(kinds.map(|kind| format!("land:{kind}").into()));
     Ok(maps)
 }
 
