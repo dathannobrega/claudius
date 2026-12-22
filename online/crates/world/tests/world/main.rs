@@ -4,6 +4,7 @@
 mod abuse;
 mod cities;
 mod crashes;
+mod economy;
 mod lockstep;
 mod login;
 mod measure;
@@ -17,6 +18,7 @@ use claudius_protocol::{CityId, SlotId, StreamKey};
 use claudius_world::atlas::Place;
 use claudius_world::config::Config;
 use claudius_world::empire::stage_key;
+use claudius_world::rules::{EmpireRules, Rules};
 use claudius_world::testing::{
     fake_places, fast_config, Copy, FakeCity, Player, RecordingRules, TestClient, TestDatabase, TestServer,
 };
@@ -33,6 +35,8 @@ pub struct Game {
     pub config: Config,
     pub places: Vec<Place>,
     pub db: Client,
+    /// The real market and war, instead of rules that only write down what happens.
+    has_empire_rules: bool,
     /// A directory of its own for the program of the workers tells them apart from those of other tests.
     programs: tempfile::TempDir,
     pub database: TestDatabase,
@@ -44,6 +48,15 @@ impl Game {
     }
 
     pub async fn start_with(program: &Path, places: Vec<Place>, change: impl FnOnce(&mut Config)) -> Game {
+        Game::start_as(false, program, places, change).await
+    }
+
+    pub async fn start_as(
+        has_empire_rules: bool,
+        program: &Path,
+        places: Vec<Place>,
+        change: impl FnOnce(&mut Config),
+    ) -> Game {
         let _ = tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
             .with_test_writer()
@@ -55,13 +68,16 @@ impl Game {
         let mut config = fast_config(&database, worker.to_str().unwrap());
         change(&mut config);
         let db = database.client().await;
-        let game = Game { server: Default::default(), config, places, db, programs, database };
+        let game = Game { server: Default::default(), config, places, db, has_empire_rules, programs, database };
         game.start_again().await;
         game
     }
 
     pub async fn start_again(&self) {
-        let rules = RecordingRules::new(&self.database).await;
+        let rules: Box<dyn Rules> = match self.has_empire_rules {
+            true => Box::new(EmpireRules),
+            false => RecordingRules::new(&self.database).await,
+        };
         let server = TestServer::start(self.config.clone(), rules, self.places.clone()).await.expect("server");
         *self.server.write().await = Some(server);
     }

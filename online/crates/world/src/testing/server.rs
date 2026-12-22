@@ -27,6 +27,15 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     simulation.errand_grace = Duration::from_millis(500);
     simulation.control_grace = Duration::from_millis(300);
     simulation.parallel_starts = 3;
+    // the first server of the process decides for the others: `economy::configure`
+    let economy = &mut config.economy;
+    economy.land_crossing = Duration::from_secs(4);
+    economy.sea_crossing = Duration::from_secs(2);
+    economy.shortest_trip = Duration::from_millis(300);
+    economy.first_retry = Duration::from_secs(1);
+    economy.longest_retry = Duration::from_secs(4);
+    economy.tribute.convoy_interval = Duration::from_secs(1);
+    economy.tribute.percent = 50;
     let plenty = Rate { per_second: 10_000.0, burst: 10_000.0 };
     let limits = &mut config.limits;
     limits.handshakes = plenty;

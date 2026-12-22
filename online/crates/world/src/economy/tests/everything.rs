@@ -152,6 +152,8 @@ struct World {
     views: HashMap<AccountId, View>,
     /// Loads and denarii that came from nowhere: those of the beginning, and those that the land gave.
     given: BTreeMap<(CityId, Resource), i64>,
+    /// Of every tribute that there ever was.
+    collectors: HashMap<TributeId, CityId>,
     count: Count,
 }
 
@@ -200,7 +202,7 @@ impl World {
             given.extend(city.stored.iter().map(|(resource, loads)| ((city.id, *resource), *loads)));
         }
         let views = cities.iter().map(|city| (city.owner, View::default())).collect();
-        World { scene, random, cities, views, given, count: Count::default() }
+        World { scene, random, cities, views, given, collectors: HashMap::new(), count: Count::default() }
     }
 
     fn any_city(&mut self) -> usize {
@@ -239,7 +241,12 @@ impl World {
         let mut notices = Vec::new();
         for outgoing in self.scene.outgoing() {
             match outgoing {
-                Outgoing::World(update) => self.views.values_mut().for_each(|view| view.apply(&update)),
+                Outgoing::World(update) => {
+                    if let WorldUpdate::Tribute(tribute) = &update {
+                        self.collectors.insert(tribute.id, tribute.to);
+                    }
+                    self.views.values_mut().for_each(|view| view.apply(&update));
+                }
                 Outgoing::Private(account, update) => self.views.get_mut(&account).unwrap().apply(&update),
                 Outgoing::Notice(account, notice) => {
                     match notice {
@@ -344,6 +351,7 @@ impl World {
         let end = self.fate();
         let book = self.book();
         let incoming = self.incoming(id, &event).await;
+        let rome = self.rome_after(&event).await;
         if self.unit(&end, async |unit: &mut Unit| economy::on_event(unit, id, &event).await).await.is_none() {
             assert_eq!(self.listen(), [], "nothing was committed");
             return;
@@ -352,6 +360,18 @@ impl World {
         let notices = self.listen();
         if let Some(incoming) = incoming {
             self.check_trades(book, incoming, &notices);
+        }
+        if let Some(expected) = rome {
+            let seen = self.views.values().map(|view| &view.rome[&expected.resource]);
+            seen.for_each(|quota| assert_eq!(quota, &expected, "after {event:?}"));
+        }
+        if event.kind == EVT_TRIBUTE {
+            // even if somebody else collects it now
+            let collector = self.collectors[&ref_from_args(event.args[0], event.args[1])];
+            let sql =
+                "select to_city, amount from ledger_entries where operation like 'tribute%' order by id desc limit 1";
+            let row = self.scene.client.query_one(sql, &[]).await.unwrap();
+            assert_eq!((row.get(0), row.get(1)), (collector, i64::from(event.args[3])), "{event:?}");
         }
         if self.random.random_ratio(1, 10) {
             self.count.repeated += 1;
@@ -384,6 +404,25 @@ impl World {
             order.remaining = given;
         }
         (given > 0).then_some(order)
+    }
+
+    /// What Rome has left after the answer of a city: what it did not trade is free again, but only in the same period.
+    async fn rome_after(&self, event: &SimEvent) -> Option<RomeQuota> {
+        if !matches!(event.kind, EVT_TREASURY_DEBITED | EVT_EXPORTED) {
+            return None;
+        }
+        let sql = "select t.is_sell, t.resource, t.quantity, t.unit_price, t.renews
+                   from crossings c join rome_trades t on t.id = c.subject where c.ref = $1 and c.purpose = 1";
+        let reference = ref_from_args(event.args[0], event.args[1]);
+        let row = self.scene.client.query_opt(sql, &[&reference]).await.unwrap()?;
+        let (is_sell, resource): (bool, i16) = (row.get(0), row.get(1));
+        let (quantity, unit_price): (i32, i32) = (row.get(2), row.get(3));
+        let unsold = quantity - event.args.last().unwrap() / if is_sell { 1 } else { unit_price };
+        let mut quota = self.views.values().next().unwrap().rome[&(resource as Resource)].clone();
+        if quota.renews == row.get::<_, i64>(4) {
+            *(if is_sell { &mut quota.buys_left } else { &mut quota.sells_left }) += unsold;
+        }
+        Some(quota)
     }
 
     /// The same rules, load by load and without any cleverness.

@@ -71,16 +71,36 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - What a land can produce comes from its terrain and its seed: two foods, fish if there is any, and up to three raw materials.
   Everything else has to be bought, so cities need each other. Whatever can be stored can be traded, so workshops can be built
   without having the raw material.
-- Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market.
+- Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market. If
+  the city has fewer, the order is of what there was.
 - Buy order: `SIM_SYS_TREASURY_DEBIT` takes the denarii out when the order is placed; they are held in escrow.
-- Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
-- Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again.
-- Cancel or expiry returns what is held.
+- An order enters the market when its city has answered. If the city has nothing to give, the governor gets
+  `Notice::TradeFailed`, because the request itself was answered long before.
+- Match: best price first, then the oldest order, at the price of the order that was waiting. The ledger moves the denarii to the
+  seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment. A buyer who offered more gets the difference back at once. A city
+  never trades with itself: its own orders are skipped.
+- Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long.
+- Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
+  once when more goods arrive. There is one question at a time for each city and resource.
+- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered, and during a siege.
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
   cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
-  sends them to the winner of the war as a shipment.
-- Rome trades at bad prices with a monthly quota per resource, so nobody gets stuck. Rome is the only source and sink of denarii
-  besides the cities' own economy.
+  sends them to the winner of the war as a shipment, once per hour or when there are enough. Loads always belong to whoever
+  collected that tribute, however late the city tells about them.
+- Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
+  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
+  denarii besides the cities' own economy.
+
+Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0002_economy.sql` and its numbers in `[economy]` of
+`online/config/world.toml`. Three rules keep it right:
+
+- The ledger is a journal of movements, never changed, each one from an account to another. A trigger keeps the balances, and the
+  database refuses a negative one. The accounts of a city are its *gates*: what entered minus what left. So the sum of all the
+  accounts of a commodity is always 0. Each operation has a name, and repeating a name is an error.
+- `crossings` has what each city was asked and has not answered. The answer removes the row, so it has its effects once.
+- `economy::audit` compares the ledger with the orders, the shipments, the gates, the tributes and Rome. The property test
+  (`src/economy/tests/everything.rs`) does thousands of random things to some cities, with crashes in the middle, and at the
+  end nothing may be missing.
 
 ## War
 

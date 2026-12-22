@@ -5,6 +5,7 @@ mod everything;
 mod market;
 mod rome;
 mod scene;
+mod speed;
 mod war;
 
 use scene::Scene;
