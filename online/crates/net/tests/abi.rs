@@ -270,8 +270,8 @@ async fn a_c_program_plays() {
 
     let output = soon(child).await.unwrap().unwrap();
     let expected = format!(
-        "fingerprint {}\nserver Test empire\nslot 2 10 20 1 0 82 Land 2\ncity 10 City 10 of Player 1\n\
-         besieged in 5 at tick {}, state {:016x}, 2 snapshots, 1 desyncs, quic 1\nthe end: from elsewhere\n",
+        "fingerprint {}\nserver Test empire, quic 1\nslot 2 10 20 1 0 82 Land 2\ncity 10 City 10 of Player 1\n\
+         besieged in 5 at tick {}, state {:016x}, 2 snapshots, 1 desyncs\nthe end: from elsewhere\n",
         fingerprint(&server.key),
         stage.sim.tick,
         stage.sim.state,

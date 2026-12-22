@@ -128,7 +128,10 @@ int main(int argc, char **argv)
     cn_confirm_server(1);
     CHECK(wait_for_state(CN_STATE_ONLINE));
     CHECK(cn_error() == CN_ERROR_NONE);
-    printf("server %s\n", cn_server_name());
+    // now, because the server waits for us: later the connection may be gone already
+    cn_stats stats;
+    cn_get_stats(&stats);
+    printf("server %s, quic %d\n", cn_server_name(), stats.is_quic);
 
     cn_slot slot;
     CHECK(cn_slot_count() == 2 && cn_slot_get(1, &slot) && !cn_slot_get(2, &slot) && !cn_slot_get(-1, &slot));
@@ -152,10 +155,9 @@ int main(int argc, char **argv)
     cn_send_input(&input);
     CHECK(wait_for(CN_EVENT_STREAM_CLOSED));
     CHECK(last_of[CN_EVENT_STREAM_CLOSED].value == CN_CLOSE_BESIEGED);
-    cn_stats stats;
     cn_get_stats(&stats);
-    printf("besieged in %" PRId64 " at tick %u, state %016" PRIx64 ", %d snapshots, %d desyncs, quic %d\n",
-        last_of[CN_EVENT_STREAM_CLOSED].id, city.tick, city.state, snapshots, stats.desyncs, stats.is_quic);
+    printf("besieged in %" PRId64 " at tick %u, state %016" PRIx64 ", %d snapshots, %d desyncs\n",
+        last_of[CN_EVENT_STREAM_CLOSED].id, city.tick, city.state, snapshots, stats.desyncs);
     CHECK(cn_server_time() > 1700000000000ll);
 
     // the server vanishes, comes back, and does not want us any more
