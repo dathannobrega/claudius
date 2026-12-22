@@ -526,6 +526,7 @@ impl Clerk {
             account: self.account,
             faction,
             sender: self.sender.clone(),
+            metrics: self.server.world.empire.metrics().clone(),
             seat: self.seat.clone(),
             ticket: self.seat.reserve(),
             request: Some(request),

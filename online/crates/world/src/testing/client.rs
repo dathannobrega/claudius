@@ -15,6 +15,11 @@ use std::time::Duration;
 /// Longer than anything should take, also on a machine that is busy with other things.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// The connection ended while waiting for something.
+#[derive(Debug, thiserror::Error)]
+#[error("the connection ended with {0:?}")]
+pub struct Gone(pub Option<GoodbyeReason>);
+
 /// The simulation of a player.
 pub enum Copy {
     Fake(Box<FakeCity>),
@@ -153,6 +158,13 @@ impl Mirror {
         Ok(Some((tick, ours)))
     }
 
+    pub fn fake_mut(&mut self) -> &mut FakeCity {
+        match &mut self.copy {
+            Copy::Fake(city) => city,
+            Copy::Process(_) => panic!("the copy is the real engine"),
+        }
+    }
+
     pub fn fake(&self) -> &FakeCity {
         match &self.copy {
             Copy::Fake(city) => city,
@@ -256,6 +268,20 @@ impl TestClient {
         let _ = self.connection.sender.send(bytes);
     }
 
+    pub fn send_bulk(&self, data: Vec<u8>) {
+        let _ = self.connection.sender.send_bulk(1, data);
+    }
+
+    /// Reads until the connection ends, and returns what the server said last.
+    pub async fn end(&mut self) -> Result<Option<GoodbyeReason>> {
+        while self.receive().await?.is_some() {}
+        Ok(self.goodbye)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.connection.sender.is_closed()
+    }
+
     pub fn close(&self) {
         self.connection.sender.close();
     }
@@ -316,7 +342,9 @@ impl TestClient {
         while !done(self) {
             ensure!(started.elapsed() < PATIENCE, "waiting for {what}: too long");
             let message = self.receive().await.with_context(|| format!("waiting for {what}"))?;
-            ensure!(message.is_some(), "waiting for {what}: the connection ended with {:?}", self.goodbye);
+            if message.is_none() {
+                return Err(Gone(self.goodbye)).with_context(|| format!("waiting for {what}"));
+            }
         }
         Ok(())
     }

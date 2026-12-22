@@ -97,6 +97,11 @@ impl FakeCity {
         self.battle.as_ref().map(|battle| battle.control)
     }
 
+    /// References of everything that crossed the gates, in order.
+    pub fn refs(&self) -> &[i64] {
+        &self.refs
+    }
+
     pub fn is_doomed(&self) -> bool {
         self.doomed
     }
