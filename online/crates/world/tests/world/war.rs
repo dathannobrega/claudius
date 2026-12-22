@@ -2,7 +2,6 @@
 
 use crate::{kill, Game, PLACES};
 use anyhow::{ensure, Context, Result};
-use claudius_protocol::kinds::FACTION_ATTACKER;
 use claudius_protocol::{
     BattleId, BattleOutcome, CityId, ClientMessage, CloseReason, MarchId, MarchState, Notice, ReplyValue, RequestError,
     StreamKey, WorldUpdate,
@@ -79,15 +78,10 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     attacker.send(&ClientMessage::LeaveCity);
 
     let demand = defender.slots[&1].produces[0];
-    let wrong = |request| ClientMessage::SendMarch {
-        request,
-        from: home,
-        to: city,
-        formations: vec![1],
-        demand: Some(attacker.slots[&2].produces[0]),
-    };
-    let wrong = wrong(1000);
-    assert_eq!(attacker.request(|_| wrong.clone()).await?, Err(RequestError::Invalid));
+    let elsewhere = attacker.slots[&2].produces[0];
+    assert_ne!(demand, elsewhere);
+    let refused = send(&mut attacker, home, city, &[1], Some(elsewhere)).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Err(Invalid)");
     let march = send(&mut attacker, home, city, &[1, 2, 3], Some(demand)).await?;
     defender.until("the siege", |client| !client.closed.is_empty()).await?;
     let battle = started(&defender).context("a battle")?;
@@ -193,13 +187,12 @@ async fn wars_survive_crashes() -> Result<()> {
     for &(_, city) in &cities {
         let sql = format!(
             "select 48 - (select coalesce(sum(defender_losses), 0) from battles where city = {city})
-                 - (select coalesce(sum(departed - home), 0) from legions l join marches m on m.id = l.march
+                 - (select coalesce(sum(l.departed - l.home), 0) from legions l join marches m on m.id = l.march
                     where m.origin = {city})"
         );
         let expected = game.count(&sql).await;
         assert_eq!(i64::from(game.saved(StreamKey::City(city)).await?.soldiers()), expected, "soldiers of {city}");
     }
     assert!(battles >= 5, "not much of a war");
-    let _ = FACTION_ATTACKER;
     Ok(())
 }

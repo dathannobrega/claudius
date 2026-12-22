@@ -1,10 +1,11 @@
 use super::scene::{brief, reference, DAY, HOUR, MINUTE};
 use super::{Governor, Scene};
 use crate::empire::Outgoing;
-use crate::war;
+use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, BattleId, BattleOutcome, MarchState, Notice, RequestError, Resource, StreamKey, WorldUpdate,
+    ref_args, BattleId, BattleOutcome, ClientMessage, MarchState, Notice, RequestError, Resource, Side, SimEvent,
+    StreamKey, WorldUpdate,
 };
 
 const WHEAT: u8 = 1;
@@ -336,4 +337,52 @@ async fn the_server_was_stopped_for_ten_hours() {
     assert_eq!(scene.battles().await.len(), 3);
     assert_eq!(scene.only_march(roma.0).await.to, capua.1);
     scene.audit().await;
+}
+
+/// The orders of a city, already paid for: resource and what is left of them.
+async fn orders(scene: &Scene) -> Vec<(i16, i32)> {
+    let sql = "select resource, remaining from orders where is_open order by id";
+    scene.client.query(sql, &[]).await.unwrap().iter().map(|row| (row.get(0), row.get(1))).collect()
+}
+
+/// Forty loads of iron for sale and five hundred denarii for ten of oil.
+async fn trade(scene: &mut Scene, (account, city): Governor) {
+    for (side, resource, quantity, unit_price) in [(Side::Sell, 10, 40, 60), (Side::Buy, 17, 10, 50)] {
+        let order = ClientMessage::PlaceOrder { request: 1, city, side, resource, quantity, unit_price };
+        let mut unit = scene.unit().await;
+        economy::handle_request(&mut unit, account, &order).await.unwrap().unwrap();
+        unit.commit().await.unwrap();
+        let [input] = &scene.inbox(StreamKey::City(city)).await[..] else { panic!("one input for each order") };
+        let (kind, args) = match (input.kind, &input.args[..]) {
+            (SYS_EXPORT, &[low, high, resource, loads, ..]) => (EVT_EXPORTED, vec![low, high, resource, loads, loads]),
+            (SYS_TREASURY_DEBIT, &[low, high, denarii]) => (EVT_TREASURY_DEBITED, vec![low, high, denarii, denarii]),
+            other => panic!("{other:?}"),
+        };
+        let mut unit = scene.unit().await;
+        economy::on_event(&mut unit, city, &SimEvent { tick: 1, seq: 0, kind, args }).await.unwrap();
+        unit.commit().await.unwrap();
+    }
+    assert_eq!(orders(scene).await, [(10, 40), (17, 10)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_market_is_no_hiding_place() {
+    for (winner, left) in [(FACTION_ATTACKER, [(10, 32), (17, 9)]), (FACTION_CITY, [(10, 40), (17, 10)])] {
+        let mut scene = Scene::new().await;
+        let (roma, capua) = scene.two_cities().await;
+        trade(&mut scene, capua).await;
+        let battle = attack(&mut scene, roma, capua, &[16], None).await;
+        scene.decide(battle, winner, &[(0, 16)]).await;
+        scene.finish(battle, &[]).await;
+        assert_eq!(orders(&scene).await, left);
+        let mut taken = brief(&scene.inbox(StreamKey::City(roma.1)).await);
+        taken.retain(|(kind, _)| *kind == SYS_TREASURY_CREDIT);
+        let loads = scene.number("select coalesce(sum(quantity), 0) from shipments").await;
+        match winner {
+            FACTION_ATTACKER => assert_eq!((taken, loads), (vec![(SYS_TREASURY_CREDIT, vec![50])], 8)),
+            _ => assert_eq!((taken, loads), (vec![], 0)),
+        }
+        let books = economy::audit(&mut scene.database.client().await).await.unwrap();
+        assert_eq!(books.problems, [""; 0]);
+    }
 }
