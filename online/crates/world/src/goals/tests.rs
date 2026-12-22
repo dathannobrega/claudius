@@ -13,6 +13,20 @@ const WHEAT: Resource = 1;
 const IRON: Resource = 10;
 const POTTERY: Resource = 15;
 
+/// The timer that looks for new cities may be late, and then this one has people already.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_city_is_not_one_from_before() {
+    let mut scene = Scene::new().await;
+    let (owner, city) = scene.city("Roma", 0).await;
+    scene.deed(Deed::Founded { city, owner }).await;
+    scene.month(city, [60, 0, 0, 2, 0]).await;
+    scene.after(1).await;
+    assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 2, 150)]);
+    let steps: Vec<u8> = scene.requests(city).await.iter().map(|request| request.step).collect();
+    assert_eq!(steps, [3, 4, 5]);
+    assert_eq!(scene.places(owner).await[&Ranking::People], (1, 60));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_steps_guide_a_new_city() {
     let mut scene = Scene::new().await;

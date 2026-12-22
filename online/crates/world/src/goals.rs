@@ -56,6 +56,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
 /// What happens in the empire and counts for something. Everybody who knows of one calls [`on_deed`], in the same unit.
 #[derive(Clone, Copy, Debug)]
 pub enum Deed<'a> {
+    /// A city was founded in this unit.
+    Founded { city: CityId, owner: AccountId },
     /// A month went by.
     Month { city: CityId, report: Report },
     /// All the deals of one order, together: there may be hundreds, and everybody else waits meanwhile.
@@ -89,6 +91,7 @@ pub async fn on_deed(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
 
 async fn count(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
     match deed {
+        Deed::Founded { city, owner } => requests::on_founding(unit, city, owner).await,
         Deed::Month { city, ref report } => requests::on_month(unit, city, report).await,
         Deed::Trades(trades) => {
             let cities: Vec<CityId> = trades.iter().flat_map(|trade| [trade.seller, trade.buyer]).flatten().collect();

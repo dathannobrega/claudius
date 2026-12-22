@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::empire::{self, Unit};
+use crate::goals::{self, Deed};
 use crate::neighbours;
 use crate::stage::snapshot::Snapshot;
 use crate::worker::{Worker, WorkerError};
@@ -309,6 +310,7 @@ pub async fn found_city(
         )
         .await?;
     crate::war::protect_new_city(&unit, city).await?;
+    goals::on_deed(&mut unit, Deed::Founded { city, owner: account }).await?;
     unit.publish_city(city).await?;
     let slot = slot(&unit, slot_id).await?;
     unit.publish(WorldUpdate::Slot(slot));

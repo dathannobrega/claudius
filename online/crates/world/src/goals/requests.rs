@@ -531,6 +531,14 @@ pub async fn exchange(unit: &mut Unit, account: AccountId, id: RequestId) -> Res
     Ok(Ok(ReplyValue::Done))
 }
 
+/// It is new, and Rome guides it from its first day. [`adopt`] would not know this once people live there.
+pub async fn on_founding(unit: &Unit, city: CityId, owner: AccountId) -> Result<()> {
+    let sql = "insert into goal_cities (city, waits_for_report, population, best_population, refill_at)
+               values ($1, false, 0, 0, $2) on conflict do nothing";
+    unit.db().execute(&unit.prepare(sql).await?, &[&city, &unit.now()]).await?;
+    rankings::on_month(unit, owner).await
+}
+
 /// Cities that nobody has looked at yet. One that has people is from before: what it has already done is in the ledger, and
 /// the rest in its next report.
 pub async fn adopt(unit: &Unit) -> Result<()> {

@@ -108,7 +108,7 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
-    async fn deed(&self, deed: Deed<'_>) {
+    pub async fn deed(&self, deed: Deed<'_>) {
         let mut unit = self.unit().await;
         goals::on_deed(&mut unit, deed).await.unwrap();
         unit.commit().await.unwrap();
