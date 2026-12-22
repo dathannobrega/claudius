@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "core/buffer.h"
+#include "map/grid.h"
 
 #define TERRAIN_LAST_FLAG TERRAIN_BEACH
 #define TERRAIN_NUM_FLAGS  (24)  // bits
@@ -178,5 +179,11 @@ void map_terrain_migrate_old_bridges(void);
 void map_terrain_migrate_shared_buildings(void);
 
 void map_terrain_load_state(buffer *buf, int expanded_terrain_data, buffer *images, int legacy_image_buffer);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_terrain_memory(map_memory_area *areas);
 
 #endif // MAP_TERRAIN_H

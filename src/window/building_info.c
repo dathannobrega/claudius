@@ -38,6 +38,8 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "online/war.h"
 #include "window/advisors.h"
 #include "window/city.h"
@@ -339,6 +341,18 @@ static int center_in_city(int element_width_pixels)
     return x + margin;
 }
 
+static void determine_evolve_text(building *b)
+{
+    if (sim_is_online()) {
+        building house = *b; // looking at a house does not change it
+        building_house_determine_evolve_text(&house, context.worst_desirability_building_type);
+        context.evolve_text_id = house.data.house.evolve_text_id;
+    } else {
+        building_house_determine_evolve_text(b, context.worst_desirability_building_type);
+        context.evolve_text_id = b->data.house.evolve_text_id;
+    }
+}
+
 static void init(int grid_offset)
 {
     original_overlay = game_state_overlay();
@@ -434,7 +448,7 @@ static void init(int grid_offset)
             default:
                 if (b->house_size) {
                     context.worst_desirability_building_type = building_house_determine_worst_desirability_building_type(b);
-                    building_house_determine_evolve_text(b, context.worst_desirability_building_type);
+                    determine_evolve_text(b);
                 }
                 break;
         }
@@ -1259,7 +1273,7 @@ static void button_mothball(int param1, int param2)
     building *b = building_get(context.building_id);
     int workers_needed = model_get_building(b->type)->laborers;
     if (workers_needed) {
-        building_mothball_toggle(b);
+        city_command_building_mothball(b, b->state != BUILDING_STATE_MOTHBALLED);
         window_invalidate();
     }
 }
@@ -1267,7 +1281,7 @@ static void button_mothball(int param1, int param2)
 static void button_monument_construction(const generic_button *button)
 {
     building *b = building_get(context.building_id);
-    building_monument_toggle_construction_halted(b);
+    city_command_monument_halt(b, !building_monument_is_construction_halted(b));
     window_invalidate();
 }
 
@@ -1357,27 +1371,22 @@ void window_building_info_depot_select_resource(void)
 
 void window_building_info_depot_toggle_condition_type(void)
 {
-    building *b = building_get(context.building_id);
-    b->data.depot.current_order.condition.condition_type = (b->data.depot.current_order.condition.condition_type + 1) % 4;
+    city_command_depot_order(building_get(context.building_id), CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP,
+        CITY_COMMAND_NEXT, CITY_COMMAND_KEEP);
     window_invalidate();
 }
 
 void window_building_info_depot_toggle_condition_threshold(void)
 {
-    building *b = building_get(context.building_id);
-    int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
-    int step_max = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 36 : 40;
-    b->data.depot.current_order.condition.threshold = (b->data.depot.current_order.condition.threshold + step) % step_max;
+    city_command_depot_order(building_get(context.building_id), CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP,
+        CITY_COMMAND_KEEP, CITY_COMMAND_NEXT);
     window_invalidate();
 }
 
 void window_building_info_depot_toggle_condition_threshold_reverse(void)
 {
-    building *b = building_get(context.building_id);
-    int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
-    int new_threshold = (b->data.depot.current_order.condition.threshold - step);
-    new_threshold = new_threshold < 0 ? 32 : new_threshold;
-    b->data.depot.current_order.condition.threshold = new_threshold;
+    city_command_depot_order(building_get(context.building_id), CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP,
+        CITY_COMMAND_KEEP, CITY_COMMAND_PREVIOUS);
     window_invalidate();
 }
 

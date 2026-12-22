@@ -11,8 +11,12 @@
 #include "core/config.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "online/sim.h"
 #include "scenario/criteria.h"
 #include "scenario/property.h"
+
+/** Online the choice in the advisor belongs to this player only */
+static selected_rating online_selection;
 
 #define MONUMENT_CULTURE_BONUS 6
 #define GAMES_MONTHLY_FAVOUR_BONUS 2
@@ -39,12 +43,16 @@ int city_rating_favor(void)
 
 selected_rating city_rating_selected(void)
 {
-    return city_data.ratings.selected;
+    return sim_is_online() ? online_selection : city_data.ratings.selected;
 }
 
 void city_rating_select(selected_rating rating)
 {
-    city_data.ratings.selected = rating;
+    if (sim_is_online()) {
+        online_selection = rating;
+    } else {
+        city_data.ratings.selected = rating;
+    }
 }
 
 int city_rating_explanation_for(selected_rating rating)

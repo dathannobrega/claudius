@@ -9,6 +9,7 @@
 #include "core/dir.h"
 #include "core/image.h"
 #include "graphics/button.h"
+#include "online/city_command.h"
 #include "widget/complex_button.h"
 #include "graphics/generic_button.h"
 #include "graphics/image.h"
@@ -275,7 +276,7 @@ void window_building_draw_burning_ruin(building_info_context *c)
 
 static void trigger_building_repair(complex_button *button)
 {
-    building_repair_at(button->parameters[0]);
+    city_command_repair(button->parameters[0]);
     window_invalidate();
     window_go_back();
 }
@@ -542,7 +543,7 @@ static void button_toggle_figure_state(const generic_button *button)
     int index = button->parameter1;
     building *b = building_get(data.building_id);
     if (building_type_is_roadblock(b->type)) {
-        building_roadblock_set_permission(index, b);
+        city_command_roadblock_permission(b, index, !building_roadblock_get_permission(index, b));
     }
     window_invalidate();
 }
@@ -550,11 +551,7 @@ static void button_toggle_figure_state(const generic_button *button)
 static void button_roadblock_orders(const generic_button *button)
 {
     building *b = building_get(data.building_id);
-    if (affect_all_button_state() == REJECT_ALL) {
-        building_roadblock_accept_none(b);
-    } else {
-        building_roadblock_accept_all(b);
-    }
+    city_command_roadblock_all(b, affect_all_button_state() != REJECT_ALL);
     window_invalidate();
 
 }

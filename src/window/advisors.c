@@ -24,6 +24,8 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_figures.h"
+#include "online/sim.h"
 #include "translation/translation.h"
 #include "window/city.h"
 #include "window/message_dialog.h"
@@ -143,23 +145,10 @@ void window_advisors_set_advisor(advisor_type advisor)
 
 static void init(void)
 {
-    city_labor_allocate_workers();
-
-    city_finance_estimate_taxes();
-    city_finance_estimate_wages();
-    city_finance_update_interest();
-    city_finance_update_salary();
-    city_finance_calculate_totals();
-
-    city_migration_determine_no_immigration_cause();
-
-    city_houses_calculate_culture_demands();
-    city_culture_update_coverage();
-
-    city_resource_calculate_food_stocks_and_supply_wheat();
-    formation_calculate_figures();
-
-    city_ratings_update_explanations();
+    if (!sim_is_online()) {
+        city_labor_allocate_workers();
+        city_figures_update();
+    }
 
     set_advisor_window();
 }

@@ -24,6 +24,8 @@
 #include "game/state.h"
 #include "game/time.h"
 #include "game/undo.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "widget/complex_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -740,7 +742,7 @@ static void set_construction_building_type(building_type type, int rotation)
 
 static void handle_hotkeys(const hotkeys *h)
 {
-    if (h->toggle_pause) {
+    if (!sim_is_online() && h->toggle_pause) {
         toggle_pause();
     }
     if (h->decrease_game_speed) {
@@ -796,13 +798,13 @@ static void handle_hotkeys(const hotkeys *h)
     if (h->set_bookmark) {
         map_bookmark_save(h->set_bookmark - 1);
     }
-    if (h->load_file) {
+    if (!sim_is_online() && h->load_file) {
         window_file_dialog_show(FILE_TYPE_SAVED_GAME, FILE_DIALOG_LOAD);
     }
-    if (h->save_file) {
+    if (!sim_is_online() && h->save_file) {
         window_file_dialog_show(FILE_TYPE_SAVED_GAME, FILE_DIALOG_SAVE);
     }
-    if (h->quicksave) {
+    if (!sim_is_online() && h->quicksave) {
         if (!game_file_quicksave()) {
             window_plain_message_dialog_show(TR_SAVEGAME_NOT_ABLE_TO_SAVE_TITLE,
                 TR_SAVEGAME_NOT_ABLE_TO_SAVE_MESSAGE, 1);
@@ -812,7 +814,7 @@ static void handle_hotkeys(const hotkeys *h)
         }
         return;
     }
-    if (h->quickload) {
+    if (!sim_is_online() && h->quickload) {
         int result = game_file_quickload();
         if (result == FILE_LOAD_SUCCESS) {
             window_city_show();
@@ -840,7 +842,7 @@ static void handle_hotkeys(const hotkeys *h)
     if (h->building) {
         set_construction_building_type(h->building, 0);
     }
-    if (h->undo) {
+    if (!sim_is_online() && h->undo) {
         game_undo_perform();
         window_invalidate();
     }
@@ -848,10 +850,12 @@ static void handle_hotkeys(const hotkeys *h)
         int building_id = map_building_at(widget_city_current_grid_offset());
         building *b = building_main(building_get(building_id));
         if (building_id && model_get_building(b->type)->laborers) {
-            building_mothball_toggle(b);
-            if (b->state == BUILDING_STATE_IN_USE) {
+            int was_mothballed = b->state == BUILDING_STATE_MOTHBALLED;
+            int was_in_use = b->state == BUILDING_STATE_IN_USE;
+            city_command_building_mothball(b, !was_mothballed);
+            if (was_mothballed) {
                 mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_OFF, mothball_warning_id);
-            } else if (b->state == BUILDING_STATE_MOTHBALLED) {
+            } else if (was_in_use) {
                 mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_ON, mothball_warning_id);
             }
         }
@@ -887,7 +891,7 @@ static void handle_hotkeys(const hotkeys *h)
         int building_id = map_building_at(widget_city_current_grid_offset());
         if (building_id) {
             building *b = building_main(building_get(building_id));
-            building_data_transfer_paste(b, 0);
+            city_command_building_paste(b);
         }
     }
     if (h->show_empire_map) {

@@ -579,9 +579,8 @@ void testkit_event(int event, uint32_t seed)
         case TESTKIT_FESTIVAL:
             if (!city_festival_is_planned()) {
                 city_festival_calculate_costs();
-                city_festival_select_god(next_random(5));
-                city_festival_select_size(1 + next_random(3));
-                city_festival_schedule();
+                int god = next_random(5);
+                city_festival_schedule(god, 1 + next_random(3));
             }
             break;
         case TESTKIT_GAMES:

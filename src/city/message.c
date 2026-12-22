@@ -12,12 +12,17 @@
 #include "game/settings.h"
 #include "game/time.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/request.h"
 #include "sound/effect.h"
 #include "window/message_dialog.h"
 
+#include <string.h>
+
 #define MAX_MESSAGES 1000
 #define MAX_QUEUE 20
+#define MAX_ONLINE_SEQUENCE 32000
 #define MAX_MESSAGE_CATEGORIES 20
 
 static struct {
@@ -157,7 +162,11 @@ static void show_message_popup(int message_id)
 {
     city_message *msg = &data.messages[message_id];
     data.consecutive_message_delay = 5;
-    msg->is_read = 1;
+    if (sim_is_online()) {
+        city_command_message_read(msg->sequence);
+    } else {
+        msg->is_read = 1;
+    }
     if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
         int text_id = city_message_get_text_id(msg->message_type);
         if (!has_video(text_id)) {
@@ -193,6 +202,21 @@ void city_message_apply_sound_interval(message_category category)
     }
 }
 
+/** Online the newest message is always the first one: nobody has to sort them when a player opens the list */
+static int make_room_at_the_top(int free_id)
+{
+    memmove(&data.messages[1], &data.messages[0], free_id * sizeof(city_message));
+    if (data.next_message_sequence >= MAX_ONLINE_SEQUENCE) {
+        // Saved with 16 bits. The messages that wait for their popup are only known by this computer
+        data.next_message_sequence = free_id;
+        for (int i = 0; i < free_id; i++) {
+            data.messages[i + 1].sequence = free_id - i;
+        }
+        memset(data.queue, 0, sizeof(data.queue));
+    }
+    return 0;
+}
+
 void city_message_post(int use_popup, int message_type, int param1, int param2)
 {
     int id = new_message_id();
@@ -200,6 +224,9 @@ void city_message_post(int use_popup, int message_type, int param1, int param2)
         return;
     }
     data.total_messages++;
+    if (sim_is_online()) {
+        id = make_room_at_the_top(id);
+    }
     data.current_message_id = id;
 
     city_message *msg = &data.messages[id];
@@ -223,6 +250,16 @@ void city_message_post(int use_popup, int message_type, int param1, int param2)
     if (message_type != MESSAGE_CUSTOM_MESSAGE && config_get(CONFIG_UI_MESSAGE_ALERTS)) {
         city_warning_show_custom(lang_get_message(text_id)->title.text, NEW_WARNING_SLOT);
         use_popup = 0;
+    }
+    if (sim_is_online()) {
+        // The simulation does not know which window is open: the city window shows it later
+        if (use_popup) {
+            enqueue_message(msg->sequence);
+        } else if (should_play_sound) {
+            play_sound(text_id);
+        }
+        should_play_sound = 1;
+        return;
     }
     if (is_invasion_message(msg->message_type) && setting_game_speed() > 70) {
         setting_set_default_game_speed();
@@ -303,6 +340,7 @@ void city_message_process_queue(void)
 void city_message_sort_and_compact(void)
 {
     for (int i = 0; i < MAX_MESSAGES; i++) {
+        int is_sorted = 1;
         for (int a = 0; a < MAX_MESSAGES - 1; a++) {
             int swap = 0;
             if (data.messages[a].message_type) {
@@ -318,7 +356,11 @@ void city_message_sort_and_compact(void)
                 city_message tmp_message = data.messages[a];
                 data.messages[a] = data.messages[a + 1];
                 data.messages[a + 1] = tmp_message;
+                is_sorted = 0;
             }
+        }
+        if (is_sorted) {
+            break;
         }
     }
     data.total_messages = 0;
@@ -544,7 +586,20 @@ const city_message *city_message_get(int message_id)
 
 int city_message_set_current(int message_id)
 {
+    if (sim_is_online()) {
+        return message_id; // it is part of the city but only the user interface uses it
+    }
     return data.current_message_id = message_id;
+}
+
+int city_message_find(int sequence)
+{
+    for (int i = 0; i < MAX_MESSAGES; i++) {
+        if (data.messages[i].message_type && data.messages[i].sequence == sequence) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 void city_message_mark_read(int message_id)
@@ -558,9 +613,20 @@ void city_message_delete(int message_id)
     city_message_sort_and_compact();
 }
 
+void city_message_delete_all(int only_read)
+{
+    for (int i = 0; i < MAX_MESSAGES; i++) {
+        city_message *msg = &data.messages[i];
+        if (only_read ? msg->is_read : msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
+            msg->message_type = 0;
+        }
+    }
+    city_message_sort_and_compact();
+}
+
 void city_message_clear_old_messages(void)
 {
-    if (!config_get(CONFIG_UI_AUTO_DELETE_OLD_COMMON_MESSAGES)) {
+    if (!sim_is_online() && !config_get(CONFIG_UI_AUTO_DELETE_OLD_COMMON_MESSAGES)) {
         return;
     }
     int current_year = game_time_year();
@@ -618,7 +684,9 @@ int city_message_next_problem_area_grid_offset(void)
     }
     data.problem_last_click_time = now;
 
-    city_message_sort_and_compact();
+    if (!sim_is_online()) {
+        city_message_sort_and_compact();
+    }
     data.problem_count = 0;
     for (int i = 0; i < 999; i++) {
         city_message *msg = &data.messages[i];
@@ -741,6 +809,9 @@ void city_message_load_state(buffer *messages, buffer *extra, buffer *counts, bu
         msg->month = buffer_read_u8(messages);
         update_message_param_if_resource(msg);
         buffer_skip(messages, 2);
+    }
+    if (sim_is_online()) {
+        memset(data.queue, 0, sizeof(data.queue));
     }
 
     data.next_message_sequence = buffer_read_i32(extra);

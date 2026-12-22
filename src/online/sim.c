@@ -1,5 +1,6 @@
 #include "sim.h"
 
+#include "building/construction.h"
 #include "city/finance.h"
 #include "city/labor.h"
 #include "city/population.h"
@@ -19,6 +20,7 @@
 #include "game/settings.h"
 #include "game/tick.h"
 #include "game/time.h"
+#include "online/city_preview.h"
 #include "online/command.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
@@ -87,6 +89,7 @@ int sim_is_online(void)
 
 void sim_set_online(int online)
 {
+    city_preview_discard();
     data.online = online;
     if (!online) {
         time_reset_update_stamp();
@@ -98,6 +101,9 @@ void sim_set_online(int online)
 /** Whatever runs between these two must do the same on every computer */
 static void begin_simulation(void)
 {
+    // neither what the governor is about to build nor the building selected in the menu may have any influence
+    city_preview_discard();
+    building_construction_enter_simulation();
     data.is_running = 1;
     time_next_update_stamp();
     random_set_deterministic(1);
@@ -107,6 +113,7 @@ static void end_simulation(void)
 {
     random_set_deterministic(0);
     data.is_running = 0;
+    building_construction_leave_simulation();
 }
 
 int sim_is_running(void)
@@ -202,6 +209,7 @@ int sim_save(uint8_t **out, size_t *out_size)
     if (!data.has_city) {
         return SIM_ERR_NO_CITY;
     }
+    city_preview_discard();
     static char rules[MAX_RULES_SIZE];
     size_t rules_size = sim_rules_write(rules, sizeof(rules));
 
@@ -249,6 +257,7 @@ int sim_save(uint8_t **out, size_t *out_size)
 static int load_snapshot(const uint8_t *snapshot, size_t size)
 {
     static char rules[MAX_RULES_SIZE + 1];
+    city_preview_discard();
     data.has_city = 0;
     data.online = 1;
     clear_events();

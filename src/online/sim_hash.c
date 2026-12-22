@@ -7,6 +7,7 @@
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "game/file_io.h"
+#include "online/city_preview.h"
 #include "map/grid.h"
 #include "map/property.h"
 #include "map/terrain.h"
@@ -290,6 +291,7 @@ static void visit_everything(void)
 {
     char rules[MAX_RULES];
 
+    city_preview_discard();
     init_keys();
     data.num_sections = 0;
 

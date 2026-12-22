@@ -1,6 +1,7 @@
 #include "aqueduct.h"
 
 #include "map/grid.h"
+#include "online/sim.h"
 
 #define WATER_ACCESS_OFFSET 7
 #define IMAGE_MASK 0x7f
@@ -63,11 +64,19 @@ void map_aqueduct_restore(void)
 void map_aqueduct_save_state(buffer *buf, buffer *backup)
 {
     map_grid_save_state_u8(aqueduct.items, buf);
-    map_grid_save_state_u8(aqueduct_backup.items, backup);
+    // there is no undo online, and the backup belongs to the preview of this player
+    map_grid_save_state_u8(sim_is_online() ? aqueduct.items : aqueduct_backup.items, backup);
 }
 
 void map_aqueduct_load_state(buffer *buf, buffer *backup)
 {
     map_grid_load_state_u8(aqueduct.items, buf);
     map_grid_load_state_u8(aqueduct_backup.items, backup);
+}
+
+int map_aqueduct_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &aqueduct, sizeof(aqueduct) };
+    return count;
 }

@@ -111,6 +111,20 @@ static void rotate_backward(void)
     update_rotation_message();
 }
 
+void building_rotation_get_state(int *rotation, int *variant, int *road_orientation)
+{
+    *rotation = data.rotation;
+    *variant = data.extra_rotation;
+    *road_orientation = data.road_orientation;
+}
+
+void building_rotation_set_state(int rotation, int variant, int road_orientation)
+{
+    data.rotation = rotation;
+    data.extra_rotation = variant;
+    data.road_orientation = road_orientation;
+}
+
 int building_rotation_get_road_orientation(void)
 {
     return data.road_orientation;

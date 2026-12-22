@@ -15,6 +15,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "translation/translation.h"
 #include "window/advisor/trade.h"
 #include "window/message_dialog.h"
@@ -269,16 +270,16 @@ static void button_ok(int param1, int param2)
 static void button_trade_up_down(int trade_type, int is_down)
 {
     if (trade_type == TRADE_STATUS_IMPORT) {
-        city_resource_change_import_over(data.resource, is_down ? -1 : 1);
+        city_command_change_resource_limit(data.resource, TRADE_STATUS_IMPORT, is_down ? -1 : 1);
     } else if (trade_type == TRADE_STATUS_EXPORT) {
-        city_resource_change_export_over(data.resource, is_down ? -1 : 1);
+        city_command_change_resource_limit(data.resource, TRADE_STATUS_EXPORT, is_down ? -1 : 1);
     }
 }
 
 static void button_toggle_industry(const generic_button *button)
 {
     if (building_count_total(resource_get_data(data.resource)->industry) > 0) {
-        city_resource_toggle_mothballed(data.resource);
+        city_command_resource_mothball(data.resource, !city_resource_is_mothballed(data.resource));
     }
 }
 
@@ -293,13 +294,13 @@ static void button_toggle_trade(const generic_button *button)
         window_empire_show();
         return;
     }
-    city_resource_cycle_trade_status(data.resource, status);
+    city_command_resource_trade(data.resource, status, !(city_resource_trade_status(data.resource) & status));
 }
 
 static void button_toggle_stockpile(const generic_button *button)
 {
     if (resource_is_storable(data.resource)) {
-        city_resource_toggle_stockpiled(data.resource);
+        city_command_resource_stockpile(data.resource, !city_resource_is_stockpiled(data.resource));
     }
 }
 

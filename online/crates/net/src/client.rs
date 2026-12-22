@@ -478,6 +478,11 @@ impl Client {
         self.follow_playback();
     }
 
+    /// Whether the server would hear a command now.
+    pub fn can_send_input(&self) -> bool {
+        self.link.is_some() && self.playback.is_playing()
+    }
+
     pub fn send_input(&mut self, input: SimInput) {
         let link = self.link.as_mut().filter(|_| self.playback.is_playing());
         let Some(link) = link.filter(|_| input.args.len() <= MAX_ARGS) else {

@@ -159,3 +159,12 @@ void map_image_load_state_legacy(buffer *buf)
 {
     map_grid_load_state_u16_to_u32(images.items, buf);
 }
+
+int map_image_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &images, sizeof(images) };
+    areas[count++] = (map_memory_area) { &marsh_images, sizeof(marsh_images) };
+    areas[count++] = (map_memory_area) { &beach_images, sizeof(beach_images) };
+    return count;
+}

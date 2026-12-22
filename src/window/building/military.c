@@ -4,6 +4,7 @@
 #include "building/barracks.h"
 #include "building/building.h"
 #include "building/count.h"
+#include "building/distribution.h"
 #include "city/data_private.h"
 #include "city/buildings.h"
 #include "city/military.h"
@@ -20,6 +21,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/city.h"
@@ -672,10 +674,10 @@ static void button_return_to_fort(const generic_button *button)
 {
     formation *m = formation_get(data.context_for_callback->formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        city_command_legion_return_to_position(m);
         window_city_show();
     } else if (!m->in_distant_battle) {
-        formation_legion_return_home(m);
+        city_command_legion_return_home(m);
         window_city_show();
     }
 }
@@ -684,9 +686,9 @@ static void button_all_legions_return_to_fort(const generic_button *button)
 {
     formation *m = formation_get(data.context_for_callback->formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position_all();
+        city_command_legion_return_to_position_all();
     } else {
-        formation_legion_return_home_all();
+        city_command_legion_return_home_all();
     }
     window_city_show();
 }
@@ -723,7 +725,7 @@ static void button_layout(const generic_button *button)
             case 4: new_layout = FORMATION_MOP_UP; break;
         }
     }
-    formation_legion_change_layout(m, new_layout);
+    city_command_legion_layout(m, new_layout);
     switch (index) {
         case 0: sound_speech_play_file("wavs/cohort1.wav"); break;
         case 1: sound_speech_play_file("wavs/cohort2.wav"); break;
@@ -738,13 +740,13 @@ static void button_priority(const generic_button *button)
 {
     int index = button->parameter1;
     building *barracks = building_get(data.building_id);
-    building_barracks_set_priority(barracks, index);
+    city_command_barracks_priority(barracks, index);
 }
 
 static void button_delivery(const generic_button *button)
 {
     building *barracks = building_get(data.building_id);
-    building_barracks_toggle_delivery(barracks);
+    city_command_barracks_delivery(barracks, !building_distribution_is_good_accepted(barracks, RESOURCE_WEAPONS));
 }
 
 void window_building_draw_watchtower(building_info_context *c)

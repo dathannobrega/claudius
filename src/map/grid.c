@@ -412,7 +412,7 @@ void map_grid_start_end_to_area(
 
 int map_grid_is_inside(int x, int y, int size)
 {
-    // without adding to x and y, which may be any number when the orders come from other computers
+    // no sums: the tile may come from a hostile client and overflow
     return x >= 0 && x <= map_data.width - size && y >= 0 && y <= map_data.height - size;
 }
 

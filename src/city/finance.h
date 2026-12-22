@@ -86,6 +86,9 @@ void city_finance_treasury_add_miscellaneous(int amount);
 
 int city_finance_out_of_money(void);
 
+/** @return 1 if the cost does not leave the city beyond the debt that stops all constructions */
+int city_finance_can_afford(int cost);
+
 int city_finance_tax_percentage(void);
 
 void city_finance_change_tax_percentage(int change);

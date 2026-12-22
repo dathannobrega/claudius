@@ -59,4 +59,10 @@ void map_routing_save_state(buffer *buf);
 
 void map_routing_load_state(buffer *buf);
 
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_routing_memory(map_memory_area *areas);
+
 #endif // MAP_ROUTING_H
