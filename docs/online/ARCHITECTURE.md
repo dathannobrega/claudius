@@ -392,8 +392,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   it up for a moment, any other waits.
 - **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
   only. Shortly after a crash some cities may still wait for a place (`stages_waiting`), and those stay with their journal: let
-  them have their turn before an update. After a crash the journal would be simulated by another version of the engine and could end differently: the server
-  does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
+  them have their turn before an update. After a crash the journal would be simulated by another version of the engine and
+  could end differently: the server does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
   `EXTRA_STATE_VERSION` needs code that reads the previous ones. A new section at the end of `SECTIONS` in `sim.c` does not:
   where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
