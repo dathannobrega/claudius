@@ -18,6 +18,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/orientation.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
 #include "widget/city/city.h"
@@ -158,7 +159,7 @@ static void draw_buttons_expanded(int x_offset)
     int asclepius = config_get(CONFIG_UI_DRAW_ASCLEPIUS);
     buttons_build_expanded[4].assetlist_name = asclepius ? "UI" : 0;
     buttons_build_expanded[4].image_name = asclepius ? "Asclepius Button" : 0;
-    buttons_build_expanded[12].enabled = game_can_undo();
+    buttons_build_expanded[12].enabled = game_can_undo() && !sim_is_online();
     image_buttons_draw(x_offset, 24, buttons_overlays_collapse_sidebar, 2);
     image_buttons_draw(x_offset, 24, buttons_build_expanded, 15);
     image_buttons_draw(x_offset, 24, buttons_top_expanded, 6);

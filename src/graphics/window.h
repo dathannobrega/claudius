@@ -28,6 +28,8 @@ typedef enum {
     // city
     WINDOW_CITY,
     WINDOW_CITY_MILITARY,
+    WINDOW_ONLINE_BATTLE,
+    WINDOW_ONLINE_DEFENCE,
     WINDOW_TOP_MENU,
     WINDOW_OVERLAY_MENU,
     WINDOW_MILITARY_MENU,
@@ -101,7 +103,17 @@ typedef enum {
     WINDOW_CUSTOM_MESSAGE,
     WINDOW_TEXT_INPUT,
     WINDOW_USER_PATH_SETUP,
-    WINDOW_EDITOR_SELECT_CITY_RESOURCES_FOR_ROUTE
+    WINDOW_EDITOR_SELECT_CITY_RESOURCES_FOR_ROUTE,
+    // online game
+    WINDOW_ONLINE_CONNECT,
+    WINDOW_ONLINE_EMPIRE,
+    WINDOW_ONLINE_FOUND_CITY,
+    WINDOW_ONLINE_ARMY,
+    WINDOW_ONLINE_SIEGE_WINDOW,
+    WINDOW_ONLINE_MARKET,
+    WINDOW_ONLINE_MENU,
+    WINDOW_ONLINE_SIEGE,
+    WINDOW_ONLINE_REPORT
 } window_id;
 
 typedef struct {
@@ -132,6 +144,9 @@ int window_is_invalid(void);
 void window_draw(int force);
 
 void window_draw_underlying_window(void);
+
+/** @return 1 while the window being drawn is behind the one that gets the input */
+int window_is_drawing_underlying(void);
 
 int window_is(window_id id);
 

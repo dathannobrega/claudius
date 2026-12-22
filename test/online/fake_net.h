@@ -1,0 +1,10 @@
+#ifndef TEST_ONLINE_FAKE_NET_H
+#define TEST_ONLINE_FAKE_NET_H
+
+/**
+ * Makes something happen in the invented empire: "army", "siege", "attack", "end won", "end lost", "drop 3000",
+ * "resync", "full", "restart", "chat", "late 800", "refuse", "lost", "tribute". See README.md
+ */
+void fake_net_command(const char *command);
+
+#endif // TEST_ONLINE_FAKE_NET_H

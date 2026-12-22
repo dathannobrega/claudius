@@ -1,0 +1,46 @@
+#ifndef ONLINE_CLIENT_TEXT_H
+#define ONLINE_CLIENT_TEXT_H
+
+#include "translation/translation.h"
+
+#include <stdint.h>
+
+/**
+ * @file
+ * Texts of the online game, in the encoding of the game's fonts.
+ *
+ * The functions return a buffer that stays valid until some dozens of calls later: enough to draw a screen, or to be an
+ * argument of another text, but not to be kept.
+ */
+
+#define ONLINE_TEXT_SIZE 700
+
+/** The translation of `key` with %1, %2 and %3 replaced by the arguments, which may be 0 if they do not appear */
+const uint8_t *online_text(translation_key key, const uint8_t *arg1, const uint8_t *arg2, const uint8_t *arg3);
+
+/** What arrives from the server: names, messages. What the font does not have becomes a question mark */
+const uint8_t *online_text_from_utf8(const char *utf8);
+void online_text_copy_from_utf8(const char *utf8, uint8_t *text, int size);
+
+const uint8_t *online_text_number(int64_t number);
+
+/** For example 2 d 4 h, 3 h 20 min, 5 min 10 s, 45 s */
+const uint8_t *online_text_duration(int64_t millis);
+
+/** The time that is left until a time of the server, nothing below zero */
+const uint8_t *online_text_until(int64_t server_time);
+
+/** A minute of the day in UTC, as the player's clock shows it: 21:30 */
+const uint8_t *online_text_clock(int minute_utc);
+
+/** @return minutes to add to UTC to get the time of the player's clock */
+int online_text_utc_offset(void);
+
+const uint8_t *online_text_resource(int resource);
+
+/** Why the server did not do what was asked */
+const uint8_t *online_text_reply(int reply_code);
+
+const uint8_t *online_text_error(int error_code);
+
+#endif // ONLINE_CLIENT_TEXT_H

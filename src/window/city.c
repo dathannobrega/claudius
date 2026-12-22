@@ -56,6 +56,10 @@
 #include "window/overlay_menu.h"
 #include "window/plain_message_dialog.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/hud.h"
+#endif
+
 #define TOPLEFT_MESSAGES_X 5
 #define TOPLEFT_MESSAGES_Y_SPACING 24
 
@@ -306,6 +310,9 @@ static void draw_foreground(void)
         }
     }
     widget_city_draw_construction_cost_and_size();
+#ifdef CLAUDIUS_ONLINE
+    window_online_hud_draw();
+#endif
     if (window_is(WINDOW_CITY)) {
         city_message_process_queue();
     }
@@ -325,6 +332,9 @@ static void draw_foreground_military(void)
     if (!mouse_get()->is_touch || sidebar_extra_is_information_displayed(SIDEBAR_EXTRA_DISPLAY_GAME_SPEED)) {
         draw_paused_banner();
     }
+#ifdef CLAUDIUS_ONLINE
+    window_online_hud_draw();
+#endif
 }
 
 static void exit_military_command(void)
@@ -744,10 +754,10 @@ static void handle_hotkeys(const hotkeys *h)
     if (!sim_is_online() && h->toggle_pause) {
         toggle_pause();
     }
-    if (h->decrease_game_speed) {
+    if (!sim_is_online() && h->decrease_game_speed) {
         setting_decrease_game_speed();
     }
-    if (h->increase_game_speed) {
+    if (!sim_is_online() && h->increase_game_speed) {
         setting_increase_game_speed();
     }
     if (h->show_overlay) {
@@ -905,6 +915,11 @@ static void handle_hotkeys(const hotkeys *h)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (!building_construction_in_progress() && window_online_hud_handle_input(m, h)) {
+        return;
+    }
+#endif
     handle_hotkeys(h);
     if (!building_construction_in_progress()) {
         if (widget_top_menu_handle_input(m, h)) {
@@ -919,6 +934,11 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void handle_input_military(const mouse *m, const hotkeys *h)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (window_online_hud_handle_input(m, h)) {
+        return;
+    }
+#endif
     handle_hotkeys(h);
     if (widget_top_menu_handle_input(m, h)) {
         return;

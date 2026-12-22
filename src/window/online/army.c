@@ -1,0 +1,284 @@
+#include "army.h"
+
+#include "game/resource.h"
+#include "graphics/window.h"
+#include "input/input.h"
+#include "online/client/empire.h"
+#include "online/client/net.h"
+#include "online/client/notices.h"
+#include "online/client/session.h"
+#include "online/client/text.h"
+#include "window/online/ui.h"
+
+#include <string.h>
+
+#define WIDTH_BLOCKS 38
+#define HEIGHT_BLOCKS 30
+#define MARGIN 24
+#define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
+#define LIST_BLOCKS 11
+#define ROW_HEIGHT 40
+/* The server takes no more in one march */
+#define MAX_MARCHING 6
+
+static struct {
+    int64_t from;
+    int64_t to;
+    int demand;                              /**< Resource, 0 = only the loot */
+    int formations[MAX_MARCHING];            /**< The chosen ones */
+    int num_formations;
+    int is_waiting;
+    ui_list list;
+} data;
+
+static int find_chosen(int formation_id)
+{
+    for (int i = 0; i < data.num_formations; i++) {
+        if (data.formations[i] == formation_id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void toggle_legion(int formation_id)
+{
+    int index = find_chosen(formation_id);
+    if (index >= 0) {
+        data.num_formations--;
+        memmove(&data.formations[index], &data.formations[index + 1],
+            (data.num_formations - index) * sizeof(data.formations[0]));
+    } else if (data.num_formations < MAX_MARCHING) {
+        data.formations[data.num_formations++] = formation_id;
+    }
+}
+
+static int can_march(const online_legion *legion)
+{
+    return legion->sim.in_city && legion->sim.alive > 0;
+}
+
+/** Those that left or died since they were chosen can not march */
+static void drop_missing_legions(const online_legion *legions, int count)
+{
+    for (int i = data.num_formations - 1; i >= 0; i--) {
+        int is_present = 0;
+        for (int j = 0; j < count; j++) {
+            is_present |= legions[j].sim.formation_id == data.formations[i] && can_march(&legions[j]);
+        }
+        if (!is_present) {
+            toggle_legion(data.formations[i]);
+        }
+    }
+}
+
+static void on_sent(int reply_code, int64_t id)
+{
+    data.is_waiting = 0;
+    if (reply_code == CN_REPLY_OK) {
+        online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_ARMY_SENT, online_empire_city_name(data.to), 0, 0));
+        if (window_is(WINDOW_ONLINE_ARMY)) {
+            window_go_back();
+        }
+    }
+}
+
+static void send_army(void)
+{
+    int32_t formations[MAX_MARCHING];
+    for (int i = 0; i < data.num_formations; i++) {
+        formations[i] = data.formations[i];
+    }
+    data.is_waiting = 1;
+    online_session_await(cn_send_march(data.from, data.to, formations, data.num_formations, data.demand), on_sent);
+}
+
+static void layout_legion(const online_legion *legion, int x, int y, int width)
+{
+    int is_chosen = find_chosen(legion->sim.formation_id) >= 0;
+    int is_available = can_march(legion);
+    int state = ui_area(ui_name("legion", legion->sim.formation_id), x, y, width, ROW_HEIGHT - 2);
+    if (is_chosen) {
+        ui_fill(x, y, width, ROW_HEIGHT - 2, 0xff5a2a18);
+    }
+    if (ui_is_drawing() && is_available && (is_chosen || (state & UI_HOVERED))) {
+        ui_frame(x, y, width, ROW_HEIGHT - 2, is_chosen ? COLOR_FONT_YELLOW : COLOR_WHITE);
+    }
+    if ((state & UI_CLICKED) && is_available) {
+        toggle_legion(legion->sim.formation_id);
+    }
+    ui_image_in(legion->image_id, x + 4, y + 3, 32, 32);
+    font_t font = is_available ? FONT_NORMAL_WHITE : FONT_NORMAL_GREEN;
+    ui_text_fit(legion->name, x + 44, y + 5, width - 200, font, 0);
+    const uint8_t *place = translation_for(legion->sim.in_city ? TR_ONLINE_LEGION_IN_CITY : TR_ONLINE_LEGION_AWAY);
+    ui_text_fit(place, x + 44, y + 21, width - 200, FONT_NORMAL_GREEN, 0);
+    ui_text_right(online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->sim.alive),
+        online_text_number(legion->sim.max), 0), x + width - 150, y + 5, 142, font, 0);
+    ui_text_right(online_text(TR_ONLINE_MORALE, online_text_number(legion->sim.morale), 0, 0), x + width - 150, y + 21,
+        142, FONT_NORMAL_GREEN, 0);
+}
+
+static void layout_legions(const online_legion *legions, int count, int x, int y)
+{
+    int height = LIST_BLOCKS * 16;
+    ui_inner_panel(x, y, TEXT_WIDTH / 16, LIST_BLOCKS);
+    if (count <= 0) {
+        ui_text_lines(translation_for(count < 0 ? TR_ONLINE_LEGIONS_UNKNOWN : TR_ONLINE_NO_LEGIONS), x + 14, y + 16,
+            TEXT_WIDTH - 28, FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    int list_height = height - 12;
+    int first = ui_list_begin(&data.list, x + 6, y + 6, TEXT_WIDTH - 12, list_height, ROW_HEIGHT, count);
+    int visible = ui_list_visible_rows(list_height, ROW_HEIGHT);
+    int width = TEXT_WIDTH - 12 - (count > visible ? 40 : 0);
+    for (int i = first; i < count && i < first + visible; i++) {
+        layout_legion(&legions[i], x + 6, y + 7 + (i - first) * ROW_HEIGHT, width);
+    }
+}
+
+static int layout_demand(const online_slot *slot, int x, int y)
+{
+    ui_text(translation_for(TR_ONLINE_WAR_FOR), x, y, FONT_NORMAL_BLACK, 0);
+    y += 18;
+    const int width = (TEXT_WIDTH - 8) / 3;
+    int column = 0;
+    // 0 is the loot alone, the rest is what the land of the other city gives
+    for (int resource = RESOURCE_NONE; resource < RESOURCE_MAX; resource++) {
+        if (resource != RESOURCE_NONE && (!slot || !online_empire_slot_produces(slot, resource))) {
+            continue;
+        }
+        if (column == 3) {
+            column = 0;
+            y += 32;
+        }
+        int left = x + column * (width + 4);
+        if (ui_button(ui_name("demand", resource), left, y, width, 29,
+            resource ? 0 : translation_for(TR_ONLINE_ONLY_LOOT), data.demand == resource ? UI_SELECTED : 0)) {
+            data.demand = resource;
+        }
+        if (resource) {
+            ui_resource_icon(resource, left + 6, y + 1);
+            ui_text_fit(online_text_resource(resource), left + 38, y + 9, width - 44, FONT_NORMAL_BLACK, 0);
+        }
+        column++;
+    }
+    y += 36;
+    const uint8_t *explanation = data.demand ? online_text(TR_ONLINE_DEMAND_EXPLANATION,
+        online_text_resource(data.demand), online_empire_city_name(data.to), 0) :
+        online_text(TR_ONLINE_LOOT_EXPLANATION, online_empire_city_name(data.to), 0, 0);
+    return y + ui_text_lines(explanation, x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+}
+
+static int num_own_cities(void)
+{
+    int count = 0;
+    for (int i = 0; i < online_empire_city_count(); i++) {
+        count += online_empire_city(i)->net.mine != 0;
+    }
+    return count;
+}
+
+static void choose_next_city(void)
+{
+    int count = online_empire_city_count();
+    int current = 0;
+    for (int i = 0; i < count; i++) {
+        if (online_empire_city(i)->net.id == data.from) {
+            current = i;
+        }
+    }
+    for (int i = 1; i <= count; i++) {
+        const online_city *city = online_empire_city((current + i) % count);
+        if (city->net.mine) {
+            data.from = city->net.id;
+            data.num_formations = 0;
+            return;
+        }
+    }
+}
+
+static void layout(void)
+{
+    int x, y;
+    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, online_text(TR_ONLINE_ARMY_AGAINST, online_empire_city_name(data.to), 0, 0),
+        &x, &y);
+    int bottom = y + HEIGHT_BLOCKS * 16 - 44;
+    x += MARGIN;
+    y += 52;
+    ui_text_fit(online_text(TR_ONLINE_LEGIONS_OF, online_empire_city_name(data.from), 0, 0), x, y + 4, TEXT_WIDTH - 170,
+        FONT_NORMAL_BLACK, 0);
+    if (num_own_cities() > 1 && ui_button("other city", x + TEXT_WIDTH - 160, y - 4, 160, 24,
+        translation_for(TR_ONLINE_OTHER_CITY), 0)) {
+        choose_next_city();
+    }
+    y += 22;
+    int count;
+    const online_legion *legions = online_empire_legions(data.from, &count);
+    drop_missing_legions(legions, count);
+    layout_legions(legions, count, x, y);
+    y += LIST_BLOCKS * 16 + 10;
+    layout_demand(online_empire_slot_of_city(data.to), x, y);
+
+    int soldiers = 0;
+    for (int i = 0; i < count; i++) {
+        if (find_chosen(legions[i].sim.formation_id) >= 0) {
+            soldiers += legions[i].sim.alive;
+        }
+    }
+    ui_text(online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
+        online_text_number(MAX_MARCHING), online_text_number(soldiers)), x, bottom - 22, FONT_NORMAL_BLACK, 0);
+
+    int width = (TEXT_WIDTH - 16) / 2;
+    int cannot_send = data.is_waiting || !data.num_formations;
+    if (ui_button("send it", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING :
+        TR_ONLINE_SEND_ARMY), cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
+        send_army();
+    }
+    if (ui_button("cancel", x + width + 16, bottom, width, 27, translation_for(TR_ONLINE_CANCEL), 0)) {
+        window_go_back();
+    }
+}
+
+static void draw_background(void)
+{
+    ui_draw_over(layout);
+}
+
+static void draw_foreground(void)
+{
+    window_request_refresh();
+}
+
+static void handle_input(const mouse *m, const hotkeys *h)
+{
+    ui_handle_input(layout, m, h);
+    if (window_is(WINDOW_ONLINE_ARMY) &&
+        (input_go_back_requested(m, h) || !online_empire_find_city(data.to) || !online_empire_find_city(data.from))) {
+        window_go_back();
+    }
+}
+
+void window_online_army_show(int64_t target_city)
+{
+    const online_city *from = 0;
+    if (online_session_is_open() && online_session_place() == ONLINE_PLACE_CITY) {
+        from = online_empire_find_city(online_session_place_id());
+    }
+    if (!from) {
+        from = online_empire_first_own_city();
+    }
+    if (!from || !online_empire_find_city(target_city)) {
+        return;
+    }
+    memset(&data, 0, sizeof(data));
+    data.from = from->net.id;
+    data.to = target_city;
+    window_type window = {
+        WINDOW_ONLINE_ARMY,
+        draw_background,
+        draw_foreground,
+        handle_input,
+        ui_get_tooltip
+    };
+    window_show(&window);
+}

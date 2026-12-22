@@ -1,0 +1,245 @@
+#include "connect.h"
+
+#include "core/encoding.h"
+#include "core/image_group.h"
+#include "core/string.h"
+#include "graphics/image.h"
+#include "graphics/screen.h"
+#include "graphics/window.h"
+#include "input/input.h"
+#include "online/client/net.h"
+#include "online/client/preferences.h"
+#include "online/client/session.h"
+#include "online/client/text.h"
+#include "window/main_menu.h"
+#include "window/online/ui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define WIDTH_BLOCKS 32
+#define HEIGHT_BLOCKS 24
+#define MARGIN 24
+#define FINGERPRINT_GROUPS_PER_LINE 4
+#define MAX_FINGERPRINT 200
+
+static uint8_t address[ONLINE_ADDRESS_SIZE];
+static uint8_t name[CN_NAME_SIZE];
+
+static input_box address_box = {
+    .font = FONT_NORMAL_WHITE, .text = address, .text_length = ONLINE_ADDRESS_SIZE,
+    .allowed_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.:/=#[]_"
+};
+static input_box name_box = {
+    .font = FONT_NORMAL_WHITE, .allow_punctuation = 1, .text = name, .text_length = 33
+};
+
+static struct {
+    int x;
+    int y;
+    int width;
+    int is_name_missing;
+} data;
+
+static void go_back(void)
+{
+    ui_release_keyboard();
+    online_session_disconnect();
+    window_main_menu_show(0);
+}
+
+static void connect(void)
+{
+    ui_release_keyboard();
+    online_preferences *preferences = online_preferences_get();
+    encoding_to_utf8(address, preferences->address, sizeof(preferences->address), 0);
+    encoding_to_utf8(name, preferences->name, sizeof(preferences->name), 0);
+    data.is_name_missing = !preferences->name[0];
+    if (data.is_name_missing) {
+        ui_focus_text_field(&name_box);
+        return;
+    }
+    if (!preferences->address[0]) {
+        snprintf(preferences->address, sizeof(preferences->address), "%s", ONLINE_DEFAULT_ADDRESS);
+        encoding_from_utf8(preferences->address, address, ONLINE_ADDRESS_SIZE);
+    }
+    online_preferences_save();
+    online_session_connect(preferences->address, preferences->name);
+}
+
+static int draw_paragraph(translation_key key, int y, font_t font)
+{
+    return y + ui_text_lines(translation_for(key), data.x + MARGIN, y, data.width - 2 * MARGIN, font, 0) + 6;
+}
+
+static void draw_two_buttons(const char *name1, translation_key text1, int *is_clicked1,
+    const char *name2, translation_key text2, int *is_clicked2)
+{
+    int y = data.y + HEIGHT_BLOCKS * 16 - 48;
+    int width = (data.width - 3 * MARGIN) / 2;
+    *is_clicked1 = ui_button(name1, data.x + MARGIN, y, width, 28, translation_for(text1), 0);
+    *is_clicked2 = ui_button(name2, data.x + 2 * MARGIN + width, y, width, 28, translation_for(text2), 0);
+}
+
+static void draw_fingerprint(int y)
+{
+    char lines[MAX_FINGERPRINT];
+    const char *fingerprint = cn_server_fingerprint();
+    ui_inner_panel(data.x + MARGIN, y, (data.width - 2 * MARGIN) / 16, 6);
+    // grouped so that two people can compare it by voice
+    int length = 0;
+    int groups = 0;
+    int line_y = y + 14;
+    int digits = 0;
+    for (const char *c = fingerprint; ; c++) {
+        if (!*c || groups == FINGERPRINT_GROUPS_PER_LINE) {
+            lines[length] = 0;
+            ui_text_centered(string_from_ascii(lines), data.x + MARGIN, line_y, data.width - 2 * MARGIN,
+                FONT_NORMAL_WHITE, 0);
+            line_y += 18;
+            length = 0;
+            groups = 0;
+        }
+        if (!*c) {
+            break;
+        }
+        if (*c == ':' || *c == ' ' || *c == '-') {
+            continue;
+        }
+        if (length < MAX_FINGERPRINT - 4) {
+            lines[length++] = *c;
+        }
+        if (++digits % 4 == 0) {
+            lines[length++] = ' ';
+            lines[length++] = ' ';
+            groups++;
+        }
+    }
+}
+
+static void layout_confirm(void)
+{
+    int y = data.y + 60;
+    y = draw_paragraph(TR_ONLINE_FIRST_VISIT, y, FONT_NORMAL_BLACK);
+    draw_fingerprint(y);
+    draw_paragraph(TR_ONLINE_FIRST_VISIT_CHECK, y + 6 * 16 + 14, FONT_NORMAL_BLACK);
+    int is_accepted;
+    int is_refused;
+    draw_two_buttons("accept", TR_ONLINE_TRUST_SERVER, &is_accepted, "refuse", TR_ONLINE_DO_NOT_CONNECT, &is_refused);
+    if (is_accepted) {
+        cn_confirm_server(1);
+    } else if (is_refused) {
+        cn_confirm_server(0);
+        online_session_disconnect();
+    }
+}
+
+static void layout_connecting(void)
+{
+    const uint8_t *text = online_text(cn_get_state() == CN_STATE_LOGGING_IN ? TR_ONLINE_LOGGING_IN :
+        TR_ONLINE_CONNECTING, online_text_from_utf8(online_preferences_get()->address), 0, 0);
+    ui_text_centered(text, data.x + MARGIN, data.y + 160, data.width - 2 * MARGIN, FONT_NORMAL_BLACK, 0);
+    int width = 160;
+    if (ui_button("cancel", data.x + (data.width - width) / 2, data.y + HEIGHT_BLOCKS * 16 - 48, width, 28,
+        translation_for(TR_ONLINE_CANCEL), 0)) {
+        online_session_disconnect();
+    }
+}
+
+static void layout_status(int y)
+{
+    int width = data.width - 2 * MARGIN;
+    if (cn_get_state() != CN_STATE_FAILED && !data.is_name_missing) {
+        ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
+        return;
+    }
+    int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
+    int is_dangerous = error == CN_ERROR_SERVER_CHANGED;
+    ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 11 : 6);
+    ui_text(translation_for(is_dangerous ? TR_ONLINE_DANGER : TR_ONLINE_NOT_POSSIBLE), data.x + MARGIN + 4, y + 6,
+        FONT_NORMAL_RED, 0);
+    ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
+}
+
+static void layout_form(void)
+{
+    int blocks = (data.width - 2 * MARGIN) / 16;
+    int y = data.y + 60;
+    ui_text(translation_for(TR_ONLINE_SERVER_ADDRESS), data.x + MARGIN, y, FONT_NORMAL_BLACK, 0);
+    int is_accepted = ui_text_field("address", &address_box, data.x + MARGIN, y + 16, blocks);
+    ui_text(translation_for(TR_ONLINE_GOVERNOR_NAME), data.x + MARGIN, y + 60, FONT_NORMAL_BLACK, 0);
+    is_accepted |= ui_text_field("name", &name_box, data.x + MARGIN, y + 76, blocks);
+    layout_status(y + 122);
+    int is_connecting;
+    int is_leaving;
+    draw_two_buttons("connect", TR_ONLINE_CONNECT, &is_connecting, "back", TR_ONLINE_MAIN_MENU, &is_leaving);
+    if (is_connecting || is_accepted) {
+        connect();
+    } else if (is_leaving) {
+        go_back();
+    }
+}
+
+static void layout(void)
+{
+    data.width = WIDTH_BLOCKS * 16;
+    data.x = (screen_width() - data.width) / 2;
+    data.y = (screen_height() - HEIGHT_BLOCKS * 16) / 2;
+    ui_panel(data.x, data.y, WIDTH_BLOCKS, HEIGHT_BLOCKS);
+    ui_text_centered(translation_for(TR_ONLINE_EMPIRE), data.x, data.y + 18, data.width, FONT_LARGE_BLACK, 0);
+    switch (cn_get_state()) {
+        case CN_STATE_CONFIRM_SERVER:
+            layout_confirm();
+            break;
+        case CN_STATE_CONNECTING:
+        case CN_STATE_LOGGING_IN:
+        case CN_STATE_ONLINE:
+            layout_connecting();
+            break;
+        default:
+            layout_form();
+            break;
+    }
+}
+
+static void draw_background(void)
+{
+    image_draw_fullscreen_background(image_group(GROUP_INTERMEZZO_BACKGROUND));
+    ui_draw(layout);
+}
+
+static void draw_foreground(void)
+{
+    window_request_refresh();
+}
+
+static void handle_input(const mouse *m, const hotkeys *h)
+{
+    ui_handle_input(layout, m, h);
+    if (window_is(WINDOW_ONLINE_CONNECT) && input_go_back_requested(m, h)) {
+        if (online_session_is_active()) {
+            online_session_disconnect();
+        } else {
+            go_back();
+        }
+    }
+}
+
+void window_online_connect_show(void)
+{
+    const online_preferences *preferences = online_preferences_get();
+    encoding_from_utf8(preferences->address, address, ONLINE_ADDRESS_SIZE);
+    encoding_from_utf8(preferences->name, name, name_box.text_length);
+    data.is_name_missing = 0;
+    window_type window = {
+        WINDOW_ONLINE_CONNECT,
+        draw_background,
+        draw_foreground,
+        handle_input,
+        ui_get_tooltip
+    };
+    window_show(&window);
+    if (!*name) {
+        ui_focus_text_field(&name_box);
+    }
+}

@@ -1,0 +1,44 @@
+# Playing with the interface of the online game by script
+
+Two options of CMake, for tests only:
+
+- `ONLINE_UI_SCRIPT`: the game follows the script of the variable `CLAUDIUS_UI_SCRIPT`: it moves the mouse, clicks and types
+  through SDL, as a person does, and takes screenshots. It ends with the script, with code 1 if something failed.
+- `ONLINE_FAKE_NET`: `fake_net.c` takes the place of the network library. It is an empire invented in the same process, with
+  cities, orders, marches and battles, to see every screen without a server. Without this option the script plays in a real one.
+
+```sh
+cmake -B build-fake -DONLINE_FAKE_NET=ON -DONLINE_UI_SCRIPT=ON && cmake --build build-fake
+python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/city.txt --screens shots
+```
+
+`play.py` opens no window, and works on a copy of the original game with a home of its own.
+
+## Scripts
+
+A command per line, `#` starts a comment. A command that waits for something fails after 8 seconds, or the time given.
+
+| Command | |
+|---|---|
+| `wait 500` | milliseconds |
+| `wait_window city [ms]`, `expect_window city` | the names are in `ui_script.c` |
+| `press enter [@ms]` | clicks a button of the online windows by its name, when it appears |
+| `hover NAME`, `wait_name NAME`, `expect_no_name NAME`, `names` | `names` lists what is on the screen |
+| `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
+| `dialog_click X Y` | in the classic windows of 640x480 |
+| `key Escape`, `text Nova Roma`, `erase 10` | |
+| `size 1920 1080`, `shot NAME`, `hide 3000` | `hide`: as if the window was minimized for this time |
+| `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |
+| `go_to_tile X Y`, `tile_click X Y`, `tile_drag X Y X Y` | |
+| `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
+| `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
+| `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
+| `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
+
+## Variables of the invented empire
+
+- `CLAUDIUS_FAKE_CITY`: snapshot of the city to play, made by `citygen` or `simtool` (`online/crates/sim-sys/examples`). Without it,
+  a new city on the map `CLAUDIUS_FAKE_MAP`
+- `CLAUDIUS_FAKE_OWN_CITY`: the player already has a city
+- `CLAUDIUS_FAKE_KNOWN`: the server was visited before
+- The addresses `nobody`, `changed`, `old`, `full` and `taken` fail in different ways

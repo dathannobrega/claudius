@@ -1,0 +1,659 @@
+#include "ui_script.h"
+
+#include "city/finance.h"
+#include "city/population.h"
+#include "city/view.h"
+#include "game/settings.h"
+#include "game/system.h"
+#include "graphics/renderer.h"
+#include "graphics/screen.h"
+#include "graphics/window.h"
+#include "map/grid.h"
+#include "map/terrain.h"
+#include "online/client/driver.h"
+#include "online/client/empire.h"
+#include "online/client/net.h"
+#include "online/client/session.h"
+#include "online/sim.h"
+#include "window/online/ui.h"
+
+#include "SDL.h"
+#include "spng/spng.h"
+
+#ifdef ONLINE_FAKE_NET
+#include "fake_net.h"
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_LINE 400
+#define DEFAULT_TIMEOUT 8000
+#define DRAG_STEPS 12
+
+typedef enum {
+    CONTINUE,    /* the next line in the same frame */
+    NEXT_FRAME,
+    REPEAT,      /* this line again in the next frame */
+    FAILED
+} result;
+
+static struct {
+    int is_started;
+    FILE *file;
+    char line[MAX_LINE];
+    int line_number;
+    int has_line;
+    int step;                    /* of the line that takes several frames */
+    uint64_t line_started;
+    uint64_t frames;
+    char screenshot[MAX_LINE];
+    int from_x, from_y, to_x, to_y;
+    int area_x, area_y;          /* what the positions of tiles are relative to */
+    int mouse_x, mouse_y;
+    int num_failures;
+    uint32_t remembered_tick;
+} data;
+
+static const struct {
+    const char *name;
+    window_id id;
+} windows[] = {
+    { "main_menu", WINDOW_MAIN_MENU }, { "city", WINDOW_CITY }, { "city_military", WINDOW_CITY_MILITARY },
+    { "battle", WINDOW_ONLINE_BATTLE }, { "defence", WINDOW_ONLINE_DEFENCE }, { "connect", WINDOW_ONLINE_CONNECT },
+    { "empire", WINDOW_ONLINE_EMPIRE }, { "found_city", WINDOW_ONLINE_FOUND_CITY }, { "army", WINDOW_ONLINE_ARMY },
+    { "siege_window", WINDOW_ONLINE_SIEGE_WINDOW }, { "market", WINDOW_ONLINE_MARKET }, { "menu", WINDOW_ONLINE_MENU },
+    { "siege", WINDOW_ONLINE_SIEGE }, { "report", WINDOW_ONLINE_REPORT }, { "popup", WINDOW_POPUP_DIALOG },
+    { "top_menu", WINDOW_TOP_MENU }, { "config", WINDOW_CONFIG }, { "advisors", WINDOW_ADVISORS },
+    { "building_info", WINDOW_BUILDING_INFO }, { "build_menu", WINDOW_BUILD_MENU },
+    { "message", WINDOW_MESSAGE_DIALOG }, { "message_list", WINDOW_MESSAGE_LIST }, { "logo", WINDOW_LOGO },
+    { "classic_empire", WINDOW_EMPIRE }, { "file_dialog", WINDOW_FILE_DIALOG }
+};
+
+static const char *window_name(void)
+{
+    static char number[32];
+    for (int i = 0; i < (int) (sizeof(windows) / sizeof(windows[0])); i++) {
+        if (window_is(windows[i].id)) {
+            return windows[i].name;
+        }
+    }
+    snprintf(number, sizeof(number), "window %d", window_get_id());
+    return number;
+}
+
+static uint64_t line_age(void)
+{
+    return system_get_ticks() - data.line_started;
+}
+
+static result fail(const char *reason)
+{
+    printf("script line %d: FAILED: %s: %s (in %s)\n", data.line_number, data.line, reason, window_name());
+    data.num_failures++;
+    return FAILED;
+}
+
+static result wait_or_fail(int is_done, int timeout, const char *reason)
+{
+    if (is_done) {
+        return CONTINUE;
+    }
+    return line_age() > (uint64_t) timeout ? fail(reason) : REPEAT;
+}
+
+/* ---- The hands of the player ---- */
+
+static void move_mouse(int x, int y)
+{
+    SDL_Event event;
+    memset(&event, 0, sizeof(event));
+    data.mouse_x = x;
+    data.mouse_y = y;
+    event.type = SDL_MOUSEMOTION;
+    event.motion.x = x;
+    event.motion.y = y;
+    SDL_PushEvent(&event);
+}
+
+static void press_mouse(int is_right, int is_down)
+{
+    SDL_Event event;
+    memset(&event, 0, sizeof(event));
+    event.type = is_down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+    event.button.button = is_right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+    event.button.state = is_down ? SDL_PRESSED : SDL_RELEASED;
+    event.button.clicks = 1;
+    event.button.x = data.mouse_x;
+    event.button.y = data.mouse_y;
+    SDL_PushEvent(&event);
+}
+
+static void press_key(const char *name, int is_down)
+{
+    SDL_Event event;
+    memset(&event, 0, sizeof(event));
+    event.type = is_down ? SDL_KEYDOWN : SDL_KEYUP;
+    event.key.state = is_down ? SDL_PRESSED : SDL_RELEASED;
+    event.key.keysym.scancode = SDL_GetScancodeFromName(name);
+    event.key.keysym.sym = SDL_GetKeyFromScancode(event.key.keysym.scancode);
+    SDL_PushEvent(&event);
+}
+
+static void push_window_event(int type)
+{
+    SDL_Event event;
+    memset(&event, 0, sizeof(event));
+    event.type = SDL_WINDOWEVENT;
+    event.window.event = (Uint8) type;
+    SDL_PushEvent(&event);
+}
+
+static Uint32 show_window(Uint32 interval, void *unused)
+{
+    push_window_event(SDL_WINDOWEVENT_SHOWN);
+    return 0;
+}
+
+/** One frame for each part, as the game expects from a mouse */
+static result click(int x, int y, int is_right)
+{
+    switch (data.step++) {
+        case 0:
+            move_mouse(x, y);
+            return REPEAT;
+        case 1:
+            press_mouse(is_right, 1);
+            return REPEAT;
+        case 2:
+            press_mouse(is_right, 0);
+            return REPEAT;
+        default:
+            return NEXT_FRAME;
+    }
+}
+
+static result drag(void)
+{
+    int step = data.step++;
+    if (step == 0) {
+        move_mouse(data.from_x, data.from_y);
+    } else if (step == 1) {
+        press_mouse(0, 1);
+    } else if (step < 2 + DRAG_STEPS) {
+        int part = step - 1;
+        move_mouse(data.from_x + (data.to_x - data.from_x) * part / DRAG_STEPS,
+            data.from_y + (data.to_y - data.from_y) * part / DRAG_STEPS);
+    } else if (step == 4 + DRAG_STEPS) {
+        press_mouse(0, 0);
+    } else if (step > 5 + DRAG_STEPS) {
+        return NEXT_FRAME;
+    }
+    return REPEAT;
+}
+
+/* ---- The map ---- */
+
+static int find_tile_in_window(int grid_offset, int *x, int *y)
+{
+    int view_x, view_y, width, height;
+    city_view_get_viewport(&view_x, &view_y, &width, &height);
+    int64_t sum_x = 0;
+    int64_t sum_y = 0;
+    int count = 0;
+    for (int pixel_y = view_y; pixel_y < view_y + height; pixel_y += 3) {
+        for (int pixel_x = view_x; pixel_x < view_x + width; pixel_x += 5) {
+            view_tile tile;
+            if (city_view_pixels_to_view_tile(pixel_x, pixel_y, &tile) &&
+                city_view_tile_to_grid_offset(&tile) == grid_offset) {
+                sum_x += pixel_x;
+                sum_y += pixel_y;
+                count++;
+            }
+        }
+    }
+    if (!count) {
+        return 0;
+    }
+    *x = (int) (sum_x / count);
+    *y = (int) (sum_y / count);
+    return 1;
+}
+
+static int is_free_area(int x, int y, int width, int height)
+{
+    for (int dy = 0; dy < height; dy++) {
+        for (int dx = 0; dx < width; dx++) {
+            if (!map_grid_is_inside(x + dx, y + dy, 1) ||
+                (map_terrain_get(map_grid_offset(x + dx, y + dy)) & TERRAIN_NOT_CLEAR)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/** Free land beside the road that crosses every map */
+static int find_area(int width, int height, int *area_x, int *area_y)
+{
+    for (int y = 0; y < map_grid_height(); y++) {
+        for (int x = 0; x < map_grid_width(); x++) {
+            if (!map_terrain_is(map_grid_offset(x, y), TERRAIN_ROAD)) {
+                continue;
+            }
+            const int corners[4][2] = { { x + 1, y }, { x, y + 1 }, { x - width, y }, { x, y - height } };
+            for (int i = 0; i < 4; i++) {
+                if (is_free_area(corners[i][0], corners[i][1], width, height)) {
+                    *area_x = corners[i][0];
+                    *area_y = corners[i][1];
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* ---- What is asked ---- */
+
+static int64_t stat_value(const char *name)
+{
+    cn_stats stats;
+    cn_get_stats(&stats);
+    const online_driver_stats *driver = online_driver_get_stats();
+    const online_city *own = online_empire_first_own_city();
+    if (strcmp(name, "tick") == 0) {
+        return sim_tick();
+    } else if (strcmp(name, "ticks_passed") == 0) {
+        return (int64_t) sim_tick() - data.remembered_tick;
+    } else if (strcmp(name, "population") == 0) {
+        return city_population();
+    } else if (strcmp(name, "treasury") == 0) {
+        return city_finance_treasury();
+    } else if (strcmp(name, "desyncs") == 0) {
+        return stats.desyncs;
+    } else if (strcmp(name, "rtt") == 0) {
+        return stats.rtt_ms;
+    } else if (strcmp(name, "buffered") == 0) {
+        return stats.buffered_ticks;
+    } else if (strcmp(name, "stalls") == 0) {
+        return driver->stalls;
+    } else if (strcmp(name, "target_buffer") == 0) {
+        return driver->target_buffer;
+    } else if (strcmp(name, "max_ticks_per_frame") == 0) {
+        return driver->max_ticks_per_frame;
+    } else if (strcmp(name, "max_frame_millis") == 0) {
+        return driver->max_frame_millis;
+    } else if (strcmp(name, "state") == 0) {
+        return cn_get_state();
+    } else if (strcmp(name, "error") == 0) {
+        return cn_error();
+    } else if (strcmp(name, "own_city") == 0) {
+        return own ? own->net.id : 0;
+    } else if (strcmp(name, "cities") == 0) {
+        return online_empire_city_count();
+    } else if (strcmp(name, "open") == 0) {
+        return online_session_is_open();
+    } else if (strcmp(name, "place") == 0) {
+        return online_session_place();
+    } else if (strcmp(name, "online") == 0) {
+        return sim_is_online();
+    } else if (strcmp(name, "legions") == 0) {
+        sim_legion legions[40];
+        return sim_get_legions(legions, 40);
+    } else if (strcmp(name, "speed") == 0) {
+        return setting_game_speed();
+    } else if (strcmp(name, "camera_x") == 0 || strcmp(name, "camera_y") == 0) {
+        int x, y;
+        city_view_get_camera(&x, &y);
+        return name[7] == 'x' ? x : y;
+    }
+    return -999999;
+}
+
+static int compare(int64_t value, const char *operation, int64_t expected)
+{
+    switch (operation[0]) {
+        case '=':
+            return value == expected;
+        case '!':
+            return value != expected;
+        case '<':
+            return value < expected;
+        case '>':
+            return value > expected;
+        default:
+            return 0;
+    }
+}
+
+static void print_name(const char *name)
+{
+    printf("  \"%s\"", name);
+}
+
+static void write_screenshot(const char *filename)
+{
+    int width = screen_width();
+    int height = screen_height();
+    color_t *pixels = malloc(sizeof(color_t) * width * height);
+    uint8_t *rgb = malloc((size_t) 3 * width * height);
+    FILE *file = fopen(filename, "wb");
+    if (!pixels || !rgb || !file || !graphics_renderer()->save_screen_buffer(pixels, 0, 0, width, height, width)) {
+        fail("no screenshot");
+    } else {
+        for (int i = 0; i < width * height; i++) {
+            rgb[3 * i] = (uint8_t) (pixels[i] >> 16);
+            rgb[3 * i + 1] = (uint8_t) (pixels[i] >> 8);
+            rgb[3 * i + 2] = (uint8_t) pixels[i];
+        }
+        spng_ctx *context = spng_ctx_new(SPNG_CTX_ENCODER);
+        struct spng_ihdr header = { 0 };
+        header.width = width;
+        header.height = height;
+        header.bit_depth = 8;
+        header.color_type = SPNG_COLOR_TYPE_TRUECOLOR;
+        spng_set_png_file(context, file);
+        spng_set_ihdr(context, &header);
+        if (spng_encode_image(context, rgb, (size_t) 3 * width * height, SPNG_FMT_PNG, SPNG_ENCODE_FINALIZE)) {
+            fail("the screenshot could not be encoded");
+        }
+        spng_ctx_free(context);
+    }
+    if (file) {
+        fclose(file);
+    }
+    free(rgb);
+    free(pixels);
+}
+
+/* ---- The script ---- */
+
+static result press_named(char *name, int is_right)
+{
+    // " @3000" at the end: how long to wait for it
+    int timeout = DEFAULT_TIMEOUT;
+    char *mark = strstr(name, " @");
+    char clean_name[MAX_LINE];
+    snprintf(clean_name, sizeof(clean_name), "%s", name);
+    if (mark) {
+        timeout = atoi(mark + 2);
+        clean_name[mark - name] = 0;
+    }
+    if (data.step == 0) {
+        if (!ui_find(clean_name, &data.from_x, &data.from_y)) {
+            return line_age() > (uint64_t) timeout ? fail("there is nothing with this name") : REPEAT;
+        }
+    }
+    return click(data.from_x, data.from_y, is_right);
+}
+
+static result run_line(void)
+{
+    char command[64] = "";
+    char word[MAX_LINE] = "";
+    char operation[8] = "";
+    int a = 0, b = 0, c = 0, d = 0, x, y;
+    long long number = 0;
+    int length = 0;
+    sscanf(data.line, "%63s %n", command, &length);
+    char *rest = data.line + length;
+
+    if (strcmp(command, "wait") == 0) {
+        return line_age() >= (uint64_t) atoi(rest) ? CONTINUE : REPEAT;
+    } else if (strcmp(command, "wait_window") == 0) {
+        a = DEFAULT_TIMEOUT;
+        sscanf(rest, "%s %d", word, &a);
+        return wait_or_fail(strcmp(window_name(), word) == 0, a, "the window did not appear");
+    } else if (strcmp(command, "wait_name") == 0) {
+        return wait_or_fail(ui_find(rest, &x, &y), DEFAULT_TIMEOUT, "there is nothing with this name");
+    } else if (strcmp(command, "wait_stat") == 0) {
+        a = DEFAULT_TIMEOUT;
+        sscanf(rest, "%s %7s %lld %d", word, operation, &number, &a);
+        return wait_or_fail(compare(stat_value(word), operation, number), a, "it did not happen");
+    } else if (strcmp(command, "expect_stat") == 0) {
+        sscanf(rest, "%s %7s %lld", word, operation, &number);
+        if (compare(stat_value(word), operation, number)) {
+            return CONTINUE;
+        }
+        printf("%s is %lld\n", word, (long long) stat_value(word));
+        return fail("it is not so");
+    } else if (strcmp(command, "expect_window") == 0) {
+        return strcmp(window_name(), rest) == 0 ? CONTINUE : fail("it is another window");
+    } else if (strcmp(command, "expect_no_name") == 0) {
+        return ui_find(rest, &x, &y) ? fail("it is there") : CONTINUE;
+    } else if (strcmp(command, "click") == 0 || strcmp(command, "rclick") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        // from the right or from the bottom, as what is drawn there
+        return click(a < 0 ? screen_width() + a : a, b < 0 ? screen_height() + b : b, command[0] == 'r');
+    } else if (strcmp(command, "dialog_click") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        return click(a + screen_dialog_offset_x(), b + screen_dialog_offset_y(), 0);
+    } else if (strcmp(command, "press") == 0) {
+        return press_named(rest, 0);
+    } else if (strcmp(command, "move") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        move_mouse(a < 0 ? screen_width() + a : a, b < 0 ? screen_height() + b : b);
+        return NEXT_FRAME;
+    } else if (strcmp(command, "hover") == 0) {
+        if (!ui_find(rest, &x, &y)) {
+            return fail("there is nothing with this name");
+        }
+        move_mouse(x, y);
+        return NEXT_FRAME;
+    } else if (strcmp(command, "drag") == 0) {
+        sscanf(rest, "%d %d %d %d", &data.from_x, &data.from_y, &data.to_x, &data.to_y);
+        return drag();
+    } else if (strcmp(command, "wheel") == 0) {
+        SDL_Event event;
+        memset(&event, 0, sizeof(event));
+        event.type = SDL_MOUSEWHEEL;
+        event.wheel.y = atoi(rest);
+        SDL_PushEvent(&event);
+        return NEXT_FRAME;
+    } else if (strcmp(command, "key") == 0) {
+        press_key(rest, data.step == 0);
+        return data.step++ == 0 ? REPEAT : NEXT_FRAME;
+    } else if (strcmp(command, "text") == 0) {
+        SDL_Event event;
+        memset(&event, 0, sizeof(event));
+        event.type = SDL_TEXTINPUT;
+        // one character at a time, as from a keyboard
+        int position = 0;
+        for (int i = 0; i < data.step && rest[position]; i++) {
+            do {
+                position++;
+            } while ((rest[position] & 0xc0) == 0x80);
+        }
+        if (!rest[position]) {
+            return NEXT_FRAME;
+        }
+        int bytes = 0;
+        do {
+            event.text.text[bytes] = rest[position + bytes];
+            bytes++;
+        } while ((rest[position + bytes] & 0xc0) == 0x80);
+        SDL_PushEvent(&event);
+        data.step++;
+        return REPEAT;
+    } else if (strcmp(command, "erase") == 0) {
+        if (data.step >= 2 * atoi(rest)) {
+            return NEXT_FRAME;
+        }
+        press_key("Backspace", data.step++ % 2 == 0);
+        return REPEAT;
+    } else if (strcmp(command, "shot") == 0) {
+        if (data.step++ < 3) {
+            return REPEAT; // tooltips and what the last click changed
+        }
+        const char *directory = getenv("CLAUDIUS_UI_SCREENS");
+        snprintf(data.screenshot, sizeof(data.screenshot), "%s/%s-%dx%d.png", directory ? directory : ".", rest,
+            screen_width(), screen_height());
+        return NEXT_FRAME;
+    } else if (strcmp(command, "size") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        if (data.step++ == 0) {
+            system_resize(a, b);
+        }
+        return wait_or_fail(screen_width() == a && screen_height() == b, DEFAULT_TIMEOUT, "the size did not change");
+    } else if (strcmp(command, "hide") == 0) {
+        // no frame is drawn, and the script does not go on, until it is shown again
+        if (!SDL_AddTimer((Uint32) atoi(rest), show_window, 0)) {
+            return fail("no timer");
+        }
+        push_window_event(SDL_WINDOWEVENT_HIDDEN);
+        return NEXT_FRAME;
+    } else if (strcmp(command, "fake") == 0) {
+#ifdef ONLINE_FAKE_NET
+        fake_net_command(rest);
+        return NEXT_FRAME;
+#else
+        return fail("only with ONLINE_FAKE_NET");
+#endif
+    } else if (strcmp(command, "go_to_area") == 0) {
+        // from now on the tiles are relative to a free area of this size
+        sscanf(rest, "%d %d", &a, &b);
+        if (!find_area(a, b, &c, &d)) {
+            return fail("there is no such area");
+        }
+        city_view_go_to_grid_offset(map_grid_offset(c + a / 2, d + b / 2));
+        data.area_x = c;
+        data.area_y = d;
+        printf("free area at %d %d\n", c, d);
+        return NEXT_FRAME;
+    } else if (strcmp(command, "go_to_tile") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        city_view_go_to_grid_offset(map_grid_offset(data.area_x + a, data.area_y + b));
+        return NEXT_FRAME;
+    } else if (strcmp(command, "tile_click") == 0) {
+        sscanf(rest, "%d %d", &a, &b);
+        if (data.step == 0 && !find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.to_x, &data.to_y)) {
+            return fail("the tile is not seen");
+        }
+        return click(data.to_x, data.to_y, 0);
+    } else if (strcmp(command, "tile_drag") == 0) {
+        if (data.step == 0) {
+            sscanf(rest, "%d %d %d %d", &a, &b, &c, &d);
+            if (!find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.from_x, &data.from_y) ||
+                !find_tile_in_window(map_grid_offset(data.area_x + c, data.area_y + d), &data.to_x, &data.to_y)) {
+                return fail("the tile is not seen");
+            }
+        }
+        return drag();
+    } else if (strcmp(command, "remember_tick") == 0) {
+        data.remembered_tick = sim_tick();
+        return CONTINUE;
+    } else if (strcmp(command, "stats") == 0) {
+        const char *names[] = {
+            "tick", "population", "treasury", "desyncs", "rtt", "buffered", "stalls", "target_buffer",
+            "max_ticks_per_frame", "max_frame_millis", "state", "cities"
+        };
+        printf("stats %s:", rest);
+        for (int i = 0; i < (int) (sizeof(names) / sizeof(names[0])); i++) {
+            printf(" %s=%lld", names[i], (long long) stat_value(names[i]));
+        }
+        printf(" frames=%llu\n", (unsigned long long) data.frames);
+        return CONTINUE;
+    } else if (strcmp(command, "names") == 0) {
+        printf("names in %s:", window_name());
+        ui_list_names(print_name);
+        printf("\n");
+        return CONTINUE;
+    } else if (strcmp(command, "signal") == 0) {
+        // for the program that started this one
+        FILE *file = fopen(rest, "w");
+        if (!file) {
+            return fail("no file");
+        }
+        fclose(file);
+        return CONTINUE;
+    } else if (strcmp(command, "wait_file") == 0) {
+        a = DEFAULT_TIMEOUT;
+        sscanf(rest, "%s %d", word, &a);
+        FILE *file = fopen(word, "r");
+        if (file) {
+            fclose(file);
+        }
+        return wait_or_fail(file != 0, a, "the file did not appear");
+    } else if (strcmp(command, "quit") == 0) {
+        system_exit();
+        return REPEAT;
+    }
+    return fail("unknown command");
+}
+
+static int read_line(void)
+{
+    while (fgets(data.line, sizeof(data.line), data.file)) {
+        data.line_number++;
+        size_t length = strlen(data.line);
+        while (length && (data.line[length - 1] == '\n' || data.line[length - 1] == '\r')) {
+            data.line[--length] = 0;
+        }
+        if (length && data.line[0] != '#') {
+            data.step = 0;
+            data.line_started = system_get_ticks();
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void finish(void)
+{
+    printf("script finished: %d failures\n", data.num_failures);
+    fflush(stdout);
+    fclose(data.file);
+    data.file = 0;
+    if (data.num_failures) {
+        exit(1);
+    }
+    system_exit();
+}
+
+void ui_script_before_frame(void)
+{
+    data.frames++;
+    if (!data.is_started) {
+        data.is_started = 1;
+        const char *filename = getenv("CLAUDIUS_UI_SCRIPT");
+        data.file = filename ? fopen(filename, "r") : 0;
+        if (filename && !data.file) {
+            printf("script %s not found\n", filename);
+            exit(1);
+        }
+    }
+    while (data.file) {
+        if (!data.has_line) {
+            data.has_line = read_line();
+            if (!data.has_line) {
+                finish();
+                break;
+            }
+        }
+        result line_result = run_line();
+        fflush(stdout);
+        if (line_result == REPEAT) {
+            break;
+        }
+        data.has_line = 0;
+        if (line_result == FAILED && !getenv("CLAUDIUS_UI_KEEP_GOING")) {
+            write_screenshot("failure.png");
+            finish();
+        }
+        if (line_result == NEXT_FRAME) {
+            break;
+        }
+    }
+    ui_forget_names();
+}
+
+void ui_script_after_frame(void)
+{
+    if (data.screenshot[0]) {
+        write_screenshot(data.screenshot);
+        printf("screenshot %s\n", data.screenshot);
+        data.screenshot[0] = 0;
+    }
+}

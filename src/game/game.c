@@ -27,6 +27,9 @@
 #include "graphics/text.h"
 #include "graphics/video.h"
 #include "graphics/window.h"
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#endif
 #include "platform/file_manager.h"
 #include "platform/prefs.h"
 #include "platform/user_path.h"
@@ -226,6 +229,9 @@ int game_reload_language(void)
 
 void game_run(void)
 {
+#ifdef CLAUDIUS_ONLINE
+    online_session_run();
+#endif
     game_animation_update();
     int num_ticks = game_speed_get_elapsed_ticks();
     for (int i = 0; i < num_ticks; i++) {
@@ -236,6 +242,17 @@ void game_run(void)
             break;
         }
     }
+}
+
+int game_run_in_background(void)
+{
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_active()) {
+        online_session_run();
+        return 1;
+    }
+#endif
+    return 0;
 }
 
 void game_draw(void)
@@ -257,6 +274,9 @@ void game_display_fps(int fps)
 
 void game_exit(void)
 {
+#ifdef CLAUDIUS_ONLINE
+    online_session_shutdown(); // before saving: it gives back the settings of the player
+#endif
     video_shutdown();
     settings_save();
     config_save();

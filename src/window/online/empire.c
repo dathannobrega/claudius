@@ -1,0 +1,1151 @@
+#include "empire.h"
+
+#include "assets/assets.h"
+#include "city/view.h"
+#include "core/image.h"
+#include "core/image_group.h"
+#include "core/string.h"
+#include "core/time.h"
+#include "game/resource.h"
+#include "graphics/graphics.h"
+#include "graphics/image.h"
+#include "graphics/panel.h"
+#include "graphics/screen.h"
+#include "graphics/text.h"
+#include "graphics/window.h"
+#include "input/input.h"
+#include "input/scroll.h"
+#include "online/client/empire.h"
+#include "online/client/net.h"
+#include "online/client/notices.h"
+#include "online/client/session.h"
+#include "online/client/text.h"
+#include "window/city.h"
+#include "window/online/army.h"
+#include "window/online/connect.h"
+#include "window/online/found_city.h"
+#include "window/online/market.h"
+#include "window/online/notices.h"
+#include "window/online/siege_window.h"
+#include "window/online/ui.h"
+#include "window/popup_dialog.h"
+
+#include <math.h>
+
+#define BAR_HEIGHT 40
+#define PANEL_BLOCKS 19
+#define PANEL_WIDTH (PANEL_BLOCKS * 16)
+#define PANEL_MARGIN 14
+#define PANEL_TEXT_WIDTH (PANEL_WIDTH - 2 * PANEL_MARGIN)
+#define ROW_HEIGHT 18
+
+#define MAX_ZOOM 2.0f
+#define ZOOM_STEP 1.2f
+#define DRAG_THRESHOLD 5
+#define FLAG_FRAMES 6
+#define MILLIS_PER_FRAME 130
+
+/* Thousandths of the map. A bit away from Ostia, which is one of the places */
+#define ROME_X 449
+#define ROME_Y 421
+
+#define CHAT_LINES_HEIGHT 112
+#define CHAT_MAX_WIDTH 460
+
+typedef enum {
+    TAB_PLACE,
+    TAB_MOVEMENTS,
+    TAB_TRIBUTES
+} panel_tab;
+
+typedef enum {
+    FLAG_YELLOW,
+    FLAG_BLUE,
+    FLAG_RED,
+    FLAG_MAX
+} flag_color;
+
+static struct {
+    int is_ready;
+    float zoom;
+    float x;                  /**< Of the map, in pixels, at the left border of the window */
+    float y;
+    int width;                /**< Of the part of the window with the map */
+    int height;
+    int is_dragging;
+    int drag_moved;
+    int drag_x;
+    int drag_y;
+    int hovered_slot;         /**< Ids, 0 = none */
+    int selected_slot;
+    int resource;             /**< Its producers stand out, 0 = none */
+    panel_tab tab;
+    int is_chat_open;
+    ui_list movements;
+    ui_list tributes;
+    int64_t march_to_recall;
+} data;
+
+static struct {
+    int is_ready;
+    int city_small;
+    int city_medium;
+    int city_large;
+    int rome;
+    int flags[FLAG_MAX][FLAG_FRAMES];
+    int shield;
+    int land;
+    int sea;
+} images;
+
+static uint8_t chat_text[250];
+static input_box chat_box = {
+    .font = FONT_NORMAL_WHITE, .allow_punctuation = 1, .text = chat_text, .text_length = sizeof(chat_text)
+};
+
+static void load_images(void)
+{
+    if (images.is_ready) {
+        return;
+    }
+    images.is_ready = 1;
+    images.city_small = assets_get_image_id("UI", "Empire_Icon_Roman_01");
+    images.city_medium = assets_get_image_id("UI", "Empire_Icon_Roman_05");
+    images.city_large = assets_get_image_id("UI", "Empire_Icon_Roman_07");
+    images.rome = assets_get_image_id("UI", "Empire_Icon_Roman_06");
+    images.shield = assets_get_image_id("UI", "GoldShield");
+    images.land = assets_get_image_id("UI", "Empire_Icon_Trade_02");
+    images.sea = assets_get_image_id("UI", "Empire_Icon_Trade_01");
+    static const char *names[FLAG_MAX][FLAG_FRAMES] = {
+        { "city_flag_yellow_01", "city_flag_yellow_02", "city_flag_yellow_03",
+            "city_flag_yellow_04", "city_flag_yellow_05", "city_flag_yellow_06" },
+        { "city_flag_blue_01", "city_flag_blue_02", "city_flag_blue_03",
+            "city_flag_blue_04", "city_flag_blue_05", "city_flag_blue_06" },
+        { "city_flag_red_01", "city_flag_red_02", "city_flag_red_03",
+            "city_flag_red_04", "city_flag_red_05", "city_flag_red_06" }
+    };
+    for (int color = 0; color < FLAG_MAX; color++) {
+        for (int frame = 0; frame < FLAG_FRAMES; frame++) {
+            images.flags[color][frame] = assets_get_image_id("UI", names[color][frame]);
+        }
+    }
+}
+
+/* ---- The map ---- */
+
+static int map_width(void)
+{
+    return image_get(image_group(GROUP_EMPIRE_MAP))->original.width;
+}
+
+static int map_height(void)
+{
+    return image_get(image_group(GROUP_EMPIRE_MAP))->original.height;
+}
+
+static void keep_map_in_place(void)
+{
+    data.width = screen_width() - PANEL_WIDTH;
+    data.height = screen_height() - BAR_HEIGHT;
+    // without holes around the map
+    float min_zoom = data.width / (float) map_width();
+    if (data.height / (float) map_height() > min_zoom) {
+        min_zoom = data.height / (float) map_height();
+    }
+    if (data.zoom < min_zoom) {
+        data.zoom = min_zoom;
+    }
+    if (data.zoom > MAX_ZOOM) {
+        data.zoom = MAX_ZOOM;
+    }
+    float max_x = map_width() * data.zoom - data.width;
+    float max_y = map_height() * data.zoom - data.height;
+    data.x = data.x > max_x ? max_x : data.x;
+    data.y = data.y > max_y ? max_y : data.y;
+    data.x = data.x < 0 ? 0 : data.x;
+    data.y = data.y < 0 ? 0 : data.y;
+}
+
+static void go_to(int x, int y)
+{
+    keep_map_in_place();
+    data.x = x * map_width() * data.zoom / 1000 - data.width / 2;
+    data.y = y * map_height() * data.zoom / 1000 - data.height / 2;
+    keep_map_in_place();
+}
+
+static int screen_x(float x)
+{
+    return (int) (x * map_width() * data.zoom / 1000 - data.x);
+}
+
+static int screen_y(float y)
+{
+    return (int) (y * map_height() * data.zoom / 1000 - data.y) + BAR_HEIGHT;
+}
+
+static void change_zoom(float factor, int x, int y)
+{
+    float map_x = (data.x + x) / data.zoom;
+    float map_y = (data.y + y - BAR_HEIGHT) / data.zoom;
+    data.zoom *= factor;
+    keep_map_in_place();
+    data.x = map_x * data.zoom - x;
+    data.y = map_y * data.zoom - y + BAR_HEIGHT;
+    keep_map_in_place();
+}
+
+static const online_slot *find_slot(int id)
+{
+    for (int i = 0; id && i < online_empire_slot_count(); i++) {
+        const online_slot *slot = online_empire_slot(i);
+        if (slot->net.id == id) {
+            return slot;
+        }
+    }
+    return 0;
+}
+
+static int position_of_city(int64_t id, float *x, float *y)
+{
+    if (!id) {
+        *x = ROME_X;
+        *y = ROME_Y;
+        return 1;
+    }
+    const online_slot *slot = online_empire_slot_of_city(id);
+    if (!slot) {
+        return 0;
+    }
+    *x = (float) slot->net.x;
+    *y = (float) slot->net.y;
+    return 1;
+}
+
+static int slot_at(int x, int y)
+{
+    int best = 0;
+    int best_distance = 0;
+    for (int i = 0; i < online_empire_slot_count(); i++) {
+        const online_slot *slot = online_empire_slot(i);
+        int dx = screen_x((float) slot->net.x) - x;
+        int dy = screen_y((float) slot->net.y) - y;
+        int radius = slot->city_index >= 0 ? 22 : 12;
+        int distance = dx * dx + dy * dy;
+        if (distance <= radius * radius && (!best || distance < best_distance)) {
+            best = slot->net.id;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
+static void draw_shadowed(const uint8_t *text, int x, int y, color_t color)
+{
+    int left = x - text_get_width(text, FONT_NORMAL_PLAIN) / 2;
+    text_draw(text, left + 1, y + 1, FONT_NORMAL_PLAIN, COLOR_BLACK);
+    text_draw(text, left, y, FONT_NORMAL_PLAIN, color);
+}
+
+static void draw_mark(int x, int y, int radius, color_t color)
+{
+    for (int i = 0; i < 2; i++) {
+        graphics_draw_rect(x - radius - i, y - radius - i, 2 * (radius + i) + 1, 2 * (radius + i) + 1, color);
+    }
+}
+
+static void draw_free_slot(const online_slot *slot, int x, int y, int is_producer)
+{
+    int is_dimmed = data.resource && !is_producer;
+    int radius = is_producer || slot->net.id == data.hovered_slot ? 5 : 3;
+    color_t border = is_dimmed ? 0x60000000 : COLOR_BLACK;
+    color_t fill = is_producer ? COLOR_FONT_YELLOW : is_dimmed ? 0x60ffffff : 0xffe8dcc0;
+    graphics_fill_rect(x - radius - 1, y - radius - 1, 2 * radius + 3, 2 * radius + 3, border);
+    graphics_fill_rect(x - radius, y - radius, 2 * radius + 1, 2 * radius + 1, fill);
+}
+
+static flag_color flag_of(const online_city *city)
+{
+    if (city->battle) {
+        return FLAG_RED;
+    }
+    return city->net.mine ? FLAG_YELLOW : FLAG_BLUE;
+}
+
+static void draw_city(const online_city *city, int x, int y, int is_producer)
+{
+    color_t color = data.resource && !is_producer && !city->net.mine ? 0x70ffffff : COLOR_MASK_NONE;
+    int image_id = images.city_small;
+    int flag_x = 17;
+    if (city->net.population >= 5000) {
+        image_id = images.city_large;
+        flag_x = 16;
+    } else if (city->net.population >= 1500) {
+        image_id = images.city_medium;
+        flag_x = 16;
+    }
+    const image *img = image_get(image_id);
+    int left = x - img->original.width / 2;
+    int top = y - img->original.height * 2 / 3;
+    image_draw(image_id, left, top, color, SCALE_NONE);
+    int frame = (int) ((time_get_millis() / MILLIS_PER_FRAME + city->net.id) % FLAG_FRAMES);
+    image_draw(images.flags[flag_of(city)][frame], left + flag_x, top + 6, color, SCALE_NONE);
+    if (city->net.shield_until > cn_server_time()) {
+        // three times its size
+        image_draw(images.shield, (left - 8) / 3, (y - 4) / 3, color, 1 / 3.0f);
+    }
+    if (city->battle && time_get_millis() / 400 % 2) {
+        draw_mark(x, y - 4, 26, COLOR_FONT_RED);
+    }
+    if (city->net.mine || data.zoom >= 0.95f) {
+        draw_shadowed(city->name, x, top + img->original.height + 1, city->net.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
+    }
+}
+
+static void draw_route(float from_x, float from_y, float to_x, float to_y, color_t color)
+{
+    int x1 = screen_x(from_x);
+    int y1 = screen_y(from_y);
+    int dx = screen_x(to_x) - x1;
+    int dy = screen_y(to_y) - y1;
+    int num_dots = (int) (sqrtf((float) (dx * dx + dy * dy)) / 11);
+    for (int i = 1; i < num_dots; i++) {
+        graphics_fill_rect(x1 + dx * i / num_dots - 1, y1 + dy * i / num_dots - 1, 3, 3, color);
+    }
+}
+
+static float travelled(int64_t departed, int64_t arrives)
+{
+    int64_t now = cn_server_time();
+    if (now <= departed || arrives <= departed) {
+        return 0;
+    }
+    return now >= arrives ? 1 : (now - departed) / (float) (arrives - departed);
+}
+
+static void draw_shipments(void)
+{
+    for (int i = 0; i < cn_shipment_count(); i++) {
+        cn_shipment shipment;
+        float from_x, from_y, to_x, to_y;
+        if (!cn_shipment_get(i, &shipment) || !position_of_city(shipment.from, &from_x, &from_y) ||
+            !position_of_city(shipment.to, &to_x, &to_y)) {
+            continue;
+        }
+        draw_route(from_x, from_y, to_x, to_y, shipment.by_sea ? 0xff5aa7e8 : 0xffc89858);
+        float part = travelled(shipment.departed, shipment.arrives);
+        int x = screen_x(from_x + (to_x - from_x) * part);
+        int y = screen_y(from_y + (to_y - from_y) * part);
+        image_draw(shipment.by_sea ? images.sea : images.land, x - 20, y - 28, COLOR_MASK_NONE, SCALE_NONE);
+        image_draw(resource_get_data(shipment.resource)->image.icon, x + 10, y - 22, COLOR_MASK_NONE, SCALE_NONE);
+    }
+}
+
+static int is_against_player(const cn_march *march)
+{
+    if (march->mine || march->state == CN_MARCH_RETURNING) {
+        return 0;
+    }
+    const online_city *target = online_empire_find_city(march->to);
+    return target && target->net.mine;
+}
+
+static void draw_marches(void)
+{
+    for (int i = 0; i < cn_march_count(); i++) {
+        cn_march march;
+        float from_x, from_y, to_x, to_y;
+        if (!cn_march_get(i, &march) || !position_of_city(march.from, &from_x, &from_y) ||
+            !position_of_city(march.to, &to_x, &to_y)) {
+            continue;
+        }
+        color_t color = march.mine ? COLOR_FONT_YELLOW : is_against_player(&march) ? COLOR_FONT_RED : COLOR_WHITE;
+        draw_route(from_x, from_y, to_x, to_y, color);
+        float part = 0;
+        if (march.state == CN_MARCH_WAITING || march.state == CN_MARCH_FIGHTING) {
+            part = 1;
+        } else if (march.state == CN_MARCH_MARCHING) {
+            part = travelled(march.departed, march.arrives);
+        } else if (march.state == CN_MARCH_RETURNING) {
+            part = 1 - travelled(march.departed, march.arrives);
+        }
+        int x = screen_x(from_x + (to_x - from_x) * part);
+        int y = screen_y(from_y + (to_y - from_y) * part);
+        const image *img = image_get(image_group(GROUP_EMPIRE_ROMAN_ARMY));
+        image_draw(image_group(march.mine ? GROUP_EMPIRE_ROMAN_ARMY : GROUP_EMPIRE_ENEMY_ARMY),
+            x - img->original.width / 2, y - img->original.height + 6, COLOR_MASK_NONE, SCALE_NONE);
+    }
+}
+
+static void draw_rome(void)
+{
+    int x = screen_x(ROME_X);
+    int y = screen_y(ROME_Y);
+    const image *img = image_get(images.rome);
+    image_draw(images.rome, x - img->original.width / 2, y - img->original.height * 2 / 3, COLOR_MASK_NONE, SCALE_NONE);
+    int frame = (int) (time_get_millis() / MILLIS_PER_FRAME % FLAG_FRAMES);
+    image_draw(images.flags[FLAG_RED][frame], x - img->original.width / 2 + 16,
+        y - img->original.height * 2 / 3 + 6, COLOR_MASK_NONE, SCALE_NONE);
+    draw_shadowed(translation_for(TR_ONLINE_ROME), x, y - img->original.height * 2 / 3 - 12, 0xffffb0a0);
+}
+
+static void draw_map(void)
+{
+    graphics_set_clip_rectangle(0, BAR_HEIGHT, data.width, data.height);
+    float scale = 1 / data.zoom;
+    image_draw(image_group(GROUP_EMPIRE_MAP), (int) (-data.x * scale), (int) ((BAR_HEIGHT - data.y) * scale),
+        COLOR_MASK_NONE, scale);
+    draw_shipments();
+    // the cities over the free places
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < online_empire_slot_count(); i++) {
+            const online_slot *slot = online_empire_slot(i);
+            const online_city *city = online_empire_city(slot->city_index);
+            if ((city != 0) != pass) {
+                continue;
+            }
+            int x = screen_x((float) slot->net.x);
+            int y = screen_y((float) slot->net.y);
+            int is_producer = data.resource && online_empire_slot_produces(slot, data.resource);
+            if (city) {
+                draw_city(city, x, y, is_producer);
+            } else {
+                draw_free_slot(slot, x, y, is_producer);
+            }
+            if (is_producer) {
+                draw_mark(x, y - (city ? 6 : 0), city ? 24 : 8, COLOR_FONT_YELLOW);
+            }
+            if (slot->net.id == data.selected_slot) {
+                draw_mark(x, y - (city ? 6 : 0), city ? 28 : 11, COLOR_WHITE);
+            }
+        }
+    }
+    draw_rome();
+    draw_marches();
+    graphics_reset_clip_rectangle();
+}
+
+static void handle_map_input(const mouse *m, const hotkeys *h)
+{
+    pixel_offset delta;
+    if (!ui_has_keyboard() && scroll_get_delta(m, &delta, SCROLL_TYPE_EMPIRE)) {
+        data.x += delta.x;
+        data.y += delta.y;
+        keep_map_in_place();
+    }
+    data.hovered_slot = 0;
+    if (data.is_dragging) {
+        int dx = m->x - data.drag_x;
+        int dy = m->y - data.drag_y;
+        if (data.drag_moved || dx * dx + dy * dy > DRAG_THRESHOLD * DRAG_THRESHOLD) {
+            data.drag_moved = 1;
+            data.x -= dx;
+            data.y -= dy;
+            data.drag_x = m->x;
+            data.drag_y = m->y;
+            keep_map_in_place();
+        }
+        if (!m->left.is_down) {
+            data.is_dragging = 0;
+            if (!data.drag_moved) {
+                data.selected_slot = slot_at(m->x, m->y);
+                data.tab = TAB_PLACE;
+            }
+        }
+        return;
+    }
+    if (ui_input_was_used() || m->x >= data.width || m->y < BAR_HEIGHT) {
+        return;
+    }
+    data.hovered_slot = slot_at(m->x, m->y);
+    if (m->scrolled == SCROLL_UP || h->zoom_in) {
+        change_zoom(ZOOM_STEP, m->x, m->y);
+    } else if (m->scrolled == SCROLL_DOWN || h->zoom_out) {
+        change_zoom(1 / ZOOM_STEP, m->x, m->y);
+    }
+    if (m->left.went_down) {
+        ui_release_keyboard();
+        data.is_dragging = 1;
+        data.drag_moved = 0;
+        data.drag_x = m->x;
+        data.drag_y = m->y;
+    }
+}
+
+/* ---- What the panel tells ---- */
+
+static int panel_x(void)
+{
+    return screen_width() - PANEL_WIDTH + PANEL_MARGIN;
+}
+
+static int row(translation_key label, const uint8_t *value, int y)
+{
+    int width = ui_text_width(translation_for(label), FONT_NORMAL_BLACK) + 8;
+    ui_text(translation_for(label), panel_x(), y, FONT_NORMAL_BLACK, 0);
+    ui_text_right(value, panel_x() + width, y, PANEL_TEXT_WIDTH - width, FONT_NORMAL_BROWN, 0);
+    return y + ROW_HEIGHT;
+}
+
+static int paragraph(const uint8_t *text, int y, font_t font)
+{
+    return y + ui_text_lines(text, panel_x(), y, PANEL_TEXT_WIDTH, font, 0) + 4;
+}
+
+static int panel_button(const char *name, translation_key text, int y, int flags)
+{
+    return ui_button(name, panel_x(), y, PANEL_TEXT_WIDTH, 25, translation_for(text), flags);
+}
+
+static int products(const online_slot *slot, int y)
+{
+    ui_text(translation_for(TR_ONLINE_PRODUCES), panel_x(), y, FONT_NORMAL_BLACK, 0);
+    y += 16;
+    int column = 0;
+    for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
+        if (!online_empire_slot_produces(slot, resource)) {
+            continue;
+        }
+        if (column == 2) {
+            column = 0;
+            y += 28;
+        }
+        int x = panel_x() + column * (PANEL_TEXT_WIDTH / 2);
+        ui_resource_icon(resource, x, y);
+        ui_text_fit(online_text_resource(resource), x + 30, y + 8, PANEL_TEXT_WIDTH / 2 - 32, FONT_NORMAL_BLACK, 0);
+        column++;
+    }
+    return y + 34;
+}
+
+static int city_tributes(int64_t city, int y)
+{
+    int num_shown = 0;
+    for (int i = 0; i < cn_tribute_count() && num_shown < 3; i++) {
+        cn_tribute tribute;
+        if (!cn_tribute_get(i, &tribute) || (tribute.from != city && tribute.to != city)) {
+            continue;
+        }
+        int is_payer = tribute.from == city;
+        uint8_t percent[16];
+        string_from_int(percent, tribute.percent, 0);
+        const uint8_t *text = online_text(is_payer ? TR_ONLINE_TRIBUTE_PAYS : TR_ONLINE_TRIBUTE_GETS, percent,
+            online_text_resource(tribute.resource), online_empire_city_name(is_payer ? tribute.to : tribute.from));
+        y += ui_text_lines(text, panel_x(), y, PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+        num_shown++;
+    }
+    return num_shown ? y + 4 : y;
+}
+
+static void layout_free_place(const online_slot *slot, int y)
+{
+    y = row(TR_ONLINE_PLACE, translation_for(TR_ONLINE_FREE), y);
+    y = row(TR_ONLINE_COAST, translation_for(slot->net.coastal ? TR_ONLINE_HAS_COAST : TR_ONLINE_NO_COAST), y) + 6;
+    y = products(slot, y);
+    int has_city = online_empire_first_own_city() != 0;
+    if (panel_button("found", TR_ONLINE_FOUND_CITY, y, has_city ? UI_DISABLED : 0)) {
+        window_online_found_city_show(slot->net.id);
+        return;
+    }
+    paragraph(translation_for(has_city ? TR_ONLINE_FOUND_ONLY_ONE : TR_ONLINE_FOUND_HINT), y + 34, FONT_NORMAL_BLACK);
+}
+
+static void enter_city(int64_t city)
+{
+    if (online_session_is_open() && online_session_place() == ONLINE_PLACE_CITY && online_session_place_id() == city) {
+        window_city_show();
+    } else {
+        online_session_enter_city(city);
+    }
+}
+
+static int shield_and_siege_rows(const online_city *city, int y)
+{
+    if (city->net.shield_until > cn_server_time()) {
+        y = row(TR_ONLINE_SHIELD, online_text_until(city->net.shield_until), y);
+    }
+    const uint8_t *hours = online_text(TR_ONLINE_FROM_TO, online_text_clock(city->net.siege_window_start),
+        online_text_clock(city->net.siege_window_start + city->net.siege_window_minutes), 0);
+    return row(TR_ONLINE_SIEGE_HOURS, hours, y);
+}
+
+static void layout_own_city(const online_city *city, const online_slot *slot, int y)
+{
+    y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
+    y = shield_and_siege_rows(city, y);
+    if (city->net.escrow) {
+        y = row(TR_ONLINE_ESCROW, online_text_number(city->net.escrow), y);
+    }
+    int num_legions;
+    const online_legion *legions = online_empire_legions(city->net.id, &num_legions);
+    if (num_legions >= 0) {
+        int soldiers = 0;
+        for (int i = 0; i < num_legions; i++) {
+            soldiers += legions[i].sim.alive;
+        }
+        y = row(TR_ONLINE_LEGIONS, online_text(TR_ONLINE_LEGIONS_SOLDIERS, online_text_number(num_legions),
+            online_text_number(soldiers), 0), y);
+    }
+    y = products(slot, y + 6);
+    y = city_tributes(city->net.id, y);
+    if (city->battle) {
+        y = paragraph(translation_for(TR_ONLINE_CITY_BESIEGED), y, FONT_NORMAL_RED);
+        if (panel_button("defend", TR_ONLINE_COMMAND_DEFENCE, y, UI_IMPORTANT)) {
+            online_session_enter_battle(city->battle);
+            return;
+        }
+        y += 31;
+    } else {
+        int is_here = online_session_place() == ONLINE_PLACE_CITY && online_session_place_id() == city->net.id;
+        if (panel_button("enter", is_here ? TR_ONLINE_BACK_TO_CITY : TR_ONLINE_ENTER_CITY, y, 0)) {
+            enter_city(city->net.id);
+            return;
+        }
+        y += 31;
+    }
+    if (panel_button("siege window", TR_ONLINE_CHANGE_SIEGE_HOURS, y, 0)) {
+        window_online_siege_window_show(city->net.id);
+    }
+}
+
+static void layout_foreign_city(const online_city *city, const online_slot *slot, int y)
+{
+    y = row(TR_ONLINE_GOVERNOR, city->owner, y);
+    y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
+    y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
+    y = shield_and_siege_rows(city, y);
+    y = products(slot, y + 6);
+    y = city_tributes(city->net.id, y);
+    if (city->battle) {
+        cn_battle battle;
+        if (online_empire_find_battle(city->battle, &battle) && battle.my_faction == SIM_FACTION_ATTACKER) {
+            if (panel_button("attack", TR_ONLINE_COMMAND_ATTACK, y, UI_IMPORTANT)) {
+                online_session_enter_battle(city->battle);
+            }
+            return;
+        }
+        paragraph(translation_for(TR_ONLINE_CITY_BESIEGED), y, FONT_NORMAL_RED);
+        return;
+    }
+    int has_shield = city->net.shield_until > cn_server_time();
+    int has_city = online_empire_first_own_city() != 0;
+    if (panel_button("send army", TR_ONLINE_SEND_ARMY, y, has_shield || !has_city ? UI_DISABLED : UI_IMPORTANT)) {
+        window_online_army_show(city->net.id);
+        return;
+    }
+    y += 34;
+    if (has_shield) {
+        paragraph(translation_for(TR_ONLINE_SHIELD_EXPLANATION), y, FONT_NORMAL_BLACK);
+    } else if (!has_city) {
+        paragraph(translation_for(TR_ONLINE_NEEDS_CITY), y, FONT_NORMAL_BLACK);
+    }
+}
+
+static void layout_welcome(int y)
+{
+    const online_city *own = online_empire_first_own_city();
+    if (own) {
+        int num_own = 0;
+        for (int i = 0; i < online_empire_city_count(); i++) {
+            const online_city *city = online_empire_city(i);
+            if (!city->net.mine) {
+                continue;
+            }
+            ui_text_fit(city->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
+            y += 28;
+            if (city->battle) {
+                y = paragraph(translation_for(TR_ONLINE_CITY_BESIEGED), y, FONT_NORMAL_RED);
+            }
+            if (ui_button(ui_name("see city", num_own++), panel_x(), y, PANEL_TEXT_WIDTH, 25,
+                translation_for(TR_ONLINE_SEE_ON_MAP), 0)) {
+                const online_slot *slot = online_empire_slot(city->slot_index);
+                if (slot) {
+                    data.selected_slot = slot->net.id;
+                    go_to(slot->net.x, slot->net.y);
+                }
+                return;
+            }
+            y += 38;
+        }
+        paragraph(translation_for(TR_ONLINE_EMPIRE_HELP), y, FONT_NORMAL_BLACK);
+    } else {
+        ui_text_fit(translation_for(TR_ONLINE_WELCOME), panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
+        paragraph(translation_for(TR_ONLINE_WELCOME_HELP), y + 34, FONT_NORMAL_BLACK);
+    }
+}
+
+static void layout_place_tab(int y)
+{
+    const online_slot *slot = find_slot(data.selected_slot);
+    if (!slot) {
+        layout_welcome(y);
+        return;
+    }
+    const online_city *city = online_empire_city(slot->city_index);
+    ui_text_fit(city ? city->name : slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
+    y += 26;
+    if (city) {
+        ui_text_fit(slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+        y += ROW_HEIGHT;
+    }
+    y += 4;
+    if (!city) {
+        layout_free_place(slot, y);
+    } else if (city->net.mine) {
+        layout_own_city(city, slot, y);
+    } else {
+        layout_foreign_city(city, slot, y);
+    }
+}
+
+static void on_recall_confirmed(int is_accepted, int is_checked)
+{
+    if (is_accepted) {
+        online_session_await(cn_recall_march(data.march_to_recall), 0);
+    }
+}
+
+static int march_priority(const cn_march *march)
+{
+    return is_against_player(march) ? 0 : march->mine ? 1 : 2;
+}
+
+static void layout_march(const cn_march *march, int y)
+{
+    static const translation_key states[] = {
+        TR_ONLINE_MARCH_MOBILIZING, TR_ONLINE_MARCH_MARCHING, TR_ONLINE_MARCH_WAITING, TR_ONLINE_MARCH_FIGHTING,
+        TR_ONLINE_MARCH_RETURNING
+    };
+    int x = panel_x() + 6;
+    int width = PANEL_TEXT_WIDTH - 40;
+    font_t font = is_against_player(march) ? FONT_NORMAL_RED : march->mine ? FONT_NORMAL_WHITE : FONT_NORMAL_GREEN;
+    ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(march->from), online_empire_city_name(march->to), 0),
+        x, y + 6, width, font, 0);
+    int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING ||
+        march->state == CN_MARCH_MOBILIZING;
+    const uint8_t *state = translation_for(states[march->state >= 0 && march->state <= CN_MARCH_RETURNING ?
+        march->state : 0]);
+    ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, online_text_until(march->arrives), 0) : state,
+        x, y + 22, width, FONT_NORMAL_GREEN, 0);
+    ui_text_fit(online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT,
+        online_text_number(march->soldiers), online_text_resource(march->demand), 0), x, y + 38, width,
+        FONT_NORMAL_GREEN, 0);
+    if (march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
+        march->state == CN_MARCH_WAITING)) {
+        if (ui_button(ui_name("recall", (int) march->id), x + width - 76, y + 32, 78, 22,
+            translation_for(TR_ONLINE_RECALL), 0)) {
+            data.march_to_recall = march->id;
+            window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_RECALL_QUESTION), 0, 0,
+                on_recall_confirmed);
+        }
+    }
+}
+
+static void layout_movements_tab(int y)
+{
+    int height = (screen_height() - y - 14) / 16 * 16;
+    ui_inner_panel(panel_x() - 2, y, (PANEL_TEXT_WIDTH + 4) / 16, height / 16);
+    const int row_height = 60;
+    int count = cn_march_count() + cn_shipment_count();
+    if (!count) {
+        ui_text_lines(translation_for(TR_ONLINE_NO_MOVEMENTS), panel_x() + 8, y + 12, PANEL_TEXT_WIDTH - 20,
+            FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    int list_height = height - 12;
+    int first = ui_list_begin(&data.movements, panel_x(), y + 6, PANEL_TEXT_WIDTH, list_height, row_height, count);
+    int visible = ui_list_visible_rows(list_height, row_height);
+    int index = 0;
+    for (int priority = 0; priority < 3; priority++) {
+        for (int i = 0; i < cn_march_count(); i++) {
+            cn_march march;
+            if (!cn_march_get(i, &march) || march_priority(&march) != priority) {
+                continue;
+            }
+            if (index >= first && index < first + visible) {
+                layout_march(&march, y + 6 + (index - first) * row_height);
+            }
+            index++;
+        }
+    }
+    for (int i = 0; i < cn_shipment_count(); i++, index++) {
+        cn_shipment shipment;
+        if (index < first || index >= first + visible || !cn_shipment_get(i, &shipment)) {
+            continue;
+        }
+        int row_y = y + 6 + (index - first) * row_height;
+        ui_resource_icon(shipment.resource, panel_x() + 4, row_y + 10);
+        ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(shipment.from),
+            online_empire_city_name(shipment.to), 0), panel_x() + 36, row_y + 6, PANEL_TEXT_WIDTH - 70,
+            FONT_NORMAL_WHITE, 0);
+        ui_text_fit(online_text(TR_ONLINE_SHIPMENT_TIME, online_text_number(shipment.quantity),
+            online_text_resource(shipment.resource), online_text_until(shipment.arrives)), panel_x() + 36, row_y + 24,
+            PANEL_TEXT_WIDTH - 70, FONT_NORMAL_GREEN, 0);
+    }
+}
+
+static int is_own_city(int64_t id)
+{
+    const online_city *city = online_empire_find_city(id);
+    return city && city->net.mine;
+}
+
+static void layout_tributes_tab(int y)
+{
+    int height = (screen_height() - y - 14) / 16 * 16;
+    ui_inner_panel(panel_x() - 2, y, (PANEL_TEXT_WIDTH + 4) / 16, height / 16);
+    int count = cn_tribute_count();
+    if (!count) {
+        ui_text_lines(translation_for(TR_ONLINE_NO_TRIBUTES), panel_x() + 8, y + 12, PANEL_TEXT_WIDTH - 20,
+            FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    const int row_height = 60;
+    int list_height = height - 12;
+    int first = ui_list_begin(&data.tributes, panel_x(), y + 6, PANEL_TEXT_WIDTH, list_height, row_height, count);
+    int visible = ui_list_visible_rows(list_height, row_height);
+    int index = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        for (int i = 0; i < count; i++) {
+            cn_tribute tribute;
+            if (!cn_tribute_get(i, &tribute)) {
+                continue;
+            }
+            int is_payer = is_own_city(tribute.from);
+            int kind = is_payer ? 0 : is_own_city(tribute.to) ? 1 : 2;
+            if (kind != pass) {
+                continue;
+            }
+            int row_y = y + 6 + (index - first) * row_height;
+            if (index++ < first || index > first + visible) {
+                continue;
+            }
+            static const translation_key titles[] = { TR_ONLINE_YOU_PAY, TR_ONLINE_YOU_RECEIVE, TR_ONLINE_OTHERS };
+            ui_resource_icon(tribute.resource, panel_x() + 4, row_y + 12);
+            ui_text_fit(online_text(titles[kind], online_text_number(tribute.percent),
+                online_text_resource(tribute.resource), 0), panel_x() + 36, row_y + 6, PANEL_TEXT_WIDTH - 70,
+                kind == 0 ? FONT_NORMAL_RED : FONT_NORMAL_WHITE, 0);
+            ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(tribute.from),
+                online_empire_city_name(tribute.to), 0), panel_x() + 36, row_y + 22, PANEL_TEXT_WIDTH - 70,
+                FONT_NORMAL_GREEN, 0);
+            ui_text_fit(online_text(TR_ONLINE_ENDS_IN, online_text_until(tribute.until), 0, 0), panel_x() + 36,
+                row_y + 38, PANEL_TEXT_WIDTH - 70, FONT_NORMAL_GREEN, 0);
+        }
+    }
+}
+
+/* ---- The other parts of the screen ---- */
+
+static int64_t city_for_market(void)
+{
+    if (online_session_place() == ONLINE_PLACE_CITY) {
+        return online_session_place_id();
+    }
+    const online_slot *slot = find_slot(data.selected_slot);
+    const online_city *city = slot ? online_empire_city(slot->city_index) : 0;
+    if (!city || !city->net.mine) {
+        city = online_empire_first_own_city();
+    }
+    return city ? city->net.id : 0;
+}
+
+static void on_leave_confirmed(int is_accepted, int is_checked)
+{
+    if (is_accepted) {
+        ui_release_keyboard();
+        online_session_disconnect();
+        window_online_connect_show();
+    }
+}
+
+static void go_back(void)
+{
+    ui_release_keyboard();
+    if (online_session_is_open() && online_session_place() == ONLINE_PLACE_CITY) {
+        window_city_show();
+    } else {
+        window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_LEAVE_EMPIRE_QUESTION), 0, 0,
+            on_leave_confirmed);
+    }
+}
+
+static void layout_bar(void)
+{
+    if (ui_is_drawing()) {
+        large_label_draw_bg(0, 0, screen_width(), BAR_HEIGHT);
+        graphics_draw_line(0, screen_width(), BAR_HEIGHT - 1, BAR_HEIGHT - 1, COLOR_BLACK);
+    }
+    int is_in_city = online_session_is_open() && online_session_place() == ONLINE_PLACE_CITY;
+    int x = screen_width() - 8;
+    x -= 150;
+    if (ui_button("leave", x, 7, 150, 26, translation_for(is_in_city ? TR_ONLINE_BACK_TO_CITY : TR_ONLINE_DISCONNECT),
+        0)) {
+        go_back();
+        return;
+    }
+    x -= 118;
+    if (ui_button("market", x, 7, 110, 26, translation_for(TR_ONLINE_MARKET), 0)) {
+        ui_release_keyboard();
+        window_online_market_show(city_for_market());
+        return;
+    }
+    const uint8_t *server = online_text_from_utf8(cn_server_name());
+    ui_text_fit(server, 14, 9, x - 24, FONT_LARGE_BLACK, 0);
+    ui_block_mouse(0, 0, screen_width(), BAR_HEIGHT);
+}
+
+static void layout_filter(void)
+{
+    static const int resources[] = {
+        RESOURCE_WHEAT, RESOURCE_VEGETABLES, RESOURCE_FRUIT, RESOURCE_MEAT, RESOURCE_FISH, RESOURCE_CLAY,
+        RESOURCE_TIMBER, RESOURCE_OLIVES, RESOURCE_VINES, RESOURCE_SAND, RESOURCE_STONE, RESOURCE_IRON,
+        RESOURCE_MARBLE, RESOURCE_GOLD
+    };
+    const int count = sizeof(resources) / sizeof(resources[0]);
+    const int size = 32;
+    int x = 8;
+    int y = BAR_HEIGHT + 8;
+    ui_glass(x, y, count * size + 8, size + 24);
+    ui_text(data.resource ? online_text(TR_ONLINE_PRODUCERS_OF, online_text_resource(data.resource), 0, 0) :
+        translation_for(TR_ONLINE_WHO_PRODUCES), x + 6, y + 6, FONT_NORMAL_WHITE, 0);
+    for (int i = 0; i < count; i++) {
+        int left = x + 4 + i * size;
+        int top = y + 20;
+        int state = ui_area(ui_name("filter", resources[i]), left, top, size, size);
+        if (ui_is_drawing()) {
+            if (data.resource == resources[i]) {
+                graphics_tint_rect(left + 1, top + 1, size - 2, size - 2, COLOR_FONT_YELLOW, 90);
+                graphics_draw_rect(left + 1, top + 1, size - 2, size - 2, COLOR_FONT_YELLOW);
+            } else if (state & UI_HOVERED) {
+                graphics_draw_rect(left + 1, top + 1, size - 2, size - 2, COLOR_WHITE);
+            }
+        } else if (state & UI_CLICKED) {
+            data.resource = data.resource == resources[i] ? 0 : resources[i];
+        }
+        ui_resource_icon(resources[i], left + 3, top + 3);
+        ui_tooltip(left, top, size, size, online_text_resource(resources[i]));
+    }
+    ui_block_mouse(x, y, count * size + 8, size + 24);
+}
+
+static void send_chat(void)
+{
+    char message[4 * sizeof(chat_text)];
+    encoding_to_utf8(chat_text, message, sizeof(message), 0);
+    int has_text = 0;
+    for (const char *c = message; *c; c++) {
+        has_text |= *c != ' ';
+    }
+    if (has_text) {
+        cn_send_chat(message);
+    }
+    chat_text[0] = 0;
+    ui_release_keyboard();
+    ui_focus_text_field(&chat_box);
+}
+
+static void layout_chat(void)
+{
+    int width = data.width - 16 < CHAT_MAX_WIDTH ? data.width - 16 : CHAT_MAX_WIDTH;
+    int x = 8;
+    if (!data.is_chat_open) {
+        int y = screen_height() - 34;
+        int unread = online_chat_unread();
+        const uint8_t *text = unread ? online_text(TR_ONLINE_CHAT_UNREAD, online_text_number(unread), 0, 0) :
+            translation_for(TR_ONLINE_CHAT);
+        if (ui_is_drawing()) {
+            large_label_draw_bg(x, y, 130, 26);
+        }
+        if (ui_button("open chat", x, y, 130, 26, text, unread ? UI_IMPORTANT : 0)) {
+            data.is_chat_open = 1;
+        }
+        return;
+    }
+    online_chat_mark_read();
+    int y = screen_height() - CHAT_LINES_HEIGHT - 48;
+    int height = CHAT_LINES_HEIGHT + 40;
+    ui_glass(x, y, width, height);
+    if (ui_is_drawing()) {
+        int line_y = y + CHAT_LINES_HEIGHT;
+        for (int i = online_chat_count() - 1; i >= 0; i--) {
+            const online_chat_line *line = online_chat_get(i);
+            const uint8_t *text = online_text(TR_ONLINE_CHAT_LINE, line->name, line->text, 0);
+            int largest;
+            line_y -= text_measure_multiline(text, width - 44, FONT_NORMAL_WHITE, &largest) * 16;
+            if (line_y < y + 4) {
+                break;
+            }
+            text_draw_multiline(text, x + 8, line_y, width - 44, 0, FONT_NORMAL_WHITE, 0);
+        }
+        if (!online_chat_count()) {
+            text_draw(translation_for(TR_ONLINE_CHAT_EMPTY), x + 8, y + 10, FONT_NORMAL_WHITE, 0);
+        }
+    }
+    if (ui_button("close chat", x + width - 28, y + 4, 24, 22, string_from_ascii("x"), 0)) {
+        data.is_chat_open = 0;
+        ui_release_keyboard();
+        return;
+    }
+    if (ui_text_field("chat", &chat_box, x + 4, y + CHAT_LINES_HEIGHT + 4, (width - 8) / 16)) {
+        send_chat();
+    }
+    ui_block_mouse(x, y, width, height);
+}
+
+static void layout_panel(void)
+{
+    int x = screen_width() - PANEL_WIDTH;
+    int blocks = (screen_height() - BAR_HEIGHT + 15) / 16;
+    ui_panel(x, BAR_HEIGHT, PANEL_BLOCKS, blocks);
+    static const translation_key names[] = { TR_ONLINE_TAB_PLACE, TR_ONLINE_TAB_MOVEMENTS, TR_ONLINE_TAB_TRIBUTES };
+    static const char *tabs[] = { "tab place", "tab movements", "tab tributes" };
+    int width = (PANEL_TEXT_WIDTH - 8) / 3;
+    for (int i = 0; i < 3; i++) {
+        if (ui_button(tabs[i], panel_x() + i * (width + 4), BAR_HEIGHT + 12, width, 25, translation_for(names[i]),
+            data.tab == (panel_tab) i ? UI_SELECTED : 0)) {
+            data.tab = (panel_tab) i;
+        }
+    }
+    int y = BAR_HEIGHT + 48;
+    if (data.tab == TAB_PLACE) {
+        layout_place_tab(y);
+    } else if (data.tab == TAB_MOVEMENTS) {
+        layout_movements_tab(y);
+    } else {
+        layout_tributes_tab(y);
+    }
+    ui_block_mouse(x, BAR_HEIGHT, PANEL_WIDTH, screen_height());
+}
+
+static void layout_entering(void)
+{
+    int width = 26 * 16;
+    int x = (data.width - width) / 2;
+    int y = screen_height() / 2 - 60;
+    ui_panel(x, y, 26, 7);
+    int is_battle = online_session_place() == ONLINE_PLACE_BATTLE;
+    ui_text_centered(translation_for(is_battle ? TR_ONLINE_ENTERING_BATTLE : TR_ONLINE_ENTERING_CITY), x, y + 26, width,
+        FONT_NORMAL_BLACK, 0);
+    if (ui_button("cancel entering", x + (width - 140) / 2, y + 64, 140, 26, translation_for(TR_ONLINE_CANCEL), 0)) {
+        online_session_leave();
+    }
+    ui_block_mouse(0, 0, screen_width(), screen_height());
+}
+
+static void layout_tooltip(void)
+{
+    const online_slot *slot = find_slot(data.hovered_slot);
+    if (!slot) {
+        return;
+    }
+    const online_city *city = online_empire_city(slot->city_index);
+    const uint8_t *text;
+    if (!city) {
+        text = online_text(TR_ONLINE_TOOLTIP_FREE, slot->name, 0, 0);
+    } else if (city->net.mine) {
+        text = online_text(TR_ONLINE_TOOLTIP_OWN, city->name, online_text_number(city->net.population), 0);
+    } else {
+        text = online_text(TR_ONLINE_TOOLTIP_CITY, city->name, city->owner, online_text_number(city->net.population));
+    }
+    const mouse *m = ui_mouse();
+    ui_tooltip(m->x, m->y, 1, 1, text);
+}
+
+static void layout(void)
+{
+    if (ui_is_drawing()) {
+        keep_map_in_place();
+        draw_map();
+    }
+    if (online_session_is_entering()) {
+        if (ui_is_drawing()) {
+            layout_filter();
+            layout_bar();
+            layout_panel();
+        }
+        layout_entering();
+        window_online_notices_layout(8, BAR_HEIGHT + 72, data.width - 16);
+        return;
+    }
+    layout_chat();
+    if (window_get_id() == WINDOW_ONLINE_EMPIRE || ui_is_drawing()) {
+        layout_filter();
+        layout_bar();
+    }
+    if (window_get_id() == WINDOW_ONLINE_EMPIRE || ui_is_drawing()) {
+        layout_panel();
+    }
+    window_online_notices_layout(8, BAR_HEIGHT + 72, data.width - 16);
+    layout_tooltip();
+}
+
+static void draw_background(void)
+{
+    ui_draw(layout);
+}
+
+static void draw_foreground(void)
+{
+    window_request_refresh();
+}
+
+static void handle_input(const mouse *m, const hotkeys *h)
+{
+    ui_handle_input(layout, m, h);
+    if (!window_is(WINDOW_ONLINE_EMPIRE) || online_session_is_entering()) {
+        return;
+    }
+    handle_map_input(m, h);
+    if (h->close_pressed) {
+        if (ui_has_keyboard()) {
+            ui_release_keyboard();
+        } else {
+            go_back();
+        }
+    } else if (m->right.went_up && !ui_input_was_used()) {
+        data.selected_slot = 0;
+    }
+    if (h->show_empire_map && !ui_has_keyboard() && online_session_is_open()) {
+        go_back();
+    }
+}
+
+void window_online_empire_forget(void)
+{
+    data.is_ready = 0;
+}
+
+void window_online_empire_show(void)
+{
+    load_images();
+    scroll_stop();
+    if (!data.is_ready) {
+        data.is_ready = 1;
+        data.zoom = 1;
+        const online_city *own = online_empire_first_own_city();
+        const online_slot *slot = own ? online_empire_slot(own->slot_index) : 0;
+        data.selected_slot = slot ? slot->net.id : 0;
+        data.tab = TAB_PLACE;
+        go_to(slot ? slot->net.x : ROME_X, slot ? slot->net.y : ROME_Y);
+    }
+    data.is_dragging = 0;
+    window_type window = {
+        WINDOW_ONLINE_EMPIRE,
+        draw_background,
+        draw_foreground,
+        handle_input,
+        ui_get_tooltip
+    };
+    window_show(&window);
+}
+
+void window_online_empire_show_city(int64_t city)
+{
+    const online_slot *slot = online_empire_slot_of_city(city);
+    window_online_empire_show();
+    if (slot) {
+        data.selected_slot = slot->net.id;
+        data.tab = TAB_PLACE;
+        go_to(slot->net.x, slot->net.y);
+    }
+}
