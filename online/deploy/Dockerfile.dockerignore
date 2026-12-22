@@ -1,0 +1,9 @@
+*
+!CMakeLists.txt
+!src
+!ext
+!online
+!res/maps
+ext/SDL2
+online/target
+**/.DS_Store

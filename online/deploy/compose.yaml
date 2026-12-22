@@ -1,0 +1,48 @@
+# The whole server on one machine:
+#
+#   echo "CLAUDIUS_DB_PASSWORD=$(openssl rand -hex 24)" > online/deploy/.env
+#   docker compose -f online/deploy/compose.yaml up -d --build
+#   docker compose -f online/deploy/compose.yaml logs world     shows the fingerprint that the players will be asked about
+#
+# Keep copies of both volumes: the empire, and the key of the server. To change the configuration, mount a file over
+# /claudius/online/config/world.toml.
+name: claudius-online
+
+services:
+  world:
+    build:
+      context: ../..
+      dockerfile: online/deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CLAUDIUS_DATABASE_URL: postgres://claudius:${CLAUDIUS_DB_PASSWORD:?set it in online/deploy/.env}@db/claudius
+    ports:
+      - "29073:29073/udp"
+      - "29073:29073/tcp"
+    volumes:
+      - data:/claudius/data
+    # more than server.shutdown_timeout: the cities are saved when it stops
+    stop_grace_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: claudius
+      POSTGRES_PASSWORD: ${CLAUDIUS_DB_PASSWORD:?set it in online/deploy/.env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    shm_size: 256mb
+    healthcheck:
+      test: pg_isready -U claudius
+      interval: 5s
+
+volumes:
+  data:
+  db:
