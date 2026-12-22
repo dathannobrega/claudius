@@ -478,6 +478,11 @@ impl Client {
         self.follow_playback();
     }
 
+    /// Whether the server would hear a command now.
+    pub fn can_send_input(&self) -> bool {
+        self.link.is_some() && self.playback.is_playing()
+    }
+
     pub fn send_input(&mut self, input: SimInput) {
         let link = self.link.as_mut().filter(|_| self.playback.is_playing());
         let Some(link) = link.filter(|_| input.args.len() <= MAX_ARGS) else {
@@ -727,5 +732,13 @@ fn notice_event(notice: Notice) -> Event {
             Event { city, resource: resource.into(), value: waiting, ..Event::new(EventType::WarehousesFull) }
         }
         Notice::ServerRestart { at } => Event { time: at, ..Event::new(EventType::ServerRestart) },
+        Notice::TradeFailed { city, side, resource, quantity, reason } => Event {
+            city,
+            value: ReplyCode::from(reason) as i32,
+            id: quantity.into(),
+            resource: resource.into(),
+            side: if side == Side::Buy { SIDE_BUY } else { SIDE_SELL },
+            ..Event::new(EventType::TradeFailed)
+        },
     }
 }

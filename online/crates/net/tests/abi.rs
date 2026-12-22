@@ -131,6 +131,7 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_TRADE_DONE = EventType::TradeDone,
         CN_EVENT_WAREHOUSES_FULL = EventType::WarehousesFull,
         CN_EVENT_SERVER_RESTART = EventType::ServerRestart,
+        CN_EVENT_TRADE_FAILED = EventType::TradeFailed,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,

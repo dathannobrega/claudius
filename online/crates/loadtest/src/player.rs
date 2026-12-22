@@ -1,5 +1,7 @@
 //! One player: a client of the game that founds a city and follows it.
 
+use crate::governor::Governor;
+use crate::merchant::{Merchant, Trades};
 use crate::simulation::Simulation;
 use crate::Options;
 use anyhow::{bail, ensure, Context, Result};
@@ -33,6 +35,11 @@ pub struct Report {
     pub compared: u64,
     pub desyncs: u64,
     pub lost: u64,
+    pub commands: u64,
+    pub refused: u64,
+    /// Commands of this player that came back in the turns, to be applied by every copy of the city.
+    pub inputs: u64,
+    pub trades: Trades,
 }
 
 pub struct Player {
@@ -43,6 +50,12 @@ pub struct Player {
     mirror: Option<Simulation>,
     tick: u32,
     last_step: Instant,
+    governor: Governor,
+    pause: Option<Duration>,
+    last_command: Instant,
+    merchant: Merchant,
+    trade_pause: Option<Duration>,
+    last_trade: Instant,
     report: Report,
 }
 
@@ -60,6 +73,12 @@ impl Player {
             mirror,
             tick: 0,
             last_step: Instant::now(),
+            governor: Governor::new(number as u64 + 1),
+            pause: (options.commands > 0.0).then(|| Duration::from_secs_f64(1.0 / options.commands)),
+            last_command: Instant::now(),
+            merchant: Merchant::new(number as u64 + 1),
+            trade_pause: (options.orders > 0.0).then(|| Duration::from_secs_f64(1.0 / options.orders)),
+            last_trade: Instant::now(),
             report: Report { is_mirror, ..Default::default() },
         })
     }
@@ -92,6 +111,8 @@ impl Player {
             while let Some(event) = self.client.poll() {
                 self.on_event(&event)?;
             }
+            self.govern();
+            self.trade(city);
             self.step()?;
             std::thread::sleep(FRAME);
         }
@@ -102,6 +123,7 @@ impl Player {
         self.report.is_quic = stats.is_quic != 0;
         self.report.compared = self.client.hashes_compared().into();
         self.report.desyncs = stats.desyncs as u64;
+        self.report.trades = self.merchant.trades;
         Ok(self.report)
     }
 
@@ -169,10 +191,32 @@ impl Player {
                 self.tick = tick.context("the snapshot is bad")?;
                 self.report.snapshots += 1;
             }
+            EventType::CommandRefused => self.report.refused += 1,
+            EventType::Reply => self.merchant.on_reply(event),
+            EventType::TradeDone => self.merchant.trades.done += 1,
+            EventType::TradeFailed => self.merchant.trades.failed += 1,
             EventType::StreamClosed => bail!("the city was closed: {}", event.value),
             _ => {}
         }
         Ok(())
+    }
+
+    fn govern(&mut self) {
+        let is_time = self.pause.is_some_and(|pause| self.last_command.elapsed() >= pause);
+        // the game does not let the player touch anything while there is no connection
+        if is_time && self.client.can_send_input() {
+            self.last_command = Instant::now();
+            self.report.commands += 1;
+            self.client.send_input(self.governor.next_command());
+        }
+    }
+
+    fn trade(&mut self, city: CityId) {
+        let is_time = self.trade_pause.is_some_and(|pause| self.last_trade.elapsed() >= pause);
+        if is_time && self.client.can_send_input() {
+            self.last_trade = Instant::now();
+            self.merchant.trade(&mut self.client, city);
+        }
     }
 
     /// Simulates what the server allows, but not everything at once, as the game does.
@@ -185,6 +229,7 @@ impl Player {
             let mut inputs = Vec::new();
             while let Some(input) = self.client.next_input(next) {
                 inputs.push((next, input));
+                self.report.inputs += 1;
             }
             let want_hash = self.client.tick_done(next);
             if let Some(mirror) = &mut self.mirror {

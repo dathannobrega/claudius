@@ -250,6 +250,7 @@ impl Config {
         ] {
             ensure!(rate.per_second > 0.0 && rate.burst >= 1.0, "limits.{name} lets nothing through");
         }
+        self.economy.check()?;
         for name in self.rules.keys() {
             let valid = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
             ensure!(valid && !name.is_empty(), "rules: `{name}` is not the name of a rule");
@@ -270,7 +271,7 @@ impl Config {
     }
 }
 
-mod seconds {
+pub(crate) mod seconds {
     use serde::{de::Error, Deserialize, Deserializer, Serializer};
     use std::time::Duration;
 

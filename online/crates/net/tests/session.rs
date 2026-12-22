@@ -162,6 +162,17 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     guest.send(ServerMessage::Notice(notice));
     let event = player.until(EventType::TradeDone).await;
     assert_eq!((event.city, event.side, event.resource, event.value, event.id), (10, 1, 7, 3, 20));
+    let reason = RequestError::NoMoney;
+    guest.send(ServerMessage::Notice(Notice::TradeFailed {
+        city: 10,
+        side: Side::Buy,
+        resource: 7,
+        quantity: 3,
+        reason,
+    }));
+    let event = player.until(EventType::TradeFailed).await;
+    let expected = (10, 0, 7, ReplyCode::NoMoney as i32, 3);
+    assert_eq!((event.city, event.side, event.resource, event.value, event.id), expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]

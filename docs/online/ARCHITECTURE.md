@@ -76,16 +76,37 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - What a land can produce comes from its terrain and its seed: two foods, fish if there is any, and up to three raw materials.
   Everything else has to be bought, so cities need each other. Whatever can be stored can be traded, so workshops can be built
   without having the raw material.
-- Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market.
+- Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market. If
+  the city has fewer, the order is of what there was.
 - Buy order: `SIM_SYS_TREASURY_DEBIT` takes the denarii out when the order is placed; they are held in escrow.
-- Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
-- Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again.
-- Cancel or expiry returns what is held.
+- An order enters the market when its city has answered. If the city has nothing to give, the governor gets
+  `Notice::TradeFailed`, because the request itself was answered long before.
+- Match: best price first, then the oldest order, at the price of the order that was waiting. The ledger moves the denarii to the
+  seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment. A buyer who offered more gets the difference back at once. A city
+  never trades with itself: its own orders are skipped.
+- Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long.
+- Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
+  once when more goods arrive. There is one question at a time for each city and resource.
+- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered,
+  but not during a siege: the winner also takes his share of what the loser has in the market (`economy::plunder`).
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
   cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
-  sends them to the winner of the war as a shipment.
-- Rome trades at bad prices with a monthly quota per resource, so nobody gets stuck. Rome is the only source and sink of denarii
-  besides the cities' own economy.
+  sends them to the winner of the war as a shipment, once per hour or when there are enough. Loads always belong to whoever
+  collected that tribute, however late the city tells about them.
+- Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
+  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
+  denarii besides the cities' own economy.
+
+Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0002_economy.sql` and its numbers in `[economy]` of
+`online/config/world.toml`. Three rules keep it right:
+
+- The ledger is a journal of movements, never changed, each one from an account to another. A trigger keeps the balances, and the
+  database refuses a negative one. The accounts of a city are its *gates*: what entered minus what left. So the sum of all the
+  accounts of a commodity is always 0. Each operation has a name, and repeating a name is an error.
+- `crossings` has what each city was asked and has not answered. The answer removes the row, so it has its effects once.
+- `economy::audit` compares the ledger with the orders, the shipments, the gates, the tributes and Rome. The property test
+  (`src/economy/tests/everything.rs`) does thousands of random things to some cities, with crashes in the middle, and at the
+  end nothing may be missing.
 
 ## War
 
@@ -151,14 +172,26 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   the script that visits another city before each load finds what was forgotten.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
+  `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
+  `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+- `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
+  what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
+- `cargo test --release -p claudius-world --lib economy::tests::speed -- --ignored --nocapture` measures a market of 9000 orders. On
+  2026-12-22, with the database in Docker on a busy Mac (0.4 ms for each trip to it), placing an order took 3.4 ms, a trade 5 ms,
+  a trade with 100 orders at once 39 ms, and the timer with nothing to do 1.7 ms (medians).
 - `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
   server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown
   ones first.
 - Measured on 2026-12-22, server in Docker on Linux arm64, bots on macOS: 100 cities of 7,800 people on average (the largest
-  26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. After `kill -9` of
+  26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. With each player giving an
+  order per second (`--commands 1`), 1.2 cores, 1.5 GB, the longest wait 365 ms, no ticks dropped, all the hashes the same. After `kill -9` of
   the server, 40 players were back in their cities 2 seconds later, the start of the new server included.
+- The same 100 players also trading (`--orders 0.5`, 50 requests per second in the empire): the market answers in 23 ms (median),
+  242 ms (95%), 470 ms (worst), and `claudius-world audit` finds the books right. That needs the database next to the server:
+  through the port forwarding of Docker Desktop each unit took 17 ms instead of 5, and 20 requests per second waited 0.7 s.
+- 30 minutes of 12 grown cities on Linux followed by the simulation on macOS, one order per second each: 4296 hashes, all the same.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.
