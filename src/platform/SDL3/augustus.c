@@ -45,6 +45,9 @@
 
 #define INTPTR(d) (*(int*)(d))
 
+/* While the window is hidden and an online city goes on */
+#define BACKGROUND_FRAME_MILLIS 20
+
 enum {
     USER_EVENT_QUIT,
     USER_EVENT_RESIZE,
@@ -523,7 +526,12 @@ static void main_loop(void)
     if (data.active) {
         run_and_draw();
     } else {
-        SDL_WaitEvent(NULL);
+        time_set_millis(system_get_ticks());
+        if (game_run_in_background()) {
+            SDL_WaitEventTimeout(NULL, BACKGROUND_FRAME_MILLIS);
+        } else {
+            SDL_WaitEvent(NULL);
+        }
     }
 }
 

@@ -11,6 +11,12 @@ int game_reload_language(void);
 
 void game_run(void);
 
+/**
+ * Instead of game_run() while the window is hidden
+ * @return 1 if it has to be called again soon: an online city does not wait for its player
+ */
+int game_run_in_background(void);
+
 void game_draw(void);
 
 void game_display_fps(int fps);

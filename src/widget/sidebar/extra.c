@@ -143,6 +143,9 @@ static sidebar_extra_display calculate_displayable_info(sidebar_extra_display in
     if (data.is_collapsed || !config_get(CONFIG_UI_SIDEBAR_INFO) || info_to_display == SIDEBAR_EXTRA_DISPLAY_NONE) {
         return SIDEBAR_EXTRA_DISPLAY_NONE;
     }
+    if (sim_is_online()) {
+        info_to_display &= ~SIDEBAR_EXTRA_DISPLAY_GAME_SPEED; // it is the same for everybody
+    }
     sidebar_extra_display result = SIDEBAR_EXTRA_DISPLAY_NONE;
     if (available_height >= EXTRA_INFO_HEIGHT_GAME_SPEED) {
         if (info_to_display & SIDEBAR_EXTRA_DISPLAY_GAME_SPEED) {

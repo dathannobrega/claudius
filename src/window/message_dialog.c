@@ -36,6 +36,10 @@
 #include "window/city.h"
 #include "window/editor/map.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#endif
+
 #define MAX_HISTORY 200
 #define POPUP_PROTECTION_MILIS 400
 
@@ -350,6 +354,17 @@ static int is_event_message(const lang_message *msg)
         msg->message_type == MESSAGE_TYPE_BUILDING_COMPLETION);
 }
 
+/** The name in the scenario belongs to the simulation, which does not know who governs an online city */
+static const uint8_t *player_name(void)
+{
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_open()) {
+        return online_session_governor_name();
+    }
+#endif
+    return scenario_player_name();
+}
+
 static void draw_city_message_text(const lang_message *msg)
 {
     if (msg->message_type != MESSAGE_TYPE_TUTORIAL) {
@@ -366,7 +381,7 @@ static void draw_city_message_text(const lang_message *msg)
             }
         } else {
             width += lang_text_draw(63, 5, data.x_text + width + 60, data.y_text + 6, FONT_NORMAL_WHITE);
-            text_draw(scenario_player_name(), data.x_text + width + 60, data.y_text + 6, FONT_NORMAL_WHITE, 0);
+            text_draw(player_name(), data.x_text + width + 60, data.y_text + 6, FONT_NORMAL_WHITE, 0);
         }
     }
     switch (msg->message_type) {
@@ -646,7 +661,7 @@ static void draw_background_video(void)
         lang_text_draw_amount(8, 0, player_message.param1, data.x + 90 + width, y_base + 4, FONT_NORMAL_WHITE);
     } else {
         width += lang_text_draw(63, 5, data.x + 70 + width, y_base + 4, FONT_NORMAL_WHITE);
-        text_draw(scenario_player_name(), data.x + 70 + width, y_base + 4, FONT_NORMAL_WHITE, 0);
+        text_draw(player_name(), data.x + 70 + width, y_base + 4, FONT_NORMAL_WHITE, 0);
     }
 
     data.text_height_blocks = msg->height_blocks - 1 - (32 + data.y_text - data.y) / BLOCK_SIZE;

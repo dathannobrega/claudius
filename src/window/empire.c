@@ -56,6 +56,11 @@
 #include "window/trade_opened.h"
 #include "window/trade_prices.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#include "window/online/empire.h"
+#endif
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3278,6 +3283,12 @@ static void trade_ledger_click(complex_button *button)
 
 void window_empire_show(void)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_open()) {
+        window_online_empire_show_city(online_session_place_id());
+        return;
+    }
+#endif
     init();
     setup_sidebar();
     grid_box_init(&sidebar_grid_box, sidebar_city_count);

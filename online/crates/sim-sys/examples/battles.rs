@@ -108,7 +108,7 @@ fn main() {
     }
     print_table(SMALL, &setups, true);
     setups.clear();
-    for (attackers, defenders) in [(2, 1), (3, 2), (4, 3), (6, 4)] {
+    for (attackers, defenders) in [(2, 1), (3, 2), (4, 3), (6, 4), (3, 3), (4, 4), (5, 5)] {
         setups.extend([None, Some(0), Some(4), Some(8), Some(16)].map(|towers| (attackers, defenders, towers)));
     }
     print_table(BIG, &setups, true);

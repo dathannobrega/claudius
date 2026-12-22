@@ -44,6 +44,14 @@
 #include "window/plain_message_dialog.h"
 #include "window/popup_dialog.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#include "window/online/defence.h"
+#include "window/online/empire.h"
+#include "window/online/market.h"
+#include "window/online/menu.h"
+#endif
+
 enum {
     INFO_NONE = 0,
     INFO_FUNDS = 1,
@@ -73,6 +81,13 @@ static void menu_file_delete_game(int param);
 static void menu_file_exit_to_main_menu(int param);
 static void menu_file_exit_game(int param);
 
+#ifdef CLAUDIUS_ONLINE
+static void menu_online_empire(int param);
+static void menu_online_market(int param);
+static void menu_online_defence(int param);
+static void menu_online_leave_city(int param);
+#endif
+
 static void menu_options_general(int param);
 static void menu_options_user_interface(int param);
 static void menu_options_gameplay(int param);
@@ -97,6 +112,22 @@ static menu_item menu_file[] = {
     {CUSTOM_TRANSLATION, TR_BUTTON_BACK_TO_MAIN_MENU, menu_file_exit_to_main_menu, 0},
     {1, 5, menu_file_exit_game, 0},
 };
+
+#ifdef CLAUDIUS_ONLINE
+static menu_item menu_file_online[] = {
+    {CUSTOM_TRANSLATION, TR_ONLINE_EMPIRE_MAP, menu_online_empire, 0},
+    {CUSTOM_TRANSLATION, TR_ONLINE_MARKET, menu_online_market, 0},
+    {CUSTOM_TRANSLATION, TR_ONLINE_DEFENCE_ORDERS, menu_online_defence, 0},
+    {CUSTOM_TRANSLATION, TR_ONLINE_LEAVE_CITY, menu_online_leave_city, 0},
+    {1, 5, menu_file_exit_game, 0},
+};
+
+static menu_item menu_options_online[] = {
+    {CUSTOM_TRANSLATION, TR_CONFIG_HEADER_GENERAL, menu_options_general, 0},
+    {CUSTOM_TRANSLATION, TR_CONFIG_HEADER_UI_CHANGES, menu_options_user_interface, 0},
+    {CUSTOM_TRANSLATION, TR_BUTTON_CONFIGURE_HOTKEYS, menu_options_hotkeys, 0},
+};
+#endif
 
 static menu_item menu_options[] = {
     {CUSTOM_TRANSLATION, TR_CONFIG_HEADER_GENERAL, menu_options_general, 0},
@@ -138,6 +169,7 @@ static menu_bar_item menu[] = {
     {4, menu_advisors, 13},
 };
 
+static const int INDEX_FILE = 0;
 static const int INDEX_OPTIONS = 1;
 static const int INDEX_HELP = 2;
 typedef struct {
@@ -221,10 +253,36 @@ static void set_text_for_warnings(void)
     menu_update_text(&menu[INDEX_HELP], 2, setting_warnings() ? 6 : 5);
 }
 
-static void init(void)
+static void set_menu_items(int index, menu_item *items, int num_items)
 {
+    if (menu[index].items != items) {
+        menu[index].items = items;
+        menu[index].num_items = num_items;
+        // calculated again when it is drawn
+        menu[index].calculated_width_blocks = 0;
+        menu[index].calculated_height_blocks = 0;
+    }
+}
+
+/** An online city has no saved games nor saves itself in the computer of the player */
+static void choose_menus(void)
+{
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_open()) {
+        set_menu_items(INDEX_FILE, menu_file_online, sizeof(menu_file_online) / sizeof(menu_item));
+        set_menu_items(INDEX_OPTIONS, menu_options_online, sizeof(menu_options_online) / sizeof(menu_item));
+        return;
+    }
+#endif
+    set_menu_items(INDEX_FILE, menu_file, sizeof(menu_file) / sizeof(menu_item));
+    set_menu_items(INDEX_OPTIONS, menu_options, sizeof(menu_options) / sizeof(menu_item));
     set_text_for_monthly_autosave();
     set_text_for_yearly_autosave();
+}
+
+static void init(void)
+{
+    choose_menus();
     set_text_for_tooltips();
     set_text_for_warnings();
     data.savings_on_right = config_get(CONFIG_UI_MOVE_SAVINGS_TO_RIGHT);
@@ -962,6 +1020,36 @@ static void menu_file_exit_game(int param)
     clear_state();
     window_popup_dialog_show(POPUP_DIALOG_QUIT, menu_file_confirm_exit, 1);
 }
+
+#ifdef CLAUDIUS_ONLINE
+static void menu_online_empire(int param)
+{
+    clear_state();
+    window_go_back();
+    window_online_empire_show_city(online_session_place_id());
+}
+
+static void menu_online_market(int param)
+{
+    clear_state();
+    window_go_back();
+    window_online_market_show(online_session_place_id());
+}
+
+static void menu_online_defence(int param)
+{
+    clear_state();
+    window_go_back();
+    window_online_defence_show();
+}
+
+static void menu_online_leave_city(int param)
+{
+    clear_state();
+    window_go_back();
+    window_online_menu_leave_city();
+}
+#endif
 
 static void menu_options_general(int param)
 {

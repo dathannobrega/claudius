@@ -1,0 +1,5 @@
+# play.py runs it by itself in a new home: the question about the folder of the player, which comes only once
+wait_window popup 20000
+wait 300
+click 435 263
+wait 800

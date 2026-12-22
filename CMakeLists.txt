@@ -607,10 +607,45 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/war_march.c
 )
 # What only the game of the player has. The server worker does not compile it
+# Without PROJECT_SOURCE_DIR: the scripts that compile the simulation alone take the files that have it
 set(ONLINE_CLIENT_FILES "")
 if(ONLINE)
     set(ONLINE_CLIENT_FILES
+        src/online/client/battle_info.c
+        src/online/client/driver.c
+        src/online/client/empire.c
+        src/online/client/geography.c
+        src/online/client/notices.c
+        src/online/client/preferences.c
+        src/online/client/session.c
+        src/online/client/text.c
+        src/window/online/army.c
+        src/window/online/battle.c
+        src/window/online/connect.c
+        src/window/online/defence.c
+        src/window/online/empire.c
+        src/window/online/found_city.c
+        src/window/online/hud.c
+        src/window/online/market.c
+        src/window/online/menu.c
+        src/window/online/notices.c
+        src/window/online/report.c
+        src/window/online/siege.c
+        src/window/online/siege_window.c
+        src/window/online/ui.c
+        src/window/online/war_view.c
     )
+    # For tests, see test/online/README.md
+    option(ONLINE_FAKE_NET "Play in an invented empire, without a server" OFF)
+    option(ONLINE_UI_SCRIPT "Let a script use the interface, with CLAUDIUS_UI_SCRIPT=file" OFF)
+    if(ONLINE_FAKE_NET)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
+        add_definitions(-DONLINE_FAKE_NET)
+    endif()
+    if(ONLINE_UI_SCRIPT)
+        list(APPEND ONLINE_CLIENT_FILES test/online/ui_script.c)
+        add_definitions(-DONLINE_UI_SCRIPT)
+    endif()
 endif()
 
 set(GRAPHICS_FILES

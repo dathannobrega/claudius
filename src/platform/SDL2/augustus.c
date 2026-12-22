@@ -32,6 +32,10 @@
 #include "platform/vita/vita.h"
 #include "window/asset_previewer.h"
 
+#ifdef ONLINE_UI_SCRIPT
+#include "../test/online/ui_script.h"
+#endif
+
 #include "tinyfiledialogs/tinyfiledialogs.h"
 
 #include <signal.h>
@@ -48,6 +52,9 @@
 #endif
 
 #define INTPTR(d) (*(int*)(d))
+
+/* While the window is hidden and an online city goes on */
+#define BACKGROUND_FRAME_MILLIS 20
 
 enum {
     USER_EVENT_QUIT,
@@ -151,6 +158,9 @@ static void platform_per_frame_callback(void)
 
 static void run_and_draw(void)
 {
+#ifdef ONLINE_UI_SCRIPT
+    ui_script_before_frame();
+#endif
     time_millis time_before_run = system_get_ticks();
     time_set_millis(time_before_run);
 
@@ -169,6 +179,9 @@ static void run_and_draw(void)
         game_display_fps(data.fps.last_fps);
     }
 
+#ifdef ONLINE_UI_SCRIPT
+    ui_script_after_frame();
+#endif
     platform_renderer_render();
 }
 
@@ -428,7 +441,12 @@ static void main_loop(void)
     if (data.active) {
         run_and_draw();
     } else {
-        SDL_WaitEvent(NULL);
+        time_set_millis(system_get_ticks());
+        if (game_run_in_background()) {
+            SDL_WaitEventTimeout(NULL, BACKGROUND_FRAME_MILLIS);
+        } else {
+            SDL_WaitEvent(NULL);
+        }
     }
 }
 

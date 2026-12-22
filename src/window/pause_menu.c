@@ -27,6 +27,11 @@
 #include "window/mission_selection.h"
 #include "window/plain_message_dialog.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#include "window/online/menu.h"
+#endif
+
 static void button_click(const generic_button *button);
 
 static unsigned int focus_button_id;
@@ -146,6 +151,12 @@ static void button_click(const generic_button *button)
 
 void window_pause_menu_show(void)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_open()) {
+        window_online_menu_show();
+        return;
+    }
+#endif
     window_type window = {
             WINDOW_CITY_MAIN_MENU,
             window_draw_underlying_window,

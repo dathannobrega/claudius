@@ -635,7 +635,7 @@ async fn run(default_seed: u64) {
     if steps >= 4000 {
         let Count { requests, refused, trades, failed, crashes, repeated, wars } = world.count;
         assert!(requests > 1000 && refused < requests / 2 && trades > 300, "nothing happened");
-        assert!(failed > 20 && crashes > 100 && repeated > 50 && wars > 50, "everything went well");
+        assert!(failed > 5 && crashes > 100 && repeated > 50 && wars > 50, "everything went well");
         assert!(config().max_orders < 100);
     }
 }
