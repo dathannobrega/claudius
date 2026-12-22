@@ -6,6 +6,8 @@ mod cities;
 mod crashes;
 mod lockstep;
 mod login;
+mod measure;
+mod operation;
 mod real;
 mod sieges;
 

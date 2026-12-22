@@ -25,10 +25,12 @@ pub enum Copy {
     Fake(Box<FakeCity>),
     /// The real engine, in a process of its own.
     Process(Worker),
+    /// Only looks at the messages.
+    Nothing,
 }
 
 impl Copy {
-    async fn load(&mut self, state: Vec<u8>) -> Result<u32> {
+    async fn load(&mut self, state: Vec<u8>, tick: u32) -> Result<u32> {
         match self {
             Copy::Fake(city) => {
                 city.load(&state).map_err(|refusal| anyhow::anyhow!(refusal.message))?;
@@ -38,6 +40,7 @@ impl Copy {
                 Response::Ready { tick, .. } => Ok(tick),
                 other => bail!("unexpected {other:?}"),
             },
+            Copy::Nothing => Ok(tick),
         }
     }
 
@@ -63,6 +66,7 @@ impl Copy {
                     other => bail!("unexpected {other:?}"),
                 }
             }
+            Copy::Nothing => Ok((Vec::new(), None)),
         }
     }
 }
@@ -114,7 +118,7 @@ impl Mirror {
 
     async fn on_bulk(&mut self, id: u32, data: &[u8]) -> Result<Vec<(u32, u64)>> {
         let Some((_, tick)) = self.coming.filter(|(bulk, _)| *bulk == id) else { return Ok(Vec::new()) };
-        self.tick = self.copy.load(zstd::decode_all(data)?).await?;
+        self.tick = self.copy.load(zstd::decode_all(data)?, tick).await?;
         ensure!(self.tick == tick, "the snapshot is of tick {} instead of {tick}", self.tick);
         self.coming = None;
         self.is_live = true;
@@ -150,7 +154,7 @@ impl Mirror {
         while self.hashes.len() > 200 {
             self.hashes.pop_first();
         }
-        let Some((tick, theirs)) = turn.hash else { return Ok(None) };
+        let Some((tick, theirs)) = turn.hash.filter(|_| !matches!(self.copy, Copy::Nothing)) else { return Ok(None) };
         let ours = *self.hashes.get(&tick).with_context(|| format!("unexpected hash of tick {tick}"))?;
         if ours == theirs {
             self.matched += 1;
@@ -163,14 +167,14 @@ impl Mirror {
     pub fn fake_mut(&mut self) -> &mut FakeCity {
         match &mut self.copy {
             Copy::Fake(city) => city,
-            Copy::Process(_) => panic!("the copy is the real engine"),
+            _ => panic!("the copy is not a fake city"),
         }
     }
 
     pub fn fake(&self) -> &FakeCity {
         match &self.copy {
             Copy::Fake(city) => city,
-            Copy::Process(_) => panic!("the copy is the real engine"),
+            _ => panic!("the copy is not a fake city"),
         }
     }
 }

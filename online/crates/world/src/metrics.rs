@@ -77,6 +77,12 @@ impl Histogram {
         None
     }
 
+    /// Forgets everything, to measure a period.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn clear(&self) {
+        self.buckets.iter().chain([&self.sum]).for_each(|count| count.store(0, Ordering::Relaxed));
+    }
+
     fn write(&self, out: &mut String, name: &str) {
         let mut total = 0;
         for (bucket, bound) in self.buckets.iter().zip(BOUNDS) {

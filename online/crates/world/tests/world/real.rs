@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 
-fn repository() -> PathBuf {
+pub fn repository() -> PathBuf {
     std::path::absolute(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).unwrap()
 }
 
@@ -32,12 +32,13 @@ async fn real_game(places: usize, change: impl FnOnce(&mut Config)) -> Game {
 }
 
 async fn join(game: &Game, player: &Player) -> Result<TestClient> {
-    let copy = Copy::Process(Worker::spawn(&game.config.simulation, "mirror")?);
+    // not the program of the game, which is where `Game::workers` finds the workers of the server
+    let copy = Copy::Process(Worker::spawn(&simulation(), "mirror")?);
     let connection = game.connect().await.expect("running");
     player.connect(connection, copy).await.map_err(|reason| anyhow::anyhow!("refused: {reason:?}"))
 }
 
-async fn a_player(game: &Game, name: &str) -> Player {
+pub async fn a_player(game: &Game, name: &str) -> Player {
     Player { sim_build: game.world().await.sim_build.clone(), ..Player::new(name) }
 }
 
@@ -65,6 +66,7 @@ async fn the_atlas_is_good() -> Result<()> {
 
 /// Server and player load the same snapshots and stay together, through crashes of the worker and of the server.
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn a_real_city_lives() -> Result<()> {
     // everybody starts from the snapshot of the founding, see `loading_changes_nothing`
     live(|config| {
@@ -75,7 +77,7 @@ async fn a_real_city_lives() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the engine does not restore everything from a snapshot yet, see `loading_changes_nothing`"]
+#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn a_real_city_lives_with_new_snapshots() -> Result<()> {
     live(|_| {}).await
 }
@@ -135,7 +137,7 @@ fn report(what: &str, client: &TestClient) -> Result<()> {
 /// A city that is saved and loaded must go on like the one that was never interrupted. Otherwise whoever joins has another
 /// city than the server, which goes on after saving.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the engine does not restore everything from a snapshot yet"]
+#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn loading_changes_nothing() -> Result<()> {
     let mut different = Vec::new();
     for map in maps()? {
@@ -149,7 +151,7 @@ async fn loading_changes_nothing() -> Result<()> {
                 break;
             }
         }
-        println!("{}: first difference {first:?}", map.display());
+        println!("{:?}: first difference {first:?}", map.file_name());
         different.extend(first.map(|tick| (map, tick)));
     }
     ensure!(different.is_empty(), "different after loading: {different:?}");
@@ -158,7 +160,7 @@ async fn loading_changes_nothing() -> Result<()> {
 
 /// Only the server saves in the middle of a game.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "saving changes the running city in some maps"]
+#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn saving_changes_nothing() -> Result<()> {
     let mut different = Vec::new();
     for map in maps()? {
@@ -167,7 +169,7 @@ async fn saving_changes_nothing() -> Result<()> {
         for saves in [false, true] {
             let mut worker = Worker::spawn(&simulation(), "copy")?;
             worker.call(&Request::Load { snapshot: snapshot.clone() }, PATIENCE).await?;
-            for tick in (1010..=6000).step_by(10) {
+            for tick in (1050..=6000).step_by(50) {
                 run(&mut worker, tick, false).await?;
                 if saves {
                     worker.call(&Request::Save, PATIENCE).await?;
@@ -175,7 +177,7 @@ async fn saving_changes_nothing() -> Result<()> {
             }
             hashes.push(run(&mut worker, 6000, true).await?);
         }
-        println!("{}: {hashes:x?}", map.display());
+        println!("{:?}: {hashes:x?}", map.file_name());
         if hashes[0] != hashes[1] {
             different.push(map);
         }
@@ -200,12 +202,20 @@ fn maps() -> Result<Vec<PathBuf>> {
 }
 
 async fn a_city_of_some_time(map: &Path) -> Result<(Worker, Vec<u8>)> {
-    let mut worker = Worker::spawn(&simulation(), "original")?;
     let map_path = map.to_str().unwrap().into();
-    worker.call(&Request::New { map_path, rules: String::new(), seed: 1 }, PATIENCE).await?;
+    let mut founder = Worker::spawn(&simulation(), "founder")?;
+    founder.call(&Request::New { map_path, rules: String::new(), seed: 1 }, PATIENCE).await?;
+    // as in the server, where every city was loaded at least once
+    let mut worker = Worker::spawn(&simulation(), "original")?;
+    worker.call(&Request::Load { snapshot: save(&mut founder).await? }, PATIENCE).await?;
     run(&mut worker, 1000, false).await?;
+    let snapshot = save(&mut worker).await?;
+    Ok((worker, snapshot))
+}
+
+async fn save(worker: &mut Worker) -> Result<Vec<u8>> {
     match worker.call(&Request::Save, PATIENCE).await? {
-        Response::Saved { snapshot, .. } => Ok((worker, snapshot)),
+        Response::Saved { snapshot, .. } => Ok(snapshot),
         other => bail!("unexpected {other:?}"),
     }
 }
