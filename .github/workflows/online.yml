@@ -1,0 +1,93 @@
+# The server of Claudius Online, and whether the same city goes on in the same way on every system.
+name: Claudius Online
+on:
+  push:
+    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'CMakeLists.txt', '.github/workflows/online.yml']
+  pull_request:
+    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'CMakeLists.txt', '.github/workflows/online.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: claudius
+        ports: ['29432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      CLAUDIUS_TEST_DATABASE_URL: postgres://postgres:claudius@127.0.0.1:29432/postgres
+    defaults:
+      run:
+        working-directory: online
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            online/target
+          key: online-${{ runner.os }}-${{ hashFiles('online/Cargo.lock') }}
+      - run: rustup toolchain install 1.90 --profile minimal --component rustfmt,clippy && rustup default 1.90
+      - run: cargo fmt --all --check
+      - run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
+      # the tests start these programs
+      - run: cargo build --release --locked -p claudius-world -p claudius-sim-worker
+      - run: cargo build --release --locked -p claudius-sim-sys --features testkit --examples
+      - run: cargo test --release --locked --workspace --no-fail-fast
+
+  cities:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - run: OUT="$PWD/determinism" JOBS=4 online/scripts/determinism.sh quick
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cities
+          path: determinism/cities/*.clsn
+
+  hashes:
+    needs: cities
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v5
+        with:
+          name: cities
+          path: cities
+      - run: online/scripts/build-simrun.sh build-simrun
+      - run: online/scripts/determinism.sh hashes build-simrun/simrun cities 6000 hashes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hashes-${{ matrix.os }}
+          path: hashes/*.txt
+
+  same-everywhere:
+    needs: hashes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: hashes-*
+          path: hashes
+      - run: |
+          cd hashes
+          if grep -r stopped .; then exit 1; fi
+          for system in ubuntu-24.04 ubuntu-24.04-arm macos-15; do
+            test -s hashes-$system/Tripontium.txt
+            diff -r hashes-ubuntu-24.04 hashes-$system
+          done
