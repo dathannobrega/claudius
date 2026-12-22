@@ -39,6 +39,12 @@ shot help-own-city
 press tab movements
 wait 400
 shot help-movements
+press send home *
+wait_window popup
+wait 300
+shot help-send-home
+key Escape
+wait_window empire
 press diplomacy
 wait_window diplomacy
 wait 400
@@ -111,6 +117,15 @@ press legion 3
 wait 500
 shot help-watch-wide
 size 1024 768
+# whoever watches leaves without a question
+press menu
+wait 300
+press leave
+wait_window empire 20000
+wait 500
+press watch battle
+wait_window battle 20000
+wait 1500
 fake end won
 wait_window report 20000
 wait 500
@@ -170,3 +185,8 @@ wait 500
 fake help news
 wait 700
 shot help-news
+press tab movements
+wait 300
+press recall *
+wait 900
+shot help-recalled

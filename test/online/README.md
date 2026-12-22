@@ -23,7 +23,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 |---|---|
 | `wait 500` | milliseconds |
 | `wait_window city [ms]`, `expect_window city` | the names are in `ui_script.c` |
-| `press enter [@ms]` | clicks a button of the online windows by its name, when it appears |
+| `press enter [@ms]` | clicks a button of the online windows by its name, when it appears. `press recall *`: the first one that begins like this |
 | `hover NAME`, `wait_name NAME [@ms]`, `expect_no_name NAME`, `names` | `names` lists what is on the screen |
 | `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
 | `dialog_click X Y` | in the classic windows of 640x480 |
