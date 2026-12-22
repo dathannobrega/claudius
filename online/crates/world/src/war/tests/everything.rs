@@ -595,7 +595,7 @@ impl World {
     /// Gives to every player what was sent since the last time, and checks that it may be so.
     fn listen(&mut self) -> Vec<(AccountId, Notice)> {
         let mut notices = Vec::new();
-        let mut besiegers = Vec::new();
+        let (mut besiegers, mut departed, mut turned_back) = (Vec::new(), Vec::new(), Vec::new());
         for outgoing in self.scene.outgoing() {
             match outgoing {
                 Outgoing::World(WorldUpdate::City(city)) => {
@@ -614,6 +614,9 @@ impl World {
                 Outgoing::Private(account, update) => {
                     if let WorldUpdate::March(march) = &update {
                         self.check_march(account, march);
+                        if march.state == MarchState::Marching {
+                            departed.push(march.from);
+                        }
                     }
                     self.views.get_mut(&account).unwrap().apply(&update);
                 }
@@ -629,6 +632,7 @@ impl World {
                         let seen = &self.views[&account].marches[&march];
                         assert_eq!((seen.owner, seen.to, seen.state), (account, city, MarchState::Mobilizing));
                         assert!((0..MIN_ARMY_SOLDIERS).contains(&soldiers), "{soldiers} soldiers are an army");
+                        turned_back.push((seen.from, self.protections[&seen.from].0));
                         assert!(self.small.insert(march), "the army {march} turned back twice");
                         self.count.small += 1;
                     }
@@ -637,8 +641,14 @@ impl World {
                 Outgoing::Unknown => panic!("the connection broke"),
             }
         }
-        for city in besiegers {
-            assert_eq!(self.protections[&city].0, None, "{city} besieges another city from behind its shield");
+        for city in &besiegers {
+            assert_eq!(self.protections[city].0, None, "{city} besieges another city from behind its shield");
+        }
+        for (city, shield) in turned_back {
+            // the timer may have sent another army of the same city in the same unit
+            if !besiegers.contains(&city) && !departed.contains(&city) {
+                assert_eq!(self.protections[&city].0, shield, "a handful of soldiers cost {city} its shield");
+            }
         }
         notices
     }
