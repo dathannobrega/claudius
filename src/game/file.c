@@ -67,6 +67,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "online/presentation.h"
+#include "online/state_check.h"
 #include "platform/file_manager.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_messages.h"
@@ -520,7 +521,7 @@ static void initialize_online_city(void)
 
 int game_file_load_state(const uint8_t *data, size_t size)
 {
-    if (!game_file_io_read_state_from_buffer(data, size)) {
+    if (!game_file_io_read_state_from_buffer(data, size) || !state_check_city()) {
         return 0;
     }
     game_campaign_clear();

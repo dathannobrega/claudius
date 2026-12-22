@@ -17,11 +17,17 @@ claudius-transport = { path = "crates/transport" }
 anyhow = "1"
 bytes = "1"
 deadpool-postgres = "0.14"
+ed25519-dalek = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+libc = "0.2"
 postcard = { version = "1", features = ["use-std"] }
+rand = "0.10"
 serde = { version = "1", features = ["derive"] }
+tempfile = "3"
 thiserror = "2"
 tokio-postgres = "0.7"
 tokio = { version = "1", features = ["full"] }
+toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 zstd = "0.13"

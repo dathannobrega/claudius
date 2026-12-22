@@ -10,6 +10,7 @@ pub type OrderId = i64;
 pub type ShipmentId = i64;
 pub type MarchId = i64;
 pub type BattleId = i64;
+pub type TributeId = i64;
 /// Milliseconds since the Unix epoch, on the server's clock.
 pub type Millis = i64;
 
@@ -93,6 +94,9 @@ pub enum ClientMessage {
         from: CityId,
         to: CityId,
         formations: Vec<i32>,
+        /// What the war is for: if the attacker wins, a part of what the city produces of this resource is his for some
+        /// time. It must be something that the land gives. `None` to be content with the loot.
+        demand: Option<Resource>,
     },
     /// Turns the march around while it is still on the road.
     RecallMarch {
@@ -299,6 +303,9 @@ pub enum WorldUpdate {
         denarii: i64,
     },
     SyncDone,
+    /// Everybody knows who pays whom.
+    Tribute(Tribute),
+    TributeGone(TributeId),
 }
 
 /// A place in the empire where a city can be founded.
@@ -363,6 +370,19 @@ pub struct March {
     pub soldiers: i32,
     pub departed: Millis,
     pub arrives: Millis,
+    /// See [`ClientMessage::SendMarch`].
+    pub demand: Option<Resource>,
+}
+
+/// A part of what the land of a city that lost a war produces goes to the winner, for some time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tribute {
+    pub id: TributeId,
+    pub from: CityId,
+    pub to: CityId,
+    pub resource: Resource,
+    pub percent: i32,
+    pub until: Millis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

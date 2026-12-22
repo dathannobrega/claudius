@@ -3,13 +3,18 @@
 //! Market, ledger and war change through a [`Unit`]: one database transaction whose messages to the players go out only
 //! after the commit. There is one unit at a time, so the rules never see each other's half-done work and messages leave in
 //! the order of the commits. The simulation and its journal do not go through here.
+//!
+//! Tests: see [`crate::testing`] for a temporary database with accounts and cities, and [`Unit::set_now`] for the time.
 
-use anyhow::Result;
-use claudius_protocol::{AccountId, BattleId, CityId, Millis, Notice, SimInput, StreamKey, WorldUpdate};
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::metrics::Metrics;
+use anyhow::{Context, Result};
+use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Notice, SimInput, StreamKey, WorldUpdate};
+use futures_util::FutureExt;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, Mutex, OwnedMutexGuard};
-use tokio_postgres::Client;
+use tokio_postgres::{Client, Statement};
 
 /// What goes out to the players after a commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +24,8 @@ pub enum Outgoing {
     /// For one player only: escrow, own marches...
     Private(AccountId, WorldUpdate),
     Notice(AccountId, Notice),
+    /// The connection broke during a commit and nobody knows if it happened: every player must read the world again.
+    Unknown,
 }
 
 /// Whether an input may wait until the governor comes back.
@@ -30,48 +37,120 @@ pub enum Delivery {
     WakeUp,
 }
 
+/// Players that are connected now.
+#[derive(Clone, Default)]
+pub struct Online(Arc<StdMutex<HashSet<AccountId>>>);
+
+impl Online {
+    pub fn set(&self, account: AccountId, online: bool) {
+        let mut accounts = self.0.lock().expect("no panics while locked");
+        if online {
+            accounts.insert(account);
+        } else {
+            accounts.remove(&account);
+        }
+    }
+
+    pub fn contains(&self, account: AccountId) -> bool {
+        self.0.lock().expect("no panics while locked").contains(&account)
+    }
+}
+
+/// The connection of the units, with its prepared statements.
+struct Connection {
+    client: Client,
+    statements: StdMutex<HashMap<String, Statement>>,
+}
+
+impl Connection {
+    async fn open(url: &str) -> Result<Connection> {
+        Ok(Connection { client: crate::db::connect(url).await?, statements: Default::default() })
+    }
+}
+
 #[derive(Clone)]
 pub struct Empire {
     url: Arc<str>,
-    client: Arc<Mutex<Client>>,
+    connection: Arc<Mutex<Connection>>,
     outgoing: broadcast::Sender<Arc<Vec<Outgoing>>>,
+    online: Online,
+    metrics: Arc<Metrics>,
 }
 
 impl Empire {
     pub async fn connect(url: &str) -> Result<Empire> {
-        let mut client = crate::db::connect(url).await?;
-        crate::db::migrate(&mut client).await?;
+        let mut connection = Connection::open(url).await?;
+        crate::db::migrate(&mut connection.client).await?;
         let (outgoing, _) = broadcast::channel(4096);
-        Ok(Empire { url: url.into(), client: Arc::new(Mutex::new(client)), outgoing })
+        Ok(Empire {
+            url: url.into(),
+            connection: Arc::new(Mutex::new(connection)),
+            outgoing,
+            online: Online::default(),
+            metrics: Arc::default(),
+        })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Vec<Outgoing>>> {
         self.outgoing.subscribe()
     }
 
+    pub fn online(&self) -> &Online {
+        &self.online
+    }
+
+    pub fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
+    }
+
     /// Waits for its turn. Dropping the unit without [`Unit::commit`] undoes everything.
     pub async fn begin(&self) -> Result<Unit> {
-        let mut client = self.client.clone().lock_owned().await;
-        if client.is_closed() {
-            *client = crate::db::connect(&self.url).await?;
+        let mut connection = self.connection.clone().lock_owned().await;
+        if connection.client.is_closed() {
+            *connection = Connection::open(&self.url).await?;
         }
-        client.batch_execute("begin").await?;
-        Ok(Unit { client: Some(client), empire: self.clone(), outgoing: Vec::new(), now: now() })
+        // from here on, dropping it leaves the connection clean, also when `begin` itself is cancelled
+        let unit = Unit {
+            connection: Some(connection),
+            empire: self.clone(),
+            outgoing: Vec::new(),
+            now: now(),
+            started: Instant::now(),
+        };
+        unit.db().batch_execute("begin").await?;
+        Ok(unit)
     }
 }
 
 /// One atomic change of the empire.
 pub struct Unit {
-    client: Option<OwnedMutexGuard<Client>>,
+    connection: Option<OwnedMutexGuard<Connection>>,
     empire: Empire,
     outgoing: Vec<Outgoing>,
     now: Millis,
+    started: Instant,
 }
 
 impl Unit {
+    fn connection(&self) -> &Connection {
+        self.connection.as_deref().expect("the unit is open")
+    }
+
     /// Queries run inside the transaction.
     pub fn db(&self) -> &Client {
-        self.client.as_deref().expect("the unit is open")
+        &self.connection().client
+    }
+
+    /// Prepares a statement once per connection. For the queries that run all the time: `db().query(&statement, ..)`.
+    pub async fn prepare(&self, sql: &str) -> Result<Statement> {
+        let connection = self.connection();
+        let known = connection.statements.lock().expect("no panics while locked").get(sql).cloned();
+        if let Some(statement) = known {
+            return Ok(statement);
+        }
+        let statement = connection.client.prepare(sql).await?;
+        connection.statements.lock().expect("no panics while locked").insert(sql.into(), statement.clone());
+        Ok(statement)
     }
 
     /// The time of the whole unit. Rules must use this, never the clock, so tests can choose it.
@@ -100,17 +179,61 @@ impl Unit {
         Ok(self.db().query_one("select nextval('refs')", &[]).await?.get(0))
     }
 
+    /// A city as the players see it, with what this unit has already changed.
+    pub async fn city(&self, id: CityId) -> Result<Option<City>> {
+        Ok(self.select_cities("where c.id = $1", &[&id]).await?.pop())
+    }
+
+    pub async fn cities(&self) -> Result<Vec<City>> {
+        self.select_cities("order by c.id", &[]).await
+    }
+
+    pub async fn cities_of(&self, owner: AccountId) -> Result<Vec<City>> {
+        self.select_cities("where c.owner = $1 order by c.id", &[&owner]).await
+    }
+
+    async fn select_cities(
+        &self,
+        filter: &str,
+        args: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Vec<City>> {
+        let sql = format!(
+            "select c.id, c.slot, c.name, c.owner, a.name, c.population, c.siege_window_start,
+                 (extract(epoch from c.shield_until) * 1000)::bigint
+             from cities c join accounts a on a.id = c.owner {filter}"
+        );
+        let statement = self.prepare(&sql).await?;
+        let rows = self.db().query(&statement, args).await?;
+        let siege_window_minutes = crate::war::config().siege_window_minutes;
+        let city = |row: &tokio_postgres::Row| City {
+            id: row.get(0),
+            slot: row.get(1),
+            name: row.get(2),
+            owner: row.get(3),
+            owner_name: row.get(4),
+            population: row.get(5),
+            online: self.empire.online.contains(row.get(3)),
+            shield_until: row.get(7),
+            siege_window_start: row.get::<_, i16>(6) as u16,
+            siege_window_minutes,
+        };
+        Ok(rows.iter().map(city).collect())
+    }
+
+    /// Tells everybody how a city is now. To be called after changing its row.
+    pub async fn publish_city(&mut self, id: CityId) -> Result<()> {
+        let city = self.city(id).await?.with_context(|| format!("city {id} does not exist"))?;
+        self.publish(WorldUpdate::City(city));
+        Ok(())
+    }
+
     /// Hands an input to a stage. It is applied exactly once; what happened comes back as events.
     pub async fn push_input(&self, stage: StreamKey, input: &SimInput, delivery: Delivery) -> Result<()> {
         let (kind, id) = stage_key(stage);
         let wake = delivery == Delivery::WakeUp;
         let input = postcard::to_stdvec(input)?;
-        self.db()
-            .execute(
-                "insert into inbox (kind, stage, input, wake) values ($1, $2, $3, $4)",
-                &[&kind, &id, &input, &wake],
-            )
-            .await?;
+        let statement = self.prepare("insert into inbox (kind, stage, input, wake) values ($1, $2, $3, $4)").await?;
+        self.db().execute(&statement, &[&kind, &id, &input, &wake]).await?;
         Ok(())
     }
 
@@ -126,21 +249,41 @@ impl Unit {
         Ok(())
     }
 
-    pub async fn commit(mut self) -> Result<()> {
-        self.db().batch_execute("commit").await?;
+    /// Goes on to the end even if the caller is cancelled: a commit is never left without its messages.
+    pub async fn commit(self) -> Result<()> {
+        tokio::spawn(self.finish()).await.context("the commit was interrupted")?
+    }
+
+    async fn finish(mut self) -> Result<()> {
+        if let Err(error) = self.db().batch_execute("commit").await {
+            if error.code().is_none() && !self.outgoing.is_empty() {
+                let _ = self.empire.outgoing.send(Arc::new(vec![Outgoing::Unknown]));
+            }
+            return Err(error).context("commit");
+        }
         if !self.outgoing.is_empty() {
             // still holding the lock: messages leave in the order of the commits. Fails only when nobody listens
             let _ = self.empire.outgoing.send(Arc::new(std::mem::take(&mut self.outgoing)));
         }
-        self.client = None;
+        self.empire.metrics.unit_seconds.observe(self.started.elapsed());
+        self.connection = None;
+        Ok(())
+    }
+
+    /// The same as dropping it, for those who want to know that it is done.
+    pub async fn rollback(mut self) -> Result<()> {
+        self.db().batch_execute("rollback").await?;
+        self.connection = None;
         Ok(())
     }
 }
 
 impl Drop for Unit {
     fn drop(&mut self) {
-        if let Some(client) = self.client.take() {
-            tokio::spawn(async move { client.batch_execute("rollback").await });
+        // The first poll sends it, and the connection keeps the order: the next unit starts after the rollback, even if
+        // nobody is there to wait for the answer. It fails only if the connection is gone, and the transaction with it.
+        if let Some(connection) = self.connection.take() {
+            let _ = connection.client.batch_execute("rollback").now_or_never();
         }
     }
 }
@@ -150,6 +293,13 @@ pub fn stage_key(stage: StreamKey) -> (i16, i64) {
     match stage {
         StreamKey::City(id) => (0, id),
         StreamKey::Battle(id) => (1, id),
+    }
+}
+
+pub fn stream_key(kind: i16, id: i64) -> StreamKey {
+    match kind {
+        0 => StreamKey::City(id),
+        _ => StreamKey::Battle(id),
     }
 }
 

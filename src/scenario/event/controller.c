@@ -6,6 +6,7 @@
 #include "empire/city.h"
 #include "game/save_version.h"
 #include "map/grid.h"
+#include "online/sim.h"
 #include "scenario/custom_variable.h"
 #include "scenario/event/action_handler.h"
 #include "scenario/event/condition_handler.h"
@@ -187,6 +188,9 @@ void scenario_events_clear(void)
 
 scenario_event_t *scenario_event_get(int event_id)
 {
+    if ((unsigned int) event_id >= scenario_events.size && sim_is_online()) {
+        event_id = 0;
+    }
     return array_item(scenario_events, event_id);
 }
 
@@ -348,6 +352,10 @@ static void load_link_condition_group(scenario_condition_group_t *condition_grou
     switch (link_type) {
         case LINK_TYPE_SCENARIO_EVENT:
         {
+            if ((unsigned int) link_id >= scenario_events.size) {
+                log_error("Condition of an event that does not exist", 0, link_id);
+                break;
+            }
             scenario_event_t *event = scenario_event_get(link_id);
             scenario_event_link_condition_group(event, condition_group);
         }
@@ -368,7 +376,7 @@ static void conditions_load_state(buffer *buf)
     // Using `buffer_at_end` is a hackish way to load all the condition groups
     // However, we never stored the total condition group count anywhere and, except for some sort of corruption,
     // this should work. Regardless, this is not a good practice.
-    while (!buffer_at_end(buf)) {
+    while (!buffer_at_end(buf) && !buf->overflow) {
         scenario_condition_group_t condition_group = { 0 };
         scenario_condition_group_load_state(buf, &condition_group, &link_type, &link_id);
         load_link_condition_group(&condition_group, link_type, link_id);
@@ -380,6 +388,10 @@ static void load_link_action(scenario_action_t *action, int link_type, int32_t l
     switch (link_type) {
         case LINK_TYPE_SCENARIO_EVENT:
         {
+            if ((unsigned int) link_id >= scenario_events.size) {
+                log_error("Action of an event that does not exist", 0, link_id);
+                break;
+            }
             scenario_event_t *event = scenario_event_get(link_id);
             scenario_event_link_action(event, action);
         }

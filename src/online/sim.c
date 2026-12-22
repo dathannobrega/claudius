@@ -22,14 +22,18 @@
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/founding.h"
+#include "online/sim_hash.h"
 #include "online/sim_rules.h"
+#include "online/state_check.h"
 #include "online/war.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #define SNAPSHOT_MAGIC 0x4e534c43 // "CLSN"
-#define SNAPSHOT_VERSION 1
+#define SNAPSHOT_VERSION 2
+#define SNAPSHOT_CHECKSUM_OFFSET 8 // after the magic number and the version
+#define SNAPSHOT_HEADER_SIZE 28 // without the rules
 #define MAX_RULES_SIZE 8192
 #define MAX_EVENTS 4096
 
@@ -172,6 +176,20 @@ int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
     return result;
 }
 
+static uint64_t snapshot_checksum(const uint8_t *snapshot, size_t size)
+{
+    size_t start = SNAPSHOT_CHECKSUM_OFFSET + sizeof(uint64_t);
+    return sim_hash_bytes(snapshot + start, size - start);
+}
+
+void sim_snapshot_write_checksum(uint8_t *snapshot, size_t size)
+{
+    uint64_t checksum = snapshot_checksum(snapshot, size);
+    for (int i = 0; i < 8; i++) {
+        snapshot[SNAPSHOT_CHECKSUM_OFFSET + i] = (uint8_t) (checksum >> (8 * i));
+    }
+}
+
 int sim_save(uint8_t **out, size_t *out_size)
 {
     if (!data.has_city) {
@@ -186,7 +204,7 @@ int sim_save(uint8_t **out, size_t *out_size)
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer sections[NUM_SECTIONS];
-    size_t size = 5 * sizeof(uint32_t) + rules_size + state_size;
+    size_t size = SNAPSHOT_HEADER_SIZE + rules_size + state_size;
     for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
         SECTIONS[i].save(&sections[i]);
         size += sections[i].size;
@@ -203,6 +221,8 @@ int sim_save(uint8_t **out, size_t *out_size)
     buffer_init(&buf, result, size);
     buffer_write_u32(&buf, SNAPSHOT_MAGIC);
     buffer_write_u32(&buf, SNAPSHOT_VERSION);
+    buffer_write_u32(&buf, 0); // checksum
+    buffer_write_u32(&buf, 0);
     buffer_write_u32(&buf, data.tick);
     buffer_write_u32(&buf, (uint32_t) rules_size);
     buffer_write_raw(&buf, rules, rules_size);
@@ -213,6 +233,7 @@ int sim_save(uint8_t **out, size_t *out_size)
         buffer_write_raw(&buf, sections[i].data, sections[i].size);
         free(sections[i].data);
     }
+    sim_snapshot_write_checksum(result, size);
     *out = result;
     *out_size = size;
     return SIM_OK;
@@ -224,7 +245,7 @@ static int load_snapshot(const uint8_t *snapshot, size_t size)
     data.has_city = 0;
     data.online = 1;
     clear_events();
-    if (size < 5 * sizeof(uint32_t)) {
+    if (size < SNAPSHOT_HEADER_SIZE) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer buf;
@@ -235,15 +256,20 @@ static int load_snapshot(const uint8_t *snapshot, size_t size)
     if (buffer_read_u32(&buf) != SNAPSHOT_VERSION) {
         return SIM_ERR_VERSION;
     }
+    uint64_t checksum = buffer_read_u32(&buf);
+    checksum |= (uint64_t) buffer_read_u32(&buf) << 32;
+    if (checksum != snapshot_checksum(snapshot, size)) {
+        return SIM_ERR_BAD_SNAPSHOT;
+    }
     uint32_t tick = buffer_read_u32(&buf);
     uint32_t rules_size = buffer_read_u32(&buf);
-    if (rules_size > MAX_RULES_SIZE || rules_size > size - 5 * sizeof(uint32_t)) {
+    if (rules_size > MAX_RULES_SIZE || rules_size > size - SNAPSHOT_HEADER_SIZE) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     buffer_read_raw(&buf, rules, rules_size);
     rules[rules_size] = 0;
     uint32_t state_size = buffer_read_u32(&buf);
-    size_t header_size = 5 * sizeof(uint32_t) + rules_size;
+    size_t header_size = SNAPSHOT_HEADER_SIZE + rules_size;
     if (state_size > size - header_size) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
@@ -254,7 +280,7 @@ static int load_snapshot(const uint8_t *snapshot, size_t size)
     if (!game_file_load_state(snapshot + header_size, state_size)) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
-    if (!load_sections(snapshot + header_size + state_size, size - header_size - state_size)) {
+    if (!load_sections(snapshot + header_size + state_size, size - header_size - state_size) || !state_check_city()) {
         return SIM_ERR_BAD_SNAPSHOT;
     }
     data.tick = tick;

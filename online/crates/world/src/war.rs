@@ -5,6 +5,32 @@ use anyhow::Result;
 use claudius_protocol::{
     AccountId, BattleId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate,
 };
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+/// `[war]` in the configuration file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WarConfig {
+    pub siege_window_minutes: u16,
+}
+
+impl Default for WarConfig {
+    fn default() -> Self {
+        WarConfig { siege_window_minutes: 240 }
+    }
+}
+
+static CONFIG: OnceLock<WarConfig> = OnceLock::new();
+
+/// Called once by the server, before anything else. The defaults apply if it never is.
+pub fn configure(config: WarConfig) {
+    let _ = CONFIG.set(config);
+}
+
+pub fn config() -> &'static WarConfig {
+    CONFIG.get_or_init(WarConfig::default)
+}
 
 /// `SendMarch`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
 pub async fn handle_request(

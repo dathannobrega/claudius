@@ -20,6 +20,10 @@ void figure_visited_buildings_init(void);
  * @param building_id The building to check
  * @return 1 if the building is already on the list, 0 otherwise
  */
+/** All the elements of all the lists, and the element that follows another one in its list, 0 when it is the last */
+int figure_visited_buildings_count(void);
+int figure_visited_buildings_previous(int index);
+
 int figure_visited_building_in_list(int index, int building_id);
 
 /**

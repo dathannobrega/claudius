@@ -59,6 +59,7 @@ pub mod kinds {
     pub const SYS_TREASURY_DEBIT: u16 = 0x8001;
     pub const SYS_EXPORT: u16 = 0x8002;
     pub const SYS_IMPORT: u16 = 0x8003;
+    pub const SYS_TRIBUTE: u16 = 0x8004;
     pub const SYS_LEGION_DISPATCH: u16 = 0x8100;
     pub const SYS_LEGION_RETURN: u16 = 0x8101;
     pub const SYS_BATTLE_BEGIN: u16 = 0x8102;
@@ -72,6 +73,7 @@ pub mod kinds {
     pub const EVT_TREASURY_DEBITED: u16 = 0x100;
     pub const EVT_EXPORTED: u16 = 0x101;
     pub const EVT_IMPORTED: u16 = 0x102;
+    pub const EVT_TRIBUTE: u16 = 0x103;
     pub const EVT_LEGION_DEPARTED: u16 = 0x200;
     pub const EVT_LEGION_HOME: u16 = 0x201;
     pub const EVT_BATTLE_LEGION: u16 = 0x202;
@@ -83,6 +85,7 @@ pub mod kinds {
     pub const FACTION_ATTACKER: u8 = 2;
     pub const CONTROL_HUMAN: i32 = 0;
     pub const CONTROL_AI: i32 = 1;
+    pub const MAX_TRIBUTE_PERCENT: i32 = 50;
 }
 
 #[cfg(test)]

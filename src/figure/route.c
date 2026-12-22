@@ -5,6 +5,7 @@
 #include "game/save_version.h"
 #include "map/routing.h"
 #include "map/routing_path.h"
+#include "online/sim.h"
 
 #define ARRAY_SIZE_STEP 600
 #define MAX_ORIGINAL_PATH_LENGTH 500
@@ -178,10 +179,18 @@ void figure_route_add(figure *f)
     }
 }
 
+static figure_path_data *get_path(unsigned int path_id)
+{
+    if (path_id >= paths.size && sim_is_online()) {
+        path_id = 0;
+    }
+    return array_item(paths, path_id);
+}
+
 void figure_route_remove(figure *f)
 {
     if (f->routing_path_id > 0) {
-        figure_path_data *path = array_item(paths, f->routing_path_id);
+        figure_path_data *path = get_path(f->routing_path_id);
         if (path->figure_id == f->id) {
             path->figure_id = 0;
             free(path->directions);
@@ -197,7 +206,7 @@ void figure_route_remove(figure *f)
 
 int figure_route_get_current_direction(int path_id)
 {
-    figure_path_data *path = array_item(paths, path_id);
+    figure_path_data *path = get_path(path_id);
     if (path->current_step >= path->total_directions) {
         return 8;
     }
@@ -206,7 +215,7 @@ int figure_route_get_current_direction(int path_id)
 
 void figure_route_advance_tile(int path_id)
 {
-    figure_path_data *path = array_item(paths, path_id);
+    figure_path_data *path = get_path(path_id);
 
     if (path->current_step >= path->total_directions) {
         return;

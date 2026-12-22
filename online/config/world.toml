@@ -1,0 +1,55 @@
+# Configuration of `claudius-world`, with the default values. `claudius-world --config FILE check-config` tries it out.
+#
+# Times are in seconds. Relative paths are relative to the directory where the server is started. The variable
+# CLAUDIUS_DATABASE_URL replaces `database.url`, so that the password does not have to be in a file.
+
+[server]
+name = "Claudius Online"
+# QUIC on UDP and TLS on TCP
+listen = "0.0.0.0:29073"
+# /metrics and /healthz. Without any protection: never on a public address. "" turns it off
+http = "127.0.0.1:29080"
+# The key of the server is created here. Players trust it from their first visit: keep a copy, and keep it secret
+data_dir = "data"
+max_players = 1000
+cities_per_account = 1
+# Time to save every city when stopping. The service manager must wait longer than this before killing the server
+shutdown_timeout = 30
+
+[database]
+#: url = "postgres://claudius@127.0.0.1:5432/claudius"
+connections = 16
+
+[simulation]
+# Empty: next to the server
+worker = ""
+maps = "res/maps"
+atlas = "online/config/atlas.toml"
+# Without its governor a city goes to sleep after this time, and its time stops
+idle_grace = 600
+# The most that players lose when the server crashes: what they did is never lost, only the time without orders
+confirm_interval = 3
+snapshot_interval = 60
+max_active_cities = 300
+parallel_starts = 4
+# Priority of the workers, 0 to 19
+worker_nice = 5
+# Linux only. 0: no limit
+worker_memory_mb = 0
+# Finished battles can be simulated again for this many days
+replay_days = 30
+
+[limits]
+max_connections = 2000
+max_connections_per_address = 32
+handshakes = { per_second = 1, burst = 20 }   # per address
+commands = { per_second = 30, burst = 120 }   # per connection, like the rest
+requests = { per_second = 4, burst = 20 }
+chat = { per_second = 0.5, burst = 5 }
+
+# The rules of the new cities, see src/online/sim_rules.h. A city keeps for ever the rules it was founded with.
+[rules]
+difficulty = 2
+gods_enabled = true
+npc_trade = false
+scenario_invasions = false

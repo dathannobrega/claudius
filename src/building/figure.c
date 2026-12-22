@@ -39,6 +39,7 @@
 #include "map/road_access.h"
 #include "map/terrain.h"
 #include "map/water.h"
+#include "online/economy.h"
 #include "scenario/scenario.h"
 
 #define BEGGAR_UNEMPLOYMENT_THRESHOLD 6
@@ -1488,6 +1489,11 @@ static void spawn_figure_industry(building *b)
         }
         if (building_industry_has_produced_resource(b)) {
             building_industry_start_new_production(b);
+            if (building_is_raw_resource_producer(b->type) || building_is_farm(b->type)) {
+                if (economy_take_tribute(b->output_resource_id)) {
+                    return;
+                }
+            }
             figure *f = figure_create(FIGURE_CART_PUSHER, road.x, road.y, DIR_4_BOTTOM);
             f->action_state = FIGURE_ACTION_20_CARTPUSHER_INITIAL;
             f->resource_id = b->output_resource_id;
@@ -1517,6 +1523,10 @@ static void spawn_figure_wharf(building *b)
         if (b->figure_spawn_delay) {
             b->figure_spawn_delay = 0;
             b->data.industry.has_fish = 0;
+            if (economy_take_tribute(RESOURCE_FISH)) {
+                city_finance_trade_ledger_add_produced(RESOURCE_FISH);
+                return;
+            }
             figure *f = figure_create(FIGURE_CART_PUSHER, road.x, road.y, DIR_4_BOTTOM);
             f->action_state = FIGURE_ACTION_20_CARTPUSHER_INITIAL;
             f->resource_id = RESOURCE_FISH;

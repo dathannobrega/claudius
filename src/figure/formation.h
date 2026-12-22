@@ -175,6 +175,9 @@ int formation_create_enemy(figure_type type, int x, int y, int layout, int orien
 formation *formation_get(int formation_id);
 int formation_count(void);
 
+/** How many elements of `figures` can be used: in large invasions a formation has more figures than that */
+int formation_num_listed_figures(const formation *m);
+
 unsigned int formation_get_selected(void);
 void formation_set_selected(int formation_id);
 

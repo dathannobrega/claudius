@@ -59,6 +59,9 @@ void city_culture_save_state(buffer *buf);
 
 void city_culture_load_state(buffer *buf, int version);
 
+/** As if there had never been a city */
+void city_culture_reset(void);
+
 /** What the format of saved games lacks, for online cities */
 #define CITY_CULTURE_EXTRA_STATE_SIZE 8
 void city_culture_save_extra_state(buffer *buf);

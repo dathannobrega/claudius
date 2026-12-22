@@ -51,6 +51,7 @@
 #include "map/tiles.h"
 #include "map/water_supply.h"
 #include "online/economy.h"
+#include "online/sim.h"
 #include "online/war.h"
 #include "scenario/demand_change.h"
 #include "scenario/distant_battle.h"
@@ -121,7 +122,7 @@ static void advance_month(void)
     city_games_decrement_month_counts();
     city_gods_update_blessings();
     tutorial_on_month_tick();
-    if (setting_monthly_autosave()) {
+    if (setting_monthly_autosave() && !sim_is_online()) {
         game_file_write_saved_game(dir_append_location("autosave.svx", PATH_LOCATION_SAVEGAME));
     }
 
@@ -141,7 +142,7 @@ static void advance_day(void)
         building_lighthouse_consume_timber();
     }
     tutorial_on_day_tick();
-    if (config_get(CONFIG_GP_CH_YEARLY_AUTOSAVE) && game_time_month() == 11 && game_time_day() == 15) {
+    if (!sim_is_online() && config_get(CONFIG_GP_CH_YEARLY_AUTOSAVE) && game_time_month() == 11 && game_time_day() == 15) {
         // 0-based index so 11 = December, 15 = last day of the month
         game_file_make_yearly_autosave();
     }

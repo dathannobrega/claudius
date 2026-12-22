@@ -81,4 +81,9 @@ void scenario_invasion_load_state_old_version(buffer *buf, invasion_old_state_se
 
 void repeat_invasion_without_warnings(invasion_t *invasion);
 
+/** What the format of saved games lacks, for online cities */
+#define SCENARIO_INVASION_EXTRA_STATE_SIZE 4
+void scenario_invasion_save_extra_state(buffer *buf);
+void scenario_invasion_load_extra_state(buffer *buf);
+
 #endif // SCENARIO_INVASION_H

@@ -161,7 +161,12 @@ static void remove_own_events(void)
     scenario.earthquake.severity = 0;
     scenario.gladiator_revolt.enabled = 0;
     scenario.emperor_change.enabled = 0;
+    int max_wages = scenario.random_events.max_wages;
+    int min_wages = scenario.random_events.min_wages;
     memset(&scenario.random_events, 0, sizeof(scenario.random_events));
+    // these are limits, and loading a city does not accept a 0
+    scenario.random_events.max_wages = max_wages;
+    scenario.random_events.min_wages = min_wages;
     if (!sim_rules_scenario_invasions()) {
         scenario_invasion_clear();
     }

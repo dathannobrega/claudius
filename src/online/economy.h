@@ -6,13 +6,19 @@
 
 /**
  * @file
- * What crosses between the city and the empire: denarii and goods. Handles SIM_SYS_TREASURY_*, SIM_SYS_EXPORT and
- * SIM_SYS_IMPORT, and reports the state of the city every month.
+ * What crosses between the city and the empire: denarii and goods. Handles SIM_SYS_TREASURY_*, SIM_SYS_EXPORT,
+ * SIM_SYS_IMPORT and SIM_SYS_TRIBUTE, and reports the state of the city every month.
  */
 
 int economy_apply(const sim_input *input);
 
-/** Emits SIM_EVT_CITY_REPORT in online cities. Called at the end of every month. */
+/**
+ * A building has finished a load of something that the land gives.
+ * @return 1 if the load belongs to whoever beat the city in a war: it never reaches the city
+ */
+int economy_take_tribute(int resource);
+
+/** Emits SIM_EVT_TRIBUTE and SIM_EVT_CITY_REPORT in online cities. Called at the end of every month. */
 void economy_report_month(void);
 
 void economy_reset(void);
