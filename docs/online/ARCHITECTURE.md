@@ -170,6 +170,8 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
+- Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
+  changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
