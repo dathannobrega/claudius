@@ -58,27 +58,35 @@ def main():
     data = os.path.join(work, "game")
     if not os.path.isdir(data):
         copy_game(options.game, data)
+    is_new_home = not os.path.isdir(home)
     os.makedirs(home, exist_ok=True)
     os.makedirs(screens, exist_ok=True)
 
     environment = dict(os.environ)
     environment.update(
         HOME=home, CFFIXED_USER_HOME=home, XDG_DATA_HOME=home, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
-        SDL_RENDER_DRIVER="software", CLAUDIUS_UI_SCRIPT=os.path.abspath(options.script), CLAUDIUS_UI_SCREENS=screens,
+        SDL_RENDER_DRIVER="software", CLAUDIUS_UI_SCREENS=screens,
         CLAUDIUS_FAKE_ATLAS=os.path.join(ROOT, "online/config/atlas.toml"),
         CLAUDIUS_FAKE_MAP=os.path.join(ROOT, "res/maps/Tripontium.map"))
     environment.update(variable.split("=", 1) for variable in options.variables)
 
     log = os.path.join(home, "play.log")
-    with open(log, "wb") as output:
-        game = subprocess.Popen([find_program(options.build), "--windowed", data], env=environment, cwd=home,
-                                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
-        try:
-            code = game.wait(options.timeout)
-        except subprocess.TimeoutExpired:
-            game.kill()
-            game.wait()
-            code = "timeout"
+
+    def play(script):
+        with open(log, "wb") as output:
+            game = subprocess.Popen([find_program(options.build), "--windowed", data],
+                                    env=dict(environment, CLAUDIUS_UI_SCRIPT=os.path.abspath(script)), cwd=home,
+                                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                return game.wait(options.timeout)
+            except subprocess.TimeoutExpired:
+                game.kill()
+                game.wait()
+                return "timeout"
+
+    if is_new_home:
+        play(os.path.join(ROOT, "test/online/scripts/first-run.txt"))
+    code = play(options.script)
     with open(log, errors="replace") as lines:
         for line in lines:
             if any(text in line for text in SHOWN) and not line.startswith(("INFO", "ERROR")):

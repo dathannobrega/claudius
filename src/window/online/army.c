@@ -108,15 +108,16 @@ static void layout_legion(const online_legion *legion, int x, int y, int width)
         toggle_legion(legion->sim.formation_id);
     }
     ui_image_in(legion->image_id, x + 4, y + 3, 32, 32);
-    font_t font = is_available ? FONT_NORMAL_WHITE : FONT_NORMAL_GREEN;
-    ui_text_fit(legion->name, x + 44, y + 5, width - 200, font, 0);
+    font_t font = is_available ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN;
+    color_t color = is_available ? 0 : UI_COLOR_DIM;
+    ui_text_fit(legion->name, x + 44, y + 5, width - 200, font, color);
     const uint8_t *place = translation_for(!legion->sim.in_city ? TR_ONLINE_LEGION_AWAY :
         legion->sim.alive > 0 ? TR_ONLINE_LEGION_IN_CITY : TR_ONLINE_LEGION_EMPTY);
-    ui_text_fit(place, x + 44, y + 21, width - 200, FONT_NORMAL_GREEN, 0);
+    ui_text_fit(place, x + 44, y + 21, width - 200, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     ui_text_right(online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->sim.alive),
-        online_text_number(legion->sim.max), 0), x + width - 150, y + 5, 142, font, 0);
+        online_text_number(legion->sim.max), 0), x + width - 150, y + 5, 142, font, color);
     ui_text_right(online_text(TR_ONLINE_MORALE, online_text_number(legion->sim.morale), 0, 0), x + width - 150, y + 21,
-        142, FONT_NORMAL_GREEN, 0);
+        142, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
 }
 
 static void layout_legions(const online_legion *legions, int count, int x, int y)

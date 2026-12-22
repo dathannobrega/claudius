@@ -784,18 +784,19 @@ static void layout_march(const cn_march *march, int y)
     };
     int x = panel_x() + 6;
     int width = PANEL_TEXT_WIDTH - 40;
-    font_t font = is_against_player(march) ? FONT_NORMAL_RED : march->mine ? FONT_NORMAL_WHITE : FONT_NORMAL_GREEN;
+    font_t font = march->mine ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN;
+    color_t color = is_against_player(march) ? UI_COLOR_ALERT : march->mine ? 0 : UI_COLOR_DIM;
     ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(march->from), online_empire_city_name(march->to), 0),
-        x, y + 6, width, font, 0);
+        x, y + 6, width, font, color);
     int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING ||
         march->state == CN_MARCH_MOBILIZING;
     const uint8_t *state = translation_for(states[march->state >= 0 && march->state <= CN_MARCH_RETURNING ?
         march->state : 0]);
     ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, online_text_until(march->arrives), 0) : state,
-        x, y + 22, width, FONT_NORMAL_GREEN, 0);
+        x, y + 22, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     ui_text_fit(online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT,
         online_text_number(march->soldiers), online_text_resource(march->demand), 0), x, y + 38, width,
-        FONT_NORMAL_GREEN, 0);
+        FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     if (march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
         march->state == CN_MARCH_WAITING)) {
         if (ui_button(ui_name("recall", (int) march->id), x + width - 76, y + 32, 78, 22,
@@ -846,7 +847,7 @@ static void layout_movements_tab(int y)
             FONT_NORMAL_WHITE, 0);
         ui_text_fit(online_text(TR_ONLINE_SHIPMENT_TIME, online_text_number(shipment.quantity),
             online_text_resource(shipment.resource), online_text_until(shipment.arrives)), panel_x() + 36, row_y + 24,
-            PANEL_TEXT_WIDTH - 70, FONT_NORMAL_GREEN, 0);
+            PANEL_TEXT_WIDTH - 70, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     }
 }
 
@@ -890,12 +891,12 @@ static void layout_tributes_tab(int y)
             ui_resource_icon(tribute.resource, panel_x() + 4, row_y + 12);
             ui_text_fit(online_text(titles[kind], online_text_number(tribute.percent),
                 online_text_resource(tribute.resource), 0), panel_x() + 36, row_y + 6, PANEL_TEXT_WIDTH - 70,
-                kind == 0 ? FONT_NORMAL_RED : FONT_NORMAL_WHITE, 0);
+                kind == 0 ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE, kind == 0 ? UI_COLOR_ALERT : 0);
             ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(tribute.from),
                 online_empire_city_name(tribute.to), 0), panel_x() + 36, row_y + 22, PANEL_TEXT_WIDTH - 70,
-                FONT_NORMAL_GREEN, 0);
+                FONT_NORMAL_PLAIN, UI_COLOR_DIM);
             ui_text_fit(online_text(TR_ONLINE_ENDS_IN, online_text_until(tribute.until), 0, 0), panel_x() + 36,
-                row_y + 38, PANEL_TEXT_WIDTH - 70, FONT_NORMAL_GREEN, 0);
+                row_y + 38, PANEL_TEXT_WIDTH - 70, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         }
     }
 }

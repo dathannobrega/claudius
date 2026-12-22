@@ -24,7 +24,6 @@
 #include <string.h>
 
 #define STATUS_WIDTH 440
-#define STATUS_HEIGHT 74
 #define ORDERS_HEIGHT 172
 #define BUTTON_HEIGHT 25
 
@@ -123,8 +122,8 @@ static void layout_status(void)
     int width = view_width - 16 < STATUS_WIDTH ? view_width - 16 : STATUS_WIDTH;
     int x = view_x + (view_width - width) / 2;
     int y = view_y + 8;
-    ui_glass(x, y, width, STATUS_HEIGHT);
-    ui_glass(x, y, width, STATUS_HEIGHT);
+    ui_glass(x, y, width, WAR_STATUS_HEIGHT);
+    ui_glass(x, y, width, WAR_STATUS_HEIGHT);
     const uint8_t *time;
     if (data.info.has_ended) {
         int has_won = is_attacker() == (data.info.attacker_won != 0);
@@ -135,10 +134,14 @@ static void layout_status(void)
         time = online_text(TR_ONLINE_TIME_LEFT, online_text_duration(data.info.millis_left), 0, 0);
     }
     ui_text(time, x + 12, y + 8, FONT_NORMAL_WHITE, 0);
-    ui_text_right(translation_for(data.info.is_enemy_human ? TR_ONLINE_ENEMY_IS_PLAYER : TR_ONLINE_ENEMY_IS_COMPUTER),
-        x + width / 2, y + 8, width / 2 - 12, FONT_NORMAL_GREEN, 0);
+    int num_enemies = 0;
+    for (int i = 0; i < data.num_enemies; i++) {
+        num_enemies += data.enemies[i].alive;
+    }
+    ui_text_right(online_text(data.info.is_enemy_human ? TR_ONLINE_ENEMY_IS_PLAYER : TR_ONLINE_ENEMY_IS_COMPUTER,
+        online_text_number(num_enemies), 0, 0), x + 160, y + 8, width - 172, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
 
-    int label_width = 170;
+    int label_width = 150;
     int bar_width = width - label_width - 80;
     ui_text_fit(translation_for(TR_ONLINE_OBJECTIVE_HELD), x + 12, y + 30, label_width - 8, FONT_NORMAL_WHITE, 0);
     ui_bar(x + 12 + label_width, y + 30, bar_width, 12, data.info.capture_percent, 0xffc02a1a);
@@ -155,11 +158,11 @@ static void layout_status(void)
         ui_tooltip(x, y + 46, width, 20, online_text(TR_ONLINE_DAMAGE_CAP, online_text_number(cap),
             online_text_number(data.info.buildings_destroyed), 0));
     }
-    int is_objective_clicked = ui_area("objective", x, y, width, STATUS_HEIGHT) & UI_CLICKED;
+    int is_objective_clicked = ui_area("objective", x, y, width, WAR_STATUS_HEIGHT) & UI_CLICKED;
     if (is_objective_clicked && data.info.has_objective) {
         city_view_go_to_grid_offset(map_grid_offset(data.info.objective_x, data.info.objective_y));
     }
-    ui_block_mouse(x, y, width, STATUS_HEIGHT);
+    ui_block_mouse(x, y, width, WAR_STATUS_HEIGHT);
 }
 
 static void layout_orders(int x, int y, int width)

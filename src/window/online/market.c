@@ -262,7 +262,7 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
     ui_inner_panel(x, y, width / 16, height / 16);
     int count = find_orders(side);
     if (!count) {
-        ui_text_lines(translation_for(TR_ONLINE_NO_OFFERS), x + 10, y + 12, width - 24, FONT_NORMAL_GREEN, 0);
+        ui_text_lines(translation_for(TR_ONLINE_NO_OFFERS), x + 10, y + 12, width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         return;
     }
     int list_height = height - 12;
@@ -276,11 +276,12 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
         if (ui_is_drawing() && (state & UI_HOVERED) && !sorted[i].mine) {
             ui_frame(x + 6, row_y, row_width, ROW_HEIGHT, COLOR_WHITE);
         }
-        font_t font = sorted[i].mine ? FONT_NORMAL_GREEN : FONT_NORMAL_WHITE;
-        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, 0);
+        font_t font = sorted[i].mine ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE;
+        color_t color = sorted[i].mine ? UI_COLOR_DIM : 0;
+        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, color);
         ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5, 48,
-            font, 0);
-        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102, font, 0);
+            font, color);
+        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102, font, color);
         ui_tooltip(x + 6, row_y, row_width, ROW_HEIGHT, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
             TR_ONLINE_TAKE_OFFER));
         if (state & UI_CLICKED) {
@@ -345,7 +346,7 @@ static void layout_own_orders(int x, int y, int height)
         ui_text_fit(online_text(order->side == SIDE_SELL ? TR_ONLINE_OWN_SELL : TR_ONLINE_OWN_BUY,
             online_text_number(order->remaining), online_text_resource(order->resource),
             online_text_number(order->unit_price)), x + 48, row_y + 5, RIGHT_WIDTH - 210, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_GREEN, 0);
+        ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         if (ui_button(ui_name("cancel order", i), x + RIGHT_WIDTH - 156, row_y + 6, 100, 25,
             translation_for(TR_ONLINE_CANCEL), can_trade() ? 0 : UI_DISABLED)) {
             wait_for(cn_cancel_order(order->id), on_reply);
@@ -387,7 +388,7 @@ static void layout_shipments(int x, int y, int height)
             online_empire_city_name(is_incoming ? own[i].from : own[i].to)), x + 48, row_y + 5, RIGHT_WIDTH - 90,
             FONT_NORMAL_WHITE, 0);
         ui_text_fit(online_text(own[i].by_sea ? TR_ONLINE_ARRIVES_BY_SEA : TR_ONLINE_ARRIVES_BY_LAND,
-            online_text_until(own[i].arrives), 0, 0), x + 48, row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_GREEN, 0);
+            online_text_until(own[i].arrives), 0, 0), x + 48, row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     }
 }
 

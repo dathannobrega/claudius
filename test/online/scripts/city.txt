@@ -5,6 +5,12 @@ wait_window main_menu
 wait 300
 dialog_click 320 182
 wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
 press connect
 wait_name accept
 press accept

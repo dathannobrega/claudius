@@ -22,6 +22,10 @@
  * Coordinates are those of the whole window of the game: nothing here uses the dialog of 640x480.
  */
 
+/** With FONT_NORMAL_PLAIN over dark panels, where the red and the green fonts can not be read */
+#define UI_COLOR_DIM 0xffd8c8a0
+#define UI_COLOR_ALERT 0xffffa080
+
 typedef enum {
     UI_NORMAL = 0,
     UI_DISABLED = 1,

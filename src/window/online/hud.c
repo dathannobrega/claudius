@@ -10,6 +10,7 @@
 #include "window/online/defence.h"
 #include "window/online/notices.h"
 #include "window/online/ui.h"
+#include "window/online/war_view.h"
 
 #define TOP_MENU_HEIGHT 24
 #define MARGIN 8
@@ -50,9 +51,9 @@ static int layout_armies(int x, int y, int width)
             online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0);
         ui_text_fit(online_text(TR_ONLINE_ARMY_OF, online_empire_city_name(march.from),
             online_text_number(march.soldiers), 0), x + 14, y + 8, text_width, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(when, x + 14, y + 25, text_width, FONT_NORMAL_RED, 0);
+        ui_text_fit(when, x + 14, y + 25, text_width, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
         if (button_width && ui_button(ui_name("prepare", num_shown), x + width - button_width - 6, y + 9,
-            button_width, 26, translation_for(TR_ONLINE_DEFENCE_ORDERS), 0)) {
+            button_width, 26, translation_for(TR_ONLINE_DEFENCE_ORDERS), UI_FILLED)) {
             window_online_defence_show();
         }
         ui_block_mouse(x, y, width, ARMY_HEIGHT);
@@ -103,6 +104,8 @@ static void layout(void)
     int width = view.width - 2 * MARGIN < ARMY_WIDTH ? view.width - 2 * MARGIN : ARMY_WIDTH;
     if (online_session_place() == ONLINE_PLACE_CITY) {
         y = layout_armies(x, y, width);
+    } else {
+        y += WAR_STATUS_HEIGHT + 4;
     }
     window_online_notices_layout(x, y, width);
     layout_status();

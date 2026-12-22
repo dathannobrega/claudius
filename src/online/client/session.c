@@ -355,8 +355,11 @@ static void handle_event(const cn_event *event)
             online_chat_add(event->name, event->text);
             break;
         case CN_EVENT_ARMY_APPROACHING:
-            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_ARMY_APPROACHES, city,
-                online_text_until(event->time), 0));
+            // inside the city there is a countdown
+            if (data.place != ONLINE_PLACE_CITY || data.place_id != event->city) {
+                online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_ARMY_APPROACHES, city,
+                    online_text_until(event->time), 0));
+            }
             break;
         case CN_EVENT_SIEGE_STARTED:
             online_empire_invalidate();
