@@ -4,7 +4,9 @@
 #
 # ui-test.sh <directory with the original game> <work dir> [actions per game, default 1000] [games of each kind, default 3]
 #   UPSTREAM  commit of Augustus to compare with (default a7d3201db)
-#   CFLAGS    added at the end (e.g. "-fsanitize=address,undefined")
+#   CFLAGS    added at the end, e.g. "-fsanitize=address,undefined -fno-sanitize-address-use-after-scope". Augustus reads out
+#             of bounds in the window of the entertainment advisor and stops there, so the games then count as different:
+#             look for messages in ours.log and online.log
 #   JOBS      default 3
 # It only reads the original game: every run works on a copy. The work dir needs about 700 MB, less where copies are free.
 set -e
