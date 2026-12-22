@@ -157,7 +157,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown
   ones first.
 - Measured on 2026-12-22, server in Docker on Linux arm64, bots on macOS: 100 cities of 7,800 people on average (the largest
-  26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. After `kill -9` of
+  26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. With each player giving an
+  order per second (`--commands 1`), 1.2 cores, 1.5 GB, the longest wait 365 ms, no ticks dropped, all the hashes the same. After `kill -9` of
   the server, 40 players were back in their cities 2 seconds later, the start of the new server included.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
