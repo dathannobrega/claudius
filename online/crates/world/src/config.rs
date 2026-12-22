@@ -122,6 +122,7 @@ pub struct LimitsConfig {
     #[serde(with = "seconds")]
     pub idle_timeout: Duration,
     pub max_connections: usize,
+    pub max_connections_per_address: usize,
     pub handshakes: Rate,
     pub commands: Rate,
     pub requests: Rate,
@@ -196,6 +197,7 @@ impl Default for LimitsConfig {
             handshake_timeout: Duration::from_secs(10),
             idle_timeout: Duration::from_secs(30),
             max_connections: 2000,
+            max_connections_per_address: 32,
             handshakes: rate(1.0, 20.0),
             commands: rate(30.0, 120.0),
             requests: rate(4.0, 20.0),

@@ -19,7 +19,7 @@ use claudius_transport::{Connection, Incoming, Receiver, SendError, Sender};
 use ed25519_dalek::{Signature, VerifyingKey};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_postgres::error::SqlState;
 
@@ -46,6 +46,9 @@ impl From<SendError> for End {
         }
     }
 }
+
+/// A little more than the transport takes to give up.
+const LAST_WORDS: Duration = Duration::from_secs(5);
 
 struct Login {
     account: AccountId,
@@ -86,6 +89,9 @@ pub async fn serve(server: Arc<Server>, connection: Connection) {
         let _ = sender.send(encode(&ServerMessage::Goodbye { reason, detail }));
     }
     sender.close();
+    // without a receiver the transport may give up on the last words, but whoever does not read them cannot stay for ever
+    let _ = tokio::time::timeout(LAST_WORDS, sender.finished()).await;
+    drop(receiver);
     metrics.connections.add(-1);
 }
 

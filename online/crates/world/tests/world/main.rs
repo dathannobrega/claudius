@@ -8,6 +8,7 @@ mod lockstep;
 mod login;
 mod measure;
 mod operation;
+mod program;
 mod real;
 mod sieges;
 

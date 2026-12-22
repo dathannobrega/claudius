@@ -41,6 +41,7 @@ replay_days = 30
 
 [limits]
 max_connections = 2000
+max_connections_per_address = 32
 handshakes = { per_second = 1, burst = 20 }   # per address
 commands = { per_second = 30, burst = 120 }   # per connection, like the rest
 requests = { per_second = 4, burst = 20 }
