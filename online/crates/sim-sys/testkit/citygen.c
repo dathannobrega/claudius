@@ -546,6 +546,7 @@ static void deploy_legions(void)
 
 void testkit_event(int event, uint32_t seed)
 {
+    int size, attack, enemy;
     random_state = seed;
     building *b;
     switch (event) {
@@ -566,8 +567,11 @@ void testkit_event(int event, uint32_t seed)
             }
             break;
         case TESTKIT_INVASION:
-            scenario_invasion_start_from_action(INVASION_TYPE_ENEMY_ARMY, 60 + next_random(60), 8,
-                next_random(FORMATION_ATTACK_RANDOM + 1), 1 + next_random(17));
+            // one by one: the compiler chooses the order in which arguments are evaluated
+            size = 60 + next_random(60);
+            attack = next_random(FORMATION_ATTACK_RANDOM + 1);
+            enemy = 1 + next_random(17);
+            scenario_invasion_start_from_action(INVASION_TYPE_ENEMY_ARMY, size, 8, attack, enemy);
             break;
         case TESTKIT_UPRISING:
             scenario_invasion_start_from_action(INVASION_TYPE_LOCAL_UPRISING, 30, 8, FORMATION_ATTACK_BEST_BUILDINGS, 0);

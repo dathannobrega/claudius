@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef CLAUDIUS_HEADLESS
+/** The same for all, as there are none. Not 0, which means that there is nothing to put on the map */
+#define HEADLESS_IMAGE_ID IMAGE_MAIN_ENTRIES
+#endif
+
 static struct {
     int roadblock_image_id;
     asset_image *roadblock_image;
@@ -230,6 +235,9 @@ int assets_load_single_group(const char *file_name, color_t **main_images, int *
 
 int assets_get_group_id(const char *assetlist_name)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return HEADLESS_IMAGE_ID;
+#endif
     image_groups *group = group_get_from_name(assetlist_name);
     if (group) {
         return group->first_image_index + IMAGE_MAIN_ENTRIES;
@@ -240,6 +248,9 @@ int assets_get_group_id(const char *assetlist_name)
 
 int assets_get_image_id(const char *assetlist_name, const char *image_name)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return HEADLESS_IMAGE_ID;
+#endif
     if (!image_name || !*image_name) {
         return data.roadblock_image_id;
     }
@@ -296,6 +307,9 @@ int assets_get_external_image(const char *path, int force_reload)
 
 int assets_lookup_image_id(asset_id id)
 {
+#ifdef CLAUDIUS_HEADLESS
+    return HEADLESS_IMAGE_ID;
+#endif
     return data.asset_lookup[id];
 }
 

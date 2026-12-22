@@ -20,6 +20,7 @@ fn main() {
     }
     assert!(files.len() > 300, "the engine's CMakeLists.txt changed its format");
     files.push("src/online/headless_platform.c".into());
+    files.push("src/online/image_groups.c".into());
     files.push("src/online/sim_headless.c".into());
 
     let mut build = cc::Build::new();

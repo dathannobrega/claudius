@@ -2,6 +2,7 @@
 
 #include "building/building.h"
 #include "city/data_private.h"
+#include "city/emperor.h"
 #include "core/buffer.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
@@ -258,6 +259,9 @@ static void clear_interface_state(void)
 {
     city_data.emperor.selected_gift_size = 0;
     city_data.emperor.donate_amount = 0;
+    for (int i = 0; i < GIFT_MAX; i++) {
+        city_data.emperor.gifts[i].cost = 0; // always calculated before it is used
+    }
     city_data.festival.selected.god = 0;
     city_data.festival.selected.size = 0;
     city_data.ratings.selected = 0;
