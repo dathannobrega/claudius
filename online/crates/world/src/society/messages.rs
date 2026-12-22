@@ -3,6 +3,7 @@
 
 use super::config::millis;
 use super::{alliances, config, may_reach, notify, proposals, publish_to};
+use crate::atlas::is_filler;
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{
@@ -40,6 +41,7 @@ impl Room {
 pub fn clean(text: &str) -> String {
     let is_invisible = |c: char| match c {
         '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}' => true,
+        c if is_filler(c) => true,
         c => ['\u{200b}'..='\u{200f}', '\u{2028}'..='\u{202e}', '\u{2060}'..='\u{206f}'].iter().any(|r| r.contains(&c)),
     };
     let visible = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c });

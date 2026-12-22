@@ -229,7 +229,13 @@ pub fn is_good_name(name: &str) -> bool {
     claudius_protocol::is_valid_name(name)
         && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '.' | '_'))
         && name.chars().any(char::is_alphanumeric)
+        && !name.chars().any(is_filler)
         && !name.contains("  ")
+}
+
+/// Letters for Unicode, but there is nothing to see: with one of them anybody could have the name of somebody else.
+pub fn is_filler(c: char) -> bool {
+    matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
 }
 
 /// The city exists only when its first snapshot is stored, all at once: a crash leaves nothing.
@@ -324,6 +330,9 @@ mod tests {
             assert!(!is_good_name(bad), "{bad}");
         }
         assert!(!is_good_name(&"a".repeat(33)));
+        for filler in ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'] {
+            assert!(!is_good_name(&format!("Lucius{filler}")), "a letter that nobody sees: {filler:?}");
+        }
     }
 
     #[test]
