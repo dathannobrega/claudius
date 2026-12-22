@@ -8,8 +8,8 @@
 # The environment can say:
 #   OUT          folder for builds, cities and results (default: online/target/determinism). Cities in it are used again
 #   CC           compiler (default cc). With COMPILERS="gcc clang ..." the others must give the same hashes
-#   C3_DATA      folder with the files of the original game: also compares the client build, which draws the city with them.
-#                It writes its settings in the folder where it runs, so give it a copy, or a folder of links
+#   C3_DATA      folder with the files of the original game and the `assets` of Augustus: also compares the client build, which
+#                draws the city with them. Better a folder of links, so that nothing can be written in the original
 #   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism
 #   JOBS         processes at the same time (default 3)
 #

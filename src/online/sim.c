@@ -15,6 +15,7 @@
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/resource.h"
+#include "game/save_version.h"
 #include "game/settings.h"
 #include "game/tick.h"
 #include "game/time.h"
@@ -31,7 +32,13 @@
 #include <string.h>
 
 #define SNAPSHOT_MAGIC 0x4e534c43 // "CLSN"
+/**
+ * The saved game inside of the envelope does not say its version. If this array has a negative size, the version of the saved
+ * games changed: give the snapshots a new version too, and load version 2 as SNAPSHOT_SAVE_GAME_VERSION.
+ */
 #define SNAPSHOT_VERSION 2
+#define SNAPSHOT_SAVE_GAME_VERSION 0xc3
+typedef char same_save_game_version[SAVE_GAME_CURRENT_VERSION == SNAPSHOT_SAVE_GAME_VERSION ? 1 : -1];
 #define SNAPSHOT_CHECKSUM_OFFSET 8 // after the magic number and the version
 #define SNAPSHOT_HEADER_SIZE 28 // without the rules
 #define MAX_RULES_SIZE 8192
