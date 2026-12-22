@@ -73,6 +73,9 @@ static void join(cn_governor *governor, const cn_alliance *alliance)
 {
     governor->alliance = alliance ? alliance->id : 0;
     snprintf(governor->alliance_name, CN_NAME_SIZE, "%s", alliance ? alliance->name : "");
+    for (int i = 0; alliance && governor == me() && i < society.num_governors; i++) {
+        society.governors[i].invitation_to_me = 0;
+    }
 }
 
 static cn_alliance *found(cn_governor *founder, const char *name)
@@ -519,9 +522,10 @@ int cn_answer_proposal(int64_t proposal, int accept)
                 return answer(CN_REPLY_REFUSED);
             }
             other->invitation_to_me = 0;
-            if (accept) {
-                me()->alliance = other->alliance;
-                snprintf(me()->alliance_name, CN_NAME_SIZE, "%s", other->alliance_name);
+            for (int j = 0; accept && j < society.num_alliances; j++) {
+                if (society.alliances[j].id == other->alliance) {
+                    join(me(), &society.alliances[j]);
+                }
             }
             return answer(CN_REPLY_OK);
         }

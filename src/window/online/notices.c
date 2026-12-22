@@ -58,6 +58,14 @@ void window_online_notices_layout_last(int x, int y, int width)
 {
     static const color_t colors[] = { COLOR_BLACK, 0xff1f5a0c, 0xffa01000 };
     int count = online_notices_count();
+    if (!count) {
+        return;
+    }
+    const online_notice *last = online_notices_get(count - 1);
+    if (ui_text_width(last->text, FONT_NORMAL_PLAIN) > width) {
+        ui_text_lines(last->text, x, y, width, FONT_NORMAL_PLAIN, colors[last->kind]);
+        return;
+    }
     int first = count > 2 ? count - 2 : 0;
     for (int i = first; i < count; i++) {
         const online_notice *notice = online_notices_get(i);

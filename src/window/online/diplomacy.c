@@ -221,8 +221,13 @@ static void layout_governor(const cn_governor *governor, int x, int y, int botto
     }
     y += 40;
     if (y + 80 <= bottom) {
-        ui_text_lines(online_text(TR_ONLINE_PEACE_EXPLANATION, online_society_notice_time(), 0, 0), x, y,
-            RIGHT_WIDTH, FONT_NORMAL_BLACK, 0);
+        const uint8_t *text = online_text(TR_ONLINE_PEACE_EXPLANATION, online_society_notice_time(), 0, 0);
+        if (!online_empire_first_own_city()) {
+            text = translation_for(TR_ONLINE_DIPLOMACY_NEEDS_CITY);
+        } else if (governor->silenced) {
+            text = translation_for(TR_ONLINE_SILENCE_EXPLANATION);
+        }
+        ui_text_lines(text, x, y, RIGHT_WIDTH, FONT_NORMAL_BLACK, 0);
     }
 }
 

@@ -20,6 +20,7 @@
 #define FIELD_HEIGHT 32
 #define LINE_HEIGHT 16
 #define SCROLL_WIDTH 30
+#define BACK_WIDTH 64
 #define PERSON_HEIGHT 24
 #define MAX_LINES 250
 #define MAX_PEOPLE 200
@@ -292,7 +293,7 @@ static void layout_private(int x, int y, int width, int height)
         layout_people(x, y, width, height);
         return;
     }
-    if (ui_button("all conversations", x, y, 28, 22, string_from_ascii("<"), UI_FILLED)) {
+    if (ui_button("all conversations", x, y, BACK_WIDTH, 22, translation_for(TR_ONLINE_ALL_CONVERSATIONS), UI_FILLED)) {
         go_to(ROOM_PRIVATE, 0);
         return;
     }
@@ -303,7 +304,8 @@ static void layout_private(int x, int y, int width, int height)
             online_society_silence(governor.account, 0);
         }
     }
-    ui_text_fit(name, x + 36, y + 6, width - 36 - (governor.silenced ? 138 : 0), FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
+    ui_text_fit(name, x + BACK_WIDTH + 8, y + 6, width - BACK_WIDTH - 8 - (governor.silenced ? 138 : 0), FONT_NORMAL_PLAIN,
+        COLOR_FONT_YELLOW);
     layout_conversation(x, y + 26, width, height - 26);
 }
 

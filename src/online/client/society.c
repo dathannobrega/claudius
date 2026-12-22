@@ -123,7 +123,7 @@ void online_society_handle_event(const cn_event *event)
             break;
         case CN_SOCIETY_PACT_ENDING:
             add_with_way(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_PEACE_ENDING, name,
-                online_text_until(event->time), 0), TR_ONLINE_SEE, show_governor, event->id);
+                online_text_until_short(event->time), 0), TR_ONLINE_SEE, show_governor, event->id);
             break;
         case CN_SOCIETY_PACT_OVER:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_PEACE_OVER, name, 0, 0));

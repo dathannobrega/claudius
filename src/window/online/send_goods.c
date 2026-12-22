@@ -83,7 +83,7 @@ static void layout_goods(int x, int y)
         ui_image_in(resource_get_data(resource)->image.icon, left + 3, top + 1, 20, 19);
         int stored = stored_in_city(resource);
         ui_text_fit(online_text_resource(resource), left + 28, top + 5, width - 74, FONT_NORMAL_PLAIN,
-            stored ? COLOR_WHITE : COLOR_FONT_GRAY);
+            stored ? COLOR_WHITE : COLOR_FONT_LIGHT_GRAY);
         if (stored > 0) {
             ui_text_right(online_text_number(stored), left + width - 46, top + 5, 40, FONT_NORMAL_PLAIN, COLOR_WHITE);
         }
