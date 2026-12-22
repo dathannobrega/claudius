@@ -630,8 +630,9 @@ static int shield_and_siege_rows(const online_city *city, int y)
     if (city->net.shield_until > cn_server_time()) {
         y = row(TR_ONLINE_SHIELD, online_text_until(city->net.shield_until), y);
     }
-    const uint8_t *hours = online_text(TR_ONLINE_FROM_TO, online_text_clock(city->net.siege_window_start),
-        online_text_clock(city->net.siege_window_start + city->net.siege_window_minutes), 0);
+    const uint8_t *hours = city->net.siege_window_minutes >= 24 * 60 ? translation_for(TR_ONLINE_ANY_HOUR) :
+        online_text(TR_ONLINE_FROM_TO, online_text_clock(city->net.siege_window_start),
+            online_text_clock(city->net.siege_window_start + city->net.siege_window_minutes), 0);
     return row(TR_ONLINE_SIEGE_HOURS, hours, y);
 }
 
@@ -788,23 +789,27 @@ static void layout_march(const cn_march *march, int y)
     color_t color = is_against_player(march) ? UI_COLOR_ALERT : march->mine ? 0 : UI_COLOR_DIM;
     ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(march->from), online_empire_city_name(march->to), 0),
         x, y + 6, width, font, color);
-    int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING ||
-        march->state == CN_MARCH_MOBILIZING;
+    int can_recall = march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
+        march->state == CN_MARCH_WAITING);
+    // until all the soldiers are out of the city nobody knows when they arrive, nor how many they are
+    int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING;
     const uint8_t *state = translation_for(states[march->state >= 0 && march->state <= CN_MARCH_RETURNING ?
         march->state : 0]);
     ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, online_text_until(march->arrives), 0) : state,
-        x, y + 22, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-    ui_text_fit(online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT,
-        online_text_number(march->soldiers), online_text_resource(march->demand), 0), x, y + 38, width,
-        FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-    if (march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
-        march->state == CN_MARCH_WAITING)) {
-        if (ui_button(ui_name("recall", (int) march->id), x + width - 76, y + 32, 78, 22,
-            translation_for(TR_ONLINE_RECALL), 0)) {
-            data.march_to_recall = march->id;
-            window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_RECALL_QUESTION), 0, 0,
-                on_recall_confirmed);
-        }
+        x, y + 22, can_recall ? width - 84 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    const uint8_t *purpose;
+    if (march->soldiers > 0) {
+        purpose = online_text(march->demand ? TR_ONLINE_SOLDIERS_DEMAND : TR_ONLINE_SOLDIERS_LOOT,
+            online_text_number(march->soldiers), online_text_resource(march->demand), 0);
+    } else {
+        purpose = march->demand ? online_text(TR_ONLINE_MARCH_FOR, online_text_resource(march->demand), 0, 0) :
+            translation_for(TR_ONLINE_MARCH_FOR_LOOT);
+    }
+    ui_text_fit(purpose, x, y + 38, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    if (can_recall && ui_button(ui_name("recall", (int) march->id), x + width - 78, y + 15, 80, 22,
+        translation_for(TR_ONLINE_RECALL), UI_FILLED)) {
+        data.march_to_recall = march->id;
+        window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_RECALL_QUESTION), 0, 0, on_recall_confirmed);
     }
 }
 
