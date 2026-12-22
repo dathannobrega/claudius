@@ -165,6 +165,21 @@ async fn freedom_is_won_in_battle() {
     assert_eq!(scene.number(sql).await, 0);
 }
 
+/// It may have got one after its army left.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_besieges_has_no_shield() {
+    let mut scene = Scene::new().await;
+    let (roma, capua) = scene.two_cities().await;
+    scene.march(roma, capua.1, &[16], None).await;
+    let until = scene.now / 1000 + 9 * DAY;
+    scene.execute(&format!("update cities set shield_until = to_timestamp({until}) where id = {}", roma.1)).await;
+    scene.after(HOUR).await;
+    assert!(scene.shield(roma.1).await.is_some());
+    scene.after(6 * HOUR).await;
+    scene.battle().await;
+    assert_eq!(scene.shield(roma.1).await, None);
+}
+
 /// Whoever pays is free when it repels its collector, but not from others, and not if nobody won.
 #[tokio::test(flavor = "multi_thread")]
 async fn freedom_is_won_at_the_own_walls() {

@@ -319,3 +319,25 @@ async fn a_broken_march_does_not_stop_the_others() {
     scene.after(MINUTE).await;
     assert_eq!(scene.number(sql).await, 2);
 }
+
+/// Of what fails after a mark nothing is left, neither in the tables nor for the players.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_undone_was_never_told() {
+    let mut scene = Scene::new().await;
+    let (roma, _) = scene.two_cities().await;
+    let notice = |at| Notice::ServerRestart { at };
+    let mut unit = scene.unit().await;
+    unit.notify(roma.0, notice(1));
+    let mark = unit.mark().await.unwrap();
+    unit.notify(roma.0, notice(2));
+    unit.db().execute("update cities set population = 1", &[]).await.unwrap();
+    assert!(unit.db().execute("update cities set population = 1 / 0", &[]).await.is_err());
+    unit.undo_to(mark).await.unwrap();
+    let mark = unit.mark().await.unwrap();
+    unit.notify(roma.0, notice(3));
+    unit.db().execute("update cities set population = 3", &[]).await.unwrap();
+    unit.keep(mark).await.unwrap();
+    unit.commit().await.unwrap();
+    assert_eq!(scene.notices(), [(roma.0, notice(1)), (roma.0, notice(3))]);
+    assert_eq!(scene.number("select sum(population)::bigint from cities").await, 6);
+}

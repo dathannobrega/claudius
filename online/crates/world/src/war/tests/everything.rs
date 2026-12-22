@@ -595,6 +595,7 @@ impl World {
     /// Gives to every player what was sent since the last time, and checks that it may be so.
     fn listen(&mut self) -> Vec<(AccountId, Notice)> {
         let mut notices = Vec::new();
+        let mut besiegers = Vec::new();
         for outgoing in self.scene.outgoing() {
             match outgoing {
                 Outgoing::World(WorldUpdate::City(city)) => {
@@ -603,7 +604,7 @@ impl World {
                 Outgoing::World(update) => {
                     assert!(!matches!(update, WorldUpdate::March(_) | WorldUpdate::MarchGone(_)), "a secret");
                     match &update {
-                        WorldUpdate::Battle(battle) => self.check_battle(battle),
+                        WorldUpdate::Battle(battle) => besiegers.extend(self.check_battle(battle)),
                         WorldUpdate::Tribute(new) => drop(self.tributes.insert(new.id, (new.from, new.to))),
                         WorldUpdate::TributeGone(id) => drop(self.tributes.remove(id).expect("it was there")),
                         _ => {}
@@ -636,6 +637,9 @@ impl World {
                 Outgoing::Unknown => panic!("the connection broke"),
             }
         }
+        for city in besiegers {
+            assert_eq!(self.protections[&city].0, None, "{city} besieges another city from behind its shield");
+        }
         notices
     }
 
@@ -655,11 +659,11 @@ impl World {
         assert!(!matches!(march.state, MarchState::Mobilizing | MarchState::Returning), "{march:?}");
     }
 
-    /// Never outside of the hours, against a shield, or twice at once.
-    fn check_battle(&mut self, battle: &Battle) {
+    /// Never outside of the hours, against a shield, or twice at once. Returns the city of the attacker if it is a new one.
+    fn check_battle(&mut self, battle: &Battle) -> Option<CityId> {
         let view = &self.views[&battle.attacker];
         if view.battles.contains_key(&battle.id) {
-            return;
+            return None;
         }
         self.count.battles += 1;
         let now = self.scene.now;
@@ -675,6 +679,7 @@ impl World {
         assert!(self.detected.contains(&march.id), "nobody told the governor: {battle:?}");
         assert_eq!(battle.defender, self.owner_of(battle.city));
         assert_ne!(battle.attacker, battle.defender);
+        Some(march.from)
     }
 
     async fn request(&mut self) {
@@ -778,8 +783,10 @@ impl World {
         let (besieged, is_called): (Option<BattleId>, bool) = (row.get(0), row.get(1));
         let city = &mut self.cities[index];
         if let Some(siege) = city.siege.take_if(|siege| besieged != Some(siege.battle)) {
-            // given up: whatever happened in the battle did not happen
-            let could_finish = siege.outcome.is_some() && !siege.was_broken && siege.lost_ends <= 1;
+            // given up: whatever happened in the battle did not happen. It is no wonder if the empire heard nothing for an
+            // hour, which only this model can do: the server writes the events of a tick together with it
+            let has_heard = city.events.is_empty();
+            let could_finish = siege.outcome.is_some() && has_heard && !siege.was_broken && siege.lost_ends <= 1;
             assert!(!could_finish, "the battle {} had a winner and only had to finish", siege.battle);
             city.state = siege.before;
             city.events.clear();
