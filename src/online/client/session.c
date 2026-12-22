@@ -398,6 +398,10 @@ static void handle_event(const cn_event *event)
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_WAREHOUSES_FULL, city,
                 online_text_number(event->value), online_text_resource(event->resource)));
             break;
+        case CN_EVENT_ARMY_TOO_SMALL:
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_ARMY_TOO_SMALL, city,
+                online_text_number(event->value), online_text_number(CN_MIN_ARMY_SOLDIERS)));
+            break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),
                 0, 0));

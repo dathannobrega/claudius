@@ -2588,6 +2588,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_DEMAND_EXPLANATION, "If you win, %2 sends you for some days a part of all the %1 that its land gives, and you take a small loot." },
     { TR_ONLINE_LOOT_EXPLANATION, "If you win, your soldiers bring back a part of the goods and of the money of %1. Nothing more." },
     { TR_ONLINE_CHOSEN_LEGIONS, "Legions chosen: %1 of %2 at most. Soldiers: %3" },
+    { TR_ONLINE_FEW_SOLDIERS, "Soldiers: %1. An army needs at least %2." },
+    { TR_ONLINE_ARMY_TOO_SMALL, "The army against %1 turned back: only %2 soldiers, and it needs at least %3." },
     { TR_ONLINE_ARMY_SENT, "The army against %1 is getting ready." },
     { TR_ONLINE_ARMY_APPROACHES, "An army approaches %1! It arrives in %2." },
     { TR_ONLINE_ARMY_OF, "Army of %1, soldiers: %2" },
