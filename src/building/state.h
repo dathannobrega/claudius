@@ -23,6 +23,9 @@ void building_state_save_to_buffer(buffer *buf, const building *b);
 
 void building_state_load_from_buffer(buffer *buf, building *b, int building_buf_size, int save_version, int for_preview);
 
+/** Fills `out` with what would be left of `b` after saving and loading the game */
+void building_state_get_as_saved(const building *b, building *out);
+
 void migrate_altar_rotations(void);
 void migrate_fort_rotations(void);
 

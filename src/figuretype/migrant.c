@@ -69,7 +69,7 @@ static void update_direction_and_image(figure *f)
 
 static int closest_house_with_room(int x, int y)
 {
-    if (houses_with_room.last_check == time_get_millis() && !houses_with_room.available) {
+    if (houses_with_room.last_check == time_get_update_stamp() && !houses_with_room.available) {
         return 0;
     }
     int available_houses = 0;
@@ -91,7 +91,7 @@ static int closest_house_with_room(int x, int y)
         }
     }
     available_houses--;
-    houses_with_room.last_check = time_get_millis();
+    houses_with_room.last_check = time_get_update_stamp();
     houses_with_room.available = available_houses;
     return min_building_id;
 }

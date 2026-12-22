@@ -20,6 +20,7 @@ fn main() {
     }
     assert!(files.len() > 300, "the engine's CMakeLists.txt changed its format");
     files.push("src/online/headless_platform.c".into());
+    files.push("src/online/image_groups.c".into());
     files.push("src/online/sim_headless.c".into());
 
     let mut build = cc::Build::new();
@@ -41,6 +42,10 @@ fn main() {
     for file in &files {
         build.file(root.join(file));
         println!("cargo:rerun-if-changed={}", root.join(file).display());
+    }
+    if std::env::var_os("CARGO_FEATURE_TESTKIT").is_some() {
+        build.file("testkit/citygen.c");
+        println!("cargo:rerun-if-changed=testkit");
     }
     println!("cargo:rerun-if-changed={}", root.join("src").display());
     println!("cargo:rerun-if-changed={}", cmake.display());

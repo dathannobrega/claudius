@@ -620,9 +620,12 @@ static void figure_load(buffer *buf, figure *f, int figure_buf_size, int version
 void figure_save_state(buffer *list, buffer *seq)
 {
     buffer_write_i32(seq, data.created_sequence);
+    if (!list) {
+        return;
+    }
 
     int buf_size = 4 + data.figures.size * FIGURE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(list, buf_data, buf_size);
     buffer_write_i32(list, FIGURE_CURRENT_BUFFER_SIZE);
 
@@ -662,4 +665,16 @@ void figure_load_state(buffer *list, buffer *seq, int version)
         }
     }
     data.figures.size = highest_id_in_use + 1;
+}
+
+void figure_get_as_saved(const figure *f, figure *out)
+{
+    uint8_t bytes[FIGURE_CURRENT_BUFFER_SIZE];
+    buffer buf;
+    buffer_init(&buf, bytes, sizeof(bytes));
+    figure_save(&buf, f);
+    buffer_reset(&buf);
+    memset(out, 0, sizeof(figure));
+    out->id = f->id;
+    figure_load(&buf, out, FIGURE_CURRENT_BUFFER_SIZE, SAVE_GAME_CURRENT_VERSION);
 }

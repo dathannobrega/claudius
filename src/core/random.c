@@ -16,12 +16,16 @@ static struct {
     int16_t random2_15bit;
     int pool_index;
     int32_t pool[MAX_RANDOM];
+    uint32_t calls;
+    int is_deterministic;
     time_t last_seed;
 } data;
 
 void random_init(void)
 {
+    int is_deterministic = data.is_deterministic;
     memset(&data, 0, sizeof(data));
+    data.is_deterministic = is_deterministic;
     data.iv1 = 0x54657687;
     data.iv2 = 0x72641663;
 }
@@ -36,6 +40,7 @@ void random_seed(uint32_t seed)
 
 void random_generate_next(void)
 {
+    data.calls = 0;
     data.pool[data.pool_index++] = data.random1_7bit;
     if (data.pool_index >= MAX_RANDOM) {
         data.pool_index = 0;
@@ -104,7 +109,59 @@ void random_save_state(buffer *buf)
     buffer_write_u32(buf, data.iv2);
 }
 
-int random_from_stdlib(void) {
+void random_save_full_state(buffer *buf)
+{
+    buffer_write_u32(buf, data.iv1);
+    buffer_write_u32(buf, data.iv2);
+    buffer_write_i32(buf, data.random1_7bit);
+    buffer_write_i32(buf, data.random1_15bit);
+    buffer_write_i32(buf, data.random2_7bit);
+    buffer_write_i32(buf, data.random2_15bit);
+    buffer_write_i32(buf, data.pool_index);
+    buffer_write_u32(buf, data.calls);
+    for (int i = 0; i < MAX_RANDOM; i++) {
+        buffer_write_i32(buf, data.pool[i]);
+    }
+}
+
+void random_load_full_state(buffer *buf)
+{
+    data.iv1 = buffer_read_u32(buf);
+    data.iv2 = buffer_read_u32(buf);
+    data.random1_7bit = buffer_read_i32(buf) & 0x7f;
+    data.random1_15bit = buffer_read_i32(buf) & 0x7fff;
+    data.random2_7bit = buffer_read_i32(buf) & 0x7f;
+    data.random2_15bit = buffer_read_i32(buf) & 0x7fff;
+    data.pool_index = buffer_read_u32(buf) % MAX_RANDOM;
+    data.calls = buffer_read_u32(buf);
+    for (int i = 0; i < MAX_RANDOM; i++) {
+        data.pool[i] = buffer_read_i32(buf) & 0x7f;
+    }
+}
+
+void random_set_deterministic(int deterministic)
+{
+    data.is_deterministic = deterministic;
+}
+
+int random_from_simulation(void)
+{
+    if (!data.is_deterministic) {
+        return random_from_stdlib();
+    }
+    uint64_t z = (((uint64_t) data.iv1 << 32) | data.iv2) + ++data.calls * 0x9e3779b97f4a7c15ull;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return (int) ((z ^ (z >> 31)) >> 33);
+}
+
+int random_between_from_simulation(int min, int max)
+{
+    return max > min ? min + random_from_simulation() % (max - min) : min;
+}
+
+int random_from_stdlib(void)
+{
     time_t t;
     t = time(&t);
     if (data.last_seed != t) {

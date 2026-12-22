@@ -66,7 +66,7 @@ static struct {
 
 static void reset_fighting_status(void)
 {
-    time_millis current_time = time_get_millis();
+    time_millis current_time = time_get_update_stamp();
     if (current_time != fighting_data.last_check) {
         map_grid_clear_u8(fighting_data.status.items);
         fighting_data.last_check = current_time;

@@ -7,13 +7,39 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/image.h"
+#include "map/image_context.h"
 #include "map/routing.h"
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
+#include "online/sim.h"
+
+static int get_aqueduct_image_offset(int grid_offset)
+{
+    if (!sim_is_online()) {
+        return map_image_at(grid_offset) - image_group(GROUP_BUILDING_AQUEDUCT);
+    }
+    // the server has no images, and those of the client depend on the camera
+    if (!map_terrain_is(grid_offset, TERRAIN_AQUEDUCT) || map_terrain_is(grid_offset, TERRAIN_HIGHWAY)) {
+        return -1;
+    }
+    return map_image_context_get_aqueduct_shape(grid_offset);
+}
+
+static int get_road_image_offset(int grid_offset)
+{
+    if (!sim_is_online()) {
+        return map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ROAD);
+    }
+    if (!map_terrain_is(grid_offset, TERRAIN_ROAD) ||
+        map_terrain_is(grid_offset, TERRAIN_AQUEDUCT | TERRAIN_BUILDING)) {
+        return -1;
+    }
+    return map_image_context_get_road_shape(grid_offset);
+}
 
 int map_can_place_road_under_aqueduct(int grid_offset)
 {
-    int image_id = map_image_at(grid_offset) - image_group(GROUP_BUILDING_AQUEDUCT);
+    int image_id = get_aqueduct_image_offset(grid_offset);
     int check_y;
     switch (image_id) {
         case 0:
@@ -35,7 +61,7 @@ int map_can_place_road_under_aqueduct(int grid_offset)
         default: // not a straight aqueduct
             return 0;
     }
-    if (city_view_orientation() == DIR_6_LEFT || city_view_orientation() == DIR_2_RIGHT) {
+    if (city_view_map_orientation() == DIR_6_LEFT || city_view_map_orientation() == DIR_2_RIGHT) {
         check_y = !check_y;
     }
     if (check_y) {
@@ -66,7 +92,7 @@ int map_can_place_road_under_aqueduct(int grid_offset)
 
 int map_can_place_aqueduct_on_road(int grid_offset)
 {
-    int image_id = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ROAD);
+    int image_id = get_road_image_offset(grid_offset);
     if (image_id != 0 && image_id != 1 && image_id != 49 && image_id != 50) {
         return 0;
     }
@@ -75,7 +101,7 @@ int map_can_place_aqueduct_on_road(int grid_offset)
     }
 
     int check_y = image_id == 0 || image_id == 49;
-    if (city_view_orientation() == DIR_6_LEFT || city_view_orientation() == DIR_2_RIGHT) {
+    if (city_view_map_orientation() == DIR_6_LEFT || city_view_map_orientation() == DIR_2_RIGHT) {
         check_y = !check_y;
     }
     if (check_y) {

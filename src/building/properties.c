@@ -2395,7 +2395,7 @@ void model_reset(void)
 void model_save_model_data(buffer *buf)
 {
     int buf_size = BUFFER_SIZE + 8;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
 
     buffer_init(buf, buf_data, buf_size);
     // Save the buffer sizes of houses and buildings so on load we load the right amount of data.

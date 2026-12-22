@@ -269,4 +269,13 @@ void building_granary_bless(void);
  */
 void building_granary_warehouse_curse(int big);
 
+/*----------------------*
+ * State
+ *----------------------*/
+
+/** The result of building_granaries_calculate_stocks(), for online cities: the format of saved games lacks it */
+#define BUILDING_GRANARIES_STOCKS_SIZE ((100 + 1 + RESOURCE_MAX_FOOD) * 4)
+void building_granaries_save_stocks(buffer *buf);
+void building_granaries_load_stocks(buffer *buf);
+
 #endif // BUILDING_GRANARY_H

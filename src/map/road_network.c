@@ -93,3 +93,13 @@ void map_road_network_update(void)
         }
     }
 }
+
+void map_road_network_save_state(buffer *buf)
+{
+    map_grid_save_state_u8(network.items, buf);
+}
+
+void map_road_network_load_state(buffer *buf)
+{
+    map_grid_load_state_u8(network.items, buf);
+}

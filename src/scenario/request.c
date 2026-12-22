@@ -44,7 +44,7 @@ static int request_in_use(const scenario_request *request)
 static void make_request_visible_and_send_message(scenario_request *request)
 {
     request->visible = 1;
-    request->amount.requested = random_between_from_stdlib(request->amount.min, request->amount.max);
+    request->amount.requested = random_between_from_simulation(request->amount.min, request->amount.max);
     int config_setting = config_get(CONFIG_GP_CH_STORAGE_REQUESTS_RESPECT_MAINTAIN);
     if (city_resource_get_total_amount(request->resource, config_setting) >= (int) request->amount.requested) {
         request->can_comply_dialog_shown = 1;
@@ -108,7 +108,7 @@ static void schedule_request_again(scenario_request *request)
         return;
     }
     int base_year = game_time_year() - scenario_property_start_year();
-    request->year = base_year + random_between_from_stdlib(request->repeat.interval.min, request->repeat.interval.max);
+    request->year = base_year + random_between_from_simulation(request->repeat.interval.min, request->repeat.interval.max);
     request->month = (random_byte() & 7) + 2;
     request->months_to_comply = 12 * request->deadline_years;
     request->state = REQUEST_STATE_NORMAL;

@@ -66,6 +66,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/presentation.h"
 #include "platform/file_manager.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_messages.h"
@@ -482,15 +483,48 @@ int game_file_load_saved_game(const char *filename)
     return 1;
 }
 
+/**
+ * An online city must go on exactly as if it had never been saved, so nothing is calculated, corrected or migrated here:
+ * only what the saved state cannot have. The routing grids are later replaced by those of the snapshot (extra_state.c).
+ */
+static void initialize_online_city(void)
+{
+    map_image_context_init();
+    map_image_clear();
+    map_marsh_image_clear();
+    map_beach_image_clear();
+
+    scenario_map_init();
+    city_view_init();
+    presentation_begin_update();
+    image_load_climate(scenario_property_climate(), 0, 0, 0);
+    image_load_enemy(scenario_property_enemy());
+    map_image_update_all();
+    map_orientation_update_buildings();
+    presentation_end_update();
+    city_message_init_problem_areas();
+    city_message_clear_scroll();
+
+    sound_city_init();
+
+    building_construction_clear_type();
+    game_undo_disable();
+    game_state_reset_overlay();
+    building_menu_update();
+
+    game_cheat_reset_markets_filled();
+    setting_set_default_game_speed();
+    game_state_unpause();
+    weather_reset();
+}
+
 int game_file_load_state(const uint8_t *data, size_t size)
 {
     if (!game_file_io_read_state_from_buffer(data, size)) {
         return 0;
     }
     game_campaign_clear();
-    check_backward_compatibility();
-    initialize_saved_game();
-    building_storage_reset_building_ids();
+    initialize_online_city();
     return 1;
 }
 

@@ -547,7 +547,7 @@ void decode_legacy_storage_state(uint8_t legacy, resource_storage_entry *entry)
 void building_storage_save_state(buffer *buf)
 {
     int buf_size = 4 + storages.size * STORAGE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, STORAGE_CURRENT_BUFFER_SIZE);
 

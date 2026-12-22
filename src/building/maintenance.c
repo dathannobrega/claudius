@@ -371,3 +371,15 @@ void building_maintenance_check_rome_access(void)
         data.obstruction_message_displayed = 0;
     }
 }
+
+void building_maintenance_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.fire_spread_direction);
+    buffer_write_i32(buf, data.obstruction_message_displayed);
+}
+
+void building_maintenance_load_extra_state(buffer *buf)
+{
+    data.fire_spread_direction = buffer_read_i32(buf) & 7;
+    data.obstruction_message_displayed = buffer_read_i32(buf) != 0;
+}

@@ -605,7 +605,7 @@ const uint8_t *empire_city_get_name(const empire_city *city)
 void empire_city_save_state(buffer *buf)
 {
     int buf_size = sizeof(int32_t) + cities.size * EMPIRE_CITY_CURRENT_BUF_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, EMPIRE_CITY_CURRENT_BUF_SIZE);
 
