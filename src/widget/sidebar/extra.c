@@ -28,6 +28,8 @@
 #include "graphics/menu.h"
 #include "graphics/panel.h"
 #include "graphics/text.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/criteria.h"
 #include "scenario/invasion.h"
 #include "scenario/property.h"
@@ -765,7 +767,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
+        city_command_distant_battle();
         window_empire_show();
     }
 }
@@ -773,10 +775,7 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(data.selected_request_id);
-        if (!checked && city_resource_is_stockpiled(data.selected_resource)) {
-            city_resource_toggle_stockpiled(data.selected_resource);
-        }
+        city_command_request_dispatch(data.selected_request_id, checked);
     }
 }
 
@@ -795,7 +794,9 @@ static void button_handle_request(const generic_button *button)
     const request *r = &data.requests[index];
 
     if (status) {
-        city_military_clear_empire_service_legions();
+        if (!sim_is_online()) {
+            city_military_clear_empire_service_legions();
+        }
         switch (status) {
             case CITY_REQUEST_STATUS_NO_LEGIONS_AVAILABLE:
                 window_popup_dialog_show(POPUP_DIALOG_NO_LEGIONS_AVAILABLE, confirm_nothing, 0);
@@ -807,7 +808,7 @@ static void button_handle_request(const generic_button *button)
                 window_popup_dialog_show(POPUP_DIALOG_SEND_TROOPS, confirm_send_troops, 2);
                 break;
             case CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES:
-                city_resource_toggle_stockpiled(r->resource);
+                city_command_resource_stockpile(r->resource, !city_resource_is_stockpiled(r->resource));
                 break;
             default:
                 data.selected_resource = r->resource;

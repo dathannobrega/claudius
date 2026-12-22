@@ -59,11 +59,7 @@ static struct {
 
 static void draw_background(void)
 {
-    int selected_game_id = city_data.games.selected_games_id;
-    if (!selected_game_id) {
-        city_data.games.selected_games_id = 1;
-        selected_game_id = 1;
-    }
+    int selected_game_id = city_games_selection();
     games_type *game = city_games_get_game_type(selected_game_id);
 
     window_advisors_draw_dialog_background();
@@ -163,7 +159,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void button_game(const generic_button *button)
 {
-    city_data.games.selected_games_id = button->parameter1;
+    city_games_select(button->parameter1);
     window_invalidate();
 }
 
@@ -180,7 +176,7 @@ static void button_close(int param1, int param2)
 static void button_hold_games(int param1, int param2)
 {
     if (data.game_possible) {
-        city_command_games(city_festival_selected_game_id());
+        city_command_games(city_games_selection());
         close_window();
     }
 }

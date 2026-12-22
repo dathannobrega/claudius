@@ -6,8 +6,12 @@
 #include "core/calc.h"
 #include "core/config.h"
 #include "core/random.h"
+#include "online/sim.h"
 
 #include <string.h>
+
+/** Online the choice in the advisor belongs to this player only */
+static int online_graph_order;
 
 static const int BIRTHS_PER_AGE_DECENNIUM[10] = {
     0, 3, 16, 9, 2, 0, 0, 0, 0, 0
@@ -453,12 +457,16 @@ void city_population_check_consistency(void)
 
 int city_population_graph_order(void)
 {
-    return city_data.population.graph_order;
+    return sim_is_online() ? online_graph_order : city_data.population.graph_order;
 }
 
 void city_population_set_graph_order(int graph_order)
 {
-    city_data.population.graph_order = graph_order;
+    if (sim_is_online()) {
+        online_graph_order = graph_order;
+    } else {
+        city_data.population.graph_order = graph_order;
+    }
 }
 
 int city_population_open_housing_capacity(void)

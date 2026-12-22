@@ -24,6 +24,7 @@
 #include "graphics/text.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
+#include "online/sim.h"
 #include "scenario/invasion.h"
 #include "scenario/property.h"
 #include "scenario/scenario.h"
@@ -151,8 +152,18 @@ static int parse_integer(uint8_t *string, int *value)
     return count + 1;
 }
 
+/** Nobody cheats in an online city, nor do the cheats of an earlier single player game count there */
+static int is_cheating(void)
+{
+    return data.is_cheating && !sim_is_online();
+}
+
 void game_cheat_activate(void)
 {
+    if (sim_is_online()) {
+        data.is_cheating = 0;
+        return;
+    }
     if (window_is(WINDOW_BUILDING_INFO)) {
         building_type b_type = window_building_info_get_building_type();
         switch (b_type) { //add more buildings to prevent debugging softlock
@@ -182,7 +193,7 @@ int game_cheat_tooltip_enabled(void)
 
 void game_cheat_money(void)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
         city_finance_process_cheat();
         window_invalidate();
     }
@@ -190,20 +201,20 @@ void game_cheat_money(void)
 
 void game_cheat_victory(void)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
         city_victory_force_win();
     }
 }
 
 void game_cheat_breakpoint(void)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
     }
 }
 
 void game_cheat_console(void)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
         building_construction_clear_type();
         window_city_show();
         window_console_show();
@@ -345,14 +356,14 @@ static void game_cheat_incite_riot(uint8_t *args)
 
 void game_cheat_show_custom_events(uint8_t *args)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
         window_editor_scenario_events_show();
     }
 }
 
 void game_cheat_show_editor(uint8_t *args)
 {
-    if (data.is_cheating) {
+    if (is_cheating()) {
         window_editor_attributes_show();
         if (!map_editor_warning_shown) {
             window_plain_message_dialog_show(TR_CHEAT_EDITOR_WARNING_TITLE, TR_CHEAT_EDITOR_WARNING_TEXT, 1);
@@ -426,7 +437,7 @@ static void game_cheat_fill_markets(uint8_t *args)
 
 int game_cheat_filled_markets(void)
 {
-    return data.filled_markets;
+    return data.filled_markets && !sim_is_online();
 }
 
 void game_cheat_reset_markets_filled(void)
@@ -436,6 +447,9 @@ void game_cheat_reset_markets_filled(void)
 
 void game_cheat_parse_command(uint8_t *command)
 {
+    if (sim_is_online()) {
+        return;
+    }
     uint8_t command_to_call[MAX_COMMAND_SIZE];
     int next_arg = parse_word(command, command_to_call);
     for (int i = 0; i < NUMBER_OF_COMMANDS; i++) {
@@ -446,13 +460,13 @@ void game_cheat_parse_command(uint8_t *command)
 }
 int game_cheat_extra_legions(void)
 {
-    return data.extra_legions_unlocked;
+    return data.extra_legions_unlocked && !sim_is_online();
 }
 int game_cheat_disabled_legions_consumption(void)
 {
-    return data.disabled_legions_consumption;
+    return data.disabled_legions_consumption && !sim_is_online();
 }
 int game_cheat_disabled_invasions(void)
 {
-    return data.disabled_invasions;
+    return data.disabled_invasions && !sim_is_online();
 }

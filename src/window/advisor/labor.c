@@ -11,6 +11,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
 #include "window/labor_priority.h"
 
 #define ADVISOR_HEIGHT 26
@@ -108,9 +109,7 @@ static int handle_mouse(const mouse *m)
 
 static void arrow_button_wages(int is_down, int param2)
 {
-    city_labor_change_wages(is_down ? -1 : 1);
-    city_finance_estimate_wages();
-    city_finance_calculate_totals();
+    city_command_change_wages(is_down ? -1 : 1);
     window_invalidate();
 }
 

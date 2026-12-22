@@ -24,6 +24,7 @@
 #include "graphics/text.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
+#include "online/sim.h"
 #include "sound/city.h"
 #include "sound/device.h"
 #include "sound/effect.h"
@@ -674,10 +675,24 @@ static uint8_t *percentage_string(uint8_t *s, int p)
     return s;
 }
 
+/** The rules of an online city do not depend on the options of the player */
+static int is_imposed_online(int key)
+{
+    if (!sim_is_online()) {
+        return 0;
+    }
+    return key == CONFIG_ORIGINAL_DIFFICULTY || key == CONFIG_ORIGINAL_GODS_EFFECTS ||
+        (key < CONFIG_MAX_ENTRIES && config_get_gameplay_name(key));
+}
+
 //    Config get/set action functions (kept, some grouped)
 
 static int config_change_basic(int key)
 {
+    if (is_imposed_online(key)) {
+        data.config_values[key].new_value = data.config_values[key].original_value;
+        return 1;
+    }
     if (key < CONFIG_MAX_ENTRIES) {
         config_set(key, data.config_values[key].new_value);
     }
@@ -899,6 +914,9 @@ static int config_change_scroll_speed(int key)
 static int config_set_difficulty(int key)
 {
     config_change_basic(key);
+    if (is_imposed_online(key)) {
+        return 1;
+    }
     while (setting_difficulty() > data.config_values[key].new_value) setting_decrease_difficulty();
     while (setting_difficulty() < data.config_values[key].new_value) setting_increase_difficulty();
     return 1;
@@ -907,6 +925,9 @@ static int config_set_difficulty(int key)
 static int config_enable_gods_effects(int key)
 {
     config_change_basic(key);
+    if (is_imposed_online(key)) {
+        return 1;
+    }
     if (setting_gods_enabled() != data.config_values[key].new_value) setting_toggle_gods_enabled();
     return 1;
 }

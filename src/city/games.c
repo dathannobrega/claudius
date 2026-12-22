@@ -12,6 +12,10 @@
 #include "city/sentiment.h"
 #include "core/config.h"
 #include "game/time.h"
+#include "online/sim.h"
+
+/** Online the choice in the window belongs to this player only, it reaches the city with the command */
+static int online_selection;
 
 #define POPULATION_SCALING_FACTOR 1200
 #define BASE_RESOURCE_REQUIREMENT 3
@@ -84,6 +88,24 @@ int city_games_resource_cost(int game_type_id, resource_type resource)
     return cost;
 }
 
+
+int city_games_selection(void)
+{
+    int *selection = sim_is_online() ? &online_selection : &city_data.games.selected_games_id;
+    if (!*selection) {
+        *selection = 1;
+    }
+    return *selection;
+}
+
+void city_games_select(int game_id)
+{
+    if (sim_is_online()) {
+        online_selection = game_id;
+    } else {
+        city_data.games.selected_games_id = game_id;
+    }
+}
 
 static void post_games_message(int type)
 {

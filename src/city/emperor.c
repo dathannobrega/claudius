@@ -14,6 +14,12 @@
 #include "scenario/property.h"
 #include "scenario/invasion.h"
 
+/** Online the choices in the windows belong to this player only, they reach the city with the commands */
+static struct {
+    int gift_size;
+    int donation;
+} online_selection = { GIFT_MODEST, 0 };
+
 #define RANKS 11
 
 static const int SALARY_PERCENTAGE_FOR_RANK[11] = { 0, 2, 5, 8, 12, 20, 30, 40, 60, 80, 100 };
@@ -182,20 +188,31 @@ void city_emperor_update(void)
     }
 }
 
+static int *selected_gift_size(void)
+{
+    return sim_is_online() ? &online_selection.gift_size : &city_data.emperor.selected_gift_size;
+}
+
+static int *donation_amount(void)
+{
+    return sim_is_online() ? &online_selection.donation : &city_data.emperor.donate_amount;
+}
+
 void city_emperor_init_selected_gift(void)
 {
-    if (city_data.emperor.selected_gift_size == GIFT_LAVISH && !city_emperor_can_send_gift(GIFT_LAVISH)) {
-        city_data.emperor.selected_gift_size = GIFT_GENEROUS;
+    int *selected_size = selected_gift_size();
+    if (*selected_size == GIFT_LAVISH && !city_emperor_can_send_gift(GIFT_LAVISH)) {
+        *selected_size = GIFT_GENEROUS;
     }
-    if (city_data.emperor.selected_gift_size == GIFT_GENEROUS && !city_emperor_can_send_gift(GIFT_GENEROUS)) {
-        city_data.emperor.selected_gift_size = GIFT_MODEST;
+    if (*selected_size == GIFT_GENEROUS && !city_emperor_can_send_gift(GIFT_GENEROUS)) {
+        *selected_size = GIFT_MODEST;
     }
 }
 
 int city_emperor_set_gift_size(int size)
 {
     if (city_data.emperor.gifts[size].cost <= city_data.emperor.personal_savings) {
-        city_data.emperor.selected_gift_size = size;
+        *selected_gift_size() = size;
         return 1;
     } else {
         return 0;
@@ -204,7 +221,7 @@ int city_emperor_set_gift_size(int size)
 
 int city_emperor_selected_gift_size(void)
 {
-    return city_data.emperor.selected_gift_size;
+    return *selected_gift_size();
 }
 
 const emperor_gift *city_emperor_get_gift(int size)
@@ -388,19 +405,20 @@ int city_emperor_rank(void)
 
 void city_emperor_init_donation_amount(void)
 {
-    if (city_data.emperor.donate_amount > city_data.emperor.personal_savings - city_data.games.bet_amount) {
-        city_data.emperor.donate_amount = city_data.emperor.personal_savings - city_data.games.bet_amount;
+    int *amount = donation_amount();
+    if (*amount > city_data.emperor.personal_savings - city_data.games.bet_amount) {
+        *amount = city_data.emperor.personal_savings - city_data.games.bet_amount;
     }
 }
 
 void city_emperor_set_donation_amount(int amount)
 {
-    city_data.emperor.donate_amount = calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
+    *donation_amount() = calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
 }
 
 void city_emperor_change_donation_amount(int change)
 {
-    city_emperor_set_donation_amount(city_data.emperor.donate_amount + change);
+    city_emperor_set_donation_amount(*donation_amount() + change);
 }
 
 void city_emperor_donate_savings_to_city(int amount)
@@ -412,7 +430,7 @@ void city_emperor_donate_savings_to_city(int amount)
 
 int city_emperor_donate_amount(void)
 {
-    return city_data.emperor.donate_amount;
+    return *donation_amount();
 }
 
 void city_emperor_mark_soldier_killed(void)

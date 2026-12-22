@@ -12,6 +12,7 @@
 #include "empire/city.h"
 #include "figure/formation.h"
 #include "game/settings.h"
+#include "online/city_command.h"
 #include "widget/complex_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
@@ -139,12 +140,8 @@ static struct {
 static void button_dispatch_request(complex_button *button)
 {
     int request_id = button->parameters[0];
-    scenario_request_dispatch(request_id);
-    const scenario_request *req = scenario_request_get(request_id);
+    city_command_request_dispatch(request_id, 0);
     complex_button_dispatch_request.is_hidden = 1;
-    if (city_resource_is_stockpiled(req->resource)) {
-        city_resource_toggle_stockpiled(req->resource);
-    }
     button_close(0, 0);
 }
 

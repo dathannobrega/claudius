@@ -31,6 +31,9 @@
 #include "input/touch.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "online/city_command.h"
+#include "online/city_preview.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/city.h"
 #include "sound/speech.h"
@@ -89,9 +92,18 @@ static void update_zoom_level(void)
     }
 }
 
+/** The simulation of an online city discards the preview at every tick */
+static void update_construction_preview(void)
+{
+    if (sim_is_online() && building_construction_in_progress() && !city_preview_is_active()) {
+        building_construction_update(0, 0, 0);
+    }
+}
+
 void widget_city_draw(void)
 {
     update_zoom_level();
+    update_construction_preview();
     set_city_clip_rectangle();
     city_draw(0, 0, &data.current_tile, data.selected_building_id);
     graphics_reset_clip_rectangle();
@@ -99,6 +111,7 @@ void widget_city_draw(void)
 
 void widget_city_draw_for_figure(int figure_id, pixel_coordinate *coord)
 {
+    update_construction_preview();
     set_city_clip_rectangle();
 
     city_draw(figure_id, coord, &data.current_tile, 0);
@@ -701,9 +714,9 @@ static void military_map_click(int legion_formation_id, const map_tile *tile)
     }
     int other_formation_id = formation_legion_at_building(tile->grid_offset);
     if (other_formation_id && other_formation_id == legion_formation_id) {
-        formation_legion_return_home(m);
+        city_command_legion_return_home(m);
     } else {
-        formation_legion_move_to(m, tile);
+        city_command_legion_move(m, tile->x, tile->y);
         if (config_get(CONFIG_UI_MOVE_LEGION_SOUND_SWAP)) {
             sound_speech_play_file("wavs/marching.wav"); //replacement marching sound
         } else {

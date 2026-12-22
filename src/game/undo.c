@@ -28,6 +28,7 @@
 #include "map/routing_terrain.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 #include "scenario/earthquake.h"
 
 #include <string.h>
@@ -264,7 +265,7 @@ static void add_building_to_terrain(building *b)
 
 void game_undo_perform(void)
 {
-    if (!game_can_undo()) {
+    if (sim_is_online() || !game_can_undo()) {
         return;
     }
     data.available = 0;
@@ -361,7 +362,7 @@ void game_undo_perform(void)
 
 void game_undo_reduce_time_available(void)
 {
-    if (!game_can_undo()) {
+    if (sim_is_online() || !game_can_undo()) {
         return;
     }
     if (data.timeout_ticks <= 0 || scenario_earthquake_is_in_progress()) {

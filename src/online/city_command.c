@@ -674,10 +674,11 @@ static int request_dispatch(const int32_t *args)
         city_resource_get_amount_for_request(request->resource, requested) < requested) {
         return SIM_ERR_REJECTED;
     }
-    if (!args[1] && is_resource(request->resource) && city_resource_is_stockpiled(request->resource)) {
-        city_resource_toggle_stockpiled(request->resource);
-    }
+    int resource = request->resource;
     scenario_request_dispatch(request_id);
+    if (!args[1] && is_resource(resource) && city_resource_is_stockpiled(resource)) {
+        city_resource_toggle_stockpiled(resource);
+    }
     return SIM_OK;
 }
 

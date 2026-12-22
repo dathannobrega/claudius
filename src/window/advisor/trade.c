@@ -20,6 +20,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/empire.h"
@@ -281,9 +282,9 @@ static void apply_policy(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(data.policy_type, selected_policy);
-    sound_speech_play_file(policy_options[data.policy_type].wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    if (city_command_trade_policy(data.policy_type, selected_policy) == SIM_OK) {
+        sound_speech_play_file(policy_options[data.policy_type].wav_file);
+    }
 }
 
 static void show_policy(trade_policy_type policy_type)
