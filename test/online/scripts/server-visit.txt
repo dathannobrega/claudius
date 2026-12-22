@@ -1,4 +1,4 @@
-# Against a real server on port 29473, by a player who was never there
+# Against the new empire of online/deploy/compose.yaml on this machine, by a player who was never there
 size 1024 768
 wait_window logo 20000
 click 512 400
@@ -11,7 +11,7 @@ erase 30
 text Quintus
 press address
 erase 40
-text 127.0.0.1:29473
+text 127.0.0.1
 press connect
 wait_name accept
 wait 200
@@ -20,7 +20,7 @@ press accept
 wait_window empire
 wait 1000
 shot real-empire
-click 230 415
+click 360 628
 wait 300
 shot real-place
 press found
