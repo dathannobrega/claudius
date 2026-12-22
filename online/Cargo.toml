@@ -42,3 +42,12 @@ opt-level = 1
 
 [profile.release]
 debug = "line-tables-only"
+
+# The network library inside the game: small, and with a single object that the linker can trim
+[profile.client]
+inherits = "release"
+debug = false
+strip = "debuginfo"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"

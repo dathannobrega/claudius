@@ -1,0 +1,18 @@
+[package]
+name = "claudius-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+claudius-protocol.workspace = true
+claudius-transport = { path = "../transport", default-features = false }
+ring = "0.17"
+tokio.workspace = true
+zstd = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+claudius-transport = { path = "../transport" }

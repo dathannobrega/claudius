@@ -1,0 +1,335 @@
+//! The functions of `net.h`.
+//!
+//! Nothing may unwind into C: a panic is caught and the function answers as if it had nothing to say.
+
+use crate::abi::*;
+use crate::client::{Client, Event, Settings, Timing};
+use crate::text::to_c;
+use claudius_protocol::{SimInput, StreamKey, MAX_ARGS};
+use std::cell::UnsafeCell;
+use std::ffi::{c_char, c_int, CStr as RustCStr};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::ptr;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+struct Library {
+    client: Client,
+    /// `data` of the last event.
+    data: Vec<u8>,
+}
+
+static LIBRARY: Mutex<Option<Library>> = Mutex::new(None);
+
+fn library() -> MutexGuard<'static, Option<Library>> {
+    LIBRARY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs with the client, if there is one.
+fn with<R>(otherwise: R, action: impl FnOnce(&mut Library) -> R) -> R {
+    let result = catch_unwind(AssertUnwindSafe(|| library().as_mut().map(action)));
+    result.ok().flatten().unwrap_or(otherwise)
+}
+
+/// Memory for a string that C reads. It is never freed, so an old pointer is never dangling.
+struct StaticText<const N: usize>(UnsafeCell<[u8; N]>);
+
+/// SAFETY: only used from the main thread, as the contract says.
+unsafe impl<const N: usize> Sync for StaticText<N> {}
+
+impl<const N: usize> StaticText<N> {
+    const fn new() -> Self {
+        StaticText(UnsafeCell::new([0; N]))
+    }
+
+    fn set(&self, text: &str) -> *const c_char {
+        let new = to_c::<N>(text);
+        // SAFETY: the contract has all calls in the main thread, and no reference to the array outlives this function
+        unsafe { *self.0.get() = new };
+        self.0.get().cast()
+    }
+}
+
+/// SAFETY: `text` is NULL or a NUL terminated string.
+unsafe fn string(text: *const c_char) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    unsafe { RustCStr::from_ptr(text) }.to_string_lossy().into_owned()
+}
+
+/// SAFETY: `out` is NULL or can be written.
+unsafe fn write<T>(out: *mut T, value: Option<T>) -> c_int {
+    match value {
+        Some(value) if !out.is_null() => {
+            unsafe { out.write(value) };
+            1
+        }
+        _ => 0,
+    }
+}
+
+fn count<T>(items: &[T]) -> c_int {
+    c_int::try_from(items.len()).unwrap_or(c_int::MAX)
+}
+
+fn item<T: Copy>(items: &[T], index: c_int) -> Option<T> {
+    items.get(usize::try_from(index).ok()?).copied()
+}
+
+fn directory(path: *const c_char) -> Option<PathBuf> {
+    if path.is_null() {
+        return None;
+    }
+    // SAFETY: a NUL terminated string, see cn_init()
+    let path = unsafe { RustCStr::from_ptr(path) };
+    #[cfg(unix)]
+    let path = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path.to_bytes()));
+    #[cfg(not(unix))]
+    let path = PathBuf::from(path.to_str().ok()?);
+    Some(path)
+}
+
+/// # Safety
+/// The arguments must be NULL or NUL terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn cn_init(data_dir: *const c_char, sim_build_id: *const c_char) -> c_int {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let data_dir = directory(data_dir)?;
+        let sim_build = unsafe { string(sim_build_id) };
+        let mut library = library();
+        // ends the old one first, they share the files
+        *library = None;
+        let client = Client::new(Settings { data_dir, sim_build, timing: Timing::default() }).ok()?;
+        *library = Some(Library { client, data: Vec::new() });
+        Some(())
+    }));
+    c_int::from(matches!(result, Ok(Some(()))))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_shutdown() {
+    let _ = catch_unwind(|| drop(library().take()));
+}
+
+/// # Safety
+/// The arguments must be NULL or NUL terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn cn_connect(address: *const c_char, name: *const c_char) {
+    with((), |library| unsafe { library.client.connect(&string(address), &string(name)) });
+}
+
+#[no_mangle]
+pub extern "C" fn cn_disconnect() {
+    with((), |library| library.client.disconnect());
+}
+
+#[no_mangle]
+pub extern "C" fn cn_confirm_server(accept: c_int) {
+    with((), |library| library.client.confirm_server(accept != 0));
+}
+
+#[no_mangle]
+pub extern "C" fn cn_server_fingerprint() -> CStr {
+    static TEXT: StaticText<64> = StaticText::new();
+    with(c"".as_ptr(), |library| TEXT.set(library.client.fingerprint()))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_server_name() -> CStr {
+    static TEXT: StaticText<NAME_SIZE> = StaticText::new();
+    with(c"".as_ptr(), |library| TEXT.set(library.client.server_name()))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_get_state() -> c_int {
+    with(State::Offline as c_int, |library| library.client.state() as c_int)
+}
+
+#[no_mangle]
+pub extern "C" fn cn_error() -> c_int {
+    with(ErrorCode::None as c_int, |library| library.client.error() as c_int)
+}
+
+/// # Safety
+/// `stats` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_get_stats(stats: *mut CnStats) {
+    let value = with(CnStats::default(), |library| library.client.stats());
+    unsafe { write(stats, Some(value)) };
+}
+
+#[no_mangle]
+pub extern "C" fn cn_server_time() -> i64 {
+    with(0, |library| library.client.server_time())
+}
+
+/// # Safety
+/// `event` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_poll(event: *mut CnEvent) -> c_int {
+    let next = with(None, |library| {
+        library.data = Vec::new();
+        let mut next = library.client.poll()?;
+        library.data = std::mem::take(&mut next.data);
+        Some(c_event(&next, &library.data))
+    });
+    unsafe { write(event, next) }
+}
+
+fn c_event(event: &Event, data: &[u8]) -> CnEvent {
+    CnEvent {
+        kind: event.kind as i32,
+        request: event.request,
+        value: event.value,
+        resource: event.resource,
+        side: event.side,
+        id: event.id,
+        city: event.city,
+        time: event.time,
+        data: if data.is_empty() { ptr::null() } else { data.as_ptr() },
+        size: data.len() as u64,
+        name: to_c(&event.name),
+        text: to_c(&event.text),
+    }
+}
+
+// ---------------------------------------------------------------- the city or battle being played
+
+#[no_mangle]
+pub extern "C" fn cn_enter_city(city: i64) -> c_int {
+    with(0, |library| library.client.enter(StreamKey::City(city)))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_enter_battle(battle: i64) -> c_int {
+    with(0, |library| library.client.enter(StreamKey::Battle(battle)))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_leave() {
+    with((), |library| library.client.leave());
+}
+
+#[no_mangle]
+pub extern "C" fn cn_snapshot_loaded(ok: c_int, tick: u32) {
+    with((), |library| library.client.snapshot_loaded(ok != 0, tick));
+}
+
+/// # Safety
+/// `input` must be NULL or point to a `sim_input`.
+#[no_mangle]
+pub unsafe extern "C" fn cn_send_input(input: *const RawInput) {
+    let Some(raw) = (unsafe { input.as_ref() }) else { return };
+    let args = &raw.args[..usize::from(raw.argc).min(MAX_ARGS)];
+    with((), |library| library.client.send_input(SimInput::new(raw.kind, raw.faction, args)));
+}
+
+#[no_mangle]
+pub extern "C" fn cn_can_step(next_tick: u32) -> c_int {
+    with(0, |library| library.client.can_step(next_tick).into())
+}
+
+/// # Safety
+/// `input` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_next_input(tick: u32, input: *mut RawInput) -> c_int {
+    let next = with(None, |library| library.client.next_input(tick)).map(|input| {
+        let mut raw = RawInput { kind: input.kind, faction: input.faction, ..Default::default() };
+        for (to, from) in raw.args.iter_mut().zip(&input.args) {
+            *to = *from;
+            raw.argc += 1;
+        }
+        raw
+    });
+    unsafe { write(input, next) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_tick_done(tick: u32) -> c_int {
+    with(0, |library| library.client.tick_done(tick).into())
+}
+
+#[no_mangle]
+pub extern "C" fn cn_report_hash(tick: u32, hash: u64) {
+    with((), |library| library.client.report_hash(tick, hash));
+}
+
+// ---------------------------------------------------------------- the empire
+
+macro_rules! list {
+    ($count:ident, $get:ident, $type:ty, $items:ident) => {
+        #[no_mangle]
+        pub extern "C" fn $count() -> c_int {
+            with(0, |library| count(library.client.$items()))
+        }
+
+        /// # Safety
+        /// `out` must be NULL or valid for writing.
+        #[no_mangle]
+        pub unsafe extern "C" fn $get(index: c_int, out: *mut $type) -> c_int {
+            let value = with(None, |library| item(library.client.$items(), index));
+            unsafe { write(out, value) }
+        }
+    };
+}
+
+list!(cn_slot_count, cn_slot_get, CnSlot, slots);
+list!(cn_city_count, cn_city_get, CnCity, cities);
+list!(cn_order_count, cn_order_get, CnOrder, orders);
+list!(cn_shipment_count, cn_shipment_get, CnShipment, shipments);
+list!(cn_march_count, cn_march_get, CnMarch, marches);
+list!(cn_battle_count, cn_battle_get, CnBattle, battles);
+list!(cn_rome_count, cn_rome_get, CnRomeQuota, rome);
+
+// ---------------------------------------------------------------- requests
+
+/// # Safety
+/// `name` must be NULL or a NUL terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn cn_found_city(slot: i32, name: *const c_char) -> c_int {
+    with(0, |library| library.client.found_city(slot, &unsafe { string(name) }))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_place_order(city: i64, side: i32, resource: i32, quantity: i32, unit_price: i32) -> c_int {
+    with(0, |library| library.client.place_order(city, side, resource, quantity, unit_price))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_cancel_order(order: i64) -> c_int {
+    with(0, |library| library.client.cancel_order(order))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_trade_with_rome(city: i64, side: i32, resource: i32, quantity: i32) -> c_int {
+    with(0, |library| library.client.trade_with_rome(city, side, resource, quantity))
+}
+
+/// # Safety
+/// `formations` must be NULL or point to `count` numbers.
+#[no_mangle]
+pub unsafe extern "C" fn cn_send_march(from: i64, to: i64, formations: *const i32, count: i32) -> c_int {
+    let formations = match usize::try_from(count) {
+        Ok(count) if !formations.is_null() => unsafe { std::slice::from_raw_parts(formations, count) },
+        _ => &[],
+    };
+    with(0, |library| library.client.send_march(from, to, formations))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_recall_march(march: i64) -> c_int {
+    with(0, |library| library.client.recall_march(march))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_set_siege_window(city: i64, start_minute: i32) -> c_int {
+    with(0, |library| library.client.set_siege_window(city, start_minute))
+}
+
+/// # Safety
+/// `text` must be NULL or a NUL terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn cn_send_chat(text: *const c_char) {
+    with((), |library| library.client.send_chat(&unsafe { string(text) }));
+}

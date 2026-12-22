@@ -1,0 +1,711 @@
+//! The side of the main thread: everything that the functions of `net.h` read and do.
+
+use crate::abi::{
+    CloseCode, CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats, ErrorCode, EventType,
+    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+};
+use crate::address::Address;
+use crate::clock::Clock;
+use crate::keys::{KnownServers, PlayerKey};
+use crate::network::{self, Command, Context, Update, UpdateKind};
+use crate::playback::{self, News, Playback};
+use crate::queue::{queue, QueueReceiver};
+use crate::text::{shorten, truncate};
+use crate::world::World;
+use claudius_protocol::*;
+use claudius_transport::{fingerprint, ConnectOptions, Sender};
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
+
+/// Requests without an answer. The game does not get there unless something is wrong.
+const MAX_PENDING: usize = 1024;
+/// The game polls until there is nothing else, so a talkative server could stop it. After this it goes on next frame.
+const MAX_EVENTS_PER_FRAME: u32 = 1000;
+const MAX_TIME_PER_FRAME: Duration = Duration::from_millis(50);
+const MAX_FORMATIONS: usize = 20;
+const MAX_ERROR_TEXT: usize = 300;
+
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// For the player's key and the known servers.
+    pub data_dir: PathBuf,
+    pub sim_build: String,
+    pub timing: Timing,
+}
+
+#[derive(Clone, Debug)]
+pub struct Timing {
+    pub connect: ConnectOptions,
+    /// The wait doubles every time, from the first to the longest.
+    pub first_retry: Duration,
+    pub max_retry: Duration,
+    /// A lost connection is tried again for this long.
+    pub give_up_after: Duration,
+    /// A connection that lasted this long was a good one.
+    pub stable_after: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            connect: ConnectOptions::default(),
+            first_retry: Duration::from_millis(500),
+            max_retry: Duration::from_secs(15),
+            give_up_after: Duration::from_secs(5 * 60),
+            stable_after: Duration::from_secs(30),
+        }
+    }
+}
+
+/// `cn_event`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub kind: EventType,
+    pub request: i32,
+    pub value: i32,
+    pub resource: i32,
+    pub side: i32,
+    pub id: i64,
+    pub city: i64,
+    pub time: i64,
+    pub data: Vec<u8>,
+    pub name: String,
+    pub text: String,
+}
+
+impl Event {
+    fn new(kind: EventType) -> Self {
+        Event {
+            kind,
+            request: 0,
+            value: 0,
+            resource: 0,
+            side: 0,
+            id: 0,
+            city: 0,
+            time: 0,
+            data: Vec::new(),
+            name: String::new(),
+            text: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    /// The player waits for the answer.
+    Asked,
+    Enter,
+    /// We came back after losing the connection: the player did not ask for anything.
+    Return,
+}
+
+struct Link {
+    sender: Sender,
+    is_quic: bool,
+    commands: u32,
+}
+
+pub struct Client {
+    commands: mpsc::UnboundedSender<Command>,
+    updates: QueueReceiver<Update>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    session: u32,
+
+    state: State,
+    error: ErrorCode,
+    fingerprint: String,
+    server_name: String,
+    link: Option<Link>,
+    clock: Clock,
+    round_trip: Duration,
+
+    world: World,
+    /// The one that is being received at login. The old one is shown until it is complete.
+    next_world: Option<World>,
+    /// It belongs to another server. The lists may only change in the next poll.
+    is_world_old: bool,
+    playback: Playback,
+    pending: BTreeMap<i32, Pending>,
+    last_request: i32,
+
+    events: VecDeque<Event>,
+    world_changed: bool,
+    frame: Option<(Instant, u32)>,
+}
+
+impl Client {
+    pub fn new(settings: Settings) -> io::Result<Self> {
+        std::fs::create_dir_all(&settings.data_dir)?;
+        let player = PlayerKey::load_or_create(&settings.data_dir.join("player.key"))?;
+        let known = KnownServers::load(settings.data_dir.join("known_servers"))?;
+        let clock = Clock::new();
+        let (updates, receiver) = queue();
+        let context = Arc::new(Context {
+            settings,
+            player,
+            known: Mutex::new(known),
+            updates,
+            start: clock.start(),
+            sender: Mutex::new(None),
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let (commands, command_receiver) = mpsc::unbounded_channel();
+        let thread = std::thread::Builder::new().name("claudius-net".into()).spawn(move || {
+            runtime.block_on(network::run(context, command_receiver));
+            // a name being resolved cannot be interrupted, and it does not matter
+            runtime.shutdown_background();
+        })?;
+        Ok(Client {
+            commands,
+            updates: receiver,
+            thread: Some(thread),
+            session: 0,
+            state: State::Offline,
+            error: ErrorCode::None,
+            fingerprint: String::new(),
+            server_name: String::new(),
+            link: None,
+            clock,
+            round_trip: Duration::ZERO,
+            world: World::new(0),
+            next_world: None,
+            is_world_old: false,
+            playback: Playback::new(),
+            pending: BTreeMap::new(),
+            last_request: 0,
+            events: VecDeque::new(),
+            world_changed: false,
+            frame: None,
+        })
+    }
+
+    // ---------------------------------------------------------------- connection
+
+    pub fn connect(&mut self, address: &str, name: &str) {
+        self.leave_server();
+        // so that every attempt has its events, even if it ends as the one before
+        self.state = State::Offline;
+        self.playback.desyncs = 0;
+        self.is_world_old = true;
+        self.server_name.clear();
+        self.fingerprint.clear();
+        let Some(address) = Address::parse(address) else {
+            self.fail(ErrorCode::BadAddress, truncate(address, 100).to_owned());
+            return;
+        };
+        self.set_state(State::Connecting);
+        // the server refuses the whole message if the name is longer
+        let name = truncate(name.trim(), MAX_NAME * 4).to_owned();
+        if self.commands.send(Command::Connect { session: self.session, address, name }).is_err() {
+            self.fail(ErrorCode::Lost, "the network thread is gone".into());
+        }
+    }
+
+    pub fn disconnect(&mut self) {
+        self.leave_server();
+        self.set_state(State::Offline);
+    }
+
+    fn leave_server(&mut self) {
+        self.session = self.session.wrapping_add(1);
+        // every request has its answer, wherever the player goes
+        self.events.retain(|event| event.kind == EventType::Reply);
+        self.link_lost();
+        self.playback.forget();
+        self.error = ErrorCode::None;
+        let _ = self.commands.send(Command::Disconnect);
+    }
+
+    pub fn confirm_server(&mut self, accept: bool) {
+        if self.state != State::ConfirmServer {
+            return;
+        }
+        if accept {
+            self.set_state(State::Connecting);
+            let _ = self.commands.send(Command::Confirm);
+        } else {
+            self.disconnect();
+        }
+    }
+
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    pub fn server_name(&self) -> &str {
+        &self.server_name
+    }
+
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    pub fn error(&self) -> ErrorCode {
+        self.error
+    }
+
+    pub fn stats(&self) -> CnStats {
+        CnStats {
+            rtt_ms: self.round_trip.as_millis().try_into().unwrap_or(i32::MAX),
+            is_quic: self.link.as_ref().is_some_and(|link| link.is_quic).into(),
+            buffered_ticks: self.playback.buffered().try_into().unwrap_or(i32::MAX),
+            desyncs: self.playback.desyncs,
+        }
+    }
+
+    pub fn server_time(&mut self) -> Millis {
+        self.clock.now()
+    }
+
+    fn set_state(&mut self, state: State) {
+        self.set_state_with(state, String::new());
+    }
+
+    fn set_state_with(&mut self, state: State, text: String) {
+        if self.state != state {
+            self.state = state;
+            self.events.push_back(Event { value: state as i32, text, ..Event::new(EventType::StateChanged) });
+        }
+    }
+
+    fn fail(&mut self, error: ErrorCode, detail: String) {
+        self.link_lost();
+        self.playback.forget();
+        self.error = error;
+        self.set_state_with(State::Failed, shorten(detail, MAX_ERROR_TEXT));
+    }
+
+    fn link_lost(&mut self) {
+        if let Some(link) = self.link.take() {
+            link.sender.close();
+        }
+        self.next_world = None;
+        self.playback.connection_lost();
+        // nobody will answer them
+        for (request, pending) in std::mem::take(&mut self.pending) {
+            if pending == Pending::Enter {
+                // told that it failed, so it must not happen later
+                self.playback.forget();
+            }
+            if pending != Pending::Return {
+                self.reply(request, ReplyCode::Internal, 0);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- events
+
+    /// Next event, `None` if there is nothing else for this frame.
+    pub fn poll(&mut self) -> Option<Event> {
+        let now = Instant::now();
+        let (start, count) = self.frame.unwrap_or((now, 0));
+        if count >= MAX_EVENTS_PER_FRAME || (count > 0 && now - start > MAX_TIME_PER_FRAME) {
+            self.frame = None;
+            return None;
+        }
+        let event = self.next_event(start);
+        self.frame = event.is_some().then_some((start, count + 1));
+        event
+    }
+
+    fn next_event(&mut self, start: Instant) -> Option<Event> {
+        if std::mem::take(&mut self.is_world_old) {
+            self.world = World::new(0);
+            self.world_changed = true;
+        }
+        loop {
+            if self.state == State::Online {
+                self.playback.check(Instant::now());
+            }
+            self.follow_playback();
+            if let Some(event) = self.events.pop_front() {
+                return Some(event);
+            }
+            if start.elapsed() > MAX_TIME_PER_FRAME {
+                break;
+            }
+            let Some(update) = self.updates.try_recv() else { break };
+            if update.session == self.session {
+                self.update(update.kind);
+            }
+        }
+        std::mem::take(&mut self.world_changed).then(|| Event::new(EventType::WorldChanged))
+    }
+
+    fn update(&mut self, update: UpdateKind) {
+        match update {
+            UpdateKind::Connecting => self.set_state(State::Connecting),
+            UpdateKind::ConfirmServer { spki_sha256 } => {
+                self.fingerprint = fingerprint(&spki_sha256);
+                self.set_state(State::ConfirmServer);
+            }
+            UpdateKind::LoggingIn => self.set_state(State::LoggingIn),
+            UpdateKind::Welcome { welcome, sender, is_quic } => {
+                self.server_name = shorten(welcome.server_name, crate::abi::NAME_SIZE - 1);
+                self.next_world = Some(World::new(welcome.account));
+                self.link = Some(Link { sender, is_quic, commands: 0 });
+            }
+            UpdateKind::Message(message) => self.message(message),
+            UpdateKind::Snapshot { bulk, data } => self.playback.snapshot(bulk, data, Instant::now()),
+            UpdateKind::Clock { offset, round_trip } => {
+                self.clock.set(offset);
+                self.round_trip = round_trip;
+            }
+            UpdateKind::Lost => {
+                self.link_lost();
+                self.set_state(State::Connecting);
+            }
+            UpdateKind::Failed { error, detail } => self.fail(error, detail),
+        }
+    }
+
+    fn message(&mut self, message: ServerMessage) {
+        let now = Instant::now();
+        match message {
+            ServerMessage::World(updates) => self.world_updates(updates),
+            ServerMessage::Turn(turn) => self.playback.turn(turn, now),
+            ServerMessage::SnapshotComing { stream, tick, bulk } => {
+                self.playback.snapshot_coming(stream, tick, bulk, now);
+            }
+            ServerMessage::StreamClosed { stream, reason } => self.playback.stream_closed(stream, reason),
+            ServerMessage::Reply { request, result } => self.answer(request, result),
+            ServerMessage::CommandRefused { seq, reason } => {
+                let request = i32::try_from(seq).unwrap_or(0);
+                let value = ReplyCode::from(reason) as i32;
+                self.events.push_back(Event { request, value, ..Event::new(EventType::CommandRefused) });
+            }
+            ServerMessage::Chat { from, text, at } => {
+                self.events.push_back(Event { name: from, text, time: at, ..Event::new(EventType::Chat) });
+            }
+            ServerMessage::Notice(notice) => {
+                if let Notice::BattleOver { battle, outcome, .. } = &notice {
+                    self.world.battle_over(*battle, outcome);
+                    self.world_changed = true;
+                }
+                self.events.push_back(notice_event(notice));
+            }
+            // of the login and of the clock, seen by the network thread
+            ServerMessage::Challenge { .. }
+            | ServerMessage::Welcome(_)
+            | ServerMessage::Goodbye { .. }
+            | ServerMessage::Pong { .. } => {}
+        }
+    }
+
+    fn world_updates(&mut self, updates: Vec<WorldUpdate>) {
+        for update in updates {
+            if update == WorldUpdate::SyncDone {
+                if let Some(world) = self.next_world.take() {
+                    self.world = world;
+                    self.set_state(State::Online);
+                    self.playback.connected(Instant::now());
+                    self.follow_playback_as(Pending::Return);
+                }
+            } else {
+                self.next_world.as_mut().unwrap_or(&mut self.world).apply(update);
+            }
+        }
+        self.world_changed |= self.next_world.is_none();
+    }
+
+    fn answer(&mut self, request: u32, result: Result<ReplyValue, RequestError>) {
+        let Some((request, pending)) = i32::try_from(request).ok().and_then(|r| self.pending.remove_entry(&r)) else {
+            return;
+        };
+        let (code, id) = match result {
+            Ok(ReplyValue::Done) => (ReplyCode::Ok, 0),
+            Ok(ReplyValue::CityFounded(id) | ReplyValue::OrderPlaced(id) | ReplyValue::MarchSent(id)) => {
+                (ReplyCode::Ok, id)
+            }
+            Err(error) => (error.into(), 0),
+        };
+        // an answer about a place that the player already changed for another
+        let is_current =
+            self.playback.stream().is_some() && !self.pending.values().any(|&other| other != Pending::Asked);
+        if pending != Pending::Asked && code != ReplyCode::Ok && is_current {
+            let siege = match self.playback.stream() {
+                Some(StreamKey::City(city)) if code == ReplyCode::Besieged => self.world.siege_of(city),
+                _ => None,
+            };
+            self.playback.forget();
+            // if this was a change of city, for the server we are still in the old one
+            self.send(&ClientMessage::LeaveCity);
+            if pending == Pending::Return {
+                let value = if siege.is_some() { CloseCode::Besieged } else { CloseCode::ServerError };
+                let id = siege.unwrap_or(0);
+                self.events.push_back(Event { value: value as i32, id, ..Event::new(EventType::StreamClosed) });
+            }
+        }
+        if pending != Pending::Return {
+            self.reply(request, code, id);
+        }
+    }
+
+    fn reply(&mut self, request: i32, code: ReplyCode, id: i64) {
+        self.events.push_back(Event { request, value: code as i32, id, ..Event::new(EventType::Reply) });
+    }
+
+    // ---------------------------------------------------------------- the city or battle being played
+
+    pub fn enter(&mut self, stream: StreamKey) -> i32 {
+        if self.state != State::Online {
+            return self.refuse(ReplyCode::Internal);
+        }
+        // what was not told yet about the old place would be taken as something of the new one
+        self.events.retain(|event| !matches!(event.kind, EventType::Snapshot | EventType::StreamClosed));
+        self.playback.enter(stream, Instant::now());
+        self.follow_playback_as(Pending::Enter)
+    }
+
+    pub fn leave(&mut self) {
+        self.events.retain(|event| event.kind != EventType::Snapshot);
+        self.playback.leave();
+        self.follow_playback();
+    }
+
+    pub fn snapshot_loaded(&mut self, ok: bool, tick: u32) {
+        self.playback.loaded(ok, tick, Instant::now());
+        self.follow_playback();
+    }
+
+    pub fn send_input(&mut self, input: SimInput) {
+        let link = self.link.as_mut().filter(|_| self.playback.is_playing());
+        let Some(link) = link.filter(|_| input.args.len() <= MAX_ARGS) else {
+            let value = ReplyCode::NotInCity as i32;
+            self.events.push_back(Event { value, ..Event::new(EventType::CommandRefused) });
+            return;
+        };
+        link.commands += 1;
+        let seq = link.commands;
+        self.send(&ClientMessage::Command { seq, input });
+    }
+
+    pub fn can_step(&self, next_tick: u32) -> bool {
+        self.playback.can_step(next_tick)
+    }
+
+    pub fn next_input(&mut self, tick: u32) -> Option<SimInput> {
+        self.playback.next_input(tick)
+    }
+
+    pub fn tick_done(&mut self, tick: u32) -> bool {
+        self.playback.tick_done(tick)
+    }
+
+    pub fn report_hash(&mut self, tick: u32, hash: u64) {
+        self.playback.report_hash(tick, hash, Instant::now());
+        self.follow_playback();
+    }
+
+    fn follow_playback(&mut self) {
+        self.follow_playback_as(Pending::Return);
+    }
+
+    /// Sends what the playback wants to say, and tells its news. Returns the number of the request to enter, if any.
+    fn follow_playback_as(&mut self, enter: Pending) -> i32 {
+        let mut number = 0;
+        for request in std::mem::take(&mut self.playback.requests) {
+            match request {
+                playback::Request::Enter(stream) => {
+                    number = self.new_request();
+                    self.pending.insert(number, enter);
+                    let request = number as u32;
+                    self.send(&match stream {
+                        StreamKey::City(city) => ClientMessage::EnterCity { request, city },
+                        StreamKey::Battle(battle) => ClientMessage::EnterBattle { request, battle },
+                    });
+                }
+                playback::Request::Leave => self.send(&ClientMessage::LeaveCity),
+                playback::Request::Resync => self.send(&ClientMessage::Resync),
+                playback::Request::Hash { tick, hash } => self.send(&ClientMessage::HashReport { tick, hash }),
+            }
+        }
+        for news in std::mem::take(&mut self.playback.news) {
+            self.events.push_back(match news {
+                News::Snapshot { stream, data } => {
+                    let (id, value) = match stream {
+                        StreamKey::City(id) => (id, 0),
+                        StreamKey::Battle(id) => (id, 1),
+                    };
+                    Event { id, value, data, ..Event::new(EventType::Snapshot) }
+                }
+                News::Closed { reason, battle } => {
+                    Event { value: reason as i32, id: battle, ..Event::new(EventType::StreamClosed) }
+                }
+            });
+        }
+        number
+    }
+
+    // ---------------------------------------------------------------- the empire
+
+    pub fn slots(&mut self) -> &[CnSlot] {
+        self.world.slots()
+    }
+
+    pub fn cities(&mut self) -> &[CnCity] {
+        self.world.cities()
+    }
+
+    pub fn orders(&mut self) -> &[CnOrder] {
+        self.world.orders()
+    }
+
+    pub fn shipments(&mut self) -> &[CnShipment] {
+        self.world.shipments()
+    }
+
+    pub fn marches(&mut self) -> &[CnMarch] {
+        self.world.marches()
+    }
+
+    pub fn battles(&mut self) -> &[CnBattle] {
+        self.world.battles()
+    }
+
+    pub fn rome(&mut self) -> &[CnRomeQuota] {
+        self.world.rome()
+    }
+
+    // ---------------------------------------------------------------- requests
+
+    pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
+        let name = truncate(name.trim(), MAX_NAME * 4).to_owned();
+        self.ask(Some(()), |request, ()| ClientMessage::FoundCity { request, slot, name })
+    }
+
+    pub fn place_order(&mut self, city: CityId, side: i32, resource: i32, quantity: i32, unit_price: i32) -> i32 {
+        self.ask(goods(side, resource), |request, (side, resource)| ClientMessage::PlaceOrder {
+            request,
+            city,
+            side,
+            resource,
+            quantity,
+            unit_price,
+        })
+    }
+
+    pub fn cancel_order(&mut self, order: OrderId) -> i32 {
+        self.ask(Some(()), |request, ()| ClientMessage::CancelOrder { request, order })
+    }
+
+    pub fn trade_with_rome(&mut self, city: CityId, side: i32, resource: i32, quantity: i32) -> i32 {
+        self.ask(goods(side, resource), |request, (side, resource)| ClientMessage::TradeWithRome {
+            request,
+            city,
+            side,
+            resource,
+            quantity,
+        })
+    }
+
+    pub fn send_march(&mut self, from: CityId, to: CityId, formations: &[i32]) -> i32 {
+        let formations = (1..=MAX_FORMATIONS).contains(&formations.len()).then(|| formations.to_vec());
+        self.ask(formations, |request, formations| ClientMessage::SendMarch { request, from, to, formations })
+    }
+
+    pub fn recall_march(&mut self, march: MarchId) -> i32 {
+        self.ask(Some(()), |request, ()| ClientMessage::RecallMarch { request, march })
+    }
+
+    pub fn set_siege_window(&mut self, city: CityId, start_minute: i32) -> i32 {
+        let start = u16::try_from(start_minute).ok().filter(|&minute| minute < 24 * 60);
+        self.ask(start, |request, start_minute| ClientMessage::SetSiegeWindow { request, city, start_minute })
+    }
+
+    pub fn send_chat(&mut self, text: &str) {
+        let text: String = text.trim().chars().filter(|c| !c.is_control()).take(MAX_CHAT).collect();
+        if !text.is_empty() && self.state == State::Online {
+            self.send(&ClientMessage::Chat { text });
+        }
+    }
+
+    /// `arguments` is `None` if the server would refuse them anyway.
+    fn ask<A>(&mut self, arguments: Option<A>, message: impl FnOnce(u32, A) -> ClientMessage) -> i32 {
+        let Some(arguments) = arguments else { return self.refuse(ReplyCode::Invalid) };
+        if self.state != State::Online {
+            return self.refuse(ReplyCode::Internal);
+        }
+        if self.pending.len() >= MAX_PENDING {
+            return self.refuse(ReplyCode::RateLimited);
+        }
+        let request = self.new_request();
+        self.pending.insert(request, Pending::Asked);
+        self.send(&message(request as u32, arguments));
+        request
+    }
+
+    /// Answers by ourselves, in the next poll as the server would.
+    fn refuse(&mut self, code: ReplyCode) -> i32 {
+        let request = self.new_request();
+        self.reply(request, code, 0);
+        request
+    }
+
+    fn new_request(&mut self) -> i32 {
+        self.last_request = self.last_request.checked_add(1).unwrap_or(1);
+        self.last_request
+    }
+
+    fn send(&mut self, message: &ClientMessage) {
+        if let Some(link) = &self.link {
+            if link.sender.send(encode(message)).is_err() {
+                // the network thread notices, and connects again
+                link.sender.close();
+            }
+        }
+    }
+}
+
+impl Drop for Client {
+    /// Waits a little for what was said last.
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            let start = Instant::now();
+            while !thread.is_finished() && start.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+fn goods(side: i32, resource: i32) -> Option<(Side, Resource)> {
+    let side = match side {
+        SIDE_BUY => Side::Buy,
+        SIDE_SELL => Side::Sell,
+        _ => return None,
+    };
+    let resource = Resource::try_from(resource).ok().filter(|&r| r > 0 && usize::from(r) < MAX_RESOURCES)?;
+    Some((side, resource))
+}
+
+fn notice_event(notice: Notice) -> Event {
+    match notice {
+        Notice::ArmyApproaching { march, city, arrives, soldiers } => {
+            Event { id: march, city, time: arrives, value: soldiers, ..Event::new(EventType::ArmyApproaching) }
+        }
+        Notice::SiegeStarted { battle, city } => Event { id: battle, city, ..Event::new(EventType::SiegeStarted) },
+        Notice::BattleOver { battle, city, .. } => Event { id: battle, city, ..Event::new(EventType::BattleOver) },
+        Notice::TradeDone { city, side, resource, quantity, unit_price } => Event {
+            city,
+            value: quantity,
+            id: unit_price.into(),
+            resource: resource.into(),
+            side: if side == Side::Buy { SIDE_BUY } else { SIDE_SELL },
+            ..Event::new(EventType::TradeDone)
+        },
+        Notice::WarehousesFull { city, resource, waiting } => {
+            Event { city, resource: resource.into(), value: waiting, ..Event::new(EventType::WarehousesFull) }
+        }
+        Notice::ServerRestart { at } => Event { time: at, ..Event::new(EventType::ServerRestart) },
+    }
+}
