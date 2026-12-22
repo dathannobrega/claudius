@@ -1,8 +1,8 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode, FACTION_ATTACKER,
-    FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode,
+    MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::text::{shorten, to_c};
 use claudius_protocol::*;
@@ -53,6 +53,9 @@ pub struct World {
     battles: Table<BattleId, Battle, CnBattle>,
     rome: Table<Resource, RomeQuota, CnRomeQuota>,
     tributes: Table<TributeId, Tribute, CnTribute>,
+    blockades: Table<BlockadeId, Blockade, CnBlockade>,
+    /// Denarii for each legion: to close a port, and to keep one open.
+    fleet_costs: [i32; 2],
 }
 
 fn side(side: Side) -> i32 {
@@ -75,6 +78,8 @@ impl World {
             battles: Table::new(MAX_MOVING),
             rome: Table::new(MAX_RESOURCES),
             tributes: Table::new(MAX_MOVING),
+            blockades: Table::new(MAX_PLACES),
+            fleet_costs: [0; 2],
         }
     }
 
@@ -118,6 +123,9 @@ impl World {
             WorldUpdate::SyncDone => {}
             WorldUpdate::Tribute(tribute) => self.tributes.put(tribute.id, tribute),
             WorldUpdate::TributeGone(id) => self.tributes.remove(&id),
+            WorldUpdate::Blockade(blockade) => self.blockades.put(blockade.id, blockade),
+            WorldUpdate::BlockadeGone(id) => self.blockades.remove(&id),
+            WorldUpdate::FleetCosts { blockade, escort } => self.fleet_costs = [blockade, escort],
         }
     }
 
@@ -204,6 +212,24 @@ impl World {
             sorted.into_iter().map(c_tribute).collect()
         })
     }
+
+    /// The first to end goes first.
+    pub fn blockades(&mut self) -> &[CnBlockade] {
+        self.blockades.list(|blockades| {
+            let mut sorted: Vec<&Blockade> = blockades.values().collect();
+            sorted.sort_by_key(|blockade| (blockade.ends, blockade.id));
+            sorted.into_iter().map(c_blockade).collect()
+        })
+    }
+
+    /// For each legion. A siege costs nothing.
+    pub fn fleet_cost(&self, mission: Mission) -> i32 {
+        match mission {
+            Mission::Siege => 0,
+            Mission::Blockade => self.fleet_costs[0],
+            Mission::Escort => self.fleet_costs[1],
+        }
+    }
 }
 
 fn c_slot(slot: &Slot) -> CnSlot {
@@ -230,6 +256,8 @@ fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> Cn
         siege_window_start: city.siege_window_start.into(),
         siege_window_minutes: city.siege_window_minutes.into(),
         escrow: if is_mine { escrow.get(&city.id).copied().unwrap_or(0) } else { 0 },
+        truce_until: city.truce_until.unwrap_or(0),
+        blockade_soldiers: city.blockade_soldiers,
         name: to_c(&city.name),
         owner: to_c(&city.owner_name),
     }
@@ -257,6 +285,7 @@ fn c_shipment(shipment: &Shipment) -> CnShipment {
         by_sea: shipment.by_sea.into(),
         departed: shipment.departed,
         arrives: shipment.arrives,
+        held_until: shipment.held_until.unwrap_or(0),
     }
 }
 
@@ -267,7 +296,9 @@ fn c_march(march: &March, account: AccountId) -> CnMarch {
         MarchState::Waiting => (MarchStateCode::Waiting, 0),
         MarchState::Fighting(battle) => (MarchStateCode::Fighting, battle),
         MarchState::Returning => (MarchStateCode::Returning, 0),
+        MarchState::Stationed { .. } => (MarchStateCode::Stationed, 0),
     };
+    let until = if let MarchState::Stationed { until } = march.state { until } else { 0 };
     CnMarch {
         id: march.id,
         from: march.from,
@@ -279,6 +310,19 @@ fn c_march(march: &March, account: AccountId) -> CnMarch {
         departed: march.departed,
         arrives: march.arrives,
         demand: march.demand.unwrap_or(0).into(),
+        mission: MissionCode::from(march.mission) as i32,
+        until,
+    }
+}
+
+fn c_blockade(blockade: &Blockade) -> CnBlockade {
+    CnBlockade {
+        id: blockade.id,
+        port: blockade.port,
+        from: blockade.from,
+        soldiers: blockade.soldiers,
+        started: blockade.started,
+        ends: blockade.ends,
     }
 }
 
@@ -359,6 +403,8 @@ mod tests {
             shield_until: None,
             siege_window_start: 60,
             siege_window_minutes: 120,
+            truce_until: Some(77),
+            blockade_soldiers: 12,
         })
     }
 
@@ -448,6 +494,47 @@ mod tests {
         world.apply(WorldUpdate::Tribute(tribute(3, 900)));
         let expected = CnTribute { id: 1, from: 10, to: 11, resource: 10, percent: 20, months: 30, until: 500 };
         assert_eq!((world.tributes().len(), world.tributes()[0]), (2, expected));
+    }
+
+    #[test]
+    fn fleets_and_what_they_hold() {
+        let mut world = World::new(7);
+        let march = |id, state, mission| {
+            let (from, to, soldiers) = (10, 11, 32);
+            let march =
+                March { id, owner: 7, from, to, state, soldiers, departed: 1, arrives: id, demand: None, mission };
+            WorldUpdate::March(march)
+        };
+        world.apply(march(1, MarchState::Stationed { until: 900 }, Mission::Blockade));
+        world.apply(march(2, MarchState::Marching, Mission::Escort));
+        world.apply(march(3, MarchState::Marching, Mission::Siege));
+        let seen: Vec<_> = world.marches().iter().map(|march| (march.mission, march.state, march.until)).collect();
+        assert_eq!(seen, [(1, MarchStateCode::Stationed as i32, 900), (2, 1, 0), (0, 1, 0)]);
+
+        let blockade = |id, ends| Blockade { id, port: 11, from: 10, soldiers: 32, started: 5, ends };
+        world.apply(WorldUpdate::Blockade(blockade(1, 900)));
+        world.apply(WorldUpdate::Blockade(blockade(2, 800)));
+        world.apply(WorldUpdate::Blockade(Blockade { soldiers: 20, ..blockade(1, 900) }));
+        let seen: Vec<_> = world.blockades().iter().map(|blockade| (blockade.id, blockade.soldiers)).collect();
+        assert_eq!(seen, [(2, 32), (1, 20)]);
+        world.apply(WorldUpdate::BlockadeGone(2));
+        let expected = CnBlockade { id: 1, port: 11, from: 10, soldiers: 20, started: 5, ends: 900 };
+        assert_eq!(world.blockades(), [expected]);
+
+        let (from, to, by_sea) = (Some(10), Some(11), true);
+        let shipment =
+            Shipment { id: 1, from, to, resource: 1, quantity: 5, by_sea, departed: 1, arrives: 900, held_until: None };
+        world.apply(WorldUpdate::Shipment(shipment.clone()));
+        assert_eq!(world.shipments()[0].held_until, 0);
+        world.apply(WorldUpdate::Shipment(Shipment { held_until: Some(900), ..shipment }));
+        assert_eq!(world.shipments()[0].held_until, 900);
+        world.apply(city(11, 8, "Capua"));
+        assert_eq!((world.cities()[0].truce_until, world.cities()[0].blockade_soldiers), (77, 12));
+
+        assert_eq!(world.fleet_cost(Mission::Blockade), 0, "before the server says so");
+        world.apply(WorldUpdate::FleetCosts { blockade: 250, escort: 100 });
+        let costs = [Mission::Siege, Mission::Blockade, Mission::Escort].map(|mission| world.fleet_cost(mission));
+        assert_eq!(costs, [0, 250, 100]);
     }
 
     #[test]

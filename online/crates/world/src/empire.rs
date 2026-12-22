@@ -219,12 +219,12 @@ impl Unit {
     ) -> Result<Vec<City>> {
         let sql = format!(
             "select c.id, c.slot, c.name, c.owner, a.name, c.population, c.siege_window_start,
-                 (extract(epoch from c.shield_until) * 1000)::bigint
+                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until
              from cities c join accounts a on a.id = c.owner {filter}"
         );
         let statement = self.prepare(&sql).await?;
         let rows = self.db().query(&statement, args).await?;
-        let siege_window_minutes = crate::war::config().siege_window_minutes;
+        let war = crate::war::config();
         let city = |row: &tokio_postgres::Row| City {
             id: row.get(0),
             slot: row.get(1),
@@ -235,7 +235,9 @@ impl Unit {
             online: self.empire.online.contains(row.get(3)),
             shield_until: row.get(7),
             siege_window_start: row.get::<_, i16>(6) as u16,
-            siege_window_minutes,
+            siege_window_minutes: war.siege_window_minutes,
+            truce_until: row.get(8),
+            blockade_soldiers: war.sea.soldiers_to_close(row.get(5)),
         };
         Ok(rows.iter().map(city).collect())
     }

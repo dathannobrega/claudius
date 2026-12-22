@@ -2,7 +2,7 @@ use super::scene::{brief, reference, DAY, HOUR, MINUTE};
 use super::Scene;
 use crate::empire::Outgoing;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ClientMessage, MarchState, Notice, ReplyValue, RequestError, StreamKey, WorldUpdate};
+use claudius_protocol::{ClientMessage, MarchState, Mission, Notice, ReplyValue, RequestError, StreamKey, WorldUpdate};
 
 const WHEAT: u8 = 1;
 const IRON: u8 = 10;
@@ -74,7 +74,7 @@ async fn nobody_came() {
     let march = scene.only_march(roma.0).await.id;
     scene.outgoing();
     scene.leave(roma.1, &[0, 0]).await;
-    assert_eq!(scene.notices(), [(roma.0, Notice::ArmyTooSmall { march, city: capua.1, soldiers: 0 })]);
+    assert_eq!(scene.notices(), [(roma.0, Notice::ArmyTooSmall { march, city: capua.1, soldiers: 0, needed: 10 })]);
     assert_eq!(scene.marches(roma.0).await, []);
     scene.check_peace().await;
     assert!(scene.send(roma, capua.1, &[8], None).await.is_ok(), "the legions are free again");
@@ -93,7 +93,7 @@ async fn a_handful_of_soldiers_is_no_army() {
     scene.leave(roma.1, &[5, 4]).await;
     // only the owner hears about it, and has lost nothing
     let outgoing = scene.outgoing();
-    let notice = Notice::ArmyTooSmall { march, city: capua.1, soldiers: 9 };
+    let notice = Notice::ArmyTooSmall { march, city: capua.1, soldiers: 9, needed: 10 };
     assert!(outgoing.contains(&Outgoing::Notice(roma.0, notice)), "{outgoing:?}");
     let is_private = |outgoing: &Outgoing| match outgoing {
         Outgoing::Private(account, _) | Outgoing::Notice(account, _) => *account == roma.0,
@@ -145,7 +145,7 @@ async fn the_scouts_see_the_army_when_it_is_near() {
     assert_eq!(scene.notices(), []);
     assert_eq!(scene.marches(capua.0).await, []);
     scene.after(1).await;
-    let notice = Notice::ArmyApproaching { march, city: capua.1, arrives, soldiers: 28 };
+    let notice = Notice::ArmyApproaching { march, city: capua.1, arrives, soldiers: 28, mission: Mission::Siege };
     assert_eq!(scene.notices(), [(capua.0, notice)]);
     assert_eq!(scene.marches(capua.0).await, scene.marches(roma.0).await);
     assert_eq!(scene.only_march(capua.0).await.demand, Some(WHEAT));

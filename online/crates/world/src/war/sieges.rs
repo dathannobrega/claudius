@@ -2,7 +2,7 @@
 
 use super::config::{millis, LootConfig};
 use super::marches::{self, Army, State};
-use super::{cities, config};
+use super::{cities, config, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
 use anyhow::{bail, ensure, Context, Result};
@@ -124,21 +124,7 @@ pub async fn arrive(unit: &mut Unit, army: &mut Army) -> Result<()> {
     if opening <= now && city.battle.is_none() {
         return begin(unit, army, &city).await;
     }
-    let since = army.waiting_since.unwrap_or(now);
-    let patience = since + millis(config().longest_wait);
-    let next = if city.battle.is_some() { opening.max(now + RECHECK) } else { opening };
-    if next > patience {
-        return army.go_home(unit, army.journey).await;
-    }
-    let is_new = army.state != State::Waiting;
-    (army.state, army.waiting_since, army.due) = (State::Waiting, Some(since), Some(next));
-    if is_new {
-        return army.save(unit, true).await;
-    }
-    // the players know
-    let sql = "update marches set due = $2 where id = $1";
-    unit.db().execute(&unit.prepare(sql).await?, &[&army.id, &next]).await?;
-    Ok(())
+    army.wait(unit, if city.battle.is_some() { opening.max(now + RECHECK) } else { opening }).await
 }
 
 async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<()> {
@@ -193,6 +179,12 @@ pub async fn on_legion(unit: &Unit, battle: BattleId, report: [i32; 6]) -> Resul
     Ok(())
 }
 
+/// To beat somebody weaker is no merit: what is won is multiplied by this.
+pub fn merit(attacker_population: i32, defender_population: i32, weakest_percent: i32) -> f64 {
+    let strength = f64::from(defender_population.max(0)) / f64::from(attacker_population.max(1));
+    strength.clamp(f64::from(weakest_percent) / 100.0, 1.0)
+}
+
 /// What the winner takes at once: `(goods, denarii)`, in percent.
 fn loot_percent(
     config: &LootConfig,
@@ -205,9 +197,7 @@ fn loot_percent(
     if has_demand {
         part *= f64::from(config.with_tribute_percent) / 100.0;
     }
-    // to beat somebody weaker is no merit
-    let strength = f64::from(defender_population.max(0)) / f64::from(attacker_population.max(1));
-    part *= strength.clamp(f64::from(config.weakest_percent) / 100.0, 1.0);
+    part *= merit(attacker_population, defender_population, config.weakest_percent);
     part *= (f64::from(config.repeated_percent) / 100.0).powi(victories.min(100) as i32);
     let of = |percent: i32| (f64::from(percent) * part + 1e-9) as i32;
     (of(config.goods_percent), of(config.denarii_percent))
@@ -296,14 +286,16 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
             }
         }
         cities::protect(unit, city, config().shield.defeat).await?;
+        sea::on_defeat(unit, city, siege.attacker).await?;
     } else {
+        if has_winner {
+            // whoever defeats its collector is free, also at its own walls. And so is its port
+            economy::end_tributes(unit, city, origin).await?;
+            sea::on_defeat(unit, origin, siege.defender).await?;
+        }
         let shield = &config().shield;
         let fallen = siege.outcome.attacker_losses.max(0) as u32;
         cities::protect(unit, city, (shield.victory_per_fallen * fallen).min(shield.victory)).await?;
-        if has_winner {
-            // whoever defeats its collector is free, also at its own walls
-            economy::end_tributes(unit, city, origin).await?;
-        }
     }
     retreat(unit, &siege).await
 }
@@ -337,17 +329,8 @@ async fn close(unit: &mut Unit, siege: &mut Siege) -> Result<()> {
     marches::look_again(unit, siege.city).await
 }
 
-/// The survivors begin the way back. For the dead there is only a message.
 async fn retreat(unit: &mut Unit, siege: &Siege) -> Result<()> {
-    let sql = "select ref from legions where march = $1 and state = 1 and alive = 0 order by slot";
-    for row in unit.db().query(&unit.prepare(sql).await?, &[&siege.march]).await? {
-        marches::send_home(unit, row.get(0)).await?;
-    }
-    let mut army = marches::load(unit, siege.march).await?.context("a battle without an army")?;
-    match army.soldiers {
-        0 => army.finish(unit).await,
-        _ => army.go_home(unit, army.journey).await,
-    }
+    marches::load(unit, siege.march).await?.context("a battle without an army")?.retreat(unit).await
 }
 
 /// A battle that should have ended long ago.

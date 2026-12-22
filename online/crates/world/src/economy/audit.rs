@@ -98,11 +98,47 @@ const CHECKS: &[(&str, &str)] = &[
              or asked.amount > goods.amount or (gates.next_try is null) <> (asked.times is not null)",
     ),
     (
-        "two cities agree on a price and did not trade",
-        "select format('resource %s: order %s buys at %s, order %s sells at %s', s.resource, b.id, b.unit_price,
+        "two cities agree on a price, no blockade is between them, and they did not trade",
+        "with ports as (select c.id as city, s.coastal, b.id as blockade from cities c join slots s on s.id = c.slot
+                        left join blockades b on b.port = c.id and b.finished is null)
+         select format('resource %s: order %s buys at %s, order %s sells at %s', s.resource, b.id, b.unit_price,
                        s.id, s.unit_price)
          from orders s join orders b on b.resource = s.resource and b.unit_price >= s.unit_price and b.city <> s.city
-         where s.is_open and s.is_sell and b.is_open and not b.is_sell limit 20",
+         join ports seller on seller.city = s.city join ports buyer on buyer.city = b.city
+         where s.is_open and s.is_sell and b.is_open and not b.is_sell
+             and not (seller.coastal and buyer.coastal and (seller.blockade is not null or buyer.blockade is not null))
+         limit 20",
+    ),
+    (
+        "goods are held by a blockade that is over, or that is somewhere else, or for ever",
+        "select format('shipment %s held by %s in the port %s until %s, from %s to %s, arrives at %s, needs %s',
+                       s.id, b.id, b.port, b.ends, s.origin, s.destination, s.arrives, s.way_left)
+         from shipments s join blockades b on b.id = s.held_by
+         where b.finished is not null or not s.by_sea or s.arrives <> b.ends + s.way_left
+             or b.port is distinct from case when s.way_left > 0 then s.origin else s.destination end",
+    ),
+    (
+        "a fleet has not taken what the ledger says",
+        "with taken as (
+             select split_part(operation, ' ', 2)::bigint as id, sum(amount) as amount from ledger_entries
+             where operation like 'blockade %' group by 1)
+         select format('blockade %s: %s instead of %s', id, b.captured, t.amount)
+         from (select * from blockades where captured > 0) b full join taken t using (id)
+         where b.captured is distinct from t.amount",
+    ),
+    (
+        "a fleet has taken goods that were not for the port, or somebody else has them",
+        "select format('%s: from the city %s to the city %s, instead of %s and %s', e.operation, e.from_city, e.to_city,
+                       b.port, b.origin)
+         from ledger_entries e join blockades b on b.id = split_part(e.operation, ' ', 2)::bigint
+         where e.operation like 'blockade %' and (e.from_city, e.to_city) is distinct from (b.port, b.origin)",
+    ),
+    (
+        "a fleet has paid twice, or nobody knows it",
+        "with paid as (select substr(operation, 7)::bigint as march from ledger_entries where operation like 'fleet %'
+                       union all select subject from crossings where purpose = 3)
+         select format('march %s: %s times', march, count(*)) from paid p left join marches m on m.id = p.march
+         group by march having count(*) > 1 or count(m.id) = 0 or bool_or(m.mission = 0)",
     ),
     (
         "the quota of Rome is not what the cities used",

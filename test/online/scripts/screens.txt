@@ -74,6 +74,11 @@ shot away
 move 500 430
 wheel -8
 wait 300
+shot away-more
+wheel -8
+wait 300
+wheel -8
+wait 300
 shot away-end
 press close
 wait_window city

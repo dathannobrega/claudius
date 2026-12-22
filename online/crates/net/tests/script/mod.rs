@@ -296,6 +296,7 @@ impl Player {
             ReplyCode::NoMoney,
             ReplyCode::Besieged,
             ReplyCode::Internal,
+            ReplyCode::Truce,
         ];
         (code.into_iter().find(|&code| code as i32 == event.value).expect("a code of these tests"), event.id)
     }
@@ -375,6 +376,8 @@ pub fn city(id: CityId, slot: SlotId, owner: AccountId) -> WorldUpdate {
         shield_until: Some(123),
         siege_window_start: 1200,
         siege_window_minutes: 120,
+        truce_until: None,
+        blockade_soldiers: 10,
     })
 }
 

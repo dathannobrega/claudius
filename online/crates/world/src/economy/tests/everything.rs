@@ -2,7 +2,7 @@
 //!
 //! `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer.
 
-use super::scene::Scene;
+use super::scene::{self, Scene};
 use crate::economy::{self, config, goods};
 use crate::empire::{Outgoing, Unit};
 use claudius_protocol::kinds::*;
@@ -12,7 +12,7 @@ use claudius_protocol::{
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 /// Few, so that the orders meet: wheat, iron, marble, oil.
@@ -143,6 +143,11 @@ struct Count {
     crashes: u32,
     repeated: u32,
     wars: u32,
+    blockades: u32,
+    /// Trades when a port was open again.
+    late_trades: u32,
+    captured: i64,
+    held: u32,
 }
 
 struct World {
@@ -152,6 +157,9 @@ struct World {
     views: HashMap<AccountId, View>,
     /// Loads and denarii that came from nowhere: those of the beginning, and those that the land gave.
     given: BTreeMap<(CityId, Resource), i64>,
+    is_coastal: HashMap<CityId, bool>,
+    /// Closed ports.
+    closed: BTreeSet<CityId>,
     /// Of every tribute that there ever was.
     collectors: HashMap<TributeId, CityId>,
     count: Count,
@@ -167,9 +175,11 @@ impl World {
         let scene = Scene::new().await;
         let mut random = StdRng::seed_from_u64(seed);
         let mut cities = Vec::new();
+        let mut coasts = HashMap::new();
         for index in 0..CITIES {
             let position = (random.random_range(0..=1000), random.random_range(0..=1000));
-            let is_coastal = random.random();
+            // with few ports there would be nothing to close, and without any other city no trade by land
+            let is_coastal = index > 0 && random.random_ratio(3, 4);
             let (mut owner, mut id) = (0, 0);
             if index < CITIES - 2 {
                 (owner, id) = scene.city(&format!("City {index}"), position, is_coastal).await;
@@ -182,6 +192,7 @@ impl World {
                 id = crate::testing::add_city_on(&unit, owner, &name, slot).await.unwrap().max(id);
                 unit.commit().await.unwrap();
             }
+            coasts.insert(id, is_coastal);
             cities.push(City {
                 id,
                 owner,
@@ -202,7 +213,17 @@ impl World {
             given.extend(city.stored.iter().map(|(resource, loads)| ((city.id, *resource), *loads)));
         }
         let views = cities.iter().map(|city| (city.owner, View::default())).collect();
-        World { scene, random, cities, views, given, collectors: HashMap::new(), count: Count::default() }
+        World {
+            scene,
+            random,
+            cities,
+            views,
+            given,
+            is_coastal: coasts,
+            closed: BTreeSet::new(),
+            collectors: HashMap::new(),
+            count: Count::default(),
+        }
     }
 
     fn any_city(&mut self) -> usize {
@@ -252,6 +273,11 @@ impl World {
                     match notice {
                         Notice::TradeDone { .. } => self.count.trades += 1,
                         Notice::TradeFailed { .. } => self.count.failed += 1,
+                        Notice::CargoHeld { port, held, captured, .. } => {
+                            assert!(self.closed.contains(&port), "{notice:?} in an open port");
+                            assert!(held >= 0 && captured >= 0 && held + captured > 0, "{notice:?}");
+                            self.count.held += 1;
+                        }
                         _ => {}
                     }
                     notices.push((account, notice));
@@ -425,6 +451,12 @@ impl World {
         Some(quota)
     }
 
+    /// Two coasts trade by sea, and then both ports have to be open.
+    fn can_trade(&self, one: CityId, other: CityId) -> bool {
+        let is_by_sea = self.is_coastal[&one] && self.is_coastal[&other];
+        !is_by_sea || !(self.closed.contains(&one) || self.closed.contains(&other))
+    }
+
     /// The same rules, load by load and without any cleverness.
     fn check_trades(&self, mut book: BTreeMap<OrderId, Order>, mut incoming: Order, notices: &[(AccountId, Notice)]) {
         let mut expected: BTreeMap<(CityId, bool, i32), i32> = BTreeMap::new();
@@ -437,6 +469,7 @@ impl World {
                     && order.side != incoming.side
                     && order.city != incoming.city
                     && is_good
+                    && self.can_trade(order.city, incoming.city)
             };
             let rank = |order: &&Order| (if is_buy { order.unit_price } else { -order.unit_price }, order.id);
             let Some(best) = book.values().filter(acceptable).min_by_key(rank).cloned() else { break };
@@ -516,10 +549,66 @@ impl World {
         }
     }
 
+    /// A fleet comes or goes.
+    async fn blockade(&mut self) {
+        let mut port = self.any_city();
+        // most of them where there is something to take
+        let goods = self.views.values().flat_map(|view| view.shipments.values());
+        let mut wanted: Vec<CityId> = goods.filter(|goods| goods.by_sea).filter_map(|goods| goods.to).collect();
+        wanted.retain(|port| !self.closed.contains(port));
+        if !wanted.is_empty() && self.random.random_ratio(3, 4) {
+            wanted.sort();
+            let id = wanted[self.random.random_range(0..wanted.len())];
+            port = self.cities.iter().position(|city| city.id == id).expect("a city");
+        }
+        let port = &self.cities[port];
+        if self.closed.contains(&port.id) {
+            let id = port.id;
+            return self.open(id).await;
+        }
+        let enemies = self.cities.iter().filter(|city| self.is_coastal[&city.id] && city.owner != port.owner);
+        let enemies: Vec<&City> = enemies.collect();
+        if !self.is_coastal[&port.id] || enemies.is_empty() {
+            return;
+        }
+        let by = enemies[self.random.random_range(0..enemies.len())];
+        let seconds = 6 * 3600;
+        self.scene.close(port.id, (by.owner, by.id), self.random.random_range(0..=20), seconds).await;
+        self.closed.insert(port.id);
+        self.count.blockades += 1;
+    }
+
+    async fn open(&mut self, port: CityId) {
+        let end = self.fate();
+        self.listen();
+        if self.unit(&end, async |unit: &mut Unit| scene::open(unit, port).await).await.is_none() {
+            assert_eq!(self.listen(), [], "nothing was committed");
+            return;
+        }
+        self.closed.remove(&port);
+        let notices = self.listen();
+        let is_trade = |(_, notice): &&(AccountId, Notice)| matches!(notice, Notice::TradeDone { .. });
+        self.count.late_trades += notices.iter().filter(is_trade).count() as u32;
+        // everybody who agreed with somebody from there has traded now, and nobody else: see the audit
+        assert_eq!(self.scene.audit().await.problems, [""; 0]);
+    }
+
+    /// As the timer of the war does.
+    async fn open_those_that_are_due(&mut self) {
+        let sql = "select port from blockades where finished is null and ends <= $1 order by ends";
+        for row in self.scene.client.query(sql, &[&self.scene.now]).await.unwrap() {
+            self.open(row.get(0)).await;
+        }
+    }
+
     async fn wait(&mut self, seconds: i64) {
         self.scene.now += seconds * 1000;
         let end = self.fate();
         self.unit(&end, economy::on_timer).await;
+        // sometimes it is late
+        if !self.random.random_ratio(1, 4) {
+            self.open_those_that_are_due().await;
+        }
     }
 
     /// A player who connects now sees the same as those who have been here since the beginning, and the books are right.
@@ -533,6 +622,7 @@ impl World {
             for update in economy::snapshot(&unit, account).await.unwrap() {
                 fresh.apply(&update);
             }
+            assert_eq!(fresh.shipments, view.shipments, "player {account}");
             assert_eq!(&fresh, view, "player {account}");
             for city in self.cities.iter().filter(|city| city.owner != account) {
                 assert!(!view.escrow.contains_key(&city.id), "a secret of {}", city.id);
@@ -555,8 +645,9 @@ impl World {
                 let seconds = self.random.random_range(0..longest);
                 self.wait(seconds).await;
             }
-            94..97 => self.war().await,
-            97..98 => self.cities[index].capacity = self.random.random_range(0..1000),
+            94..96 => self.war().await,
+            96..99 => self.blockade().await,
+            99 if self.random.random_ratio(1, 2) => self.cities[index].capacity = self.random.random_range(0..1000),
             _ => self.cities[index].asleep = self.random.random_ratio(1, 3),
         }
         self.listen();
@@ -565,6 +656,11 @@ impl World {
     /// Peace, large warehouses, and everybody goes home.
     async fn settle(&mut self) {
         self.scene.client.batch_execute("update cities set battle = null").await.unwrap();
+        while let Some(&port) = self.closed.first() {
+            self.open(port).await;
+        }
+        let sql = "select coalesce(sum(captured), 0)::bigint from blockades";
+        self.count.captured = self.scene.client.query_one(sql, &[]).await.unwrap().get(0);
         for city in &mut self.cities {
             (city.capacity, city.asleep, city.besieged) = (i64::MAX, false, false);
         }
@@ -633,9 +729,11 @@ async fn run(default_seed: u64) {
     println!("{:?}", world.count);
     // otherwise it proves nothing
     if steps >= 4000 {
-        let Count { requests, refused, trades, failed, crashes, repeated, wars } = world.count;
+        let Count { requests, refused, trades, failed, crashes, repeated, wars, .. } = world.count;
         assert!(requests > 1000 && refused < requests / 2 && trades > 300, "nothing happened");
-        assert!(failed > 5 && crashes > 100 && repeated > 50 && wars > 50, "everything went well");
+        assert!(failed > 5 && crashes > 100 && repeated > 50 && wars > 30, "everything went well");
+        let Count { blockades, late_trades, captured, held, .. } = world.count;
+        assert!(blockades > 10 && late_trades > 0 && captured > 0 && held > 5, "the sea was calm");
         assert!(config().max_orders < 100);
     }
 }

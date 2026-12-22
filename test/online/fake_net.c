@@ -67,6 +67,9 @@ static struct {
     cn_away away;
     cn_missed missed[16];
     int num_missed;
+    cn_blockade blockades[16];
+    int num_blockades;
+    int64_t port;          /* that the player closes, see sea_command() */
     cn_rome_quota rome[RESOURCE_MAX];
 
     cn_event events[MAX_EVENTS];
@@ -198,6 +201,12 @@ static int64_t invent_products(void)
     return products;
 }
 
+static int blockade_soldiers(int population)
+{
+    int soldiers = (population + 149) / 150;
+    return soldiers < 10 ? 10 : soldiers > 48 ? 48 : soldiers;
+}
+
 static cn_city *add_city(int slot, const char *name, const char *owner, int is_mine)
 {
     cn_city *city = &net.cities[net.num_cities++];
@@ -209,6 +218,7 @@ static cn_city *add_city(int slot, const char *name, const char *owner, int is_m
     city->population = is_mine ? 0 : next_random(3) ? 200 + next_random(2500) : 3000 + next_random(9000);
     city->siege_window_start = next_random(24) * 60;
     city->siege_window_minutes = 240;
+    city->blockade_soldiers = blockade_soldiers(city->population);
     snprintf(city->name, CN_NAME_SIZE, "%s", name);
     snprintf(city->owner, CN_NAME_SIZE, "%s", owner);
     net.slots[slot].city = city->id;
@@ -228,7 +238,7 @@ static void add_shipment(int64_t from, int64_t to, int resource, int quantity, i
     if (net.num_shipments < MAX_LIST) {
         int64_t now = cn_server_time();
         cn_shipment shipment = {
-            ++net.next_id, from, to, resource, quantity, by_sea, now - passed * 1000, now + left * 1000
+            ++net.next_id, from, to, resource, quantity, by_sea, now - passed * 1000, now + left * 1000, 0
         };
         net.shipments[net.num_shipments++] = shipment;
     }
@@ -262,7 +272,7 @@ static void invent_empire(void)
     net.random = 20;
     net.next_id = 100;
     net.num_slots = net.num_cities = net.num_orders = net.num_shipments = net.num_marches = 0;
-    net.num_battles = net.num_tributes = 0;
+    net.num_battles = net.num_tributes = net.num_blockades = 0;
     memset(net.slots, 0, sizeof(net.slots));
     read_atlas();
     for (int i = 0; i < net.num_slots; i++) {
@@ -282,6 +292,7 @@ static void invent_empire(void)
     }
     if (getenv("CLAUDIUS_FAKE_OWN_CITY")) {
         add_city(0, "Nova Roma", net.player, 1)->population = 1960;
+        net.slots[0].coastal = 1;
     }
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         prices[r] = 20 + next_random(180);
@@ -329,6 +340,15 @@ static cn_city *foreign_city(void)
 }
 
 /* ---- Battles ---- */
+
+static cn_blockade *add_blockade(int64_t port, int64_t from, int soldiers, int left)
+{
+    int64_t now = cn_server_time();
+    cn_blockade blockade = { ++net.next_id, port, from, soldiers, now, now + left * 1000ll };
+    cn_blockade *place = &net.blockades[net.num_blockades < 15 ? net.num_blockades++ : 15];
+    *place = blockade;
+    return place;
+}
 
 static cn_battle *begin_battle(int64_t city, int my_faction)
 {
@@ -393,6 +413,117 @@ static void end_battle(cn_battle *battle, int attacker_won)
     world_changed();
 }
 
+/** A closed port opens, whoever closed it */
+static void open_port(int64_t port, int reason, int captured)
+{
+    for (int i = 0; i < net.num_blockades; i++) {
+        if (net.blockades[i].port == port) {
+            cn_event *event = push_event(CN_EVENT_BLOCKADE_OVER);
+            event->id = net.blockades[i].id;
+            event->city = port;
+            event->value = reason;
+            event->extra = captured;
+            net.blockades[i--] = net.blockades[--net.num_blockades];
+        }
+    }
+    for (int i = 0; i < net.num_shipments; i++) {
+        if (net.shipments[i].held_until) {
+            net.shipments[i].held_until = 0;
+            net.shipments[i].arrives = cn_server_time() + 90000;
+        }
+    }
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].id == port) {
+            net.cities[i].truce_until = cn_server_time() + 9 * 3600000ll;
+        }
+    }
+}
+
+static void announce_blockade(const cn_blockade *blockade)
+{
+    cn_event *event = push_event(CN_EVENT_BLOCKADE_STARTED);
+    event->id = blockade->id;
+    event->city = blockade->port;
+    event->time = blockade->ends;
+    event->value = blockade->soldiers;
+}
+
+/** @return 1 if it was something that happens at sea */
+static int sea_command(const char *command, cn_city *own)
+{
+    cn_city *other = foreign_city();
+    if (strncmp(command, "port ", 5) == 0) {
+        // this city has a port, and is small enough for the few soldiers of the city that is played
+        for (int i = 0; i < net.num_cities; i++) {
+            cn_city *city = &net.cities[i];
+            if (strcmp(city->name, command + 5) != 0) {
+                continue;
+            }
+            net.port = city->id;
+            city->shield_until = city->truce_until = 0;
+            city->population = 1400;
+            city->blockade_soldiers = blockade_soldiers(city->population);
+            for (int j = 0; j < net.num_slots; j++) {
+                net.slots[j].coastal |= net.slots[j].id == city->slot;
+            }
+        }
+    } else if (strcmp(command, "fleet") == 0) {
+        cn_march *march = add_march(other->id, own->id, 0, CN_MARCH_MARCHING, 48, 20, 95);
+        march->mission = CN_MISSION_BLOCKADE;
+        cn_event *event = push_event(CN_EVENT_FLEET_APPROACHING);
+        event->id = march->id;
+        event->city = own->id;
+        event->time = march->arrives;
+        event->value = march->soldiers;
+    } else if (strcmp(command, "closed") == 0) {
+        for (int i = 0; i < net.num_marches; i++) {
+            if (net.marches[i].mission == CN_MISSION_BLOCKADE && !net.marches[i].mine) {
+                net.marches[i--] = net.marches[--net.num_marches];
+            }
+        }
+        announce_blockade(add_blockade(own->id, other->id, 48, 6 * 3600));
+    } else if (strcmp(command, "cargo") == 0) {
+        cn_blockade *blockade = &net.blockades[net.num_blockades - 1];
+        if (!net.num_blockades) {
+            return 1;
+        }
+        add_shipment(net.cities[9].id, own->id, RESOURCE_WINE, 16, 1, 3000, 0);
+        cn_shipment held = net.shipments[net.num_shipments - 1];
+        held.arrives = held.held_until = blockade->ends;
+        // where it is seen without looking for it
+        net.shipments[net.num_shipments - 1] = net.shipments[0];
+        net.shipments[0] = held;
+        cn_event *event = push_event(CN_EVENT_CARGO_HELD);
+        event->city = own->id;
+        event->resource = RESOURCE_WINE;
+        event->value = 16;
+        event->extra = 4;
+        event->time = blockade->ends;
+    } else if (strcmp(command, "open") == 0) {
+        cn_event *event = push_event(CN_EVENT_SEA_BATTLE);
+        event->city = own->id;
+        event->value = 1;
+        event->extra = 9;
+        event->id = 24;
+        open_port(own->id, CN_BLOCKADE_BROKEN, 4);
+    } else if (strcmp(command, "close other") == 0) {
+        cn_blockade *blockade = add_blockade(net.port, own->id, 32, 5 * 3600);
+        cn_march *march = add_march(own->id, net.port, 1, CN_MARCH_STATIONED, 32, 900, 0);
+        march->mission = CN_MISSION_BLOCKADE;
+        march->until = blockade->ends;
+        announce_blockade(blockade);
+    } else if (strcmp(command, "escort") == 0) {
+        cn_march *march = add_march(own->id, own->id, 1, CN_MARCH_STATIONED, 16, 60, 0);
+        march->mission = CN_MISSION_ESCORT;
+        march->until = cn_server_time() + 4 * 3600000ll;
+    } else if (strcmp(command, "truce") == 0) {
+        open_port(net.port, CN_BLOCKADE_TIME_OVER, 12);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 void fake_net_command(const char *command)
 {
     int number = 0;
@@ -410,6 +541,8 @@ void fake_net_command(const char *command)
         net.error = CN_ERROR_LOST;
         net.place = 0;
         set_state(CN_STATE_FAILED, 0);
+    } else if (own && sea_command(command, own)) {
+        // it is done
     } else if (strcmp(command, "army") == 0 && own) {
         cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_MARCHING, 64, 20, 95);
         march->demand = RESOURCE_IRON;
@@ -460,7 +593,12 @@ void fake_net_command(const char *command)
             { CN_MISSED_ATTACK_WON, 0, net.cities[8].id, 901, 1, 12, 830 },
             { CN_MISSED_DEFENCE_WON, 0, foreign_city()->id, 902, 1, 5, 0 },
             { CN_MISSED_DEFENCE_LOST, 0, net.cities[9].id, 903, 1, 31, 1240 },
-            { CN_MISSED_ARMY_TOO_SMALL, 0, foreign_city()->id, 0, 1, 7, 0 }
+            { CN_MISSED_ARMY_TOO_SMALL, 0, foreign_city()->id, 0, 1, 7, 0 },
+            { CN_MISSED_FLEET_UNPAID, 0, foreign_city()->id, 0, 1, 0, 750 },
+            { CN_MISSED_PORT_CLOSED, 0, own->id, 0, 2, 11, 0 },
+            { CN_MISSED_CLOSED_PORT, 0, net.cities[8].id, 0, 1, 6, 0 },
+            { CN_MISSED_CARGO_TAKEN, RESOURCE_MARBLE, own->id, 0, 3, 11, 0 },
+            { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 }
         };
         if (strcmp(command, "away quiet") != 0) {
             net.num_missed = sizeof(missed) / sizeof(missed[0]);
@@ -693,7 +831,8 @@ static void advance_marches(void)
     int64_t now = cn_server_time();
     for (int i = 0; i < net.num_marches; i++) {
         cn_march *march = &net.marches[i];
-        if (now < march->arrives || march->state == CN_MARCH_FIGHTING || march->state == CN_MARCH_WAITING) {
+        if (now < march->arrives || march->state == CN_MARCH_FIGHTING || march->state == CN_MARCH_WAITING ||
+            march->state == CN_MARCH_STATIONED) {
             continue;
         }
         world_changed();
@@ -702,7 +841,13 @@ static void advance_marches(void)
             march->departed = now;
             march->arrives = now + 25000;
         } else if (march->state == CN_MARCH_MARCHING) {
-            if (march->mine) {
+            if (march->mine && march->mission != CN_MISSION_SIEGE) {
+                march->state = CN_MARCH_STATIONED;
+                march->until = now + 6 * 3600000ll;
+                if (march->mission == CN_MISSION_BLOCKADE) {
+                    announce_blockade(add_blockade(march->to, march->from, march->soldiers, 6 * 3600));
+                }
+            } else if (march->mine) {
                 march->state = CN_MARCH_FIGHTING;
                 march->battle = begin_battle(march->to, SIM_FACTION_ATTACKER)->id;
             } else {
@@ -856,6 +1001,13 @@ int cn_away_get(cn_away *out)
     return net.away.city != 0;
 }
 
+LIST(blockade, cn_blockade, net.blockades, net.num_blockades)
+
+int32_t cn_fleet_cost(int32_t mission)
+{
+    return mission == CN_MISSION_BLOCKADE ? 250 : mission == CN_MISSION_ESCORT ? 100 : 0;
+}
+
 /* ---- Requests ---- */
 
 static int enter(int kind, int64_t id)
@@ -977,10 +1129,21 @@ int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t c
     return reply_later(CN_REPLY_OK, march->id, 200);
 }
 
+int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t mission)
+{
+    cn_march *march = add_march(from, to, 1, CN_MARCH_MOBILIZING, 16 * count, 0, 6);
+    march->mission = mission;
+    world_changed();
+    return reply_later(CN_REPLY_OK, march->id, 200);
+}
+
 int cn_recall_march(int64_t march)
 {
     for (int i = 0; i < net.num_marches; i++) {
         if (net.marches[i].id == march) {
+            if (net.marches[i].state == CN_MARCH_STATIONED && net.marches[i].mission == CN_MISSION_BLOCKADE) {
+                open_port(net.marches[i].to, CN_BLOCKADE_RECALLED, 0);
+            }
             net.marches[i].state = CN_MARCH_RETURNING;
             net.marches[i].departed = cn_server_time();
             net.marches[i].arrives = cn_server_time() + 20000;

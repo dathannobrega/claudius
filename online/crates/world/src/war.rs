@@ -1,7 +1,8 @@
-//! Marches, sieges and their consequences. See "War" in docs/online/ARCHITECTURE.md.
+//! Marches, sieges, blockades and their consequences. See "War" in docs/online/ARCHITECTURE.md.
 //!
 //! An army leaves its city, crosses the empire, waits for the hours in which the city can be besieged, fights on a copy of
-//! it and comes back. All the state is in the tables of `migrations/0003_war.sql`, every change of it is one [`Unit`], and
+//! it and comes back. Or it goes to a port, to close it or to keep it open. All the state is in the tables of
+//! `migrations/0003_war.sql` and `0005_sea.sql`, every change of it is one [`Unit`], and
 //! at every moment either the timer or an answer of a city moves it on. A city or a battle that does not answer is asked
 //! again and, in the end, given up: nobody stays on the road, nor besieged, for ever.
 
@@ -9,6 +10,7 @@ mod audit;
 mod cities;
 mod config;
 mod marches;
+mod sea;
 mod sieges;
 #[cfg(test)]
 mod tests;
@@ -24,7 +26,8 @@ use claudius_protocol::{
 use std::sync::OnceLock;
 
 pub use audit::audit;
-pub use config::{LootConfig, ShieldConfig, WarConfig};
+pub use config::{LootConfig, SeaConfig, ShieldConfig, WarConfig};
+pub use marches::on_unpaid;
 
 static CONFIG: OnceLock<WarConfig> = OnceLock::new();
 
@@ -37,7 +40,7 @@ pub fn config() -> &'static WarConfig {
     CONFIG.get_or_init(WarConfig::default)
 }
 
-/// `SendMarch`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
+/// `SendMarch`, `SendFleet`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
 pub async fn handle_request(
     unit: &mut Unit,
     account: AccountId,
@@ -46,6 +49,9 @@ pub async fn handle_request(
     match request {
         ClientMessage::SendMarch { from, to, formations, demand, .. } => {
             marches::send(unit, account, *from, *to, formations, *demand).await
+        }
+        ClientMessage::SendFleet { from, to, formations, mission, .. } => {
+            marches::send_fleet(unit, account, *from, *to, formations, *mission).await
         }
         ClientMessage::RecallMarch { march, .. } => marches::recall(unit, account, *march).await,
         ClientMessage::SetSiegeWindow { city, start_minute, .. } => {
@@ -97,10 +103,13 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     Ok(())
 }
 
-/// Every march and battle that this player may see, sent when connecting. The same as receiving every update since the
+/// Every march, battle and blockade that this player may see, sent when connecting. The same as receiving every update since the
 /// beginning.
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let mut updates = sieges::snapshot(unit).await?;
+    updates.extend(sea::snapshot(unit).await?);
+    let sea = &config().sea;
+    updates.push(WorldUpdate::FleetCosts { blockade: sea.blockade_cost, escort: sea.escort_cost });
     updates.extend(marches::snapshot(unit, account).await?);
     Ok(updates)
 }

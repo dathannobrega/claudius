@@ -6,7 +6,8 @@
 
 #include <string.h>
 
-#define BUFFER_SIZE 100000
+/* Of all the texts of one language, and the English ones that it lacks: more than 100000 bytes in several of them */
+#define BUFFER_SIZE 200000
 
 static struct {
     uint8_t *strings[TRANSLATION_MAX_KEY];

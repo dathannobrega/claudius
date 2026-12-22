@@ -232,6 +232,16 @@ int online_empire_find_march(int64_t id, cn_march *march)
     return 0;
 }
 
+int online_empire_find_blockade(int64_t port, cn_blockade *blockade)
+{
+    for (int i = 0; i < cn_blockade_count(); i++) {
+        if (cn_blockade_get(i, blockade) && blockade->port == port) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 const uint8_t *online_empire_city_name(int64_t id)
 {
     if (!id) {
@@ -246,6 +256,23 @@ const online_city *online_empire_first_own_city(void)
     refresh();
     for (int i = 0; i < data.num_cities; i++) {
         if (data.cities[i].net.mine) {
+            return &data.cities[i];
+        }
+    }
+    return 0;
+}
+
+int online_empire_is_coastal(const online_city *city)
+{
+    const online_slot *slot = online_empire_slot(city->slot_index);
+    return slot && slot->net.coastal;
+}
+
+const online_city *online_empire_first_own_port(void)
+{
+    refresh();
+    for (int i = 0; i < data.num_cities; i++) {
+        if (data.cities[i].net.mine && online_empire_is_coastal(&data.cities[i])) {
             return &data.cities[i];
         }
     }

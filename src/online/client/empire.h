@@ -51,12 +51,17 @@ const online_slot *online_empire_slot_of_city(int64_t city_id);
 /** @return 1 and fills `battle` if it exists */
 int online_empire_find_battle(int64_t id, cn_battle *battle);
 int online_empire_find_march(int64_t id, cn_march *march);
+/** @return 1 and fills `blockade` if somebody closes the port of this city */
+int online_empire_find_blockade(int64_t port, cn_blockade *blockade);
 
 /** Rome for 0, a question mark if it is not known */
 const uint8_t *online_empire_city_name(int64_t id);
 
 /** The first city of the player, or 0 */
 const online_city *online_empire_first_own_city(void);
+/** The first one that can send ships, or 0 */
+const online_city *online_empire_first_own_port(void);
+int online_empire_is_coastal(const online_city *city);
 
 int online_empire_slot_produces(const online_slot *slot, int resource);
 

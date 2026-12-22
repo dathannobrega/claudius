@@ -13,6 +13,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0002_economy", include_str!("../migrations/0002_economy.sql")),
     ("0003_war", include_str!("../migrations/0003_war.sql")),
     ("0004_world", include_str!("../migrations/0004_world.sql")),
+    ("0005_sea", include_str!("../migrations/0005_sea.sql")),
     ("0006_absence", include_str!("../migrations/0006_absence.sql")),
 ];
 

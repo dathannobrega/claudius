@@ -4,6 +4,7 @@
 //! the state is in the tables of `migrations/0002_economy.sql`, and every change of it is one [`Unit`].
 
 mod audit;
+mod blockades;
 mod config;
 mod crossing;
 mod goods;
@@ -19,9 +20,10 @@ use crate::empire::Unit;
 use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_from_args, AccountId, CityId, ClientMessage, ReplyValue, RequestError, Resource, SimEvent, WorldUpdate,
+    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, Resource,
+    SimEvent, WorldUpdate,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 use tokio_postgres::Row;
 
@@ -92,6 +94,7 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         }
         crossing::Purpose::Order(id) => orders::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
+        crossing::Purpose::Fleet(march) => blockades::on_paid(unit, march, city, asked.amount, done).await,
     }
 }
 
@@ -181,12 +184,34 @@ pub async fn plunder(
     orders::plunder(unit, from, to, goods_percent, denarii_percent).await
 }
 
+/// Asks a city for the denarii that the ships of a fleet cost. If it does not have them [`crate::war::on_unpaid`] hears it.
+pub async fn charge_fleet(unit: &Unit, city: CityId, march: MarchId, denarii: i32) -> Result<()> {
+    blockades::charge(unit, city, march, denarii).await
+}
+
+/// This blockade is over, and its row says so: the goods that it held go on, and the orders of the city meet those of the
+/// other coasts. Returns the players whose goods were held.
+pub async fn reopen_port(unit: &mut Unit, blockade: BlockadeId, port: CityId) -> Result<BTreeSet<AccountId>> {
+    let owners = blockades::release(unit, blockade).await?;
+    orders::reopen(unit, port).await?;
+    Ok(owners)
+}
+
 /// What the economy needs to know about a city, or about Rome.
 #[derive(Clone, Copy, Debug)]
 struct Place {
     owner: AccountId,
     position: (i16, i16),
     is_coastal: bool,
+    closed: Option<Closed>,
+}
+
+/// The fleet in front of a port.
+#[derive(Clone, Copy, Debug)]
+struct Closed {
+    blockade: BlockadeId,
+    owner: AccountId,
+    ends: Millis,
 }
 
 type Places = HashMap<CityId, Place>;
@@ -196,16 +221,25 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
     if cities.is_empty() {
         return Ok(Places::new());
     }
-    let sql = "select c.id, c.owner, s.x, s.y, s.coastal from cities c join slots s on s.id = c.slot
+    let sql = "select c.id, c.owner, s.x, s.y, s.coastal, b.id, b.owner, b.ends
+               from cities c join slots s on s.id = c.slot
+               left join blockades b on b.port = c.id and b.finished is null
                where c.id = any($1)";
     let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
-    let place = |row: &Row| Place { owner: row.get(1), position: (row.get(2), row.get(3)), is_coastal: row.get(4) };
+    let closed =
+        |row: &Row| Some(Closed { blockade: row.get::<_, Option<_>>(5)?, owner: row.get(6), ends: row.get(7) });
+    let place = |row: &Row| Place {
+        owner: row.get(1),
+        position: (row.get(2), row.get(3)),
+        is_coastal: row.get(4),
+        closed: closed(row),
+    };
     Ok(rows.iter().map(|row| (row.get(0), place(row))).collect())
 }
 
 /// Rome has its harbour in Ostia.
 fn place_of(rome: &RomeConfig) -> Place {
-    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true }
+    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true, closed: None }
 }
 
 fn resource_of(row: &Row, column: usize) -> Result<Resource> {

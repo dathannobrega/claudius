@@ -1,0 +1,94 @@
+# Fleets, closed ports and escorts, with the player at home. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+wait 200
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+fake port Lambaesis
+wait 300
+# legions are known after a visit
+press enter
+wait_window city 20000
+wait 1000
+fake fleet
+wait 700
+shot city-fleet-coming
+expect_no_name prepare 0
+fake closed
+fake cargo
+wait 700
+shot city-port-closed
+key_until menu Escape
+press empire
+wait_window empire
+wait 400
+shot empire-port-closed
+press tab movements
+wait 300
+shot empire-goods-held
+press tab place
+press market
+wait_window market
+press tab shipments
+wait 300
+shot market-goods-held
+press tab offers
+wait 10000
+shot market-port-closed
+press close
+wait_window empire
+# the own escort breaks the blockade
+press escort port
+wait_window army
+wait 300
+press legion 1
+wait 300
+shot escort
+press cancel
+wait_window empire
+fake escort
+fake open
+wait 500
+shot empire-port-open
+# and now the port of another governor
+click 113 690
+wait 400
+shot empire-other-port
+press close port
+wait_window army
+wait 300
+press legion 2
+wait 300
+shot close-port-too-few
+press legion 1
+wait 300
+shot close-port
+press send it
+wait_window empire
+wait 800
+shot empire-fleet-sent
+fake close other
+wait 500
+shot empire-other-port-closed
+press tab movements
+wait 300
+shot empire-fleets
+press tab place
+fake truce
+wait 500
+shot empire-port-truce

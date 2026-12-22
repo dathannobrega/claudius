@@ -117,7 +117,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Match: best price first, then the oldest order, at the price of the order that was waiting. The ledger moves the denarii to the
   seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment. A buyer who offered more gets the difference back at once. A city
   never trades with itself: its own orders are skipped.
-- Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long.
+- Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long. By sea
+  they can be stopped, see [At sea](#at-sea).
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
   once when more goods arrive. There is one question at a time for each city and resource.
 - Cancel or expiry returns what is held. An order can also be cancelled before the city has answered,
@@ -229,6 +230,45 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   (`Unit::mark`): one that fails is tried again a minute later, and does not stop the others.
 - `claudius-world audit` also checks that every army and every siege has a way to its end.
 
+### At sea
+
+A fleet is an army on ships, with a mission: to close the port of somebody, or to escort a port. It is a march like any other,
+with one more state, in a port (6 in the table). The simulation knows nothing about this: there the legions leave and come back
+as always, and the server decides the rest with numbers. The rules are in `war/sea.rs`, what they do to the goods in
+`economy/blockades.rs`, the tables in `migrations/0005_sea.sql` and the numbers in `[war.sea]`.
+
+- **A closed port** is out of the market by sea: the orders of its city do not meet those of other cities with a coast
+  (`orders::open_route`), and stay where they are. Trade by land and with Rome goes on. When the port is open again, its orders
+  look for whatever they could not meet. A blockade is of a port and never of a ship: ships are too many and too fast to
+  hunt them.
+- **Who.** From a city with a coast to the port of another player, up to 6 legions. It counts as one of the armies that a
+  city may have out. It costs denarii for each legion, which Rome gets and never returns: a city that cannot pay them has its
+  legions back at once (`Notice::FleetUnpaid`). It needs a soldier for so many people of the target, so a large city is not
+  closed by a handful of men. The city of the fleet loses its shield when it leaves, as with a siege, and once more when it arrives.
+- **When.** What protects a city from a siege protects its port. A blockade only *begins* within the daily hours of the
+  target, and then goes on for up to `blockade_duration`. Until then the fleet waits outside, as an army does, also behind
+  another blockade: ports are closed by one fleet at a time.
+- **Goods that arrive** in a closed port are searched once. A part is for the fleet, less if its city has more people than the
+  target, and becomes a shipment to its city; the rest waits for the end. The part is of all that this blockade has searched, so
+  many small shipments save nothing. What comes from Rome passes.
+- **Goods that leave** a closed port, tributes and loot, only wait: they already belong to somebody else. So nobody but the
+  governor of the port loses goods.
+- What waits has a time of arrival all the same, the end of the blockade and the way that is left. If nobody told that the
+  blockade is over, the goods would arrive nevertheless.
+- **Escorts** go to any port, also to that of their own city, and need no hours. They stay for `escort_duration`.
+- **When fleets meet**, whoever comes needs more soldiers than there are: with as many, those who were there keep the port. All
+  the escorts of a port count together. The loser loses half of its soldiers and goes home, the winner fewer, the more so the
+  larger it is. So there is never an escort and a blockade in the same port. The own escorts do not fight the own blockade: they
+  go home.
+- **How it ends.** Its time is over, it is called back, an escort breaks it, the port gets a shield, or the city of the fleet
+  loses a siege against the governor of the port. Then nobody can close that port for three times as long as it was closed: a
+  port is open at least three quarters of the time. Time goes on while the server is stopped, but what it needs to notice the
+  end does not count for this.
+- **Who knows.** The fleet that comes is as secret as an army. A closed port is seen by everybody on the map. Its governor, that
+  of the fleet and whoever waits for goods hear how it begins and ends.
+- `claudius-world audit` checks that each closed port has its fleet, that it holds only what it may and not for ever, and that what
+  it took is what the ledger says.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
@@ -288,9 +328,10 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle
   of the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
   home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED`
-  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. `tests/world/war.rs` does the same with the whole server and fake
-  cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that dies three times.
-  They need the programs of `economy.rs`.
+  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel.
+  What a blockade does to a full market is in `src/economy/tests/everything.rs`. `tests/world/war.rs` does the same with the whole
+  server and fake cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that
+  dies three times. They need the programs of `economy.rs`.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.

@@ -290,7 +290,35 @@ pub async fn on_answer(unit: &mut Unit, id: OrderId, asked: i32, given: i32) -> 
         ledger::post(unit, &[posting]).await?;
         return close(unit, &[order]).await;
     }
-    enter(unit, order, posting).await
+    enter(unit, order, posting, true).await
+}
+
+/// Whether the goods of one city can reach another one: not by sea while one of both ports is closed. Rome has no orders.
+/// Nothing of this depends on the row, so each list is made once for the whole query.
+pub fn open_route(a: &str, b: &str) -> String {
+    let closed = "select port from blockades where finished is null";
+    let inland = "select c.id from cities c join slots s on s.id = c.slot where not s.coastal";
+    format!("(({a} not in ({closed}) and {b} not in ({closed})) or {a} in ({inland}) or {b} in ({inland}))")
+}
+
+/// The port of a city is open again. Its orders look for those that they could not meet, one after another, as if they had
+/// just come to the market.
+pub async fn reopen(unit: &mut Unit, city: CityId) -> Result<()> {
+    let sql = format!(
+        "select {COLUMNS} from orders o where city = $1 and is_open and exists (
+             select 1 from orders w where w.resource = o.resource and w.is_open and w.is_sell <> o.is_sell
+                 and w.city <> o.city and {}
+                 and case when o.is_sell then w.unit_price >= o.unit_price else w.unit_price <= o.unit_price end)
+         order by id",
+        open_route("o.city", "w.city")
+    );
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&city]).await?;
+    // a city does not trade with itself, so none of them changes another one
+    for order in rows.iter().map(order).collect::<Result<Vec<_>>>()? {
+        let posting = Posting::new(format!("order {} comes back {}", order.id, unit.next_ref().await?));
+        enter(unit, order, posting, false).await?;
+    }
+    Ok(())
 }
 
 /// How much of the incoming order each one of the waiting ones takes. The best one comes first, and all of them have an
@@ -305,26 +333,27 @@ fn fill(wanted: i32, waiting: &[Order]) -> Vec<i32> {
     waiting.iter().map_while(take).collect()
 }
 
-/// Trades with whoever is waiting, and waits with the rest. `posting` already has what the city gave.
-async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting) -> Result<()> {
+/// Trades with whoever is waiting, and waits with the rest. `posting` already has what the city gave. Without `is_new` the
+/// order was already in the market, and everybody knows it.
+async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_new: bool) -> Result<()> {
     let Order { id, city, side, resource, unit_price, .. } = incoming;
     // each one of them has at least one load, so there is no need to look at more
-    let sql = match side {
-        Side::Buy => {
-            "select id, city, is_sell, resource, remaining, unit_price from orders
-             where resource = $1 and is_open and is_sell and unit_price <= $2 and city <> $3
-             order by unit_price, id limit $4"
-        }
-        Side::Sell => {
-            "select id, city, is_sell, resource, remaining, unit_price from orders
-             where resource = $1 and is_open and not is_sell and unit_price >= $2 and city <> $3
-             order by unit_price desc, id limit $4"
-        }
+    let (others, sorting) = match side {
+        Side::Buy => ("is_sell and unit_price <= $2", "unit_price"),
+        Side::Sell => ("not is_sell and unit_price >= $2", "unit_price desc"),
     };
+    let sql = format!(
+        "select {COLUMNS} from orders where resource = $1 and is_open and {others} and city <> $3 and {}
+         order by {sorting}, id limit $4",
+        open_route("city", "$3")
+    );
     let args: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
         [&i16::from(resource), &unit_price, &city, &i64::from(incoming.remaining)];
-    let rows = unit.db().query(&unit.prepare(sql).await?, &args).await?;
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &args).await?;
     let mut waiting = rows.iter().map(order).collect::<Result<Vec<_>>>()?;
+    if waiting.is_empty() && !is_new {
+        return Ok(());
+    }
     let fills = fill(incoming.remaining, &waiting);
     waiting.truncate(fills.len());
 
@@ -364,8 +393,10 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting) -> Re
     let rest = incoming.remaining;
     if rest == 0 {
         gone.push(id);
-        if let Some(owner) = owner {
-            unit.publish_to(owner, WorldUpdate::OrderGone(id));
+        match owner {
+            _ if !is_new => unit.publish(WorldUpdate::OrderGone(id)),
+            Some(owner) => unit.publish_to(owner, WorldUpdate::OrderGone(id)),
+            None => {}
         }
     } else {
         unit.publish(WorldUpdate::Order(incoming));
@@ -385,7 +416,7 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting) -> Re
                 return Ok(());
             }
             let expires = shared.now() + millis(config().order_lifetime);
-            let sql = "update orders set remaining = $2, is_open = true, expires = $3 where id = $1";
+            let sql = "update orders set remaining = $2, is_open = true, expires = coalesce(expires, $3) where id = $1";
             shared.db().execute(&shared.prepare(sql).await?, &[&id, &rest, &expires]).await?;
             Ok(())
         },

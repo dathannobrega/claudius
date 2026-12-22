@@ -48,7 +48,8 @@ A command per line, `#` starts a comment. A command that waits for something fai
 
 ## Seeing every screen
 
-`screens.txt` and `screens-attack.txt` go through all of them at 1024x768. They need a city with soldiers:
+`screens.txt`, `screens-attack.txt` and `screens-sea.txt` (closed ports and escorts) go through all of them at 1024x768. They need
+a city with soldiers:
 
 ```sh
 (cd online && cargo build --release -p claudius-sim-sys --examples)

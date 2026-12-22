@@ -2,7 +2,7 @@ use crate::Game;
 use anyhow::Result;
 use claudius_ipc::Engine;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ClientMessage, Missed, MissedKind, Notice, RequestError, Side, SimInput, StreamKey};
+use claudius_protocol::{ClientMessage, Missed, MissedKind, Mission, Notice, RequestError, Side, SimInput, StreamKey};
 use claudius_world::empire::Delivery;
 use claudius_world::testing::{Player, RecordingRules};
 use std::time::Duration;
@@ -170,7 +170,7 @@ async fn news(game: &Game, account: i64, city: i64) -> Result<()> {
     unit.notify(account, trade(4));
     unit.notify(account, Notice::WarehousesFull { city, resource: IRON, waiting: 9 });
     unit.notify(account, Notice::WarehousesFull { city, resource: IRON, waiting: 2 });
-    unit.notify(account, Notice::ArmyApproaching { march: 1, city, arrives: 1, soldiers: 1 });
+    unit.notify(account, Notice::ArmyApproaching { march: 1, city, arrives: 1, soldiers: 1, mission: Mission::Siege });
     let mark = unit.mark().await?;
     unit.notify(account, trade(1000));
     unit.undo_to(mark).await?;

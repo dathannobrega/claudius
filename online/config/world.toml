@@ -173,3 +173,22 @@ with_tribute_percent = 25
 repeated_percent = 50            # for each time that the same player beat the same city lately
 repeated_within = 604800         # 7 days
 weakest_percent = 25             # it is reduced against a city with fewer people, but never below this
+
+# Fleets: legions on ships that close the port of a city, or that keep one open. While a port is closed its city trades with
+# nobody by sea, except with Rome
+[war.sea]
+# Denarii for each legion. Rome gets them, and gives nothing back
+blockade_cost = 250
+escort_cost = 100
+blockade_duration = 21600        # 6 hours at the most
+truce_percent = 300              # and then nobody can close the port for so much of the time that it was closed
+escort_duration = 21600
+# To close a port a fleet needs a soldier for so many people of the city, up to a maximum
+people_per_soldier = 150
+most_soldiers = 48
+# Of the goods that arrive in a closed port, for the fleet. The others wait until the port is open. The part is reduced
+# against a city with fewer people, but never below `weakest_percent` of it
+capture_percent = 20
+weakest_percent = 25
+# Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
+defeat_percent = 50

@@ -10,8 +10,8 @@ use claudius_protocol::{AccountId, Away, CityId, Missed, MissedKind, Notice, Req
 /// More would not fit in a window anyway.
 const MOST: i64 = 60;
 
-/// How the notice is remembered. `None` for what is of no use later, and for the end of a battle: only the rules of the
-/// war know which side the player was on.
+/// How the notice is remembered. `None` for what is of no use later, and for the end of a battle or of a blockade: only the
+/// rules of the war know which side the player was on.
 pub fn of(notice: &Notice) -> Option<Missed> {
     let missed = |kind, city, resource, quantity: i32, denarii| {
         let (times, quantity) = (1, quantity.into());
@@ -30,9 +30,21 @@ pub fn of(notice: &Notice) -> Option<Missed> {
             missed(MissedKind::WarehousesFull, city, resource, waiting, 0)
         }
         Notice::ArmyTooSmall { city, soldiers, .. } => missed(MissedKind::ArmyTooSmall, city, 0, soldiers, 0),
+        Notice::FleetUnpaid { city, denarii, .. } => missed(MissedKind::FleetUnpaid, city, 0, 0, denarii.into()),
+        // the others arrive later
+        Notice::CargoHeld { port, resource, captured, .. } if captured > 0 => {
+            missed(MissedKind::CargoTaken, port, resource, captured, 0)
+        }
+        Notice::SeaBattle { port, won, losses, .. } => {
+            let kind = if won { MissedKind::SeaBattleWon } else { MissedKind::SeaBattleLost };
+            missed(kind, port, 0, losses, 0)
+        }
         Notice::ArmyApproaching { .. }
         | Notice::SiegeStarted { .. }
         | Notice::BattleOver { .. }
+        | Notice::CargoHeld { .. }
+        | Notice::BlockadeStarted { .. }
+        | Notice::BlockadeOver { .. }
         | Notice::ServerRestart { .. } => None,
     }
 }

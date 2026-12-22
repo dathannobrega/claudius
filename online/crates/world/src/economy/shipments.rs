@@ -3,7 +3,7 @@
 use super::config::millis;
 use super::crossing::{self, Crossing, Move, Purpose};
 use super::ledger::{self, Account, Posting};
-use super::{config, goods, place_of, places, resource_of, Places};
+use super::{blockades, config, goods, place_of, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, Millis, Notice, Resource, Shipment, WorldUpdate};
@@ -38,15 +38,16 @@ pub fn travel_time(distance: i32, by_sea: bool) -> Millis {
     (crossing * i64::from(distance) / 1000).max(millis(config.shortest_trip))
 }
 
-const COLUMNS: &str = "id, origin, destination, resource, quantity, by_sea, departed, arrives, at_gates";
+pub const COLUMNS: &str = "id, origin, destination, resource, quantity, by_sea, departed, arrives, at_gates,
+    case when held_by is not null then arrives - way_left end";
 
-struct Travelling {
-    shipment: Shipment,
-    destination: CityId,
+pub struct Travelling {
+    pub shipment: Shipment,
+    pub destination: CityId,
     at_gates: bool,
 }
 
-fn travelling(row: &Row) -> Result<Travelling> {
+pub fn travelling(row: &Row) -> Result<Travelling> {
     let destination = row.get(2);
     let shipment = Shipment {
         id: row.get(0),
@@ -57,6 +58,7 @@ fn travelling(row: &Row) -> Result<Travelling> {
         by_sea: row.get(5),
         departed: row.get(6),
         arrives: row.get(7),
+        held_until: row.get(9),
     };
     Ok(Travelling { shipment, destination, at_gates: row.get(8) })
 }
@@ -68,19 +70,27 @@ impl Travelling {
         (Some(sender) != self.receiver(places)).then_some(sender)
     }
 
-    fn receiver(&self, places: &Places) -> Option<AccountId> {
+    pub fn receiver(&self, places: &Places) -> Option<AccountId> {
         Some(places.get(&self.destination)?.owner)
     }
 
-    fn publish(&self, unit: &mut Unit, places: &Places) {
+    /// With nothing left it is gone.
+    pub fn publish(&self, unit: &mut Unit, places: &Places) {
         let sender = self.sender(places).filter(|_| !self.at_gates);
         for account in self.receiver(places).into_iter().chain(sender) {
-            unit.publish_to(account, WorldUpdate::Shipment(self.shipment.clone()));
+            unit.publish_to(
+                account,
+                match self.shipment.quantity {
+                    0 => WorldUpdate::ShipmentGone(self.shipment.id),
+                    _ => WorldUpdate::Shipment(self.shipment.clone()),
+                },
+            );
         }
     }
 }
 
-/// `places` has the cities of both ends. Rome trades by sea with whoever has a coast.
+/// `places` has the cities of both ends, as they are now. Rome trades by sea with whoever has a coast. What leaves a closed
+/// port waits in it, unless it is for whoever closed it.
 pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) -> Result<()> {
     if departures.is_empty() {
         return Ok(());
@@ -89,6 +99,7 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
     let rome = place_of(&config().rome);
     let (mut origins, mut destinations, mut resources, mut quantities) = (vec![], vec![], vec![], vec![]);
     let (mut by_sea, mut distances, mut arrivals, mut at_gates) = (vec![], vec![], vec![], vec![]);
+    let (mut held_by, mut ways) = (vec![], vec![]);
     for departure in departures {
         let is_home = departure.origin == Some(departure.destination);
         let origin = departure.origin.map_or(Some(&rome), |city| places.get(&city));
@@ -97,20 +108,31 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
             (Some(a), Some(b)) if !is_home => (a.is_coastal && b.is_coastal, distance(a.position, b.position)),
             _ => (false, 0),
         };
+        let way = if length > 0 { travel_time(length, sea) } else { 0 };
+        let receiver = places.get(&departure.destination).map(|place| place.owner);
+        let closed = origin.filter(|_| sea).and_then(|origin| origin.closed);
+        let closed = closed.filter(|closed| closed.ends > now && receiver != Some(closed.owner));
+        if let (Some(closed), Some(port), Some(receiver)) = (closed, departure.origin, receiver) {
+            let (resource, held, until) = (departure.resource, departure.quantity, closed.ends);
+            unit.notify(receiver, Notice::CargoHeld { port, resource, held, captured: 0, until });
+        }
         origins.push(departure.origin);
         destinations.push(departure.destination);
         resources.push(i16::from(departure.resource));
         quantities.push(departure.quantity);
         by_sea.push(sea);
         distances.push(length);
-        arrivals.push(if length > 0 { now + travel_time(length, sea) } else { now });
+        arrivals.push(closed.map_or(now, |closed| closed.ends) + way);
+        held_by.push(closed.map(|closed| closed.blockade));
+        ways.push(if closed.is_some() { way } else { 0 });
         at_gates.push(is_home);
     }
     let sql = format!(
-        "insert into shipments (origin, destination, resource, quantity, by_sea, distance, departed, arrives, at_gates)
-         select o, d, r, q, s, l, $1, a, g
+        "insert into shipments (origin, destination, resource, quantity, by_sea, distance, departed, arrives, at_gates,
+                                held_by, way_left)
+         select o, d, r, q, s, l, $1, a, g, h, w
          from unnest($2::bigint[], $3::bigint[], $4::smallint[], $5::int[], $6::bool[], $7::int[], $8::bigint[],
-                     $9::bool[]) as u (o, d, r, q, s, l, a, g)
+                     $9::bool[], $10::bigint[], $11::bigint[]) as u (o, d, r, q, s, l, a, g, h, w)
          returning {COLUMNS}"
     );
     let statement = unit.prepare(&sql).await?;
@@ -118,7 +140,19 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
         .db()
         .query(
             &statement,
-            &[&now, &origins, &destinations, &resources, &quantities, &by_sea, &distances, &arrivals, &at_gates],
+            &[
+                &now,
+                &origins,
+                &destinations,
+                &resources,
+                &quantities,
+                &by_sea,
+                &distances,
+                &arrivals,
+                &at_gates,
+                &held_by,
+                &ways,
+            ],
         )
         .await?;
     let mut waiting = Vec::new();
@@ -134,26 +168,36 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
 
 /// Shipments whose time has come.
 pub async fn arrive(unit: &mut Unit) -> Result<()> {
+    if !blockades::stop(unit).await? {
+        // some of those that are due have not met the blockade yet
+        return Ok(());
+    }
     let sql = format!(
-        "update shipments set at_gates = true
-         where id in (select id from shipments where not at_gates and arrives <= $1 order by arrives, id limit $2)
-         returning {COLUMNS}"
+        "update shipments set at_gates = true, held_by = null, way_left = 0
+         from (select id as due, held_by is not null as was_held from shipments
+               where not at_gates and arrives <= $1 order by arrives, id limit $2) old
+         where id = due returning {COLUMNS}, was_held"
     );
     let statement = unit.prepare(&sql).await?;
     let rows = unit.db().query(&statement, &[&unit.now(), &MAX_ARRIVALS]).await?;
-    let mut arrived = rows.iter().map(travelling).collect::<Result<Vec<_>>>()?;
-    arrived.sort_by_key(|shipment| (shipment.shipment.arrives, shipment.shipment.id));
-    let mut ends: Vec<CityId> = arrived.iter().map(|shipment| shipment.destination).collect();
-    ends.extend(arrived.iter().filter_map(|shipment| shipment.shipment.from));
+    let arrived = rows.iter().map(|row| Ok((travelling(row)?, row.get::<_, bool>(10))));
+    let mut arrived = arrived.collect::<Result<Vec<_>>>()?;
+    arrived.sort_by_key(|(shipment, _)| (shipment.shipment.arrives, shipment.shipment.id));
+    let mut ends: Vec<CityId> = arrived.iter().map(|(shipment, _)| shipment.destination).collect();
+    ends.extend(arrived.iter().filter_map(|(shipment, _)| shipment.shipment.from));
     let places = places(unit, &ends).await?;
     let mut waiting = Vec::new();
-    for shipment in arrived {
+    for (shipment, was_held) in arrived {
         if !places.contains_key(&shipment.destination) {
             turn_back(unit, &shipment, &places).await?;
             continue;
         }
         if let Some(sender) = shipment.sender(&places) {
             unit.publish_to(sender, WorldUpdate::ShipmentGone(shipment.shipment.id));
+        }
+        if was_held {
+            // the receiver sees it until it is in the warehouses, and nobody holds it any more
+            shipment.publish(unit, &places);
         }
         waiting.push((shipment.destination, shipment.shipment.resource));
     }

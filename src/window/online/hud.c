@@ -33,10 +33,29 @@ static struct {
 
 static int is_coming(const cn_march *march)
 {
-    if (march->mine || (march->state != CN_MARCH_MARCHING && march->state != CN_MARCH_WAITING)) {
+    if (march->mine || march->mission == CN_MISSION_ESCORT ||
+        (march->state != CN_MARCH_MARCHING && march->state != CN_MARCH_WAITING)) {
         return 0;
     }
     return march->to == online_session_place_id();
+}
+
+/** The ships in front of the port, until they leave */
+static int layout_blockade(int x, int y, int width)
+{
+    cn_blockade blockade;
+    if (!online_empire_find_blockade(online_session_place_id(), &blockade)) {
+        return y;
+    }
+    ui_glass(x, y, width, ARMY_HEIGHT);
+    ui_glass(x, y, width, ARMY_HEIGHT);
+    ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, 0xffff9030);
+    ui_text_fit(online_text(TR_ONLINE_PORT_CLOSED_BY, online_empire_city_name(blockade.from),
+        online_text_number(blockade.soldiers), 0), x + 14, y + 8, width - 24, FONT_NORMAL_WHITE, 0);
+    ui_text_fit(online_text(TR_ONLINE_PORT_CLOSED_FOR, online_text_until(blockade.ends), 0, 0), x + 14, y + 25,
+        width - 24, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
+    ui_block_mouse(x, y, width, ARMY_HEIGHT);
+    return y + ARMY_HEIGHT + 4;
 }
 
 static int layout_armies(int x, int y, int width)
@@ -50,11 +69,15 @@ static int layout_armies(int x, int y, int width)
         ui_glass(x, y, width, ARMY_HEIGHT);
         ui_glass(x, y, width, ARMY_HEIGHT);
         ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_FONT_RED);
-        int button_width = width >= 360 && !window_is(WINDOW_ONLINE_DEFENCE) ? 130 : 0;
+        // the defence orders are for those who come over land
+        int has_button = march.mission == CN_MISSION_SIEGE && !window_is(WINDOW_ONLINE_DEFENCE);
+        int button_width = width >= 360 && has_button ? 130 : 0;
         int text_width = width - 24 - button_width;
-        const uint8_t *when = march.state == CN_MARCH_WAITING ? translation_for(TR_ONLINE_ARMY_AT_GATES) :
+        int is_fleet = march.mission != CN_MISSION_SIEGE;
+        const uint8_t *when = march.state == CN_MARCH_WAITING ?
+            translation_for(is_fleet ? TR_ONLINE_FLEET_OFF_THE_PORT : TR_ONLINE_ARMY_AT_GATES) :
             online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0);
-        ui_text_fit(online_text(TR_ONLINE_ARMY_OF, online_empire_city_name(march.from),
+        ui_text_fit(online_text(is_fleet ? TR_ONLINE_FLEET_OF : TR_ONLINE_ARMY_OF, online_empire_city_name(march.from),
             online_text_number(march.soldiers), 0), x + 14, y + 8, text_width, FONT_NORMAL_WHITE, 0);
         ui_text_fit(when, x + 14, y + 25, text_width, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
         if (button_width && ui_button(ui_name("prepare", num_shown), x + width - button_width - 6, y + 9,
@@ -108,6 +131,7 @@ static void layout(void)
     int y = view.y + MARGIN;
     int width = view.width - 2 * MARGIN < ARMY_WIDTH ? view.width - 2 * MARGIN : ARMY_WIDTH;
     if (online_session_place() == ONLINE_PLACE_CITY) {
+        y = layout_blockade(x, y, width);
         y = layout_armies(x, y, width);
     } else {
         y += WAR_STATUS_HEIGHT + 4;

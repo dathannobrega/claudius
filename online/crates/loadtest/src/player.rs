@@ -227,7 +227,12 @@ impl Player {
                 self.merchant.on_reply(event);
                 self.warrior.on_event(&mut self.client, event);
             }
-            EventType::ArmyApproaching | EventType::SiegeStarted | EventType::BattleOver => {
+            EventType::ArmyApproaching
+            | EventType::FleetApproaching
+            | EventType::SiegeStarted
+            | EventType::BattleOver
+            | EventType::BlockadeStarted
+            | EventType::SeaBattle => {
                 self.warrior.on_event(&mut self.client, event);
             }
             EventType::TradeDone => self.merchant.trades.done += 1,

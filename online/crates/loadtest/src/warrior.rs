@@ -1,7 +1,7 @@
 //! A player who makes war without a reason: against anybody, and he commands without a plan.
 
 use crate::governor::Random;
-use claudius_net::abi::{CnBattle, EventType, ReplyCode};
+use claudius_net::abi::{CnBattle, EventType, MissionCode, ReplyCode};
 use claudius_net::{Client, Event};
 use claudius_protocol::kinds::{
     CMD_LEGION_LAYOUT, CMD_LEGION_MOVE, CMD_LEGION_RALLY, CMD_LEGION_RETURN, FACTION_ATTACKER, FACTION_CITY,
@@ -28,6 +28,9 @@ pub struct Wars {
     pub played: u64,
     pub over: u64,
     pub won: u64,
+    /// On one side or the other.
+    pub blockades: u64,
+    pub sea_battles: u64,
 }
 
 pub struct Warrior {
@@ -58,7 +61,17 @@ impl Warrior {
         };
         let legions = &FORMATIONS[self.random.below(3) as usize..];
         self.wars.asked += 1;
-        self.waiting.insert(client.send_march(city, target, legions, demand));
+        // some of them go to a port, to close it or to keep it open
+        let home = client.cities().iter().find(|known| known.id == city).map_or(0, |known| known.slot);
+        let has_ships = client.slots().iter().filter(|place| [home, slot].contains(&place.id) && place.coastal != 0);
+        let request = match self.random.below(8) {
+            0 if has_ships.count() == 2 => client.send_fleet(city, target, legions, MissionCode::Escort as i32),
+            1 | 2 if client.slots().iter().any(|place| place.id == slot && place.coastal != 0) => {
+                client.send_fleet(city, target, legions, MissionCode::Blockade as i32)
+            }
+            _ => client.send_march(city, target, legions, demand),
+        };
+        self.waiting.insert(request);
     }
 
     /// The siege that this player should be playing now. Whoever is attacked always comes, the attacker half of the times.
@@ -101,7 +114,9 @@ impl Warrior {
                     *self.wars.refused.entry(event.value).or_default() += 1;
                 }
             }
-            EventType::ArmyApproaching => self.wars.approaching += 1,
+            EventType::ArmyApproaching | EventType::FleetApproaching => self.wars.approaching += 1,
+            EventType::BlockadeStarted => self.wars.blockades += 1,
+            EventType::SeaBattle => self.wars.sea_battles += 1,
             EventType::SiegeStarted => self.wars.sieges += 1,
             EventType::BattleOver => {
                 let battle = client.battles().iter().find(|battle| battle.id == event.id);

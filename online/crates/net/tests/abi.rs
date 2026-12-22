@@ -75,15 +75,19 @@ macro_rules! compare_values {
 fn types_are_those_of_the_headers() {
     let mut all = Comparison::default();
     compare!(all, CnEvent = "cn_event" {
-        kind as type, request, value, resource, side, id, city, time, data, size, name, text
+        kind as type, request, value, resource, side, extra, id, city, time, data, size, name, text
     });
     compare!(all, CnSlot = "cn_slot" { id, x, y, coastal, city, produces, name });
     compare!(all, CnCity = "cn_city" {
-        id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, name, owner
+        id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, truce_until,
+        blockade_soldiers, name, owner
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
-    compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives });
-    compare!(all, CnMarch = "cn_march" { id, from, to, mine, state, soldiers, battle, departed, arrives, demand });
+    compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives, held_until });
+    compare!(all, CnMarch = "cn_march" {
+        id, from, to, mine, state, soldiers, battle, departed, arrives, demand, mission, until
+    });
+    compare!(all, CnBlockade = "cn_blockade" { id, port, from, soldiers, started, ends });
     compare!(all, CnTribute = "cn_tribute" { id, from, to, resource, percent, months, until });
     compare!(all, CnMissed = "cn_missed" { kind, resource, city, battle, times, quantity, denarii });
     compare!(all, CnAway = "cn_away" { city, since, tick, population, treasury });
@@ -136,6 +140,12 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_SERVER_RESTART = EventType::ServerRestart,
         CN_EVENT_TRADE_FAILED = EventType::TradeFailed,
         CN_EVENT_ARMY_TOO_SMALL = EventType::ArmyTooSmall,
+        CN_EVENT_FLEET_APPROACHING = EventType::FleetApproaching,
+        CN_EVENT_FLEET_UNPAID = EventType::FleetUnpaid,
+        CN_EVENT_BLOCKADE_STARTED = EventType::BlockadeStarted,
+        CN_EVENT_BLOCKADE_OVER = EventType::BlockadeOver,
+        CN_EVENT_CARGO_HELD = EventType::CargoHeld,
+        CN_EVENT_SEA_BATTLE = EventType::SeaBattle,
         CN_EVENT_AWAY = EventType::Away,
         CN_MISSED_BOUGHT = MissedKind::Bought,
         CN_MISSED_SOLD = MissedKind::Sold,
@@ -149,6 +159,12 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_DEFENCE_WON = MissedKind::DefenceWon,
         CN_MISSED_DEFENCE_LOST = MissedKind::DefenceLost,
         CN_MISSED_ARMY_TOO_SMALL = MissedKind::ArmyTooSmall,
+        CN_MISSED_FLEET_UNPAID = MissedKind::FleetUnpaid,
+        CN_MISSED_PORT_CLOSED = MissedKind::PortClosed,
+        CN_MISSED_CLOSED_PORT = MissedKind::ClosedPort,
+        CN_MISSED_CARGO_TAKEN = MissedKind::CargoTaken,
+        CN_MISSED_SEA_BATTLE_WON = MissedKind::SeaBattleWon,
+        CN_MISSED_SEA_BATTLE_LOST = MissedKind::SeaBattleLost,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,
@@ -166,6 +182,8 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_NOT_IN_CITY = ReplyCode::NotInCity,
         CN_REPLY_REFUSED = ReplyCode::Refused,
         CN_REPLY_INTERNAL = ReplyCode::Internal,
+        CN_REPLY_NO_COAST = ReplyCode::NoCoast,
+        CN_REPLY_TRUCE = ReplyCode::Truce,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,
@@ -175,6 +193,15 @@ fn types_are_those_of_the_headers() {
         CN_MARCH_WAITING = MarchStateCode::Waiting,
         CN_MARCH_FIGHTING = MarchStateCode::Fighting,
         CN_MARCH_RETURNING = MarchStateCode::Returning,
+        CN_MARCH_STATIONED = MarchStateCode::Stationed,
+        CN_MISSION_SIEGE = MissionCode::Siege,
+        CN_MISSION_BLOCKADE = MissionCode::Blockade,
+        CN_MISSION_ESCORT = MissionCode::Escort,
+        CN_BLOCKADE_TIME_OVER = BlockadeEndCode::TimeOver,
+        CN_BLOCKADE_RECALLED = BlockadeEndCode::Recalled,
+        CN_BLOCKADE_BROKEN = BlockadeEndCode::Broken,
+        CN_BLOCKADE_DEFEATED = BlockadeEndCode::Defeated,
+        CN_BLOCKADE_SHIELDED = BlockadeEndCode::Shielded,
     );
     let dir = TempDir::new();
     let (source, program) = (dir.0.join("abi.c"), dir.0.join("abi"));

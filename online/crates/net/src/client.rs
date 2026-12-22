@@ -1,8 +1,8 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    CloseCode, CnAway, CnBattle, CnCity, CnMarch, CnMissed, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats,
-    CnTribute, ErrorCode, EventType, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnMarch, CnMissed, CnOrder, CnRomeQuota,
+    CnShipment, CnSlot, CnStats, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -69,6 +69,8 @@ pub struct Event {
     pub value: i32,
     pub resource: i32,
     pub side: i32,
+    /// Another number, see `net.h`.
+    pub extra: i32,
     pub id: i64,
     pub city: i64,
     pub time: i64,
@@ -85,6 +87,7 @@ impl Event {
             value: 0,
             resource: 0,
             side: 0,
+            extra: 0,
             id: 0,
             city: 0,
             time: 0,
@@ -611,6 +614,15 @@ impl Client {
         &self.missed
     }
 
+    pub fn blockades(&mut self) -> &[CnBlockade] {
+        self.world.blockades()
+    }
+
+    /// Denarii for each legion of a fleet, 0 if there is no such mission.
+    pub fn fleet_cost(&self, mission: i32) -> i32 {
+        fleet_mission(mission).map_or(0, |mission| self.world.fleet_cost(mission))
+    }
+
     // ---------------------------------------------------------------- requests
 
     pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
@@ -653,6 +665,17 @@ impl Client {
             to,
             formations,
             demand,
+        })
+    }
+
+    pub fn send_fleet(&mut self, from: CityId, to: CityId, formations: &[i32], mission: i32) -> i32 {
+        let formations = (1..=MAX_FORMATIONS).contains(&formations.len()).then(|| formations.to_vec());
+        self.ask(formations.zip(fleet_mission(mission)), |request, (formations, mission)| ClientMessage::SendFleet {
+            request,
+            from,
+            to,
+            formations,
+            mission,
         })
     }
 
@@ -734,6 +757,11 @@ fn goods(side: i32, resource: i32) -> Option<(Side, Resource)> {
     Some((side, self::resource(resource)?))
 }
 
+/// A siege is no mission for a fleet.
+fn fleet_mission(mission: i32) -> Option<Mission> {
+    [Mission::Blockade, Mission::Escort].into_iter().find(|known| MissionCode::from(*known) as i32 == mission)
+}
+
 fn resource(resource: i32) -> Option<Resource> {
     Resource::try_from(resource).ok().filter(|&r| r > 0 && usize::from(r) < MAX_RESOURCES)
 }
@@ -752,8 +780,9 @@ fn c_missed(missed: &Missed) -> CnMissed {
 
 fn notice_event(notice: Notice) -> Event {
     match notice {
-        Notice::ArmyApproaching { march, city, arrives, soldiers } => {
-            Event { id: march, city, time: arrives, value: soldiers, ..Event::new(EventType::ArmyApproaching) }
+        Notice::ArmyApproaching { march, city, arrives, soldiers, mission } => {
+            let kind = if mission == Mission::Siege { EventType::ArmyApproaching } else { EventType::FleetApproaching };
+            Event { id: march, city, time: arrives, value: soldiers, ..Event::new(kind) }
         }
         Notice::SiegeStarted { battle, city } => Event { id: battle, city, ..Event::new(EventType::SiegeStarted) },
         Notice::BattleOver { battle, city, .. } => Event { id: battle, city, ..Event::new(EventType::BattleOver) },
@@ -777,8 +806,36 @@ fn notice_event(notice: Notice) -> Event {
             side: if side == Side::Buy { SIDE_BUY } else { SIDE_SELL },
             ..Event::new(EventType::TradeFailed)
         },
-        Notice::ArmyTooSmall { march, city, soldiers } => {
-            Event { id: march, city, value: soldiers, ..Event::new(EventType::ArmyTooSmall) }
+        Notice::ArmyTooSmall { march, city, soldiers, needed } => {
+            Event { id: march, city, value: soldiers, extra: needed, ..Event::new(EventType::ArmyTooSmall) }
         }
+        Notice::FleetUnpaid { march, city, denarii } => {
+            Event { id: march, city, value: denarii, ..Event::new(EventType::FleetUnpaid) }
+        }
+        Notice::BlockadeStarted { blockade, port, ends, soldiers } => {
+            Event { id: blockade, city: port, time: ends, value: soldiers, ..Event::new(EventType::BlockadeStarted) }
+        }
+        Notice::BlockadeOver { blockade, port, reason, captured } => Event {
+            id: blockade,
+            city: port,
+            value: BlockadeEndCode::from(reason) as i32,
+            extra: captured,
+            ..Event::new(EventType::BlockadeOver)
+        },
+        Notice::CargoHeld { port, resource, held, captured, until } => Event {
+            city: port,
+            resource: resource.into(),
+            value: held,
+            extra: captured,
+            time: until,
+            ..Event::new(EventType::CargoHeld)
+        },
+        Notice::SeaBattle { port, won, losses, enemy_losses } => Event {
+            city: port,
+            value: won.into(),
+            extra: losses,
+            id: enemy_losses.into(),
+            ..Event::new(EventType::SeaBattle)
+        },
     }
 }

@@ -10,9 +10,9 @@ use crate::testing;
 use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, CityId, ClientMessage, March, MarchId,
-    MarchState, Millis, Notice, Resource, Side, SimEvent, SimInput, StreamKey, TributeId, WorldUpdate,
-    MIN_ARMY_SOLDIERS,
+    ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, Blockade, BlockadeId, CityId, ClientMessage,
+    March, MarchId, MarchState, Millis, Mission, Notice, Resource, Side, SimEvent, SimInput, StreamKey, TributeId,
+    WorldUpdate, MIN_ARMY_SOLDIERS,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -393,6 +393,7 @@ impl City {
 struct View {
     marches: BTreeMap<MarchId, March>,
     battles: BTreeMap<BattleId, Battle>,
+    blockades: BTreeMap<BlockadeId, Blockade>,
 }
 
 impl View {
@@ -405,6 +406,10 @@ impl View {
             WorldUpdate::Battle(battle) => drop(self.battles.insert(battle.id, battle)),
             WorldUpdate::BattleGone(id) => {
                 self.battles.remove(&id).unwrap_or_else(|| panic!("nobody told about the battle {id}"));
+            }
+            WorldUpdate::Blockade(blockade) => drop(self.blockades.insert(blockade.id, blockade)),
+            WorldUpdate::BlockadeGone(id) => {
+                self.blockades.remove(&id).unwrap_or_else(|| panic!("nobody told about the blockade {id}"));
             }
             _ => {}
         }
@@ -435,7 +440,19 @@ struct Count {
     /// And that came home.
     home_late: u32,
     stopped: u32,
+    fleets: u32,
+    unpaid: u32,
+    blockades: u32,
+    /// How they ended.
+    ends: BTreeMap<String, u32>,
+    sea_battles: u32,
+    /// Times that a fleet stopped goods, and the loads that all of them took.
+    held: u32,
+    captured: i64,
 }
+
+/// What everybody hears about a city: its shield, its hours and the truce of its port.
+type Protection = (Option<Millis>, u16, Option<Millis>);
 
 #[derive(Clone, Copy, PartialEq)]
 enum End {
@@ -448,8 +465,10 @@ struct World {
     random: StdRng,
     cities: Vec<City>,
     views: HashMap<AccountId, View>,
-    /// Shield and hours, as everybody hears.
-    protections: BTreeMap<CityId, (Option<Millis>, u16)>,
+    protections: BTreeMap<CityId, Protection>,
+    ports: BTreeSet<CityId>,
+    /// Soldiers that the last battles at sea have cost, and that nobody has buried yet.
+    lost_at_sea: i64,
     /// Soldiers that each legion on the road has, by its reference.
     away: HashMap<i64, i32>,
     /// Soldiers of each city that fell in front of another one.
@@ -472,6 +491,7 @@ impl World {
         let mut scene = Scene::new().await;
         let mut random = StdRng::seed_from_u64(seed);
         let mut cities: Vec<City> = Vec::new();
+        let mut ports = BTreeSet::new();
         for index in 0..CITIES {
             let position = (random.random_range(0..=1000), random.random_range(0..=1000));
             let (owner, id): Governor = if index < CITIES - 1 {
@@ -489,24 +509,33 @@ impl World {
                 morale: random.random_range(0..=100),
                 is_out: false,
             };
+            // most of them can pay for ships, for a while
+            let most = if random.random_ratio(1, 4) { 1000 } else { 30_000 };
+            let mut goods: BTreeMap<Resource, i64> =
+                GOODS.iter().map(|&resource| (resource, random.random_range(0..5000))).collect();
+            goods.insert(0, random.random_range(0..most));
             let state = State {
                 tick: random.random_range(0..100_000),
                 forts: (1..=FORTS).map(|formation| (formation, fort(&mut random))).collect(),
                 walkers: BTreeMap::new(),
                 refs: HashSet::new(),
-                goods: GOODS.iter().map(|&resource| (resource, random.random_range(0..2000))).collect(),
+                goods,
                 fight: None,
                 buried: 0,
                 legions: BTreeMap::new(),
             };
             let start = random.random_range(0..24) * 60;
             let population = random.random_range(200..3000);
+            let is_coastal = random.random_ratio(3, 4);
             let sql = format!(
                 "update cities set siege_window_start = {start}, population = {population} where id = {id};
-                 update slots set produces = '{{1, 10}}', coastal = {}",
-                random.random::<bool>()
+                 update slots set produces = '{{1, 10}}', coastal = {is_coastal}
+                     where id = (select slot from cities where id = {id})"
             );
             scene.execute(&sql).await;
+            if is_coastal {
+                ports.insert(id);
+            }
             let mut city = City {
                 id,
                 owner,
@@ -538,6 +567,8 @@ impl World {
             cities,
             views,
             protections: BTreeMap::new(),
+            ports,
+            lost_at_sea: 0,
             away: HashMap::new(),
             fallen: BTreeMap::new(),
             cursed: HashSet::new(),
@@ -552,9 +583,9 @@ impl World {
         world
     }
 
-    async fn protections_now(&self) -> BTreeMap<CityId, (Option<Millis>, u16)> {
+    async fn protections_now(&self) -> BTreeMap<CityId, Protection> {
         let cities = self.scene.unit().await.cities().await.unwrap();
-        cities.iter().map(|city| (city.id, (city.shield_until, city.siege_window_start))).collect()
+        cities.iter().map(|city| (city.id, (city.shield_until, city.siege_window_start, city.truce_until))).collect()
     }
 
     fn any_city(&mut self) -> usize {
@@ -599,12 +630,13 @@ impl World {
         for outgoing in self.scene.outgoing() {
             match outgoing {
                 Outgoing::World(WorldUpdate::City(city)) => {
-                    self.protections.insert(city.id, (city.shield_until, city.siege_window_start));
+                    self.protections.insert(city.id, (city.shield_until, city.siege_window_start, city.truce_until));
                 }
                 Outgoing::World(update) => {
                     assert!(!matches!(update, WorldUpdate::March(_) | WorldUpdate::MarchGone(_)), "a secret");
                     match &update {
                         WorldUpdate::Battle(battle) => besiegers.extend(self.check_battle(battle)),
+                        WorldUpdate::Blockade(blockade) => besiegers.extend(self.check_blockade(blockade)),
                         WorldUpdate::Tribute(new) => drop(self.tributes.insert(new.id, (new.from, new.to))),
                         WorldUpdate::TributeGone(id) => drop(self.tributes.remove(id).expect("it was there")),
                         _ => {}
@@ -614,28 +646,31 @@ impl World {
                 Outgoing::Private(account, update) => {
                     if let WorldUpdate::March(march) = &update {
                         self.check_march(account, march);
-                        if march.state == MarchState::Marching {
+                        if march.state == MarchState::Marching && march.mission != Mission::Escort {
                             departed.push(march.from);
                         }
                     }
                     self.views.get_mut(&account).unwrap().apply(&update);
                 }
                 Outgoing::Notice(account, notice) => {
-                    if let Notice::ArmyApproaching { march, city, arrives, soldiers } = notice {
+                    if let Notice::ArmyApproaching { march, city, arrives, soldiers, mission } = notice {
                         assert_eq!(account, self.owner_of(city));
                         assert!(self.detected.insert(march), "the scouts saw the march {march} twice");
                         let seen = &self.views[&account].marches[&march];
                         assert_eq!((seen.to, seen.arrives, seen.soldiers), (city, arrives, soldiers));
+                        assert!(seen.mission == mission && mission != Mission::Escort, "{seen:?}");
                         self.count.seen += 1;
                     }
-                    if let Notice::ArmyTooSmall { march, city, soldiers } = notice {
+                    if let Notice::ArmyTooSmall { march, city, soldiers, needed } = notice {
                         let seen = &self.views[&account].marches[&march];
                         assert_eq!((seen.owner, seen.to, seen.state), (account, city, MarchState::Mobilizing));
-                        assert!((0..MIN_ARMY_SOLDIERS).contains(&soldiers), "{soldiers} soldiers are an army");
+                        assert!((0..needed).contains(&soldiers), "{soldiers} soldiers are an army");
+                        assert!(needed == MIN_ARMY_SOLDIERS || seen.mission == Mission::Blockade, "{needed} needed");
                         turned_back.push((seen.from, self.protections[&seen.from].0));
                         assert!(self.small.insert(march), "the army {march} turned back twice");
                         self.count.small += 1;
                     }
+                    self.hear_from_the_sea(account, &notice);
                     notices.push((account, notice));
                 }
                 Outgoing::Unknown => panic!("the connection broke"),
@@ -653,16 +688,95 @@ impl World {
         notices
     }
 
+    fn hear_from_the_sea(&mut self, account: AccountId, notice: &Notice) {
+        match *notice {
+            Notice::FleetUnpaid { march, city, denarii } => {
+                // it may be home already
+                assert!(self.owner_of(city) != 0 && denarii > 0 && !self.small.contains(&march));
+                self.count.unpaid += 1;
+            }
+            Notice::BlockadeOver { port, reason, .. } if account == self.owner_of(port) => {
+                *self.count.ends.entry(format!("{reason:?}")).or_default() += 1;
+            }
+            // whoever governs the port hears it once
+            Notice::SeaBattle { port, losses, enemy_losses, .. } if account == self.owner_of(port) => {
+                assert!(losses >= 0 && enemy_losses >= 0 && losses + enemy_losses > 0, "{notice:?}");
+                self.lost_at_sea += i64::from(losses + enemy_losses);
+                self.count.sea_battles += 1;
+            }
+            Notice::CargoHeld { port, held, captured, until, .. } => {
+                assert!(self.ports.contains(&port) && until > self.scene.now, "{notice:?}");
+                assert!(captured == 0 || account == self.owner_of(port), "a stranger pays: {notice:?}");
+                assert!(captured * 4 <= held + captured + 4, "too much: {notice:?}");
+                self.count.held += 1;
+            }
+            _ => {}
+        }
+    }
+
+    /// The soldiers of the fleets that fell are those that the players heard of.
+    async fn bury(&mut self) {
+        let sql = "select l.ref, l.alive, m.origin from legions l join marches m on m.id = l.march
+                   where m.mission <> 0 and l.departed > 0 and l.state in (1, 2)";
+        let mut fallen = 0;
+        for row in self.scene.client.query(sql, &[]).await.unwrap() {
+            let (reference, alive, origin): (i64, i32, CityId) = (row.get(0), row.get(1), row.get(2));
+            let Some(before) = self.away.insert(reference, alive) else { panic!("{reference} never left") };
+            assert!(alive <= before, "soldiers from nowhere in {reference}");
+            fallen += i64::from(before - alive);
+            *self.fallen.entry(origin).or_default() += i64::from(before - alive);
+        }
+        assert_eq!(fallen, std::mem::take(&mut self.lost_at_sea), "soldiers that fell at sea");
+    }
+
+    /// Never outside of the hours, against a shield, during a truce, or twice at once. Returns the city of the fleet if the
+    /// blockade is a new one.
+    fn check_blockade(&mut self, blockade: &Blockade) -> Option<CityId> {
+        let owner = self.owner_of(blockade.from);
+        let view = &self.views[&owner];
+        if let Some(old) = view.blockades.get(&blockade.id) {
+            assert_eq!(&Blockade { soldiers: old.soldiers, ..blockade.clone() }, old);
+            assert!(blockade.soldiers <= old.soldiers);
+            return None;
+        }
+        self.count.blockades += 1;
+        let now = self.scene.now;
+        assert_eq!((blockade.started, blockade.ends), (now, now + 6 * HOUR));
+        let (shield, start, truce) = self.protections[&blockade.port];
+        assert!(shield.is_none_or(|until| until <= now), "a blockade of a protected city: {blockade:?}");
+        assert!(truce.is_none_or(|until| until <= now), "a blockade in a truce: {blockade:?}");
+        let minute = (now / MINUTE) % 1440;
+        assert!((minute - i64::from(start)).rem_euclid(1440) < 240, "minute {minute}, hours from {start}");
+        assert!(view.blockades.values().all(|other| other.port != blockade.port), "two at once: {blockade:?}");
+        assert!(self.ports.contains(&blockade.port) && self.ports.contains(&blockade.from), "{blockade:?}");
+        assert_ne!(owner, self.owner_of(blockade.port));
+        Some(blockade.from)
+    }
+
     /// Nobody hears about a march too early, and nobody else ever.
     fn check_march(&mut self, account: AccountId, march: &March) {
+        let is_escort = march.mission == Mission::Escort;
+        if let MarchState::Stationed { until } = march.state {
+            assert!(march.mission != Mission::Siege && until <= self.scene.now + 6 * HOUR, "{march:?}");
+        }
         if account == march.owner {
+            // a fleet may lose soldiers later
+            let is_whole = matches!(march.state, MarchState::Marching | MarchState::Waiting);
+            assert!(!is_whole || march.soldiers >= MIN_ARMY_SOLDIERS, "too few: {march:?}");
             if !matches!(march.state, MarchState::Mobilizing | MarchState::Returning) {
-                assert!(march.soldiers >= MIN_ARMY_SOLDIERS && !self.small.contains(&march.id), "too few: {march:?}");
-                self.attackers.insert(march.from);
+                assert!(!self.small.contains(&march.id), "too few: {march:?}");
+                if !is_escort {
+                    self.attackers.insert(march.from);
+                }
             }
             return;
         }
         assert_eq!(account, self.owner_of(march.to), "a stranger sees {march:?}");
+        if is_escort {
+            // a friend
+            assert!(!matches!(march.state, MarchState::Mobilizing | MarchState::Returning), "{march:?}");
+            return;
+        }
         let journey = march.arrives - march.departed;
         let visible_at = (march.arrives - 15 * MINUTE).max(march.departed + journey / 2);
         assert!(self.scene.now >= visible_at, "too early for {march:?}");
@@ -678,7 +792,7 @@ impl World {
         self.count.battles += 1;
         let now = self.scene.now;
         assert_eq!((battle.started, &battle.outcome), (now, &None));
-        let (shield, start) = self.protections[&battle.city];
+        let (shield, start, _) = self.protections[&battle.city];
         assert!(shield.is_none_or(|until| until <= now), "a siege of a protected city: {battle:?}");
         let minute = (now / MINUTE) % 1440;
         assert!((minute - i64::from(start)).rem_euclid(1440) < 240, "minute {minute}, hours from {start}: {battle:?}");
@@ -695,6 +809,7 @@ impl World {
     async fn request(&mut self) {
         let (from, mut to) = (self.any_city(), self.any_city());
         let (city, owner) = (self.cities[from].id, self.cities[from].owner);
+        let (mut sender, mut account) = (city, owner);
         // most wars are against those who pay, or who collect
         let others = self.tributes.values().filter_map(|&pair| match pair {
             (payer, collector) if payer == city => Some(collector),
@@ -706,7 +821,27 @@ impl World {
             let other = others[self.random.random_range(0..others.len())];
             to = self.cities.iter().position(|city| city.id == other).expect("a city");
         }
-        let message = match self.random.random_range(0..20) {
+        let message = match self.random.random_range(0..36) {
+            20.. => {
+                // the others have no ships
+                let ports: Vec<&City> = self.cities.iter().filter(|city| self.ports.contains(&city.id)).collect();
+                let (from, to) = (self.random.random_range(0..ports.len()), self.random.random_range(0..ports.len()));
+                let (city, to, all) = (ports[from], ports[to].id, self.random.random_ratio(9, 10));
+                (sender, account) = if all { (city.id, city.owner) } else { (sender, account) };
+                let mission = if self.random.random_ratio(3, 5) { Mission::Blockade } else { Mission::Escort };
+                // most of them go where another fleet is
+                let mut busy: Vec<CityId> = self.views[&account].blockades.values().map(|known| known.port).collect();
+                let escorts = self.views.values().flat_map(|view| view.marches.values());
+                busy.extend(escorts.filter(|march| march.mission == Mission::Escort).map(|march| march.to));
+                busy.sort();
+                let to = match busy.len() {
+                    count if count > 0 && self.random.random_ratio(2, 3) => busy[self.random.random_range(0..count)],
+                    _ => to,
+                };
+                let first = self.random.random_range(1..=4);
+                let formations = (first..=(first + self.random.random_range(0..4)).min(6)).collect();
+                ClientMessage::SendFleet { request: 1, from: sender, to, formations, mission }
+            }
             0..12 => {
                 let count = self.random.random_range(1..=4);
                 // the seventh fort does not exist
@@ -730,6 +865,7 @@ impl World {
                 ClientMessage::PlaceOrder { request: 1, city, side, resource: 1, quantity, unit_price }
             }
         };
+        let (city, owner) = (sender, account);
         self.count.requests += 1;
         let end = self.fate();
         let before = self.views[&owner].clone();
@@ -752,15 +888,20 @@ impl World {
         self.listen();
         match message {
             ClientMessage::SendMarch { to, .. } => {
-                let (shield, _) = self.protections[&to];
+                let (shield, ..) = self.protections[&to];
                 assert!(shield.is_none_or(|until| until <= self.scene.now), "an army against a protected city");
-                let mine = self.views[&owner].marches.values().filter(|march| march.from == city).count();
-                assert!(mine <= 3, "{mine} armies");
-                let sql = "select l.formation from legions l join marches m on m.id = l.march
-                           where m.origin = $1 and l.state < 3 group by l.formation having count(*) > 1
-                           and max(m.id) = (select max(id) from marches)";
-                let twice = self.scene.client.query(sql, &[&city]).await.unwrap();
-                assert!(twice.is_empty(), "a formation that was already on the road is sent again");
+                self.check_departure(owner, city).await;
+            }
+            ClientMessage::SendFleet { to, mission, .. } => {
+                let (shield, _, truce) = self.protections[&to];
+                if mission == Mission::Blockade {
+                    let is_over = |until: Option<Millis>| until.is_none_or(|until| until <= self.scene.now);
+                    assert!(is_over(shield) && is_over(truce), "a fleet against a protected port");
+                    assert_ne!(self.owner_of(to), owner);
+                }
+                assert!(self.ports.contains(&city) && self.ports.contains(&to), "a fleet on land");
+                self.count.fleets += 1;
+                self.check_departure(owner, city).await;
             }
             ClientMessage::RecallMarch { march, .. } => {
                 self.count.recalled += 1;
@@ -769,7 +910,7 @@ impl World {
                 let made = match old.state {
                     MarchState::Mobilizing => 0,
                     MarchState::Marching => self.scene.now - old.departed,
-                    MarchState::Waiting => old.arrives - old.departed,
+                    MarchState::Waiting | MarchState::Stationed { .. } => old.arrives - old.departed,
                     other => panic!("called back from {other:?}"),
                 };
                 if let Some(new) = new.get(&march) {
@@ -780,6 +921,17 @@ impl World {
             }
             _ => {}
         }
+    }
+
+    /// A city that has just called some legions.
+    async fn check_departure(&self, owner: AccountId, city: CityId) {
+        let mine = self.views[&owner].marches.values().filter(|march| march.from == city).count();
+        assert!(mine <= 3, "{mine} armies");
+        let sql = "select l.formation from legions l join marches m on m.id = l.march
+                   where m.origin = $1 and l.state < 3 group by l.formation having count(*) > 1
+                   and max(m.id) = (select max(id) from marches)";
+        let twice = self.scene.client.query(sql, &[&city]).await.unwrap();
+        assert!(twice.is_empty(), "a formation that was already on the road is sent again");
     }
 
     /// The simulation of a city, or of the battle in it, does what it was asked.
@@ -959,7 +1111,10 @@ impl World {
             }
             EVT_BATTLE_FINISHED => {
                 let siege = self.cities[index].siege.take().expect("a siege");
-                self.check_plunder(id, siege.battle, market).await;
+                // when a port opens its market changes at once
+                if !notices.iter().any(|(_, notice)| matches!(notice, Notice::BlockadeOver { .. })) {
+                    self.check_plunder(id, siege.battle, market).await;
+                }
                 self.check_outcome(id, siege, march.expect("a march"), &notices, &tributes).await;
             }
             _ => {}
@@ -1037,7 +1192,16 @@ impl World {
         self.count.won += u32::from(expected.attacker_won);
         let (attacker, defender) = (self.owner_of(origin), self.owner_of(city));
         let over = |account| (account, Notice::BattleOver { battle: siege.battle, city, outcome: expected.clone() });
-        assert_eq!(notices, [over(attacker), over(defender)]);
+        let mut told = notices.to_vec();
+        told.retain(|(_, notice)| matches!(notice, Notice::BattleOver { .. }));
+        assert_eq!(told, [over(attacker), over(defender)]);
+        // whoever loses leaves the ports of the winner
+        let (loser, winner) = if expected.attacker_won { (city, attacker) } else { (origin, defender) };
+        if has_winner {
+            let closed = self.views[&attacker].blockades.values();
+            let left = closed.filter(|blockade| blockade.from == loser && self.owner_of(blockade.port) == winner);
+            assert_eq!(left.count(), 0, "{loser} lost a siege against {winner}");
+        }
 
         let shield = self.protections[&city].0.unwrap_or(0) - self.scene.now;
         let least = match expected.attacker_won {
@@ -1071,6 +1235,7 @@ impl World {
         assert_eq!(failed.unwrap_or(0), 0, "the timer could not do something, see the log");
         let tributes = self.tributes.clone();
         self.listen();
+        self.bury().await;
         assert_eq!(self.tributes, tributes, "a battle that is given up frees nobody");
         self.unit(End::Commit, economy::on_timer).await;
         self.listen();
@@ -1172,9 +1337,35 @@ impl World {
         }
     }
 
+    /// Goods for another city, as after a siege. Most of them have to pass a fleet.
+    async fn convoy(&mut self) {
+        let from = self.any_city();
+        let closed: Vec<CityId> =
+            self.views.values().next().expect("a player").blockades.values().map(|b| b.port).collect();
+        let to = match closed.len() {
+            0 => self.any_city(),
+            count => {
+                let port = closed[self.random.random_range(0..count)];
+                self.cities.iter().position(|city| city.id == port).expect("a city")
+            }
+        };
+        let City { id: sender, siege, state, .. } = &self.cities[from];
+        let (sender, receiver) = (*sender, self.cities[to].id);
+        let loads = self.random.random_range(1..=40).min(state.goods[&1]);
+        if from == to || siege.is_some() || loads == 0 {
+            return;
+        }
+        let end = self.fate();
+        let goods = [(1, loads as i32)];
+        let send = async |unit: &mut Unit| economy::deliver_loot(unit, sender, receiver, &goods, 0).await;
+        if self.unit(end, send).await.is_some() {
+            *self.cities[from].state.goods.get_mut(&1).unwrap() -= loads;
+        }
+    }
+
     async fn step(&mut self) {
         let index = self.any_city();
-        match self.random.random_range(0..100) {
+        match self.random.random_range(0..105) {
             0..25 => self.request().await,
             25..35 => self.simulate(index).await,
             35..45 => {
@@ -1191,7 +1382,8 @@ impl World {
                 self.live().await;
             }
             94..99 => self.govern().await,
-            _ if self.random.random_ratio(1, 3) => self.stop().await,
+            99 if self.random.random_ratio(1, 3) => self.stop().await,
+            100.. => self.convoy().await,
             _ => {}
         }
         self.listen();
@@ -1204,6 +1396,18 @@ impl World {
         let books = economy::audit(&mut self.scene.database.client().await).await.unwrap();
         assert_eq!(books.problems, [""; 0]);
         assert_eq!(self.protections, self.protections_now().await, "not everybody knows who is protected");
+        for blockade in self.views.values().flat_map(|view| view.blockades.values()) {
+            let (shield, ..) = self.protections[&blockade.port];
+            assert!(shield.is_none_or(|until| until <= self.scene.now), "a fleet behind a shield: {blockade:?}");
+        }
+        // nobody closes a port for nothing
+        let sql = "select count(*) from marches m where mission <> 0
+                       and exists (select 1 from legions where march = m.id and departed > 0)
+                       and (state = 6 or exists (select 1 from blockades where march = m.id))
+                       and not exists (select 1 from ledger_entries where operation = 'fleet ' || m.id
+                           and amount = (select count(*) from legions where march = m.id)
+                               * case mission when 1 then 250 else 100 end)";
+        assert_eq!(self.scene.number(sql).await, 0, "fleets that did not pay");
         let unit = self.scene.unit().await;
         for (&account, view) in &self.views {
             let mut fresh = View::default();
@@ -1228,17 +1432,18 @@ impl World {
         let started = self.scene.now;
         loop {
             let sql =
-                "select (select count(*) from marches where state < 5) + (select count(*) from legions where state < 3)
+                "select (select count(*) from marches where state <> 5) + (select count(*) from legions where state < 3)
                            + (select count(*) from cities where battle is not null) + (select count(*) from inbox)
                            + (select count(*) from orders) + (select count(*) from shipments)
                            + (select count(*) from crossings)";
             let left = self.scene.number(sql).await;
-            if left == 0 && self.cities.iter().all(|city| city.events.is_empty()) {
+            // a legion that was given up may still be on its way to the fort
+            if left == 0 && self.cities.iter().all(|city| city.events.is_empty() && !city.is_walking()) {
                 break;
             }
             let days = (self.scene.now - started) / DAY;
             if days >= 6 {
-                let sql = "select format('march %s: %s', id, m)::text from marches m where state < 5
+                let sql = "select format('march %s: %s', id, m)::text from marches m where state <> 5
                            union all select format('legion %s: %s', ref, l) from legions l where state < 3
                            union all select format('city %s in %s', id, battle) from cities where battle is not null
                            union all select format('input %s of %s', id, stage) from inbox
@@ -1246,7 +1451,7 @@ impl World {
                            union all select format('shipment %s: %s', id, s) from shipments s";
                 let rows = self.scene.client.query(sql, &[]).await.unwrap();
                 rows.iter().for_each(|row| println!("{}", row.get::<_, String>(0)));
-                for city in self.cities.iter().filter(|city| !city.events.is_empty() || city.siege.is_some()) {
+                for city in self.cities.iter().filter(|c| !c.events.is_empty() || c.siege.is_some() || c.is_walking()) {
                     println!(
                         "city {}: {:?}, {:?}, broken until {}",
                         city.id, city.state, city.events, city.broken_until
@@ -1286,7 +1491,11 @@ impl World {
                 city.id
             );
         }
+        // the denarii of the ships are in Rome
+        let sql = "select coalesce(sum(balance), 0)::bigint from ledger_accounts where kind = 1 and commodity = 0";
+        *goods.entry(0).or_default() += self.scene.number(sql).await;
         assert_eq!(goods, self.goods_at_first);
+        self.count.captured = self.scene.number("select coalesce(sum(captured), 0)::bigint from blockades").await;
         // the books of the empire tell of each legion what really happened, also if it heard it too late
         let sql = "select ref, departed, home from legions where departed > 0 order by ref";
         let rows = self.scene.client.query(sql, &[]).await.unwrap();
@@ -1303,7 +1512,7 @@ impl World {
 async fn run(default_seed: u64) {
     let number = |name: &str| std::env::var(name).ok().map(|text| text.parse::<u64>().expect("a number"));
     let seed = number("CLAUDIUS_FUZZ_SEED").unwrap_or(default_seed);
-    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(4000);
+    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(6000);
     println!("seed {seed}, {steps} steps");
     let started = std::time::Instant::now();
     let mut world = World::new(seed).await;
@@ -1318,11 +1527,13 @@ async fn run(default_seed: u64) {
     world.check_conservation().await;
     println!("{:?}, {} days, {:?}", world.count, (world.scene.now - NOON) / DAY, started.elapsed());
     // otherwise it proves nothing
-    if steps >= 4000 {
+    if steps >= 6000 {
         let count = &world.count;
         assert!(count.requests > 800 && count.refused < count.requests * 3 / 4, "nothing happened");
         assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
         assert!(count.small > 10 && count.freed > 0, "nobody was weak, or nobody became free");
+        assert!(count.blockades > 3 && count.sea_battles > 0 && count.unpaid > 5, "not much happened at sea");
+        assert!(count.held > 2 && count.captured > 0 && count.ends.len() > 2, "no fleet stopped anything");
         assert!(
             count.crashes > 100
                 && count.repeated > 50

@@ -93,8 +93,26 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
             *details = online_text(TR_ONLINE_MISSED_FALLEN_LOST, quantity, denarii, 0);
             return online_text(TR_ONLINE_MISSED_DEFENCE_LOST, city, 0, 0);
         case CN_MISSED_ARMY_TOO_SMALL:
-            *details = online_text(TR_ONLINE_MISSED_TOO_FEW, online_text_number(CN_MIN_ARMY_SOLDIERS), 0, 0);
+            *details = online_text(TR_ONLINE_MISSED_TOO_FEW, quantity, 0, 0);
             return online_text(TR_ONLINE_MISSED_ARMY_BACK, city, 0, 0);
+        case CN_MISSED_FLEET_UNPAID:
+            *details = online_text(TR_ONLINE_MISSED_SHIPS_COST, denarii, 0, 0);
+            return online_text(TR_ONLINE_MISSED_FLEET_BACK, city, 0, 0);
+        case CN_MISSED_PORT_CLOSED:
+            *details = online_text(TR_ONLINE_MISSED_LOADS_LOST, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_PORT_CLOSED, online_text_number(missed->times), 0, 0);
+        case CN_MISSED_CLOSED_PORT:
+            *details = online_text(TR_ONLINE_MISSED_LOADS_TAKEN, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_CLOSED_PORT, city, 0, 0);
+        case CN_MISSED_CARGO_TAKEN:
+            *details = online_text(TR_ONLINE_MISSED_BY_BLOCKADE, city, 0, 0);
+            return online_text(TR_ONLINE_MISSED_CARGO_TAKEN, quantity, resource, 0);
+        case CN_MISSED_SEA_BATTLE_WON:
+            *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_SEA_BATTLE_WON, city, 0, 0);
+        case CN_MISSED_SEA_BATTLE_LOST:
+            *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_SEA_BATTLE_LOST, city, 0, 0);
         default:
             *details = 0;
             return 0;
@@ -104,7 +122,9 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
 static int is_bad(int kind)
 {
     return kind == CN_MISSED_NO_MONEY || kind == CN_MISSED_NO_GOODS || kind == CN_MISSED_WAREHOUSES_FULL ||
-        kind == CN_MISSED_ATTACK_LOST || kind == CN_MISSED_DEFENCE_LOST || kind == CN_MISSED_ARMY_TOO_SMALL;
+        kind == CN_MISSED_ATTACK_LOST || kind == CN_MISSED_DEFENCE_LOST || kind == CN_MISSED_ARMY_TOO_SMALL ||
+        kind == CN_MISSED_FLEET_UNPAID || kind == CN_MISSED_PORT_CLOSED || kind == CN_MISSED_CARGO_TAKEN ||
+        kind == CN_MISSED_SEA_BATTLE_LOST;
 }
 
 static void layout_missed(int x, int y)
@@ -126,8 +146,7 @@ static void layout_missed(int x, int y)
             continue;
         }
         int top = y + 8 + (i - first) * ROW_HEIGHT;
-        int is_battle = missed.battle != 0 || missed.kind == CN_MISSED_ARMY_TOO_SMALL;
-        ui_resource_icon(is_battle ? RESOURCE_WEAPONS : missed.resource, x + 8, top + 4);
+        ui_resource_icon(missed.resource ? missed.resource : RESOURCE_WEAPONS, x + 8, top + 4); // or it is about soldiers
         ui_text_fit(text, x + 42, top + 2, TEXT_WIDTH - 80, FONT_NORMAL_PLAIN,
             is_bad(missed.kind) ? UI_COLOR_ALERT : COLOR_WHITE);
         ui_text_fit(details, x + 42, top + 18, TEXT_WIDTH - 80, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
