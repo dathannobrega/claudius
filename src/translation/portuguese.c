@@ -2755,7 +2755,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_UPKEEP_MONUMENTS_STOCKPILED, "Este monumento precisa de mármore, mas você mandou guardá-lo. Daqui a %1 ele passa a render menos." },
     { TR_ONLINE_UPKEEP_NEGLECTED, "Sem mármore este monumento rende menos: %1. Compre mármore no mercado e ele volta ao normal no mesmo dia." },
     { TR_ONLINE_UPKEEP_TWO_LOSSES, "%1, e %2" },
-    { TR_ONLINE_UPKEEP_LOSS_CARTS, "as carroças das fazendas andam mais devagar" },
+    { TR_ONLINE_UPKEEP_LOSS_CARTS, "as carroças das fazendas são mais lentas" },
     { TR_ONLINE_UPKEEP_LOSS_FOOD, "as casas economizam menos comida" },
     { TR_ONLINE_UPKEEP_LOSS_FOUNTAINS, "as fontes precisam de mais trabalhadores" },
     { TR_ONLINE_UPKEEP_LOSS_GOODS, "as casas economizam menos mercadorias" },

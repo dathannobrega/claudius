@@ -40,4 +40,4 @@ wait 300
 tile_rclick 69 13
 wait_window building_info
 wait 300
-shot upkeep-temple-venus
+shot upkeep-temple-ceres

@@ -188,39 +188,42 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
     });
 }
 
-/// How cities that nobody helps are after some years, with each part of the rules.
+/// How cities that nobody helps are after some years with great monuments that get marble, or not. A small difference
+/// at the beginning is a large one later, for better or worse, so only all the cities together tell something.
 fn seeds() {
     const YEARS: u32 = 14;
-    println!("seed legion monument  temples  people houses  level treasury happiness");
-    for seed in 1..=5 {
-        for (legion, monument, temples) in [(0, 0, 8), (25, 0, 8), (0, 25, 8), (0, 25, 2), (0, 0, 2)] {
-            with_city(move |sim| {
-                let rules = format!("upkeep_grace_years=0\nlegion_upkeep={legion}\nmonument_upkeep={monument}");
-                sim.new_populated_city(&map(SMALL), &rules, seed, 8).expect("city");
-                assert_eq!(sim.set_garrison(5, 16, true, 80), 5);
-                for tick in 0..YEARS * YEAR {
-                    if tick % 10 == 0 {
-                        ["RESOURCE_WEAPONS", "RESOURCE_IRON", "RESOURCE_MARBLE"]
-                            .iter()
-                            .for_each(|r| sim.set_stock(id(r), 0));
-                        MONUMENTS[8 - temples..].iter().for_each(|name| {
-                            sim.give_monument(id(name), 1);
-                        });
+    println!("seed Neptune  marble   people houses  level treasury happiness");
+    for seed in 1..=8 {
+        for has_neptune in [true, false] {
+            for is_neglected in [false, true] {
+                with_city(move |sim| {
+                    let rules = format!("upkeep_grace_years=0\nmonument_upkeep={}", if is_neglected { 25 } else { 0 });
+                    sim.new_populated_city(&map(SMALL), &rules, seed, 8).expect("city");
+                    for tick in 0..YEARS * YEAR {
+                        if tick % 10 == 0 {
+                            sim.set_stock(id("RESOURCE_MARBLE"), 0);
+                            for name in MONUMENTS.iter().filter(|name| has_neptune || !name.ends_with("NEPTUNE")) {
+                                sim.give_monument(id(name), 1);
+                            }
+                        }
+                        sim.step();
+                        poll(sim);
                     }
-                    sim.step();
-                    poll(sim);
-                }
-                let look = sim.upkeep();
-                let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
-                let level = houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
-                println!(
-                    "{seed:4} {legion:6} {monument:8} {temples:8} {:7} {:6} {level:6.2} {:8} {:9}",
-                    look.population,
-                    houses.len(),
-                    look.treasury,
-                    sim.value("happiness")
-                );
-            });
+                    let look = sim.upkeep();
+                    let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
+                    let level =
+                        houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
+                    println!(
+                        "{seed:4} {:>7} {:>7} {:8} {:6} {level:6.2} {:8} {:9}",
+                        if has_neptune { "yes" } else { "no" },
+                        if is_neglected { "never" } else { "enough" },
+                        look.population,
+                        houses.len(),
+                        look.treasury,
+                        sim.value("happiness")
+                    );
+                });
+            }
         }
     }
 }
@@ -260,7 +263,7 @@ fn snapshots(dir: &'static Path) {
     with_city(move |sim| {
         sim.new_city(Path::new("land:plain"), &format!("{rules}\nupkeep_grace_years=0"), 1).expect("city");
         sim.build_anywhere(id("WAREHOUSE"));
-        for (temple, module) in [("GRAND_TEMPLE_MARS", 0), ("GRAND_TEMPLE_VENUS", 2)] {
+        for (temple, module) in [("GRAND_TEMPLE_MARS", 0), ("GRAND_TEMPLE_CERES", 1)] {
             ["RESOURCE_MARBLE", "RESOURCE_BRICKS", "RESOURCE_CONCRETE", "RESOURCE_TIMBER"]
                 .iter()
                 .for_each(|r| sim.set_stock(id(r), 8));
