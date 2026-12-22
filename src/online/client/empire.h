@@ -16,6 +16,8 @@ typedef struct {
     cn_slot net;
     uint8_t name[CN_NAME_SIZE];
     int city_index;                  /**< -1 if it is free, or if the city is not known */
+    float map_x;                     /**< In the picture of the empire map, in thousandths of its size */
+    float map_y;
 } online_slot;
 
 typedef struct {
@@ -37,6 +39,7 @@ void online_empire_invalidate(void);
 /** Forgets the legions too: another server */
 void online_empire_clear(void);
 
+/** From north to south */
 int online_empire_slot_count(void);
 const online_slot *online_empire_slot(int index);
 int online_empire_city_count(void);

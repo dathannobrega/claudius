@@ -88,6 +88,16 @@ const uint8_t *online_text_until(int64_t server_time)
     return online_text_duration(server_time - cn_server_time());
 }
 
+const uint8_t *online_text_until_short(int64_t server_time)
+{
+    int64_t millis = server_time - cn_server_time();
+    int64_t minutes = millis > 0 ? (millis + 59999) / 60000 : 0;
+    if (minutes > 99) {
+        return online_text(TR_ONLINE_HOURS, online_text_number((minutes + 59) / 60), 0, 0);
+    }
+    return online_text(TR_ONLINE_MINUTES, online_text_number(minutes), 0, 0);
+}
+
 int online_text_utc_offset(void)
 {
     time_t now = time(0);

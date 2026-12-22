@@ -33,6 +33,8 @@
 #include <math.h>
 
 #define BAR_HEIGHT 40
+#define FILTER_HEIGHT 30
+#define MAP_TOP (BAR_HEIGHT + FILTER_HEIGHT)
 #define PANEL_BLOCKS 19
 #define PANEL_WIDTH (PANEL_BLOCKS * 16)
 #define PANEL_MARGIN 14
@@ -42,12 +44,13 @@
 #define MAX_ZOOM 2.0f
 #define ZOOM_STEP 1.2f
 #define DRAG_THRESHOLD 5
+#define MAX_NAMES 300
 #define FLAG_FRAMES 6
 #define MILLIS_PER_FRAME 130
 
 /* Thousandths of the map. A bit away from Ostia, which is one of the places */
-#define ROME_X 449
-#define ROME_Y 421
+#define ROME_X 400
+#define ROME_Y 512
 
 #define CHAT_LINES_HEIGHT 112
 #define CHAT_MAX_WIDTH 460
@@ -98,6 +101,18 @@ static struct {
     int sea;
 } images;
 
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+} name_area;
+
+static struct {
+    name_area areas[MAX_NAMES];
+    int count;
+} names;
+
 static uint8_t chat_text[250];
 static input_box chat_box = {
     .font = FONT_NORMAL_WHITE, .allow_punctuation = 1, .text = chat_text, .text_length = sizeof(chat_text)
@@ -146,7 +161,7 @@ static int map_height(void)
 static void keep_map_in_place(void)
 {
     data.width = screen_width() - PANEL_WIDTH;
-    data.height = screen_height() - BAR_HEIGHT;
+    data.height = screen_height() - MAP_TOP;
     // without holes around the map
     float min_zoom = data.width / (float) map_width();
     if (data.height / (float) map_height() > min_zoom) {
@@ -166,7 +181,7 @@ static void keep_map_in_place(void)
     data.y = data.y < 0 ? 0 : data.y;
 }
 
-static void go_to(int x, int y)
+static void go_to(float x, float y)
 {
     keep_map_in_place();
     data.x = x * map_width() * data.zoom / 1000 - data.width / 2;
@@ -181,17 +196,17 @@ static int screen_x(float x)
 
 static int screen_y(float y)
 {
-    return (int) (y * map_height() * data.zoom / 1000 - data.y) + BAR_HEIGHT;
+    return (int) (y * map_height() * data.zoom / 1000 - data.y) + MAP_TOP;
 }
 
 static void change_zoom(float factor, int x, int y)
 {
     float map_x = (data.x + x) / data.zoom;
-    float map_y = (data.y + y - BAR_HEIGHT) / data.zoom;
+    float map_y = (data.y + y - MAP_TOP) / data.zoom;
     data.zoom *= factor;
     keep_map_in_place();
     data.x = map_x * data.zoom - x;
-    data.y = map_y * data.zoom - y + BAR_HEIGHT;
+    data.y = map_y * data.zoom - y + MAP_TOP;
     keep_map_in_place();
 }
 
@@ -217,8 +232,8 @@ static int position_of_city(int64_t id, float *x, float *y)
     if (!slot) {
         return 0;
     }
-    *x = (float) slot->net.x;
-    *y = (float) slot->net.y;
+    *x = slot->map_x;
+    *y = slot->map_y;
     return 1;
 }
 
@@ -228,8 +243,8 @@ static int slot_at(int x, int y)
     int best_distance = 0;
     for (int i = 0; i < online_empire_slot_count(); i++) {
         const online_slot *slot = online_empire_slot(i);
-        int dx = screen_x((float) slot->net.x) - x;
-        int dy = screen_y((float) slot->net.y) - y;
+        int dx = screen_x(slot->map_x) - x;
+        int dy = screen_y(slot->map_y) - y;
         int radius = slot->city_index >= 0 ? 22 : 12;
         int distance = dx * dx + dy * dy;
         if (distance <= radius * radius && (!best || distance < best_distance)) {
@@ -272,18 +287,19 @@ static flag_color flag_of(const online_city *city)
     return city->net.mine ? FLAG_YELLOW : FLAG_BLUE;
 }
 
+static int city_image(const online_city *city)
+{
+    if (city->net.population >= 5000) {
+        return images.city_large;
+    }
+    return city->net.population >= 1500 ? images.city_medium : images.city_small;
+}
+
 static void draw_city(const online_city *city, int x, int y, int is_producer)
 {
     color_t color = data.resource && !is_producer && !city->net.mine ? 0x70ffffff : COLOR_MASK_NONE;
-    int image_id = images.city_small;
-    int flag_x = 17;
-    if (city->net.population >= 5000) {
-        image_id = images.city_large;
-        flag_x = 16;
-    } else if (city->net.population >= 1500) {
-        image_id = images.city_medium;
-        flag_x = 16;
-    }
+    int image_id = city_image(city);
+    int flag_x = image_id == images.city_small ? 17 : 16;
     const image *img = image_get(image_id);
     int left = x - img->original.width / 2;
     int top = y - img->original.height * 2 / 3;
@@ -297,8 +313,51 @@ static void draw_city(const online_city *city, int x, int y, int is_producer)
     if (city->battle && time_get_millis() / 400 % 2) {
         draw_mark(x, y - 4, 26, COLOR_FONT_RED);
     }
-    if (city->net.mine || data.zoom >= 0.95f) {
-        draw_shadowed(city->name, x, top + img->original.height + 1, city->net.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
+}
+
+static void draw_name(const uint8_t *text, int x, int y, color_t color)
+{
+    int width = text_get_width(text, FONT_NORMAL_PLAIN);
+    name_area area = { x - width / 2 - 2, y - 1, width + 4, 13 };
+    for (int i = 0; i < names.count; i++) {
+        const name_area *other = &names.areas[i];
+        if (area.x < other->x + other->width && other->x < area.x + area.width &&
+            area.y < other->y + other->height && other->y < area.y + area.height) {
+            return;
+        }
+    }
+    if (names.count < MAX_NAMES) {
+        names.areas[names.count++] = area;
+        draw_shadowed(text, x, y, color);
+    }
+}
+
+/** The names that matter the most first: one that would cover another is not drawn */
+static void draw_names(void)
+{
+    static const int smallest_population[] = { 0, 5000, 1500, 0 };
+    names.count = 0;
+    for (int pass = 0; pass < 4; pass++) {
+        for (int i = 0; i < online_empire_slot_count(); i++) {
+            const online_slot *slot = online_empire_slot(i);
+            const online_city *city = online_empire_city(slot->city_index);
+            if (!city || city->net.population < smallest_population[pass]) {
+                continue;
+            }
+            int is_first = city->net.mine || slot->net.id == data.selected_slot || slot->net.id == data.hovered_slot;
+            int is_dimmed = data.resource && !online_empire_slot_produces(slot, data.resource);
+            if (is_first != (pass == 0) || (!is_first && (is_dimmed ||
+                (pass > 1 && city->net.population >= smallest_population[pass - 1])))) {
+                continue;
+            }
+            int height = image_get(city_image(city))->original.height;
+            draw_name(city->name, screen_x(slot->map_x), screen_y(slot->map_y) - height * 2 / 3 + height + 1,
+                city->net.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
+        }
+        if (pass == 0) {
+            draw_name(translation_for(TR_ONLINE_ROME), screen_x(ROME_X),
+                screen_y(ROME_Y) - image_get(images.rome)->original.height * 2 / 3 - 12, 0xffffb0a0);
+        }
     }
 }
 
@@ -386,17 +445,17 @@ static void draw_rome(void)
     int frame = (int) (time_get_millis() / MILLIS_PER_FRAME % FLAG_FRAMES);
     image_draw(images.flags[FLAG_RED][frame], x - img->original.width / 2 + 16,
         y - img->original.height * 2 / 3 + 6, COLOR_MASK_NONE, SCALE_NONE);
-    draw_shadowed(translation_for(TR_ONLINE_ROME), x, y - img->original.height * 2 / 3 - 12, 0xffffb0a0);
 }
 
 static void draw_map(void)
 {
-    graphics_set_clip_rectangle(0, BAR_HEIGHT, data.width, data.height);
+    graphics_set_clip_rectangle(0, MAP_TOP, data.width, data.height);
     float scale = 1 / data.zoom;
-    image_draw(image_group(GROUP_EMPIRE_MAP), (int) (-data.x * scale), (int) ((BAR_HEIGHT - data.y) * scale),
+    image_draw(image_group(GROUP_EMPIRE_MAP), (int) (-data.x * scale), (int) ((MAP_TOP - data.y) * scale),
         COLOR_MASK_NONE, scale);
     draw_shipments();
-    // the cities over the free places
+    // the cities over the free places, and those of the south over those of the north
+    int is_rome_drawn = 0;
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < online_empire_slot_count(); i++) {
             const online_slot *slot = online_empire_slot(i);
@@ -404,9 +463,13 @@ static void draw_map(void)
             if ((city != 0) != pass) {
                 continue;
             }
-            int x = screen_x((float) slot->net.x);
-            int y = screen_y((float) slot->net.y);
+            int x = screen_x(slot->map_x);
+            int y = screen_y(slot->map_y);
             int is_producer = data.resource && online_empire_slot_produces(slot, data.resource);
+            if (city && !is_rome_drawn && slot->map_y > ROME_Y) {
+                is_rome_drawn = 1;
+                draw_rome();
+            }
             if (city) {
                 draw_city(city, x, y, is_producer);
             } else {
@@ -420,7 +483,10 @@ static void draw_map(void)
             }
         }
     }
-    draw_rome();
+    if (!is_rome_drawn) {
+        draw_rome();
+    }
+    draw_names();
     draw_marches();
     graphics_reset_clip_rectangle();
 }
@@ -454,7 +520,7 @@ static void handle_map_input(const mouse *m, const hotkeys *h)
         }
         return;
     }
-    if (ui_input_was_used() || m->x >= data.width || m->y < BAR_HEIGHT) {
+    if (ui_input_was_used() || m->x >= data.width || m->y < MAP_TOP) {
         return;
     }
     data.hovered_slot = slot_at(m->x, m->y);
@@ -661,7 +727,7 @@ static void layout_welcome(int y)
                 const online_slot *slot = online_empire_slot(city->slot_index);
                 if (slot) {
                     data.selected_slot = slot->net.id;
-                    go_to(slot->net.x, slot->net.y);
+                    go_to(slot->map_x, slot->map_y);
                 }
                 return;
             }
@@ -902,15 +968,23 @@ static void layout_filter(void)
         RESOURCE_MARBLE, RESOURCE_GOLD
     };
     const int count = sizeof(resources) / sizeof(resources[0]);
-    const int size = 32;
-    int x = 8;
-    int y = BAR_HEIGHT + 8;
-    ui_glass(x, y, count * size + 8, size + 24);
-    ui_text(data.resource ? online_text(TR_ONLINE_PRODUCERS_OF, online_text_resource(data.resource), 0, 0) :
-        translation_for(TR_ONLINE_WHO_PRODUCES), x + 6, y + 6, FONT_NORMAL_WHITE, 0);
+    const int size = 28;
+    int x = data.width - count * size - 4;
+    int y = BAR_HEIGHT;
+    if (ui_is_drawing()) {
+        graphics_fill_rect(0, y, data.width, FILTER_HEIGHT, 0xff3f3424);
+        graphics_draw_line(0, data.width, y + FILTER_HEIGHT - 1, y + FILTER_HEIGHT - 1, COLOR_BLACK);
+    }
+    const uint8_t *title = data.resource ?
+        online_text(TR_ONLINE_PRODUCERS_OF, online_text_resource(data.resource), 0, 0) :
+        translation_for(TR_ONLINE_WHO_PRODUCES);
+    if (data.resource && ui_text_width(title, FONT_NORMAL_WHITE) > x - 12) {
+        title = online_text_resource(data.resource);
+    }
+    ui_text_fit(title, 8, y + 10, x - 12, FONT_NORMAL_WHITE, 0);
     for (int i = 0; i < count; i++) {
-        int left = x + 4 + i * size;
-        int top = y + 20;
+        int left = x + i * size;
+        int top = y + 1;
         int state = ui_area(ui_name("filter", resources[i]), left, top, size, size);
         if (ui_is_drawing()) {
             if (data.resource == resources[i]) {
@@ -922,10 +996,10 @@ static void layout_filter(void)
         } else if (state & UI_CLICKED) {
             data.resource = data.resource == resources[i] ? 0 : resources[i];
         }
-        ui_resource_icon(resources[i], left + 3, top + 3);
+        ui_resource_icon(resources[i], left + 1, top + 1);
         ui_tooltip(left, top, size, size, online_text_resource(resources[i]));
     }
-    ui_block_mouse(x, y, count * size + 8, size + 24);
+    ui_block_mouse(0, y, data.width, FILTER_HEIGHT);
 }
 
 static void send_chat(void)
@@ -964,6 +1038,7 @@ static void layout_chat(void)
     online_chat_mark_read();
     int y = screen_height() - CHAT_LINES_HEIGHT - 48;
     int height = CHAT_LINES_HEIGHT + 40;
+    ui_glass(x, y, width, height);
     ui_glass(x, y, width, height);
     if (ui_is_drawing()) {
         int line_y = y + CHAT_LINES_HEIGHT;
@@ -1064,7 +1139,7 @@ static void layout(void)
             layout_panel();
         }
         layout_entering();
-        window_online_notices_layout(8, BAR_HEIGHT + 72, data.width - 16);
+        window_online_notices_layout(8, MAP_TOP + 8, data.width - 16);
         return;
     }
     layout_chat();
@@ -1075,7 +1150,7 @@ static void layout(void)
     if (window_get_id() == WINDOW_ONLINE_EMPIRE || ui_is_drawing()) {
         layout_panel();
     }
-    window_online_notices_layout(8, BAR_HEIGHT + 72, data.width - 16);
+    window_online_notices_layout(8, MAP_TOP + 8, data.width - 16);
     layout_tooltip();
 }
 
@@ -1126,7 +1201,7 @@ void window_online_empire_show(void)
         const online_slot *slot = own ? online_empire_slot(own->slot_index) : 0;
         data.selected_slot = slot ? slot->net.id : 0;
         data.tab = TAB_PLACE;
-        go_to(slot ? slot->net.x : ROME_X, slot ? slot->net.y : ROME_Y);
+        go_to(slot ? slot->map_x : ROME_X, slot ? slot->map_y : ROME_Y);
     }
     data.is_dragging = 0;
     window_type window = {
@@ -1146,6 +1221,6 @@ void window_online_empire_show_city(int64_t city)
     if (slot) {
         data.selected_slot = slot->net.id;
         data.tab = TAB_PLACE;
-        go_to(slot->net.x, slot->net.y);
+        go_to(slot->map_x, slot->map_y);
     }
 }

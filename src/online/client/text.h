@@ -29,6 +29,8 @@ const uint8_t *online_text_duration(int64_t millis);
 
 /** The time that is left until a time of the server, nothing below zero */
 const uint8_t *online_text_until(int64_t server_time);
+/** The same in as few characters as possible, rounded up: 5 h, 12 min */
+const uint8_t *online_text_until_short(int64_t server_time);
 
 /** A minute of the day in UTC, as the player's clock shows it: 21:30 */
 const uint8_t *online_text_clock(int minute_utc);

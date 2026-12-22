@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "core/string.h"
 #include "figure/formation.h"
+#include "online/client/geography.h"
 #include "online/client/text.h"
 #include "online/sim.h"
 
@@ -23,6 +24,11 @@ static struct {
     online_slot *slots;
     int num_slots;
     int max_slots;
+    float *map_x;                    /**< Of the slots in the order of the network library, for the next time */
+    float *map_y;
+    int max_map_x;
+    int max_map_y;
+    uint32_t map_signature;
     online_city *cities;
     int num_cities;
     int max_cities;
@@ -45,6 +51,45 @@ static int reserve(void **list, int *max, int count, size_t size)
     return 1;
 }
 
+/** They never change while the server runs, and calculating where they are in the picture takes a while */
+static void place_slots(void)
+{
+    if (!reserve((void **) &data.map_x, &data.max_map_x, data.num_slots, sizeof(float)) ||
+        !reserve((void **) &data.map_y, &data.max_map_y, data.num_slots, sizeof(float))) {
+        data.num_slots = 0;
+        return;
+    }
+    uint32_t signature = 2166136261u;
+    for (int i = 0; i < data.num_slots; i++) {
+        const cn_slot *slot = &data.slots[i].net;
+        const int32_t values[] = { slot->id, slot->x, slot->y };
+        for (int j = 0; j < 3; j++) {
+            signature = (signature ^ (uint32_t) values[j]) * 16777619u;
+        }
+    }
+    if (signature != data.map_signature) {
+        data.map_signature = signature;
+        for (int i = 0; i < data.num_slots; i++) {
+            online_geography_project(data.slots[i].net.x, data.slots[i].net.y, &data.map_x[i], &data.map_y[i]);
+        }
+        online_geography_separate(data.map_x, data.map_y, data.num_slots);
+    }
+    for (int i = 0; i < data.num_slots; i++) {
+        data.slots[i].map_x = data.map_x[i];
+        data.slots[i].map_y = data.map_y[i];
+    }
+}
+
+static int compare_slots(const void *a, const void *b)
+{
+    const online_slot *slot_a = a;
+    const online_slot *slot_b = b;
+    if (slot_a->map_y != slot_b->map_y) {
+        return slot_a->map_y < slot_b->map_y ? -1 : 1;
+    }
+    return (slot_a->net.id > slot_b->net.id) - (slot_a->net.id < slot_b->net.id);
+}
+
 static void read_slots(void)
 {
     int count = cn_slot_count();
@@ -59,6 +104,10 @@ static void read_slots(void)
             slot->city_index = -1;
             data.num_slots++;
         }
+    }
+    place_slots();
+    if (data.num_slots) {
+        qsort(data.slots, data.num_slots, sizeof(online_slot), compare_slots);
     }
 }
 

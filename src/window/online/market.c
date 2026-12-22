@@ -17,13 +17,14 @@
 #include <string.h>
 
 #define WIDTH_BLOCKS 49
-#define HEIGHT_BLOCKS 36
+#define HEIGHT_BLOCKS 37
 #define MARGIN 16
 #define LIST_WIDTH 256
 #define LIST_ROW_HEIGHT 21
 #define RIGHT_X (MARGIN + LIST_WIDTH + 12)
 #define RIGHT_WIDTH (WIDTH_BLOCKS * 16 - RIGHT_X - MARGIN)
 #define ROW_HEIGHT 20
+#define NOTICES_HEIGHT 48
 #define MOVEMENT_ROW_HEIGHT 40
 #define MAX_SHOWN_ORDERS 200
 #define MAX_QUANTITY 1000
@@ -212,7 +213,7 @@ static void layout_rome(int x, int y)
     ui_text(translation_for(TR_ONLINE_QUANTITY), x + 60, y + 6, FONT_NORMAL_BLACK, 0);
     data.rome_quantity = ui_large_spinner("rome quantity", x + 150, y, 170, data.rome_quantity, 1, most > 1 ? most : 1,
         1, 10);
-    ui_text_fit(online_text(TR_ONLINE_ROME_RENEWS, online_text_until(quota.renews), 0, 0), x + 332, y + 6,
+    ui_text_fit(online_text(TR_ONLINE_ROME_RENEWS, online_text_until_short(quota.renews), 0, 0), x + 332, y + 6,
         RIGHT_WIDTH - 332, FONT_NORMAL_BLACK, 0);
     y += 30;
     int width = (RIGHT_WIDTH - 8) / 2;
@@ -437,7 +438,8 @@ static void layout(void)
         }
     }
     int top = y + 84;
-    int bottom = y + HEIGHT_BLOCKS * 16 - 14;
+    int bottom = y + HEIGHT_BLOCKS * 16 - NOTICES_HEIGHT;
+    window_online_notices_layout_last(x + MARGIN + 4, bottom + 5, WIDTH_BLOCKS * 16 - 2 * MARGIN - 8);
     if (data.tab == TAB_OWN_ORDERS) {
         layout_own_orders(right, top, bottom - top);
         return;
@@ -456,17 +458,9 @@ static void layout(void)
     layout_rome(right, top + 364);
 }
 
-static void layout_with_notices(void)
-{
-    layout();
-    if (window_is(WINDOW_ONLINE_MARKET)) {
-        window_online_notices_layout(8, 32, screen_width() - 16);
-    }
-}
-
 static void draw_background(void)
 {
-    ui_draw_over(layout_with_notices);
+    ui_draw_over(layout);
 }
 
 static void draw_foreground(void)
@@ -476,7 +470,7 @@ static void draw_foreground(void)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
-    ui_handle_input(layout_with_notices, m, h);
+    ui_handle_input(layout, m, h);
     if (window_is(WINDOW_ONLINE_MARKET) && input_go_back_requested(m, h)) {
         window_go_back();
     }
