@@ -458,6 +458,10 @@ static void dig_lake(point middle, int count, int quay)
         land.field[i] = d > 24 || middle.y - y > quay ? -1 : 2400 - d * 90 + rough_noise(SALT_LAKE, x, y, 14) * 5 / 4;
     }
     mark_highest(land.tiles, count, IS_WATER);
+    if (quay < FAR) {
+        point shore = { middle.x, middle.y - quay };
+        mark(land.keep, shore, 4, KEEP_CLEAR | KEEP_WALKABLE);
+    }
 }
 
 static void dig_lakes(void)
