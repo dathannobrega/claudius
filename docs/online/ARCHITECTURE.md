@@ -467,8 +467,9 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   ends. `Empire::questions` counts what a unit asks in the tests, which is the same on every computer.
 - `src/rules/tests.rs` takes a database of version 6 with two cities, orders, goods on the road and a tribute through its first
   ten minutes with all the timers of the server, which crash now and then, and then through a week and two months without a
-  server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities and
-  9000 orders: 50 ms for somebody who connects and 2 to 4 ms for each timer, with 0.6 ms for each trip to the database.
+  server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
+  orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
+  second for the end of a season. It also says which tables were read without an index.
   `stage::effects -- --ignored` does it with the month of a city: 10 ms, nearly all of it trips.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib

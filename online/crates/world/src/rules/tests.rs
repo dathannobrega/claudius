@@ -8,8 +8,8 @@ use crate::testing::TestDatabase;
 use crate::{db, economy, goals, neighbours, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, AccountId, CityId, ClientMessage, GoalNotice, Millis, Notice, ReplyValue, RequestError, SimEvent,
-    SocietyRequest, WorldUpdate,
+    ref_args, AccountId, CityId, ClientMessage, GoalNotice, GoalRequest, Millis, Notice, ReplyValue, RequestError,
+    SimEvent, SocietyRequest, WorldUpdate,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -293,7 +293,7 @@ async fn speed_of_a_full_realm() {
                insert into standings (account, ranking, value, since)
                    select id, r, id, 0 from accounts, generate_series(0, 4) r where public_key <> '';
                insert into messages (one, other, author, text, at)
-                   select 1 + (n % 2), 3 + n % 20, 1 + (n % 2), repeat('x', 200), n from generate_series(1, 4000) n;
+                   select 2 + n % 499, 501 + n % 499, 2 + n % 499, repeat('x', 200), n from generate_series(1, 100000) n;
                analyze";
     client.batch_execute(sql).await.unwrap();
     for _ in 0..60 {
@@ -301,6 +301,20 @@ async fn speed_of_a_full_realm() {
         goals::on_timer(&mut unit).await.unwrap();
         unit.commit().await.unwrap();
     }
+    // what a year leaves behind
+    let sql = "insert into goal_requests (city, step, kind, resource, target, denarii, glory, given, state, closed)
+                   select c.id, 0, 0, 1, 10, 200, 10, n, 1, n from cities c, generate_series(1, 500) n;
+               insert into trade_days (one, other, day, denarii)
+                   select n % 1000, 1000 + n / 1000, 1, 100 from generate_series(1, 100000) n;
+               insert into proposals (sender, receiver, at, closed)
+                   select 1 + n % 999, 1000, n, true from generate_series(1, 20000) n;
+               insert into gifts (sender, receiver, origin, destination, resource, quantity, is_allied, day, has_left)
+                   select 1 + n % 999, 1000, 1, 2, 1, 5, false, 100000, true from generate_series(1, 20000) n;
+               insert into missed (account, kind, city, resource, battle, times, quantity, denarii)
+                   select 1 + n % 1000, 0, n, 1, 0, 1, 1, 1 from generate_series(1, 50000) n;
+               analyze";
+    client.batch_execute(sql).await.unwrap();
+    client.batch_execute("select pg_stat_reset()").await.unwrap();
     let (mut times, mut seen) = (Vec::new(), 0);
     let before = empire.questions();
     for _ in 0..100 {
@@ -326,5 +340,30 @@ async fn speed_of_a_full_realm() {
         times.sort();
         let questions = (empire.questions() - before) / 100;
         println!("{}: {questions} questions, median {:.2?}, p99 {:.2?}", timer.name, times[50], times[98]);
+    }
+    let rankings = ClientMessage::Goals { request: 1, what: GoalRequest::Rankings };
+    let mut times = Vec::new();
+    for _ in 0..100 {
+        let started = Instant::now();
+        let mut unit = empire.begin().await.unwrap();
+        EmpireRules.handle_request(&mut unit, 2, &rankings).await.unwrap().unwrap();
+        unit.commit().await.unwrap();
+        times.push(started.elapsed());
+    }
+    times.sort();
+    println!("all the rankings: median {:.2?}, p99 {:.2?}", times[50], times[98]);
+    client.batch_execute("update seasons set ends = 1 where closed is null").await.unwrap();
+    let started = Instant::now();
+    let mut unit = empire.begin().await.unwrap();
+    goals::on_timer(&mut unit).await.unwrap();
+    unit.commit().await.unwrap();
+    println!("the end of a season: {:.2?}", started.elapsed());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // rows that somebody read without an index, in 100 logins and 100 rounds of each timer
+    let sql =
+        "select relname::text, seq_scan, seq_tup_read from pg_stat_user_tables where seq_tup_read > 0 order by 3 desc";
+    for row in client.query(sql, &[]).await.unwrap() {
+        let (table, scans, rows): (String, i64, i64) = (row.get(0), row.get(1), row.get(2));
+        println!("{table}: {scans} times all of it, {rows} rows");
     }
 }
