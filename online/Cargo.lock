@@ -191,6 +191,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-loadtest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "claudius-ipc",
+ "claudius-net",
+ "claudius-protocol",
+]
+
+[[package]]
 name = "claudius-net"
 version = "0.1.0"
 dependencies = [
@@ -242,6 +252,7 @@ dependencies = [
  "bytes",
  "claudius-protocol",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "ring",
  "rustls",

@@ -9,6 +9,7 @@ use crate::queue::QueueSender;
 use claudius_protocol::*;
 use claudius_transport::{connect_with, Connected, Incoming, Kind, Receiver, Sender, TransportError, Trust};
 use ring::rand::{SecureRandom, SystemRandom};
+use std::collections::VecDeque;
 use std::io::Read;
 use std::mem::size_of;
 use std::sync::{Arc, Mutex};
@@ -26,6 +27,10 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_PINGS: u32 = 5;
 const FIRST_PING_INTERVAL: Duration = Duration::from_millis(250);
 const PING_INTERVAL: Duration = Duration::from_secs(5);
+/// In a city there is something new ten times per second. After this long without anything we ask, because a server that
+/// was killed and started again does not know about us until we say something.
+const QUIET: Duration = Duration::from_secs(1);
+const MAX_WAITING_PINGS: usize = 32;
 /// For what was said right before the end of the program.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 
@@ -222,21 +227,32 @@ impl Session {
 
         let mut estimator = Estimator::default();
         let mut pings = 0;
-        let mut last_ping = Instant::now();
+        // without an answer yet, with their times
+        let mut waiting = VecDeque::new();
         let ping = sleep(Duration::ZERO);
-        tokio::pin!(ping);
+        let quiet = sleep(QUIET);
+        tokio::pin!(ping, quiet);
         loop {
             let item = tokio::select! {
                 item = receiver.recv() => item,
+                () = &mut quiet => {
+                    ping.as_mut().reset(tokio::time::Instant::now());
+                    quiet.as_mut().reset(tokio::time::Instant::now() + QUIET);
+                    continue;
+                }
                 () = &mut ping => {
                     pings += 1;
-                    last_ping = Instant::now();
+                    waiting.push_back((pings, Instant::now()));
+                    if waiting.len() > MAX_WAITING_PINGS {
+                        waiting.pop_front();
+                    }
                     let _ = sender.send(encode(&ClientMessage::Ping { nonce: pings }));
                     let pause = if pings < FIRST_PINGS { FIRST_PING_INTERVAL } else { PING_INTERVAL };
                     ping.as_mut().reset(tokio::time::Instant::now() + pause);
                     continue;
                 }
             };
+            quiet.as_mut().reset(tokio::time::Instant::now() + QUIET);
             match item {
                 None => return End::lost("the connection was lost"),
                 Some(Incoming::Bulk { id, data }) => {
@@ -248,10 +264,12 @@ impl Session {
                     Err(error) => return End::lost(error.to_string()),
                     Ok(ServerMessage::Goodbye { reason, detail }) => return goodbye(reason, detail),
                     Ok(ServerMessage::Pong { nonce, server_time }) => {
-                        if nonce == pings {
+                        if let Some(index) = waiting.iter().position(|&(ping, _)| ping == nonce) {
+                            let (_, sent) = waiting[index];
+                            waiting.drain(..=index);
                             let now = Instant::now();
-                            let offset = estimator.add(self.context.start, last_ping, now, server_time);
-                            self.tell(UpdateKind::Clock { offset, round_trip: now - last_ping }).await;
+                            let offset = estimator.add(self.context.start, sent, now, server_time);
+                            self.tell(UpdateKind::Clock { offset, round_trip: now - sent }).await;
                         }
                     }
                     Ok(message) => {

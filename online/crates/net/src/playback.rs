@@ -56,6 +56,8 @@ pub struct Playback {
     pub requests: Vec<Request>,
     pub news: Vec<News>,
     pub desyncs: i32,
+    /// Hashes of the server that were compared with ours, for tests and measurements.
+    pub compared: u32,
 
     stream: Option<StreamKey>,
     stage: Stage,
@@ -95,6 +97,7 @@ impl Playback {
             requests: Vec::new(),
             news: Vec::new(),
             desyncs: 0,
+            compared: 0,
             stream: None,
             stage: Stage::Out,
             waiting_since: Instant::now(),
@@ -341,6 +344,7 @@ impl Playback {
     }
 
     fn compare(&mut self, tick: u32, own: u64, server: u64, now: Instant) {
+        self.compared = self.compared.saturating_add(1);
         self.requests.push(Request::Hash { tick, hash: own });
         if own != server && self.resync == Resync::No {
             self.desyncs = self.desyncs.saturating_add(1);
