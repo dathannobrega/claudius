@@ -253,9 +253,12 @@ static void take_offer(const cn_order *order)
     data.quantity = order->remaining > MAX_QUANTITY ? MAX_QUANTITY : order->remaining;
 }
 
-/** Cities that the server governs sell what their land gives, and buy the rest */
+/** Cities that the server governs sell what their land gives, and buy the rest but concrete, which has no price */
 static int is_traded_by_neighbours(int resource, int side)
 {
+    if (resource == RESOURCE_CONCRETE) {
+        return 0;
+    }
     for (int i = 0; i < online_empire_city_count(); i++) {
         const online_city *city = online_empire_city(i);
         const online_slot *slot = online_empire_slot(city->slot_index);

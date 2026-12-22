@@ -60,7 +60,7 @@ async fn who_cannot_come_in() -> Result<()> {
     // signed for another server: somebody in the middle is passing the messages on
     let relayed = Player { identity: [8; 32], ..Player::new("Marcus") };
     assert_eq!(refusal(&game, &relayed).await, GoodbyeReason::BadSignature);
-    assert_eq!(game.count("select count(*) from accounts").await, 1);
+    assert_eq!(game.count("select count(*) from accounts where not banned").await, 1);
 
     let banned = Player::new("Nero");
     drop(game.join(&banned).await);
@@ -100,7 +100,7 @@ async fn wrong_version_and_wrong_order() -> Result<()> {
     assert_eq!(talk(vec![hello, encode(&player.sign(&[0; 32]))]).await?, Some(GoodbyeReason::BadSignature));
     assert_eq!(talk(vec![vec![0xff; 100]]).await?, Some(GoodbyeReason::Misbehaving));
     assert_eq!(talk(vec![Vec::new()]).await?, Some(GoodbyeReason::Misbehaving));
-    assert_eq!(game.count("select count(*) from accounts").await, 0);
+    assert_eq!(game.count("select count(*) from accounts where not banned").await, 0);
     Ok(())
 }
 
