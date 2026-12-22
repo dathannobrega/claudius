@@ -412,7 +412,8 @@ void map_grid_start_end_to_area(
 
 int map_grid_is_inside(int x, int y, int size)
 {
-    return x >= 0 && x + size <= map_data.width && y >= 0 && y + size <= map_data.height;
+    // without adding to x and y, which may be any number when the orders come from other computers
+    return x >= 0 && x <= map_data.width - size && y >= 0 && y <= map_data.height - size;
 }
 
 const int *map_grid_adjacent_offsets(int size)

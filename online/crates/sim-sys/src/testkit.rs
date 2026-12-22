@@ -14,6 +14,7 @@ extern "C" {
     fn testkit_delete_fort(formation_id: c_int) -> c_int;
     fn testkit_count_invaders() -> c_int;
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
+    fn testkit_count_resting(formation_id: c_int) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_block_exit() -> c_int;
     fn testkit_get_map_points(points: *mut i32);
@@ -180,6 +181,12 @@ impl Sim {
     pub fn kill_soldiers(&mut self, invaders: bool) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_kill_soldiers(invaders.into()) }
+    }
+
+    /// Soldiers of the legion that rest in its fort.
+    pub fn count_resting(&mut self, formation_id: i32) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_resting(formation_id) }
     }
 
     /// Towers that have a sentry and a ballista.

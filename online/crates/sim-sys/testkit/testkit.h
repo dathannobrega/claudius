@@ -89,6 +89,9 @@ int testkit_delete_fort(int formation_id);
 /** @return Figures and formations of an invading player */
 int testkit_count_invaders(void);
 
+/** @return Soldiers of the legion that rest in its fort */
+int testkit_count_resting(int formation_id);
+
 /** @return Towers that have a sentry and a ballista */
 int testkit_count_manned_towers(void);
 
@@ -101,6 +104,7 @@ int testkit_block_exit(void);
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);
 
+/**
  * Loads damaged copies of a snapshot, each one in its own process. All must be refused or give a city that works, and then
  * the good snapshot must load as always.
  * @param first Number of the first case. The same number always does the same damage

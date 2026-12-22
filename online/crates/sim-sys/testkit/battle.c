@@ -223,6 +223,17 @@ int testkit_count_invaders(void)
     return total;
 }
 
+int testkit_count_resting(int formation_id)
+{
+    int total = 0;
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        const figure *f = figure_get(i);
+        total += f->state == FIGURE_STATE_ALIVE && figure_is_legion(f) && f->formation_id == formation_id &&
+            f->action_state == FIGURE_ACTION_80_SOLDIER_AT_REST;
+    }
+    return total;
+}
+
 int testkit_count_manned_towers(void)
 {
     int total = 0;

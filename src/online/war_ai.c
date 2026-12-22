@@ -404,18 +404,35 @@ typedef struct {
     int distance; /**< How far from there it goes for the enemies */
 } defense_post;
 
+/** The place that the governor chose, or the closest one if something was built there. @return 0 if it cannot be there */
+static int get_rally_place(const ai_legion *legion, const war_rally_point *rally, map_point *place)
+{
+    *place = (map_point) { rally->x, rally->y };
+    if (!war_can_stand_at(place->x, place->y, 0) && !find_open_place(rally->x, rally->y, 4, 0, place)) {
+        return 0;
+    }
+    const war_participant *participant = legion->participant;
+    if ((participant->ai_order == ORDER_MOVE && participant->ai_x == place->x && participant->ai_y == place->y) ||
+        (legion->x == place->x && legion->y == place->y)) {
+        return 1;
+    }
+    map_routing_calculate_distances(legion->x, legion->y);
+    return map_routing_distance(map_grid_offset(place->x, place->y)) > 0;
+}
+
 static int get_post(const ai_legion *legion, int index, int doctrine, defense_post *post)
 {
     const war_rally_point *rally = war_find_rally_point(legion->m->id);
     post->distance = doctrine == SIM_DOCTRINE_AGGRESSIVE_SALLY ? GRID_SIZE :
         doctrine == SIM_DOCTRINE_HOLD_CENTER ? CENTER_ENGAGE_DISTANCE : GATE_ENGAGE_DISTANCE;
-    if (rally) {
-        post->x = rally->x;
-        post->y = rally->y;
+    map_point place;
+    if (rally && get_rally_place(legion, rally, &place)) {
+        post->x = place.x;
+        post->y = place.y;
         post->layout = rally->layout == FORMATION_MOP_UP ? FORMATION_DOUBLE_LINE_1 : rally->layout;
         return 1;
     }
-    map_point place = { war.battle.ai_defense_x, war.battle.ai_defense_y };
+    place = (map_point) { war.battle.ai_defense_x, war.battle.ai_defense_y };
     // with the gates to defend, one of every three stays in the center
     if ((doctrine != SIM_DOCTRINE_DEFEND_GATES || index % 3 == 2) && !find_place_at_objective(0, &place)) {
         return 0;

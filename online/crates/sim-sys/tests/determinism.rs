@@ -48,7 +48,8 @@ fn run(what: &str, map_name: &str, snapshot: &Path) -> Vec<String> {
     assert!(output.status.success(), "{what} on {map_name}: {}", output.status);
     let text = String::from_utf8(output.stdout).expect("text");
     // the test program prints its own lines around
-    let lines: Vec<String> = text.split('\n').filter_map(|line| line.split_once("result ").map(|r| r.1.into())).collect();
+    let lines: Vec<String> =
+        text.split('\n').filter_map(|line| line.split_once("result ").map(|r| r.1.into())).collect();
     assert!(!lines.is_empty(), "{what} on {map_name} printed nothing:\n{text}");
     lines
 }
