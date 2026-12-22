@@ -634,7 +634,7 @@ int scenario_condition_type_desirability_in_area_met(const scenario_condition_t 
         int grid_offset = slice->grid_offsets[i];
         desirability_sum += map_desirability_get(grid_offset);
     }
-    int desirability_mean = desirability_sum / slice->size;
+    int desirability_mean = slice->size ? desirability_sum / slice->size : 0;
 
     return comparison_helper_compare_values(comparison, desirability_mean, value);
 }

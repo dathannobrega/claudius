@@ -7,7 +7,8 @@
 #   full    all the cities of res/maps, 100,000 ticks: about an hour
 # The environment can say:
 #   OUT          folder for builds, cities and results (default: online/target/determinism). Cities in it are used again
-#   CC           compiler (default cc). With COMPILERS="gcc clang ..." the others must give the same hashes
+#   CC           compiler (default cc). The others in COMPILERS, separated by commas, must give the same hashes: for example
+#                COMPILERS="gcc-14,clang -arch x86_64"
 #   C3_DATA      folder with the files of the original game and the `assets` of Augustus: also compares the client build, which
 #                draws the city with them. Better a folder of links, so that nothing can be written in the original
 #   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism-<pid>
@@ -36,7 +37,8 @@ run_all() {
         basename "$city" .clsn
     done | xargs -P "$JOBS" -I NAME sh -c '
         name=$1 simrun=$2 cities=$3 to=$4; shift 4
-        cd "$to" && "$simrun" "$cities/$name.clsn" "$@" > "$name.txt" 2> "$name.log" || echo "stopped with $?" >> "$name.txt"
+        cd "$to" || exit 1
+        "$simrun" "$cities/$name.clsn" "$@" > "$name.txt" 2> "$name.log" || echo "stopped with $?" >> "$name.txt"
         [ -s "$name.log" ] || rm -f "$name.log"
         ' run NAME "$simrun" "$cities" "$to" --ticks "$ticks" --events "$@"
 }
@@ -97,9 +99,9 @@ done | (cd "$out/cities" && xargs -0 -P "$JOBS" -n 2 sh -c '
 
 run="$out/results"
 echo "== $long ticks in three processes"
-for i in 1 2 3; do
-    run_all "$out/main/simrun" "$out/cities" "$run/process$i" "$long" --every 1000
-done
+run_all "$out/main/simrun" "$out/cities" "$run/process1" "$long" --every 1000
+run_all "$out/main/simrun" "$out/cities" "$run/process2" "$long" --every 1000
+run_all "$out/main/simrun" "$out/cities" "$run/process3" "$long" --every 1000 --check
 compare "another process" "$run/process1" "$run/process2"
 compare "another process" "$run/process1" "$run/process3"
 
@@ -115,19 +117,22 @@ run_all "$out/main/simrun" "$out/cities" "$run/visiting" "$other" --every 100 --
 compare "loading after another city" "$run/short" "$run/visiting"
 (
     export MallocScribble=1 MallocPreScribble=1 MALLOC_PERTURB_=165
-    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --wars --reload-every 777
+    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --wars --check --reload-every 777
 )
 compare "garbage in the new memory" "$run/short" "$run/garbage"
 
-for compiler in $COMPILERS; do
+echo "$COMPILERS" | tr ',' '\n' > "$out/compilers"
+while IFS= read -r compiler; do
+    [ -n "$compiler" ] || continue
     echo "== compiler $compiler"
-    if CC=$compiler "$root/online/scripts/build-simrun.sh" "$out/$compiler"; then
-        run_all "$out/$compiler/simrun" "$out/cities" "$run/$compiler" "$other" --every 100 --wars
-        compare "$compiler" "$run/short" "$run/$compiler"
+    name=$(echo "$compiler" | sed 's/[^A-Za-z0-9.]/-/g')
+    if CC=$compiler "$root/online/scripts/build-simrun.sh" "$out/$name"; then
+        run_all "$out/$name/simrun" "$out/cities" "$run/$name" "$other" --every 100 --wars
+        compare "$compiler" "$run/short" "$run/$name"
     else
         fail "building with $compiler"
     fi
-done
+done < "$out/compilers"
 
 if [ -n "$DOCKER" ]; then
     echo "== Linux"
@@ -158,11 +163,17 @@ if [ -n "$C3_DATA" ]; then
     fi
 fi
 
-echo "== $damaged damaged snapshots of each city, with the sanitizers"
-sanitizers="-fsanitize=address,undefined"
-if CFLAGS="-O1 -g $sanitizers -fno-sanitize=shift" LDFLAGS=$sanitizers \
-    "$root/online/scripts/build-simrun.sh" "$out/sanitizers"; then
+echo "== $other ticks with the sanitizers: not every processor does the same with a wrong operation"
+sanitizers="-fsanitize=address,undefined,float-cast-overflow -fno-sanitize=shift-base"
+if CFLAGS="-O1 -g $sanitizers" LDFLAGS=$sanitizers "$root/online/scripts/build-simrun.sh" "$out/sanitizers"; then
     export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=1000
+    run_all "$out/sanitizers/simrun" "$out/cities" "$run/sanitizers" "$other" --every 100 --wars --reload-every 777
+    compare "sanitizers" "$run/short" "$run/sanitizers"
+    if grep -h 'runtime error' "$run/sanitizers"/*.log 2> /dev/null | sort | uniq -c | head -20 | grep .; then
+        fail "undefined behaviour, see $run/sanitizers"
+    fi
+
+    echo "== $damaged damaged snapshots of each city, with the sanitizers"
     rm -rf "$run/damaged"
     mkdir -p "$run/damaged"
     for city in "$out/cities"/*.clsn; do
@@ -184,12 +195,6 @@ if CFLAGS="-O1 -g $sanitizers -fno-sanitize=shift" LDFLAGS=$sanitizers \
             fail "undefined behaviour with $name, see $run/damaged"
         fi
     done
-    echo "== $other ticks with sieges, with the sanitizers"
-    run_all "$out/sanitizers/simrun" "$out/cities" "$run/sanitized" "$other" --every 100 --wars
-    compare "sanitizers" "$run/short" "$run/sanitized"
-    if cat "$run/sanitized"/*.log 2> /dev/null | grep 'runtime error' | sort -u | head -5 | grep .; then
-        fail "undefined behaviour in a siege, see $run/sanitized"
-    fi
 else
     echo "this compiler has no sanitizers: skipped"
 fi
