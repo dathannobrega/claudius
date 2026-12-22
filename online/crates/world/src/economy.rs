@@ -163,6 +163,19 @@ pub async fn deliver_loot(
     shipments::deliver_loot(unit, from, to, goods, denarii).await
 }
 
+/// The winner of a siege also takes a share of what the loser has in the market, or it would be the place to hide everything
+/// from [`deliver_loot`]. To be called next to it, with the same percentages. What waits at the gates of the loser, or what
+/// it has not handed over yet for an order, stays his.
+pub async fn plunder(
+    unit: &mut Unit,
+    from: CityId,
+    to: CityId,
+    goods_percent: i32,
+    denarii_percent: i32,
+) -> Result<()> {
+    orders::plunder(unit, from, to, goods_percent, denarii_percent).await
+}
+
 /// What the economy needs to know about a city, or about Rome.
 #[derive(Clone, Copy, Debug)]
 struct Place {

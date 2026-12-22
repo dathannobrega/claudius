@@ -3,7 +3,7 @@ use super::Scene;
 use crate::economy::{self, config};
 use crate::empire::Outgoing;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ref_from_args, Shipment, SimInput, WorldUpdate};
+use claudius_protocol::{ref_from_args, RequestError, Shipment, Side, SimInput, WorldUpdate};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
@@ -58,6 +58,55 @@ async fn loot_travels_as_a_shipment() {
         scene.balances().await,
         [(0, from, 0, -450), (0, from, 1, -30), (0, from, 10, -7), (0, to, 0, 450), (0, to, 1, 30), (0, to, 10, 7)]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_hides_his_goods_in_the_market() {
+    let mut scene = Scene::new().await;
+    let loser = scene.city("Carthago", (300, 700), true).await;
+    let winner = scene.city("Roma", (437, 438), true).await;
+    let other = scene.city("Syracusae", (480, 560), true).await;
+    let (from, to) = (loser.1, winner.1);
+    // 9 loads in each order, so that a tenth of each one would be nothing
+    let mut iron = Vec::new();
+    for _ in 0..3 {
+        iron.push(scene.order(loser, Side::Sell, IRON, 9, 500).await);
+    }
+    let wheat = scene.order(loser, Side::Buy, WHEAT, 40, 20).await;
+    let foreign = scene.order(other, Side::Sell, IRON, 50, 500).await;
+    // the city has not given these yet
+    let waiting = scene.place(loser, Side::Sell, WHEAT, 100, 200).await.unwrap();
+    scene.inbox(from).await;
+
+    scene.client.execute("update cities set battle = 1 where id = $1", &[&from]).await.unwrap();
+    assert_eq!(scene.cancel(loser.0, iron[0]).await, Err(RequestError::Besieged));
+    assert_eq!(scene.cancel(winner.0, iron[0]).await, Err(RequestError::NotYours));
+    scene.outgoing();
+
+    let mut unit = scene.unit().await;
+    // 13 of 27 loads, and 200 of 800 denarii
+    economy::plunder(&mut unit, from, to, 50, 25).await.unwrap();
+    economy::plunder(&mut unit, from, from, 50, 25).await.unwrap();
+    unit.commit().await.unwrap();
+    assert_eq!(scene.market().await, [(iron[1], 5, 500), (iron[2], 9, 500), (wheat, 30, 20), (foreign, 50, 500)]);
+    assert_eq!(brief(&scene.inbox(to).await), [(SYS_TREASURY_CREDIT, 0, 200)]);
+    let updates = scene.outgoing();
+    let sent = shipments(&updates);
+    assert_eq!((sent.len(), sent[0].1.quantity, sent[0].1.to), (2, 13, Some(to)));
+    let has = |wanted: &Outgoing| updates.iter().any(|update| format!("{update:?}") == format!("{wanted:?}"));
+    assert!(has(&Outgoing::World(WorldUpdate::OrderGone(iron[0]))));
+    assert!(has(&Outgoing::Private(loser.0, WorldUpdate::Escrow { city: from, denarii: 600 })));
+    let audit = scene.audit().await;
+    assert_eq!((audit.problems, audit.waiting), (vec![], 1), "the order {waiting} still waits");
+
+    // everything, and then there is nothing left to take
+    for _ in 0..2 {
+        let mut unit = scene.unit().await;
+        economy::plunder(&mut unit, from, to, 100, 100).await.unwrap();
+        unit.commit().await.unwrap();
+    }
+    assert_eq!(scene.market().await, [(foreign, 50, 500)]);
+    assert_eq!(scene.audit().await.problems, [""; 0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
