@@ -396,8 +396,10 @@ fn a_legion_that_is_walking_home_when_the_siege_begins_defends_its_city() {
         let soldiers: i32 = legions_of(sim, FACTION_CITY).iter().map(|l| l.alive).sum();
         assert_eq!(soldiers, result.alive(FACTION_CITY));
         finish(sim, 0, 0);
+        let survivors = ids_of_soldiers(sim);
+        assert_eq!(survivors.len() as i32, soldiers);
         assert_eq!(of_kind(&run(sim, 200), HOME), [[0; 0]; 0]);
-        assert_eq!(legions_of(sim, FACTION_CITY).iter().map(|l| l.alive).sum::<i32>(), soldiers);
+        assert_eq!(missing(sim, &survivors), 0);
     });
 }
 
