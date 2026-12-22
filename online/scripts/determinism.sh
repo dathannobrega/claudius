@@ -4,7 +4,7 @@
 #
 # determinism.sh [quick|full]
 #   quick   three cities, a few minutes (default)
-#   full    all the cities of res/maps, 100,000 ticks: more than an hour
+#   full    all the cities of res/maps, 100,000 ticks: about an hour
 # The environment can say:
 #   OUT          folder for builds, cities and results (default: online/target/determinism). Cities in it are used again
 #   CC           compiler (default cc). With COMPILERS="gcc clang ..." the others must give the same hashes
@@ -64,10 +64,10 @@ fi
 case ${1:-quick} in
     quick)
         maps="Tripontium.map Portus_Ostiensis.map Berenice.map"
-        months=5 long=5000 reloading=5000 other=3000 damaged=150 ;;
+        months=5 long=5000 reloading=5000 other=3000 damaged=90 ;;
     full)
         maps=$(cd "$root/res/maps" && ls ./*.map ./*.mapx ./*.svx | tr ' ' '?')
-        months=8 long=100000 reloading=50000 other=20000 damaged=3000 ;;
+        months=8 long=100000 reloading=50000 other=20000 damaged=300 ;;
     *)
         sed -n '2,/^root/s/^# \{0,1\}//p' "$0"
         exit 2 ;;

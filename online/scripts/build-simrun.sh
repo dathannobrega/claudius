@@ -23,7 +23,7 @@ files="$files src/platform/file_manager.c src/platform/file_manager_cache.c src/
 files="$files src/platform/user_path.c src/online/headless_platform.c src/online/image_groups.c src/online/sim_headless.c"
 files="$files $testkit/citygen.c $testkit/simrun.c"
 case $(${CC:-cc} -dumpmachine) in
-    *mingw*) ;; # no fork() for --fuzz
+    *mingw*) LDFLAGS="$LDFLAGS -static -lole32 -lcomdlg32" ;; # and no fork() for --fuzz
     *) files="$files $testkit/fuzz.c" ;;
 esac
 defines="-DNDEBUG"
