@@ -10,6 +10,7 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/road_access.h"
+#include "online/city_preview.h"
 
 #include <string.h>
 
@@ -232,6 +233,8 @@ void figure_roamer_preview_create(building_type b_type, int x, int y)
     }
 
     data.travelled_tiles.items[grid_offset] = SHOWN_BUILDING_OFFSET;
+
+    city_preview_protect();
 
     int b_size = building_is_farm(b_type) ? 3 : building_properties_for_type(b_type)->size;
 

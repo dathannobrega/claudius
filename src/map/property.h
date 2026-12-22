@@ -2,6 +2,7 @@
 #define MAP_PROPERTY_H
 
 #include "core/buffer.h"
+#include "map/grid.h"
 
 enum {
     EDGE_X0Y0 = 0,
@@ -69,6 +70,12 @@ void map_property_restore(void);
 void map_property_save_state(buffer *bitfields, buffer *edge);
 void map_property_load_state(buffer *bitfields, buffer *edge);
 void map_property_load_state_u8(buffer *bitfields, buffer *edge);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_property_memory(map_memory_area *areas);
 
 /**
  * The grids mix state of the simulation with what is only needed to draw: the draw tile, which depends on the camera,

@@ -16,6 +16,7 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "window/advisors.h"
 #include "window/message_dialog.h"
 
@@ -179,7 +180,7 @@ static void button_hold_festival(int param1, int param2)
     if (city_finance_out_of_money()) {
         return;
     }
-    city_festival_schedule();
+    city_command_festival(city_festival_selected_god(), city_festival_selected_size());
     window_advisors_show();
 }
 

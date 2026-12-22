@@ -5,6 +5,7 @@
 #include "building/type.h"
 #include "core/buffer.h"
 #include "game/save_version.h"
+#include "map/grid.h"
 
 /**
  * Returns the building at the given offset
@@ -60,5 +61,11 @@ void map_building_save_state(buffer *buildings, buffer *damage, buffer *rubble);
 void map_building_load_state(buffer *buildings, buffer *damage, buffer *rubble, savegame_version_t version);
 
 int map_building_is_reservoir(int x, int y);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_building_memory(map_memory_area *areas);
 
 #endif // MAP_BUILDING_H

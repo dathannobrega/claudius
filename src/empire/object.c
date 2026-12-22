@@ -20,6 +20,7 @@
 #include <string.h>
 #include <math.h>
 
+#define MAX_ONLINE_ANIMATIONS 512
 #define EMPIRE_OBJECT_SIZE_STEP 200
 #define LEGACY_EMPIRE_OBJECTS 200
 
@@ -1116,6 +1117,12 @@ static int get_animation_offset(int image_id, int current_index)
 
 int empire_object_update_animation(const empire_object *obj, int image_id)
 {
+    if (sim_is_online()) {
+        // looking at the empire does not change it
+        static int online_animation[MAX_ONLINE_ANIMATIONS];
+        int *index = &online_animation[obj->id % MAX_ONLINE_ANIMATIONS];
+        return *index = get_animation_offset(image_id, *index);
+    }
     return array_item(objects, obj->id)->obj.animation_index = get_animation_offset(image_id, obj->animation_index);
 }
 

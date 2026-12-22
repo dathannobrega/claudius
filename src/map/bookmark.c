@@ -3,6 +3,7 @@
 #include "city/view.h"
 #include "map/grid.h"
 #include "map/point.h"
+#include "online/sim.h"
 
 #define MAX_BOOKMARKS 4
 
@@ -39,8 +40,9 @@ int map_bookmark_go_to(int number)
 void map_bookmark_save_state(buffer *buf)
 {
     for (int i = 0; i < MAX_BOOKMARKS; i++) {
-        buffer_write_i32(buf, bookmarks[i].x);
-        buffer_write_i32(buf, bookmarks[i].y);
+        // online every player has their own
+        buffer_write_i32(buf, sim_is_online() ? -1 : bookmarks[i].x);
+        buffer_write_i32(buf, sim_is_online() ? -1 : bookmarks[i].y);
     }
 }
 

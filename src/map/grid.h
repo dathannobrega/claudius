@@ -3,6 +3,7 @@
 
 #include "core/buffer.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -18,6 +19,17 @@ enum {
  * @var grid_offsets Array containing the grid offset positions
  * @var size 1-based count of valid entries in grid_offsets, 0 means empty arrray, 1 means [0] is valid, etc.
  */
+#define MAP_MEMORY_MAX_AREAS 8
+
+/**
+ * A piece of memory with part of the state of the map. The modules which hold what the preview of a construction
+ * changes expose theirs, see online/city_preview.h
+ */
+typedef struct {
+    void *data;
+    size_t size;
+} map_memory_area;
+
 typedef struct grid_slice {
     int grid_offsets[MAX_SLICE_SIZE];
     int size;

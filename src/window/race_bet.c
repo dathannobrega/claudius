@@ -13,6 +13,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "race_bet.h"
+#include "online/city_command.h"
 #include "translation/translation.h"
 
 static void arrow_button_bet(int is_down, int param2);
@@ -179,8 +180,7 @@ static void button_confirm(const generic_button *button)
 {
     // save bet and go back
     if (!city_data.games.chosen_horse && data.chosen_horse && data.bet_amount) {
-        city_data.games.chosen_horse = data.chosen_horse;
-        city_data.games.bet_amount = data.bet_amount;
+        city_command_race_bet(data.chosen_horse, data.bet_amount);
         window_go_back();
     }
 }

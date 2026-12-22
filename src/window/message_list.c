@@ -17,6 +17,8 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/custom_messages.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
@@ -105,6 +107,7 @@ static struct {
     message_filter type_displayed;
     int message_count;
     int *filtered_message_list;
+    unsigned int message_state;
 } data;
 
 static void draw_message_type_button(int x, int y, int focused)
@@ -162,9 +165,26 @@ static void select_messages(void)
 
 }
 
+/** Online messages arrive, are read and are deleted while this window is open */
+static void refresh_messages(void)
+{
+    unsigned int state = city_message_count();
+    for (int i = 0; i < city_message_count(); i++) {
+        const city_message *msg = city_message_get(i);
+        state = state * 31 + msg->sequence * 2 + (msg->is_read != 0);
+    }
+    if (state != data.message_state) {
+        data.message_state = state;
+        select_messages();
+        window_invalidate();
+    }
+}
+
 static void init(void)
 {
-    city_message_sort_and_compact();
+    if (!sim_is_online()) {
+        city_message_sort_and_compact();
+    }
     select_messages();
     scrollbar_init(&scrollbar, city_message_scroll_position(), data.message_count);
 }
@@ -250,6 +270,9 @@ static void draw_messages(unsigned int total_messages)
 
 static void draw_foreground(void)
 {
+    if (sim_is_online()) {
+        refresh_messages();
+    }
     graphics_in_dialog();
 
     image_buttons_draw(16, 32 + BLOCK_SIZE * data.height_blocks - 42, &image_button_help, 1);
@@ -353,10 +376,14 @@ static void button_close(int param1, int param2)
 static void button_message(const generic_button *button)
 {
     int index = button->parameter1;
-    int id = data.filtered_message_list[city_message_set_current(scrollbar.scroll_position + index)];
+    int position = city_message_set_current(scrollbar.scroll_position + index);
+    if (sim_is_online() && position >= data.message_count) {
+        return;
+    }
+    int id = data.filtered_message_list[position];
     if (id < city_message_count()) {
         const city_message *msg = city_message_get(id);
-        city_message_mark_read(id);
+        city_command_message_read(msg->sequence);
         if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
             window_message_dialog_show_city_message(
                 city_message_get_text_id(msg->message_type),
@@ -374,7 +401,7 @@ static void button_delete(const generic_button *button)
     int id_to_delete = button->parameter1;
     int id = city_message_set_current(scrollbar.scroll_position + id_to_delete);
     if (id < data.message_count) {
-        city_message_delete(data.filtered_message_list[id]);
+        city_command_message_delete(city_message_get(data.filtered_message_list[id])->sequence);
         select_messages();
         window_invalidate();
     }
@@ -382,28 +409,14 @@ static void button_delete(const generic_button *button)
 
 static void button_delete_all_common(const generic_button *button)
 {
-    for (int id = 0; id < city_message_count();) {
-        const city_message *msg = city_message_get(id);
-        if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
-            city_message_delete(id);
-        } else {
-            id++;
-        }
-    }
+    city_command_message_delete_all(0);
     select_messages();
     window_invalidate();
 }
 
 static void button_delete_all_read(const generic_button *button)
 {
-    for (int id = 0; id < city_message_count();) {
-        const city_message *msg = city_message_get(id);
-        if (msg->is_read) {
-            city_message_delete(id);
-        } else {
-            id++;
-        }
-    }
+    city_command_message_delete_all(1);
     select_messages();
     window_invalidate();
 }

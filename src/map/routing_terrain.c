@@ -487,6 +487,11 @@ static void calculate_noncitizen_areas(void)
     noncitizen_areas.version = noncitizen_version;
 }
 
+void map_routing_noncitizen_invalidate(void)
+{
+    noncitizen_version++;
+}
+
 int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
 {
     if (src_offset == dst_offset) {
@@ -502,6 +507,16 @@ int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
         calculate_noncitizen_areas();
     }
     return noncitizen_areas.ids.items[src_offset] == noncitizen_areas.ids.items[dst_offset];
+}
+
+int map_routing_terrain_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &terrain_land_citizen, sizeof(terrain_land_citizen) };
+    areas[count++] = (map_memory_area) { &terrain_land_noncitizen, sizeof(terrain_land_noncitizen) };
+    areas[count++] = (map_memory_area) { &terrain_water, sizeof(terrain_water) };
+    areas[count++] = (map_memory_area) { &terrain_walls, sizeof(terrain_walls) };
+    return count;
 }
 
 void map_routing_terrain_save_state(buffer *buf)

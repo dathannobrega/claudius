@@ -2,6 +2,7 @@
 
 #include "assets/assets.h"
 #include "building/connectable.h"
+#include "building/construction.h"
 #include "building/house.h"
 #include "building/image.h"
 #include "building/properties.h"
@@ -22,6 +23,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "map/water.h"
+#include "online/city_preview.h"
 #include "online/presentation.h"
 #include "online/sim.h"
 
@@ -52,6 +54,7 @@ static void determine_leftmost_tile(void)
 
 void map_orientation_change(int counter_clockwise)
 {
+    city_preview_discard();
     if (sim_is_online()) {
         presentation_begin_update();
     }

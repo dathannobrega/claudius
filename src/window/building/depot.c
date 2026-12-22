@@ -12,6 +12,8 @@
 #include "figure/figure.h"
 #include "figuretype/depot.h"
 #include "graphics/button.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "widget/complex_button.h"
 #include "graphics/generic_button.h"
 #include "graphics/image.h"
@@ -244,16 +246,17 @@ static void calculate_available_storages(int building_id)
 {
     data.depot_building_id = building_id;
 
-    building *b = building_get(data.depot_building_id);
-    if (!b->data.depot.current_order.resource_type) {
-        b->data.depot.current_order.resource_type = RESOURCE_MIN_FOOD;
+    const building *b = building_get(data.depot_building_id);
+    if (!sim_is_online()) {
+        city_command_depot_refresh(b);
     }
     data.target_resource_id = b->data.depot.current_order.resource_type;
+    if (!data.target_resource_id) {
+        data.target_resource_id = RESOURCE_MIN_FOOD;
+    }
 
     data.available_storages = 0;
     data.secondary_storages = 0;
-    int has_valid_src = 0;
-    int has_valid_dst = 0;
     int storage_array_size = building_storage_get_array_size();
     for (int i = 0; i < storage_array_size; i++) {
 
@@ -274,22 +277,6 @@ static void calculate_available_storages(int building_id)
                 data.secondary_storages++;  // advanced orders: allow inactive/non-used storages
             }
         }
-        if ((unsigned) b->data.depot.current_order.src_storage_id == store->id) {
-            building_storage_state src_state = building_storage_get_state(
-                building_get(b->data.depot.current_order.src_storage_id), b->data.depot.current_order.resource_type, 0);
-            has_valid_src = src_state != BUILDING_STORAGE_STATE_NOT_ACCEPTING ? 1 : 0;
-        }
-        if ((unsigned) b->data.depot.current_order.dst_storage_id == store->id) {
-            building_storage_state dst_state = building_storage_get_state(
-                building_get(b->data.depot.current_order.dst_storage_id), b->data.depot.current_order.resource_type, 0);
-            has_valid_dst = dst_state != BUILDING_STORAGE_STATE_NOT_ACCEPTING ? 1 : 0;
-        }
-    }
-    if (!has_valid_src) {
-        b->data.depot.current_order.src_storage_id = 0;
-    }
-    if (!has_valid_dst) {
-        b->data.depot.current_order.dst_storage_id = 0;
     }
 
 }
@@ -298,6 +285,9 @@ void window_building_depot_init_main(int building_id)
 {
     city_resource_determine_available(1);
     data.advanced_mode = config_get(CONFIG_GP_CH_CART_DEPOT_ADVANCED);
+    if (sim_is_online()) {
+        city_command_depot_refresh(building_get(building_id));
+    }
     calculate_available_storages(building_id);
 }
 
@@ -799,11 +789,8 @@ static void set_order_source(const generic_button *button)
     if (!building_id) {
         return;
     }
-    building *b = building_get(depot_building_id);
-    b->data.depot.current_order.src_storage_id = building_id;
-    if (b->data.depot.current_order.dst_storage_id == building_id) {
-        b->data.depot.current_order.dst_storage_id = 0;
-    }
+    city_command_depot_order(building_get(depot_building_id), CITY_COMMAND_KEEP, building_id, CITY_COMMAND_KEEP,
+        CITY_COMMAND_KEEP, CITY_COMMAND_KEEP);
     window_building_info_depot_return_to_main_window();
 }
 
@@ -814,11 +801,8 @@ static void set_order_destination(const generic_button *button)
     if (depot_building_id == -1 || !building_id) { //ineligible storage hack
         return;
     }
-    building *b = building_get(depot_building_id);
-    b->data.depot.current_order.dst_storage_id = building_id;
-    if (b->data.depot.current_order.src_storage_id == building_id) {
-        b->data.depot.current_order.src_storage_id = 0;
-    }
+    city_command_depot_order(building_get(depot_building_id), CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, building_id,
+        CITY_COMMAND_KEEP, CITY_COMMAND_KEEP);
     window_building_info_depot_return_to_main_window();
 }
 
@@ -846,7 +830,7 @@ static void copy_settings(const generic_button *button)
 static void paste_settings(const generic_button *button)
 {
     building *b = building_get(data.depot_building_id);
-    building_data_transfer_paste(b, 0);
+    city_command_building_paste(b);
     calculate_available_storages(data.depot_building_id);
     setup_buttons_for_selected_depot();
     window_invalidate();
@@ -918,12 +902,12 @@ static void depot_recall_all_cart_pushers(const generic_button *button)
         if (b->data.distribution.cartpusher_ids[i]) {
             figure *f = figure_get(b->data.distribution.cartpusher_ids[i]);
             if (f && f->state != FIGURE_STATE_DEAD) {
-                figure_depot_recall(f);
                 recalled_count++;
             }
         }
     }
     if (recalled_count > 0) {
+        city_command_depot_recall(b, 0);
         city_warning_show(WARNING_DEPOT_CART_PUSHER_RECALL_ALL, NEW_WARNING_SLOT);
     }
     window_request_refresh();
@@ -1015,8 +999,8 @@ static void set_order_resource(const generic_button *button)
     int depot_building_id = button->parameter1;
     resource_type resource_id = button->parameter2;
     if (resource_id >= RESOURCE_MIN && resource_id < RESOURCE_MAX && resource_is_storable(resource_id)) {
-        building *b = building_get(depot_building_id);
-        b->data.depot.current_order.resource_type = resource_id;
+        city_command_depot_order(building_get(depot_building_id), resource_id, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP,
+            CITY_COMMAND_KEEP, CITY_COMMAND_KEEP);
         calculate_available_storages(depot_building_id);
         window_building_info_depot_return_to_main_window();
     }
@@ -1073,7 +1057,7 @@ static void order_clear_source(const generic_button *button)
     if (!b || b->type != BUILDING_DEPOT) {
         return;
     }
-    b->data.depot.current_order.src_storage_id = 0;
+    city_command_depot_order(b, CITY_COMMAND_KEEP, 0, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP);
     window_request_refresh();
 }
 
@@ -1083,7 +1067,7 @@ static void order_clear_destination(const generic_button *button)
     if (!b || b->type != BUILDING_DEPOT) {
         return;
     }
-    b->data.depot.current_order.dst_storage_id = 0;
+    city_command_depot_order(b, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP, 0, CITY_COMMAND_KEEP, CITY_COMMAND_KEEP);
     window_request_refresh();
 }
 

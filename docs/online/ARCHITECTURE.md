@@ -133,6 +133,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   `EXTRA_STATE_VERSION` needs code that reads the previous ones. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
+- **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database.
+- **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
+  regions where Rome had them. Only before the empire has players: a city keeps its land for ever.
 - The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
@@ -149,6 +152,13 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
+- `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
+  server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
+  system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown
+  ones first.
+- Measured on 2026-12-22, server in Docker on Linux arm64, bots on macOS: 100 cities of 7,800 people on average (the largest
+  26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. After `kill -9` of
+  the server, 40 players were back in their cities 2 seconds later, the start of the new server included.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.

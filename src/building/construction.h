@@ -57,7 +57,36 @@ figure_type building_construction_nearby_enemy_type(grid_slice *slice);
 
 void building_construction_offset_start_from_orientation(int *x, int *y, int size);
 
+/** The player has finished choosing what to build and where. Sends the command, asking for a confirmation if needed */
 void building_construction_place(void);
+
+/**
+ * Builds. This is what the command of the player does in the end, with nothing from the user interface
+ * @param x_start, y_start, x_end, y_end In a single player game, the tiles where the mouse was. In an online city, see
+ * CITY_CMD_CONSTRUCT
+ * @param flags CITY_CONSTRUCT_*
+ * @return 1 if anything has changed, 0 if it was not possible
+ */
+int building_construction_execute(building_type type, int x_start, int y_start, int x_end, int y_end, int flags);
+
+/** Sets what is going to be built by a command, instead of what the player has selected */
+void building_construction_prepare(building_type type, int rotation, int variant, int road_orientation);
+
+/**
+ * Changes the map as the preview does
+ * @return What it would cost to build the type set with building_construction_prepare()
+ */
+int building_construction_measure(int x_start, int y_start, int x_end, int y_end);
+
+/**
+ * While an online city is being simulated the building selected by the player, its rotation and the camera do not exist
+ */
+void building_construction_enter_simulation(void);
+void building_construction_leave_simulation(void);
+
+/** @return 1 if the player goes from one type to the other by rotating */
+int building_construction_cycles_with(building_type type, building_type other_type);
+
 
 int building_construction_can_place_on_terrain(int x, int y, int *warning_id);
 

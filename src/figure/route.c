@@ -373,3 +373,10 @@ void figure_route_load_state(buffer *figures, buffer *buf_paths, int version)
     }
     array_trim(paths);
 }
+
+int figure_route_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &paths.size, sizeof(paths.size) };
+    return count;
+}

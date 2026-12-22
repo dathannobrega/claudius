@@ -13,6 +13,7 @@
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
 #include "graphics/text.h"
+#include "online/sim.h"
 #include "window/hold_festival.h"
 #include "window/epithets.h"
 
@@ -170,7 +171,9 @@ static int draw_background(void)
     // oracles
     draw_oracle_row();
 
-    city_gods_calculate_least_happy();
+    if (!sim_is_online()) {
+        city_gods_calculate_least_happy();
+    }
 
     lang_text_draw_multiline(59, 21 + get_religion_advice(), 52, 208, 540, FONT_NORMAL_BLACK);
 

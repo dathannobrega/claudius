@@ -11,9 +11,9 @@
 #include "map/point.h"
 #include "sound/effect.h"
 
-static const int CLOUD_TILE_OFFSETS[] = { 0, 0, 0, 1, 1, 2 };
+static const int CLOUD_TILE_OFFSETS[] = { 0, 0, 0, 1, 1, 2, 2, 3 };
 
-static const int CLOUD_CC_OFFSETS[] = { 0, 7, 14, 7, 14, 7 };
+static const int CLOUD_CC_OFFSETS[] = { 0, 7, 14, 7, 14, 7, 14, 7 };
 
 static const int CLOUD_SPEED[] = {
     1, 2, 1, 3, 2, 1, 3, 2, 1, 1, 2, 1, 2, 1, 3, 1

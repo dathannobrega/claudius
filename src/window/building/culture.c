@@ -17,6 +17,7 @@
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
 #include "graphics/text.h"
+#include "online/city_command.h"
 #include "scenario/allowed_building.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
@@ -1318,10 +1319,9 @@ static void add_module(int selection)
     if (!selection) {
         return;
     }
-    sound_speech_play_file("wavs/oracle.wav");
-    building *b = building_get(data.building_id);
-    city_finance_process_construction(MODULE_COST);
-    building_monument_add_module(b, data.module_choices[selection - 1]);
+    if (city_command_temple_module(building_get(data.building_id), data.module_choices[selection - 1]) == SIM_OK) {
+        sound_speech_play_file("wavs/oracle.wav");
+    }
 }
 
 static void generate_module_image_id(int index)

@@ -15,6 +15,7 @@
 #include "figure/properties.h"
 #include "figure/trader.h"
 #include "figuretype/trader.h"
+#include "online/sim.h"
 #include "sound/speech.h"
 #include "sound/effect.h"
 
@@ -23,6 +24,16 @@
 #define MAX_CITY_STATES 7
 #define EXACT_STATE_OFFSET MAX_CITY_STATES
 #define NO_PHRASE -1
+#define MAX_ONLINE_PHRASES 8
+
+/** Last phrases chosen for this player, only used online */
+static struct {
+    unsigned int next;
+    struct {
+        unsigned int figure_id;
+        int phrase_id;
+    } items[MAX_ONLINE_PHRASES];
+} online_phrases;
 
 static const char *CITY_STATE[MAX_CITY_STATES] = {
     "starv1", "nojob1", "needjob1", "nofun1", "relig1", "great1", "great2"
@@ -126,7 +137,7 @@ int figure_phrase_play(figure *f)
         return FIGURE_SOUND_NONE; //default behaviour
     }
     figure_sound_types sound_id = figure_properties_for_type(f->type)->sound_type;
-    play_sound_file(sound_id, f->phrase_id);
+    play_sound_file(sound_id, figure_phrase_get(f));
     return sound_id;
 }
 
@@ -530,7 +541,14 @@ static int phrase_based_on_figure_state(figure *f)
             while (f->type == FIGURE_TRADE_CARAVAN_DONKEY && f->leading_figure_id) {
                 f = figure_get(f->leading_figure_id);
             }
-            return f->type == FIGURE_TRADE_CARAVAN ? trade_caravan_phrase(f) : NO_PHRASE;
+            if (f->type != FIGURE_TRADE_CARAVAN) {
+                return NO_PHRASE;
+            }
+            if (sim_is_online()) {
+                figure leader = *f;
+                return trade_caravan_phrase(&leader);
+            }
+            return trade_caravan_phrase(f);
         case FIGURE_TRADE_SHIP:
             return trade_ship_phrase(f);
         case FIGURE_BEGGAR:
@@ -577,7 +595,7 @@ static int phrase_based_on_city_state(figure *f)
     }
 }
 
-void figure_phrase_determine(figure *f)
+static void determine_phrase(figure *f)
 {
     if (f->id <= 0) {
         return;
@@ -595,4 +613,33 @@ void figure_phrase_determine(figure *f)
     } else {
         f->phrase_id = phrase_based_on_city_state(f);
     }
+}
+
+void figure_phrase_determine(figure *f)
+{
+    if (!sim_is_online()) {
+        determine_phrase(f);
+        return;
+    }
+    // what a figure says to this player is not part of the simulation
+    figure speaker = *f;
+    speaker.phrase_sequence_exact = online_phrases.next & 3;
+    determine_phrase(&speaker);
+    int index = online_phrases.next++ % MAX_ONLINE_PHRASES;
+    online_phrases.items[index].figure_id = f->id;
+    online_phrases.items[index].phrase_id = speaker.phrase_id;
+}
+
+int figure_phrase_get(const figure *f)
+{
+    if (!sim_is_online()) {
+        return f->phrase_id;
+    }
+    for (unsigned int i = 1; i <= MAX_ONLINE_PHRASES; i++) {
+        unsigned int index = (online_phrases.next - i) % MAX_ONLINE_PHRASES;
+        if (online_phrases.items[index].figure_id == f->id) {
+            return online_phrases.items[index].phrase_id;
+        }
+    }
+    return NO_PHRASE;
 }

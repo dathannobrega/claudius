@@ -117,6 +117,16 @@ int game_undo_contains_building(int building_id)
     return 0;
 }
 
+static void clear_buildings(void);
+
+void game_undo_forget(void)
+{
+    data.available = 0;
+    data.ready = 0;
+    data.timeout_ticks = 0;
+    clear_buildings();
+}
+
 static void clear_buildings(void)
 {
     data.num_buildings = 0;
@@ -171,14 +181,19 @@ int game_undo_start_build(building_type type)
         }
     }
 
+    game_undo_backup_map();
+
+    return 1;
+}
+
+void game_undo_backup_map(void)
+{
     map_image_backup();
     map_terrain_backup();
     map_aqueduct_backup();
     map_property_backup();
     map_sprite_backup();
     map_building_backup();
-
-    return 1;
 }
 
 void game_undo_restore_building_state(void)
@@ -251,7 +266,7 @@ static void add_building_to_terrain(building *b)
 
 void game_undo_perform(void)
 {
-    if (!game_can_undo()) {
+    if (sim_is_online() || !game_can_undo()) {
         return;
     }
     data.available = 0;
@@ -348,7 +363,7 @@ void game_undo_perform(void)
 
 void game_undo_reduce_time_available(void)
 {
-    if (!game_can_undo()) {
+    if (sim_is_online() || !game_can_undo()) {
         return;
     }
     if (data.timeout_ticks <= 0 || scenario_earthquake_is_in_progress()) {

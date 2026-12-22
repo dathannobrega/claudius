@@ -2,6 +2,7 @@
 #define MAP_AQUEDUCT_H
 
 #include "core/buffer.h"
+#include "map/grid.h"
 
 
 int map_aqueduct_has_water_access_at(int grid_offset);
@@ -25,5 +26,11 @@ void map_aqueduct_restore(void);
 void map_aqueduct_save_state(buffer *buf, buffer *backup);
 
 void map_aqueduct_load_state(buffer *buf, buffer *backup);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_aqueduct_memory(map_memory_area *areas);
 
 #endif // MAP_AQUEDUCT_H

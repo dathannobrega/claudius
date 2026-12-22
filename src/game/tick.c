@@ -50,6 +50,7 @@
 #include "map/routing_terrain.h"
 #include "map/tiles.h"
 #include "map/water_supply.h"
+#include "online/city_figures.h"
 #include "online/economy.h"
 #include "online/sim.h"
 #include "scenario/demand_change.h"
@@ -152,7 +153,7 @@ static void advance_day(void)
 static void advance_tick(void)
 {
     // NB: these ticks are noop:
-    // 0, 10, 11, 13, 14, 15, 18, 26, 41
+    // 0, 11, 13, 14, 15, 18, 26, 41 (and 10 in single player)
     // max is 49
     switch (game_time_tick()) {
         case 1: city_gods_calculate_moods(1); break;
@@ -164,6 +165,7 @@ static void advance_tick(void)
         case 7: map_road_network_update(); break;
         case 8: building_granaries_calculate_stocks(); break;
         case 9: city_buildings_update_plague(); break;
+        case 10: city_figures_update_daily(); break;
         case 12: house_service_decay_houses_covered(); break;
         case 16: city_resource_calculate_warehouse_stocks(); break;
         case 17: city_resource_calculate_food_stocks_and_supply_wheat(); break;

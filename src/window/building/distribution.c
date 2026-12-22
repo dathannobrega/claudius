@@ -34,6 +34,8 @@
 #include "graphics/scrollbar.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
@@ -320,7 +322,7 @@ static void toggle_permissions_all(int param1, int param2)
 {
     int *building_permissions;
     int number_of_permissions;
-    int accept_all = param1;
+    int reject_all = param1;
     building *b = building_get(data.building_id);
     int type = b->type;
     if (type == BUILDING_WAREHOUSE) {
@@ -333,7 +335,7 @@ static void toggle_permissions_all(int param1, int param2)
 
     for (int i = 0; i < number_of_permissions; i++) { //do it via loop instead of bit check due to unused permissions
         int permission = building_permissions[i];
-        building_storage_set_permission(permission, building_get(data.building_id), accept_all);
+        city_command_storage_permission(b, permission, !reject_all);
     }
     window_invalidate();
 }
@@ -1161,7 +1163,9 @@ const uint8_t *window_building_dock_get_tooltip(building_info_context *c)
 void window_building_draw_storage(building_info_context *c)
 {
     building *b = building_get(c->building_id);
-    building_warehouse_recount_resources(b);
+    if (!sim_is_online()) {
+        building_warehouse_recount_resources(b);
+    }
     c->advisor_button = ADVISOR_TRADE;
     c->help_id = is_granary(c) ? 3 : 4;
     data.building_id = c->building_id;
@@ -1562,14 +1566,15 @@ static void toggle_resource_state(const generic_button *button, int reverse_orde
     resource_type resource;
     if (building_has_supplier_inventory(b->type) || b->type == BUILDING_DOCK) {
         resource = data.stored_resources.items[index];
-        building_distribution_toggle_good_accepted(b, resource);
+        city_command_distribution_good(b, resource, !building_distribution_is_good_accepted(b, resource));
     } else {
         if (b->type == BUILDING_WAREHOUSE) {
             resource = city_resource_get_potential()->items[index];
         } else {
             resource = city_resource_get_potential_foods()->items[index];
         }
-        building_storage_cycle_resource_state(b->storage_id, resource, reverse_order);
+        city_command_storage_resource(b, resource, reverse_order ? CITY_COMMAND_PREVIOUS : CITY_COMMAND_NEXT,
+            CITY_COMMAND_KEEP);
     }
     window_invalidate();
 }
@@ -1579,11 +1584,7 @@ static void market_orders(const generic_button *button)
     int index = button->parameter1;
     building *b = building_get(data.building_id);
     if (index == 0) {
-        if (affect_all_button_distribution_state() == ACCEPT_ALL) {
-            building_distribution_accept_all_goods(b);
-        } else {
-            building_distribution_unaccept_all_goods(b);
-        }
+        city_command_distribution_all(b, affect_all_button_distribution_state() == ACCEPT_ALL);
     }
     window_invalidate();
 }
@@ -1592,14 +1593,15 @@ static void storage_toggle_permissions(const generic_button *button)
 {
     int index = button->parameter1;
     building *b = building_get(data.building_id);
-    building_storage_toggle_permission(index, b);
+    city_command_storage_permission(b, index, !building_storage_get_permission(index, b));
     window_invalidate();
 }
 
 static void toggle_mantain(int param1, int param2)
 {
     building *b = building_get(data.building_id);
-    building_storage_toggle_permission(BUILDING_STORAGE_PERMISSION_WORKER, b);
+    city_command_storage_permission(b, BUILDING_STORAGE_PERMISSION_WORKER,
+        !building_storage_get_permission(BUILDING_STORAGE_PERMISSION_WORKER, b));
     window_invalidate();
 }
 
@@ -1613,7 +1615,8 @@ static void toggle_partial_resource_state(const generic_button *button, int reve
     } else {
         resource = city_resource_get_potential_foods()->items[index + scrollbar.scroll_position - 1];
     }
-    building_storage_cycle_partial_resource_state(b->storage_id, resource, reverse_order);
+    city_command_storage_resource(b, resource, CITY_COMMAND_KEEP,
+        reverse_order ? CITY_COMMAND_PREVIOUS : CITY_COMMAND_NEXT);
     window_invalidate();
 }
 
@@ -1631,7 +1634,7 @@ static void button_stockpiling(const generic_button *button)
 {
     building *b = building_get(data.building_id);
     if (building_is_primary_product_producer(b->type)) {
-        building_stockpiling_toggle(b);
+        city_command_industry_stockpile(b, !b->data.industry.is_stockpiling);
     }
     window_invalidate();
 }
@@ -1640,26 +1643,19 @@ static void dock_toggle_route(const generic_button *button)
 {
     int route_id = button->parameter1;
     int can_trade = building_dock_can_trade_with_route(route_id, data.building_id);
-    building_dock_set_can_trade_with_route(route_id, data.building_id, !can_trade);
+    city_command_dock_route(building_get(data.building_id), route_id, !can_trade);
     window_invalidate();
 }
 
 static void storage_empty_all(const generic_button *button)
 {
-    int storage_id = building_get(data.building_id)->storage_id;
-    building_storage_toggle_empty_all(storage_id);
+    city_command_storage_empty(building_get(data.building_id), !building_storage_get_empty_all(data.building_id));
     window_invalidate();
 }
 
 static void storage_toggle_all_states(int param1, int param2)
 {
-
-    int storage_id = building_get(data.building_id)->storage_id;
-    if (param1 == 0) {
-        building_storage_accept_all(storage_id);
-    } else {
-        building_storage_accept_none(storage_id);
-    }
+    city_command_storage_all(building_get(data.building_id), param1 == 0);
     window_invalidate();
 }
 
@@ -1769,9 +1765,9 @@ static void apply_policy_land(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(LAND_TRADE_POLICY, selected_policy);
-    sound_speech_play_file(land_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    if (city_command_trade_policy(LAND_TRADE_POLICY, selected_policy) == SIM_OK) {
+        sound_speech_play_file(land_trade_policy.wav_file);
+    }
 }
 
 static void button_caravanserai_policy(const generic_button *button)
@@ -1877,9 +1873,9 @@ static void apply_policy_sea(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(SEA_TRADE_POLICY, selected_policy);
-    sound_speech_play_file(sea_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    if (city_command_trade_policy(SEA_TRADE_POLICY, selected_policy) == SIM_OK) {
+        sound_speech_play_file(sea_trade_policy.wav_file);
+    }
 }
 
 static void button_lighthouse_policy(const generic_button *button)
