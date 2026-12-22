@@ -619,6 +619,7 @@ if(ONLINE)
         src/online/client/driver.c
         src/online/client/empire.c
         src/online/client/geography.c
+        src/online/client/goals.c
         src/online/client/notices.c
         src/online/client/preferences.c
         src/online/client/session.c

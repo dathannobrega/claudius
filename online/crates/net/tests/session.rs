@@ -2,7 +2,7 @@
 
 mod script;
 
-use claudius_net::abi::{BlockadeEndCode, CloseCode, ErrorCode, EventType, MissionCode, ReplyCode, State};
+use claudius_net::abi::{BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, MissionCode, ReplyCode, State};
 use claudius_net::Client;
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, Incoming, Limits};
@@ -198,6 +198,86 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     guest.send(ServerMessage::Notice(Notice::SeaBattle { port: 10, won: true, losses: 5, enemy_losses: 24 }));
     let event = player.until(EventType::SeaBattle).await;
     assert_eq!((event.city, event.value, event.extra, event.id), (10, 1, 5, 24));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_rome_asks_for_and_who_is_the_first() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let request = RomanRequest {
+        id: 5,
+        kind: RequestKind::Sell,
+        resource: 7,
+        target: 9,
+        progress: 4,
+        denarii: 80,
+        glory: 3,
+        step: 0,
+    };
+    let title = |account, ranking, place| {
+        let name = format!("Player {account}");
+        Title { season: 2, ranking, place, account, name, value: 70 }
+    };
+    let titles = vec![title(99, Ranking::War, 2), title(99, Ranking::Trade, 1), title(ACCOUNT, Ranking::People, 3)];
+    let (city_of, requests) = (10, vec![request]);
+    assert_eq!(player.client.goals(), None);
+    guest.world(vec![
+        slot(1, Some(10)),
+        slot(2, Some(11)),
+        city(10, 1, ACCOUNT),
+        city(11, 2, 99),
+        WorldUpdate::Goals(GoalUpdate::Season { number: 3, ends: 77 }),
+        WorldUpdate::Goals(GoalUpdate::Titles(titles)),
+        WorldUpdate::Goals(GoalUpdate::Glory { season: 6, total: 60 }),
+        WorldUpdate::Goals(GoalUpdate::Requests { city: city_of, requests, next: None, exchange: 5, paid: 1, most: 2 }),
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let goals = player.client.goals().unwrap();
+    assert_eq!((goals.season, goals.ends, goals.season_glory, goals.total_glory), (3, 77, 6, 60));
+    let asked = player.client.roman_requests()[0];
+    assert_eq!((asked.id, asked.city, asked.kind, asked.resource), (5, 10, RequestKind::Sell as i32, 7));
+    assert_eq!((asked.target, asked.progress, asked.denarii, asked.glory, asked.step), (9, 4, 80, 3, 0));
+    let state = player.client.requests_state(10).unwrap();
+    assert_eq!((state.next, state.exchange, state.paid, state.most), (0, 5, 1, 2));
+    assert_eq!(player.client.requests_state(11), None);
+    // the best title of each governor is beside the names of all his cities
+    let best = player.client.title_of(11).unwrap();
+    assert_eq!((best.ranking, best.place, best.mine), (Ranking::Trade as i32, 1, 0));
+    assert_eq!(player.client.title_of(10).map(|title| title.mine), Some(1));
+    assert_eq!(player.client.title_of(12), None);
+
+    for (ask, expected) in [
+        (player.client.exchange_request(5), GoalRequest::Exchange { id: 5 }),
+        (player.client.ask_rankings(), GoalRequest::Rankings),
+        (player.client.ask_hall(), GoalRequest::HallOfFame),
+    ] {
+        assert_eq!(guest.next().await, ClientMessage::Goals { request: ask as u32, what: expected });
+        guest.reply(ask, Ok(ReplyValue::Done));
+        assert_eq!(player.reply(ask).await, (ReplyCode::Ok, 0));
+    }
+    let (ranking, top) = (Ranking::War, vec![Standing { account: 99, name: "Gaius".into(), value: 500 }]);
+    guest.world(vec![
+        WorldUpdate::Goals(GoalUpdate::Ranking { ranking, top, place: 12, value: 20 }),
+        WorldUpdate::Goals(GoalUpdate::HallOfFame(vec![title(99, Ranking::Glory, 1)])),
+    ]);
+    guest.send(ServerMessage::Notice(Notice::Goals(GoalNotice::Fulfilled { city: 10, request, paid: 60 })));
+    // it was said after the lists, so they are here too
+    let event = player.until(EventType::Goals).await;
+    assert_eq!((event.side, event.city, event.value, event.extra), (GoalEvent::Fulfilled as i32, 10, 60, 3));
+    assert_eq!((event.id, event.resource, event.time, event.request), (RequestKind::Sell as i64, 7, 9, 0));
+    let rows: Vec<_> = player.client.standings().iter().map(|row| (row.place, row.mine, row.value)).collect();
+    assert_eq!(rows, [(1, 0, 500), (12, 1, 20)]);
+    assert_eq!(player.client.hall().len(), 1);
+    let notice = GoalNotice::Title { season: 3, ranking: Ranking::Culture, place: 2 };
+    guest.send(ServerMessage::Notice(Notice::Goals(notice)));
+    let event = player.until(EventType::Goals).await;
+    let expected = (GoalEvent::Title as i32, 2, Ranking::Culture as i32, 3);
+    assert_eq!((event.side, event.value, event.extra, event.id), expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]

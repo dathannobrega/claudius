@@ -59,6 +59,7 @@ impl Rules for EmpireRules {
                 | ClientMessage::CancelOrder { .. }
                 | ClientMessage::TradeWithRome { .. } => economy::handle_request(unit, account, request).await,
                 ClientMessage::Society { what, .. } => society::handle_request(unit, account, what).await,
+                ClientMessage::Goals { what, .. } => goals::handle_request(unit, account, *what).await,
                 _ => war::handle_request(unit, account, request).await,
             }
         })

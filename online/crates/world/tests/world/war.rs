@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const NOBODY_ON_THE_ROAD: &str = "select (select count(*) from marches where state <> 5)
     + (select count(*) from legions where state < 3) + (select count(*) from cities where battle is not null)";
 
-async fn game(change: impl FnOnce(&mut Config)) -> Game {
+pub async fn game(change: impl FnOnce(&mut Config)) -> Game {
     Game::start_as(true, env!("CARGO_BIN_EXE_claudius-fake-worker").as_ref(), fake_places(PLACES), change).await
 }
 
@@ -87,7 +87,8 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     let battle = started(&defender).context("a battle")?;
     assert_eq!(defender.closed, [(StreamKey::City(city), CloseReason::Besieged(battle))]);
     let approaching = |notice: &Notice| matches!(notice, Notice::ArmyApproaching { soldiers: 48, .. });
-    assert!(approaching(&defender.notices[0]), "{:?}", defender.notices);
+    let first = defender.notices.iter().find(|notice| !matches!(notice, Notice::Goals(_)));
+    assert!(first.is_some_and(approaching), "{:?}", defender.notices);
     let enter = |request| ClientMessage::EnterBattle { request, battle };
     assert_eq!(stranger.request(enter).await?, Err(RequestError::NotYours));
     // soldiers with a human fight better, in the fake world

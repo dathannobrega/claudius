@@ -15,6 +15,7 @@ typedef struct {
     char address[ONLINE_ADDRESS_SIZE]; /**< UTF-8 */
     char name[132];                    /**< UTF-8 */
     int show_status;                   /**< The state of the connection, in the city */
+    int show_goals;                    /**< What Rome asks for, in the city */
 } online_preferences;
 
 /** Loaded the first time */

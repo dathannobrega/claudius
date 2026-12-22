@@ -1,0 +1,144 @@
+# What Rome asks for, the rankings and the hall of fame. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 800
+shot goals-map-titles
+fake goals steps
+press goals
+wait_window goals
+wait 500
+shot goals-first-steps
+press close
+wait_window empire
+press enter
+wait_window city 20000
+wait 1000
+shot goals-sign-first-step
+fake goals usual
+wait 400
+shot goals-sign
+fake goals fulfil
+fake goals fulfil unpaid
+fake goals season
+wait 500
+shot goals-notices
+press goal
+wait_window goals
+wait 400
+shot goals-requests
+hover exchange 0
+wait 900
+shot goals-exchange-help
+press exchange 0
+wait 900
+shot goals-exchanged
+fake goals last steps
+wait 300
+shot goals-last-steps
+fake goals many
+wait 300
+shot goals-many
+fake goals enough
+wait 300
+shot goals-enough
+fake goals not yet
+wait 300
+shot goals-not-yet
+press tab rankings
+wait 900
+shot goals-ranking-people
+press ranking 1
+wait 300
+shot goals-ranking-trade
+press ranking 2
+wait 300
+shot goals-ranking-culture
+press ranking 3
+wait 300
+shot goals-ranking-war
+press ranking 4
+wait 300
+shot goals-ranking-glory
+press tab hall
+wait 900
+shot goals-hall
+fake goals first season
+wait 300
+shot goals-hall-empty
+press tab rankings
+press ranking 3
+wait 900
+shot goals-ranking-nobody
+fake goals usual
+press show goals
+press close
+wait_window city
+wait 300
+expect_no_name goal
+shot goals-sign-hidden
+key_until menu Escape
+wait 300
+shot goals-menu
+press show goals
+press goals
+wait_window goals
+key Escape
+wait_window menu
+press continue
+wait_window city
+wait_name goal
+fake away
+wait_window away
+wait 300
+move 500 430
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+shot goals-away
+press close
+wait_window city
+size 1920 1080
+wait 800
+shot goals-sign-large
+press goal
+wait_window goals
+wait 400
+shot goals-requests-large
+press tab rankings
+wait 900
+shot goals-ranking-large
+key Escape
+wait_window city
+size 640 480
+wait 800
+shot goals-sign-small
+key_until menu Escape
+press empire
+wait_window empire
+size 1024 768
+wait 500
+click 293 296
+wait 400
+shot goals-map-other-city

@@ -16,12 +16,12 @@ mod shipments;
 mod tests;
 mod tribute;
 
-use crate::empire::Unit;
+use crate::empire::{Delivery, Unit};
 use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, Resource,
-    SimEvent, WorldUpdate,
+    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, RequestId,
+    Resource, SimEvent, WorldUpdate,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
@@ -187,6 +187,20 @@ pub async fn plunder(
 /// Asks a city for the denarii that the ships of a fleet cost. If it does not have them [`crate::war::on_unpaid`] hears it.
 pub async fn charge_fleet(unit: &Unit, city: CityId, march: MarchId, denarii: i32) -> Result<()> {
     blockades::charge(unit, city, march, denarii).await
+}
+
+/// Rome pays a city for one of the requests of [`crate::goals`]. Paying twice for the same one is an error.
+pub async fn reward(unit: &Unit, city: CityId, request: RequestId, denarii: i32) -> Result<()> {
+    let posting = ledger::Posting::new(format!("request {request}"));
+    let posting = posting.with(goods::DENARII, denarii.into(), ledger::Account::Rome, ledger::Account::City(city));
+    ledger::post(unit, &[posting]).await?;
+    let credits: Vec<_> = crossing::Crossing::credits(city, denarii.into()).collect();
+    crossing::send(unit, &credits, Delivery::WhenAwake).await
+}
+
+/// What the traders of the original game ask for a load. `None` if it cannot be traded.
+pub fn price(resource: Resource) -> Option<i32> {
+    goods::find(resource).map(|good| good.price)
 }
 
 /// This blockade is over, and its row says so: the goods that it held go on, and the orders of the city meet those of the

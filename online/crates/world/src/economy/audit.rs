@@ -141,6 +141,15 @@ const CHECKS: &[(&str, &str)] = &[
          group by march having count(*) > 1 or count(m.id) = 0 or bool_or(m.mission = 0)",
     ),
     (
+        "Rome has not paid what it says for a request, or nobody asked for it",
+        "with paid as (
+             select substr(operation, 9)::bigint as id, to_city as city, sum(amount) as amount from ledger_entries
+             where operation like 'request %' group by 1, 2)
+         select format('request %s of the city %s: %s instead of %s', id, city, p.amount, r.paid)
+         from (select id, city, paid from goal_requests where paid > 0) r full join paid p using (id, city)
+         where r.paid is distinct from p.amount",
+    ),
+    (
         "the quota of Rome is not what the cities used",
         "with used as (select resource, sum(bought) as bought, sum(sold) as sold from rome_used group by 1)
          select format('resource %s: bought %s and sold %s, the cities %s and %s', resource, q.bought, q.sold,

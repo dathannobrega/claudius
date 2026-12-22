@@ -16,6 +16,7 @@
 #include "input/input.h"
 #include "input/scroll.h"
 #include "online/client/empire.h"
+#include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
@@ -24,6 +25,7 @@
 #include "window/online/army.h"
 #include "window/online/connect.h"
 #include "window/online/found_city.h"
+#include "window/online/goals.h"
 #include "window/online/market.h"
 #include "window/online/notices.h"
 #include "window/online/siege_window.h"
@@ -383,6 +385,10 @@ static void draw_names(void)
             int height = image_get(city_image(city))->original.height;
             draw_name(city->name, screen_x(slot->map_x), screen_y(slot->map_y) - height * 2 / 3 + height + 1,
                 city->net.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
+            if (city->title.place) {
+                draw_name(online_goals_title(city->title.ranking, city->title.place), screen_x(slot->map_x),
+                    screen_y(slot->map_y) - height * 2 / 3 + height + 15, 0xffe8c040);
+            }
         }
         if (pass == 0) {
             draw_name(translation_for(TR_ONLINE_ROME), screen_x(ROME_X),
@@ -701,8 +707,16 @@ static int escort_button(const online_city *city, int y)
     return 1;
 }
 
+/** What its governor won in the last season */
+static int title_row(const online_city *city, int y)
+{
+    return city->title.place ? row(TR_ONLINE_GOALS_TITLE_ROW,
+        online_goals_title(city->title.ranking, city->title.place), y) : y;
+}
+
 static void layout_own_city(const online_city *city, const online_slot *slot, int y)
 {
+    y = title_row(city, y);
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
     y = port_state(city, y);
@@ -748,6 +762,7 @@ static void layout_own_city(const online_city *city, const online_slot *slot, in
 static void layout_foreign_city(const online_city *city, const online_slot *slot, int y)
 {
     y = row(TR_ONLINE_GOVERNOR, city->owner, y);
+    y = title_row(city, y);
     y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
@@ -1064,6 +1079,12 @@ static void layout_bar(void)
         window_online_market_show(city_for_market());
         return;
     }
+    x -= 148;
+    if (ui_button("goals", x, 7, 140, 26, translation_for(TR_ONLINE_GOALS), 0)) {
+        ui_release_keyboard();
+        window_online_goals_show();
+        return;
+    }
     const uint8_t *server = online_text_from_utf8(cn_server_name());
     ui_text_fit(server, 14, 9, x - 24, FONT_LARGE_BLACK, 0);
     ui_block_mouse(0, 0, screen_width(), BAR_HEIGHT);
@@ -1233,7 +1254,9 @@ static void layout_tooltip(void)
     } else if (city->net.mine) {
         text = online_text(TR_ONLINE_TOOLTIP_OWN, city->name, online_text_number(city->net.population), 0);
     } else {
-        text = online_text(TR_ONLINE_TOOLTIP_CITY, city->name, city->owner, online_text_number(city->net.population));
+        const uint8_t *owner = city->title.place ? online_text(TR_ONLINE_GOALS_GOVERNOR_TITLE, city->owner,
+            online_goals_title(city->title.ranking, city->title.place), 0) : city->owner;
+        text = online_text(TR_ONLINE_TOOLTIP_CITY, city->name, owner, online_text_number(city->net.population));
     }
     const mouse *m = ui_mouse();
     ui_tooltip(m->x, m->y, 1, 1, text);

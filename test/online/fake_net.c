@@ -65,7 +65,7 @@ static struct {
     cn_tribute tributes[16];
     int num_tributes;
     cn_away away;
-    cn_missed missed[16];
+    cn_missed missed[24];
     int num_missed;
     cn_blockade blockades[16];
     int num_blockades;
@@ -149,6 +149,16 @@ static int reply_later(int code, int64_t id, int millis)
         }
     }
     return request;
+}
+
+cn_event *fake_net_event(int type)
+{
+    return push_event(type);
+}
+
+int fake_net_answer(int code)
+{
+    return reply_later(code, 0, 300);
 }
 
 /* ---- The empire ---- */
@@ -602,7 +612,9 @@ void fake_net_command(const char *command)
             { CN_MISSED_PORT_CLOSED, 0, own->id, 0, 2, 11, 0 },
             { CN_MISSED_CLOSED_PORT, 0, net.cities[8].id, 0, 1, 6, 0 },
             { CN_MISSED_CARGO_TAKEN, RESOURCE_MARBLE, own->id, 0, 3, 11, 0 },
-            { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 }
+            { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 },
+            { CN_MISSED_REQUEST_FULFILLED, 0, own->id, 0, 3, 25, 1050 },
+            { CN_MISSED_TITLE, CN_RANKING_TRADE, 0, 2, 1, 2, 0 }
         };
         if (strcmp(command, "away quiet") != 0) {
             net.num_missed = sizeof(missed) / sizeof(missed[0]);

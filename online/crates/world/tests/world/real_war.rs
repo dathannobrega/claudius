@@ -112,6 +112,12 @@ impl War {
             books.push(rows.iter().map(|row| (row.get(0), row.get(1))).collect::<BTreeMap<i16, i64>>());
         }
         assert_eq!(books[0].get(&0).copied().unwrap_or(0), replay.denarii);
+        // both also got what Rome pays for the first steps of a city, and the war has nothing to do with that
+        for (books, town) in books.iter_mut().zip([&strong, &weak]) {
+            let sql = "select coalesce(sum(paid), 0)::bigint from goal_requests where city = $1 and state = 1";
+            let paid: i64 = game.db.query_one(sql, &[&town.city]).await?.get(0);
+            *books.entry(0).or_default() -= paid;
+        }
         for (commodity, stored) in replay.stored.iter().filter(|(_, stored)| **stored != 0) {
             assert_eq!(books[0].get(commodity), Some(stored), "resource {commodity}");
         }

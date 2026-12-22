@@ -23,6 +23,7 @@
 
 #define CN_NAME_SIZE 132
 #define CN_TEXT_SIZE 1204
+#define CN_FIRST_STEPS 6         /**< Requests of Rome that guide a new city */
 #define CN_MIN_ARMY_SOLDIERS 10 /**< An army that leaves with fewer turns back at once, see CN_EVENT_ARMY_TOO_SMALL */
 
 typedef enum {
@@ -77,7 +78,7 @@ typedef enum {
     CN_EVENT_SEA_BATTLE,       /**< an escort and a blockade met. city: the port, value: 1 if the side of the player won,
                                     extra: its fallen soldiers, id: those of the other side */
     CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
-    CN_EVENT_GOALS,            /**< seasons, rankings and what Rome asks for */
+    CN_EVENT_GOALS,            /**< side: cn_goal_event */
     CN_EVENT_SOCIETY           /**< pacts, alliances and messages */
 } cn_event_type;
 
@@ -246,7 +247,9 @@ typedef enum {
     CN_MISSED_CLOSED_PORT,      /**< that of an own fleet is over. city: the port, quantity: loads that it took */
     CN_MISSED_CARGO_TAKEN,      /**< own loads that a blockade took. city: the port */
     CN_MISSED_SEA_BATTLE_WON,   /**< city: the port, quantity: soldiers that fell on the own side */
-    CN_MISSED_SEA_BATTLE_LOST
+    CN_MISSED_SEA_BATTLE_LOST,
+    CN_MISSED_REQUEST_FULFILLED, /**< what Rome asked the own city for. quantity: glory, denarii: that Rome paid */
+    CN_MISSED_TITLE             /**< no city. battle: number of the season, resource: cn_ranking, quantity: place */
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -376,6 +379,98 @@ int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);
 
 /* ---- seasons, rankings and what Rome asks for ---- */
+
+/** What CN_EVENT_GOALS is about */
+typedef enum {
+    CN_GOAL_SEASON_OVER = 0,   /**< value: its number */
+    CN_GOAL_FULFILLED,         /**< a request of Rome. city, value: denarii that Rome paid, extra: glory,
+                                    id: cn_request_kind, resource, time: target, request: step */
+    CN_GOAL_TITLE              /**< the player has one. value: place, extra: cn_ranking, id: number of the season */
+} cn_goal_event;
+
+typedef enum {
+    CN_REQUEST_PEOPLE = 0,
+    CN_REQUEST_FOOD,           /**< months that the food in the granaries lasts */
+    CN_REQUEST_SELL,           /**< loads of the resource, 0 = any */
+    CN_REQUEST_BUY,            /**< from other cities. With resource 0 anything, also from Rome */
+    CN_REQUEST_LEGIONS,
+    CN_REQUEST_CULTURE,
+    CN_REQUEST_PROSPERITY,
+    CN_REQUEST_PARTNERS,       /**< different cities to trade with */
+    CN_REQUEST_VICTORY         /**< sieges won, as attacker or as defender */
+} cn_request_kind;
+
+typedef enum {
+    CN_RANKING_PEOPLE = 0,
+    CN_RANKING_TRADE,          /**< denarii */
+    CN_RANKING_CULTURE,        /**< culture and prosperity together, up to 200 */
+    CN_RANKING_WAR,            /**< points */
+    CN_RANKING_GLORY,
+    CN_RANKING_MAX
+} cn_ranking;
+
+typedef struct {
+    int32_t season;
+    int64_t ends;
+    int64_t season_glory, total_glory; /**< of the player */
+} cn_goals;
+
+typedef struct {
+    int64_t id;
+    int64_t city;
+    int32_t kind;            /**< cn_request_kind */
+    int32_t resource;
+    int32_t target, progress;
+    int32_t denarii, glory;
+    int32_t step;            /**< 1, 2, 3... for the first steps of a new city, 0 for the others */
+} cn_roman_request;
+
+/** Of one city of the player */
+typedef struct {
+    int64_t city;
+    int64_t next;            /**< when the missing requests come, 0 if none is missing */
+    int64_t exchange;        /**< since when one of them can be exchanged */
+    int32_t paid, most;      /**< denarii that Rome has paid in the last 7 days, and the most that it pays */
+} cn_requests_state;
+
+typedef struct {
+    int32_t ranking;         /**< cn_ranking */
+    int32_t place;
+    int32_t mine;
+    int64_t value;
+    char name[CN_NAME_SIZE]; /**< empty for the player himself if he is not one of the first */
+} cn_standing;
+
+typedef struct {
+    int32_t season;
+    int32_t ranking;         /**< cn_ranking */
+    int32_t place;           /**< 1 to 3 */
+    int32_t mine;
+    int64_t value;
+    char name[CN_NAME_SIZE];
+} cn_title;
+
+/** @return 0 as long as the server has not said anything */
+int cn_goals_get(cn_goals *out);
+/** Of all the cities of the player */
+int cn_roman_request_count(void);
+int cn_roman_request_get(int index, cn_roman_request *out);
+int cn_requests_state_get(int64_t city, cn_requests_state *out);
+/** Another request instead of this one */
+int cn_exchange_request(int64_t id);
+/** The server only sends them to who asks. The first ones of each ranking, in order, and the player */
+int cn_ask_rankings(void);
+int cn_standing_count(void);
+int cn_standing_get(int index, cn_standing *out);
+/** Those of the last season, that everybody sees */
+int cn_title_count(void);
+int cn_title_get(int index, cn_title *out);
+/** The best one that the governor of a city has. @return 0 if none */
+int cn_title_of_city(int64_t city, cn_title *out);
+/** Those of all seasons, only for who asks */
+int cn_ask_hall(void);
+int cn_hall_count(void);
+int cn_hall_get(int index, cn_title *out);
 
 /* ---- pacts, alliances and messages ---- */
 

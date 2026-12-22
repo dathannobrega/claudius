@@ -1,0 +1,150 @@
+//! Who is the first in what. The people and the culture are how the cities are, and the rest is counted in each season.
+
+use super::config;
+use crate::economy;
+use crate::empire::Unit;
+use crate::war;
+use anyhow::{Context, Result};
+use claudius_protocol::{AccountId, CityId, GoalUpdate, Millis, Ranking, Resource, Standing, WorldUpdate};
+use tokio_postgres::Row;
+
+const DAY: Millis = 24 * 3_600_000;
+/// Of each ranking, for everybody.
+const TOP: i32 = 10;
+
+/// The places of everybody: of two with the same value the first is the one who had it before.
+pub const PLACES: &str = "select s.ranking, s.account, a.name, s.value, row_number() over
+                              (partition by s.ranking order by s.value desc, s.since, s.account)::int as place
+                          from standings s join accounts a on a.id = s.account where s.value > 0 and not a.banned";
+
+pub fn ranking(row: &Row, column: usize) -> Result<Ranking> {
+    let ranking: i16 = row.get(column);
+    Ranking::ALL.get(ranking as usize).copied().with_context(|| format!("ranking {ranking}"))
+}
+
+async fn add(unit: &Unit, account: AccountId, ranking: Ranking, points: i64) -> Result<()> {
+    if points <= 0 {
+        return Ok(());
+    }
+    let sql = "insert into standings (account, ranking, value, since) values ($1, $2, $3, $4)
+               on conflict (ranking, account) do update set value = standings.value + excluded.value,
+                   since = excluded.since";
+    unit.db().execute(&unit.prepare(sql).await?, &[&account, &(ranking as i16), &points, &unit.now()]).await?;
+    Ok(())
+}
+
+pub async fn add_glory(unit: &mut Unit, account: AccountId, glory: i32) -> Result<()> {
+    add(unit, account, Ranking::Glory, glory.into()).await?;
+    let update = self::glory(unit, account).await?;
+    unit.publish_to(account, update);
+    Ok(())
+}
+
+/// The cities of this governor may have changed.
+pub async fn on_month(unit: &Unit, account: AccountId) -> Result<()> {
+    let sql = "with cities as (
+                   select sum(g.population)::bigint as people, max(g.culture + g.prosperity)::bigint as culture
+                   from goal_cities g join cities c on c.id = g.city where c.owner = $1 and c.neighbour = 0),
+               now as (select $2::smallint as ranking, people as value from cities
+                       union all select $3::smallint, culture from cities)
+               insert into standings (account, ranking, value, since)
+               select $1, ranking, coalesce(value, 0), $4 from now
+               on conflict (ranking, account) do update set value = excluded.value, since = excluded.since
+                   where standings.value <> excluded.value";
+    let (people, culture) = (Ranking::People as i16, Ranking::Culture as i16);
+    unit.db().execute(&unit.prepare(sql).await?, &[&account, &people, &culture, &unit.now()]).await?;
+    Ok(())
+}
+
+/// One side of a trade or of a siege.
+#[derive(Clone, Copy, Debug)]
+pub struct Side {
+    pub city: CityId,
+    pub owner: AccountId,
+    pub population: i32,
+    pub is_neighbour: bool,
+}
+
+fn part(whole: f64, other: &Side) -> f64 {
+    if other.is_neighbour {
+        whole * f64::from(config().rankings.neighbour_percent) / 100.0
+    } else {
+        whole
+    }
+}
+
+/// Both governors have traded with each other.
+pub async fn on_trade(
+    unit: &Unit,
+    sides: [&Side; 2],
+    resource: Resource,
+    quantity: i32,
+    unit_price: i32,
+) -> Result<()> {
+    // whoever pays too much does not trade more
+    let price = economy::price(resource).map_or(unit_price, |price| price.min(unit_price));
+    let most = config().rankings.pair_denarii;
+    let denarii = (i64::from(quantity) * i64::from(price)).clamp(0, most);
+    let [one, other] = sides;
+    let day = (unit.now() / DAY) as i32;
+    let sql = "with before as (select denarii from trade_days where one = $1 and other = $2 and day = $3)
+               insert into trade_days (one, other, day, denarii) values ($1, $2, $3, $4)
+               on conflict (one, other, day) do update
+                   set denarii = greatest(least(trade_days.denarii + excluded.denarii, $5), trade_days.denarii)
+               returning denarii - coalesce((select denarii from before), 0)";
+    let pair = (one.city.min(other.city), one.city.max(other.city));
+    let statement = unit.prepare(sql).await?;
+    let counted: i64 = unit.db().query_one(&statement, &[&pair.0, &pair.1, &day, &denarii, &most]).await?.get(0);
+    for (side, with) in [(one, other), (other, one)] {
+        if !side.is_neighbour {
+            add(unit, side.owner, Ranking::Trade, part(counted as f64, with) as i64).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `winner` attacked if `is_conquest`, and defended itself otherwise.
+pub async fn on_siege(unit: &Unit, winner: &Side, loser: &Side, is_conquest: bool) -> Result<()> {
+    if winner.is_neighbour {
+        return Ok(());
+    }
+    let sql = "insert into victories (winner, loser, times) values ($1, $2, 1)
+               on conflict (winner, loser) do update set times = victories.times + 1 returning times - 1";
+    let before: i32 = unit.db().query_one(&unit.prepare(sql).await?, &[&winner.owner, &loser.city]).await?.get(0);
+    let rules = &config().rankings;
+    let points = f64::from(if is_conquest { rules.conquest } else { rules.defence })
+        * war::merit(winner.population, loser.population, 0)
+        * (f64::from(rules.repeated_percent) / 100.0).powi(before.min(100));
+    add(unit, winner.owner, Ranking::War, part(points, loser).round() as i64).await
+}
+
+pub async fn glory(unit: &Unit, account: AccountId) -> Result<WorldUpdate> {
+    let sql = "select coalesce((select value from standings where account = $1 and ranking = $2), 0),
+                   (select coalesce(sum(r.glory), 0)::bigint from cities c join goal_requests r on r.city = c.id
+                    where c.owner = $1 and r.state = 1)";
+    let row = unit.db().query_one(&unit.prepare(sql).await?, &[&account, &(Ranking::Glory as i16)]).await?;
+    Ok(WorldUpdate::Goals(GoalUpdate::Glory { season: row.get(0), total: row.get(1) }))
+}
+
+/// Every ranking, as this governor sees it.
+pub async fn all(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
+    let sql = format!(
+        "with places as ({PLACES})
+         select ranking, account, name, value, place from places where place <= $1 or account = $2
+         order by ranking, place"
+    );
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&TOP, &account]).await?;
+    let mut rankings = Ranking::ALL.map(|ranking| (ranking, Vec::new(), 0, 0));
+    for row in &rows {
+        let (_, top, own_place, own_value) = &mut rankings[ranking(row, 0)? as usize];
+        let (standing, place) = (Standing { account: row.get(1), name: row.get(2), value: row.get(3) }, row.get(4));
+        if standing.account == account {
+            (*own_place, *own_value) = (place, standing.value);
+        }
+        if place <= TOP {
+            top.push(standing);
+        }
+    }
+    let update = |(ranking, top, place, value)| GoalUpdate::Ranking { ranking, top, place, value };
+    Ok(rankings.into_iter().map(|ranking| WorldUpdate::Goals(update(ranking))).collect())
+}

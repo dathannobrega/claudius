@@ -26,6 +26,7 @@ typedef struct {
     uint8_t owner[CN_NAME_SIZE];
     int slot_index;                  /**< -1 if it is not known */
     int64_t battle;                  /**< The one that is being fought in the city, or 0 */
+    cn_title title;                  /**< The best one of its governor, with place = 0 if there is none */
 } online_city;
 
 typedef struct {

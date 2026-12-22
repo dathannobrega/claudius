@@ -5,7 +5,7 @@
 use crate::empire::Unit;
 use crate::world::World;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, Away, CityId, Missed, MissedKind, Notice, RequestError, Side};
+use claudius_protocol::{AccountId, Away, CityId, GoalNotice, Missed, MissedKind, Notice, RequestError, Side};
 
 /// More would not fit in a window anyway.
 const MOST: i64 = 60;
@@ -39,6 +39,18 @@ pub fn of(notice: &Notice) -> Option<Missed> {
             let kind = if won { MissedKind::SeaBattleWon } else { MissedKind::SeaBattleLost };
             missed(kind, port, 0, losses, 0)
         }
+        Notice::Goals(GoalNotice::Fulfilled { city, request, paid }) => {
+            missed(MissedKind::RequestFulfilled, city, 0, request.glory, paid.into())
+        }
+        Notice::Goals(GoalNotice::Title { season, ranking, place }) => Some(Missed {
+            kind: MissedKind::Title,
+            city: 0,
+            resource: ranking as u8,
+            battle: season.into(),
+            times: 1,
+            quantity: place.into(),
+            denarii: 0,
+        }),
         Notice::ArmyApproaching { .. }
         | Notice::SiegeStarted { .. }
         | Notice::BattleOver { .. }
@@ -46,7 +58,7 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         | Notice::BlockadeStarted { .. }
         | Notice::BlockadeOver { .. }
         | Notice::ServerRestart { .. }
-        | Notice::Goals(_)
+        | Notice::Goals(GoalNotice::SeasonOver { .. })
         | Notice::Society(_) => None,
     }
 }

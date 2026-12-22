@@ -192,3 +192,57 @@ capture_percent = 20
 weakest_percent = 25
 # Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
 defeat_percent = 50
+
+# Why to go on: what Rome asks for, the rankings and the seasons. Nothing here punishes anybody.
+[goals]
+season = 2419200                 # 28 days. The one that is being played keeps its end
+# Every city has so many requests of Rome at once, and nobody has to hurry. 0: Rome asks for nothing
+requests = 3
+daily_requests = 5               # after so many in 24 hours the next ones have to wait, so that nobody has to grind
+exchange_every = 43200           # 12 hours between one exchange of a request for another one and the next
+# The most that Rome pays to a city in 7 days. The wages of 1000 people are some 8000 in one hour: this is pocket money, and
+# only somebody who does every request reaches the limit. The glory has none
+weekly_denarii = 12000
+
+# The guide of the first hour: people, food, a sale, a purchase, more people, a fort
+[goals.first_steps]
+settlers = 50
+people = 500
+denarii = 150                    # for each of the six
+glory = 5
+
+# What Rome pays for the others: so much for any city, and so much for each 1000 people up to a maximum
+[goals.rewards]
+denarii = 150
+denarii_per_1000 = 100
+most = 400
+glory = 10
+# Percentages of the above, for what is easier or harder
+sell = 100
+buy = 120
+people = 100
+culture = 100
+prosperity = 120
+partners = 150
+victory = 300
+
+# How much Rome asks for
+[goals.sizes]
+# Denarii of what has to be sold, for any city and for each 1000 people. Of what is worth more it takes fewer loads
+sell = 300
+sell_per_1000 = 500
+buy_percent = 50                 # of the same, for what has to be bought from other cities
+most_loads = 60
+growth_percent = 15              # more people than the city has ever had
+rating = 5                       # points of culture or prosperity more than ever
+partners = 4                     # the most cities to trade with
+siege_population = 1500          # nobody asks a smaller city for a victory
+
+# Points of a season. Cities that the server governs are in no ranking.
+[goals.rankings]
+pair_denarii = 5000              # the most that counts between two cities in a day: going back and forth is no way to win
+# For a siege that is won against a city with as many people or more. Fewer people, fewer points
+conquest = 100
+defence = 60
+repeated_percent = 50            # for each time that the same player beat the same city in the season
+neighbour_percent = 50           # what a trade with a city that the server governs counts, or a victory over it

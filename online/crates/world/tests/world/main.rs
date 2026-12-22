@@ -5,6 +5,7 @@ mod abuse;
 mod cities;
 mod crashes;
 mod economy;
+mod goals;
 mod lockstep;
 mod login;
 mod measure;

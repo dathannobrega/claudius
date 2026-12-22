@@ -1,6 +1,6 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
-use crate::{GoalNotice, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate};
+use crate::{GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate};
 use serde::{Deserialize, Serialize};
 
 pub type AccountId = i64;
@@ -135,6 +135,10 @@ pub enum ClientMessage {
     Society {
         request: u32,
         what: SocietyRequest,
+    },
+    Goals {
+        request: u32,
+        what: GoalRequest,
     },
 }
 
@@ -670,10 +674,15 @@ pub enum MissedKind {
     /// In the port of `city`. Soldiers that fell on his side.
     SeaBattleWon,
     SeaBattleLost,
+    /// `city` is the own one. What Rome asked for was done: glory and denarii that it paid.
+    RequestFulfilled,
+    /// One of the first places in a season: `battle` is the number of the season, `resource` the [`Ranking`](crate::Ranking)
+    /// and the quantity the place. No city.
+    Title,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 18] = [
+    pub const ALL: [MissedKind; 20] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -692,6 +701,8 @@ impl MissedKind {
         MissedKind::CargoTaken,
         MissedKind::SeaBattleWon,
         MissedKind::SeaBattleLost,
+        MissedKind::RequestFulfilled,
+        MissedKind::Title,
     ];
 }
 
