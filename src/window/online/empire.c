@@ -984,8 +984,8 @@ static void layout_filter(void)
     const uint8_t *title = data.resource ?
         online_text(TR_ONLINE_PRODUCERS_OF, online_text_resource(data.resource), 0, 0) :
         translation_for(TR_ONLINE_WHO_PRODUCES);
-    if (data.resource && ui_text_width(title, FONT_NORMAL_WHITE) > x - 12) {
-        title = online_text_resource(data.resource);
+    if (ui_text_width(title, FONT_NORMAL_WHITE) > x - 12) {
+        title = data.resource ? online_text_resource(data.resource) : translation_for(TR_ONLINE_WHO_HAS);
     }
     ui_text_fit(title, 8, y + 10, x - 12, FONT_NORMAL_WHITE, 0);
     for (int i = 0; i < count; i++) {

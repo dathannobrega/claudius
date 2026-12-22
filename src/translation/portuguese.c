@@ -2428,6 +2428,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_TAB_MOVEMENTS, "Marchas" },
     { TR_ONLINE_TAB_TRIBUTES, "Tributos" },
     { TR_ONLINE_WHO_PRODUCES, "Quem produz..." },
+    { TR_ONLINE_WHO_HAS, "Quem tem" },
     { TR_ONLINE_PRODUCERS_OF, "Terras que produzem: %1" },
     { TR_ONLINE_WELCOME, "Boas-vindas" },
     { TR_ONLINE_WELCOME_HELP, "Escolha um lugar livre no mapa e funde ali sua cidade. Veja antes o que a terra produz: nenhum lugar tem tudo, e o resto precisa ser comprado de outros governadores... ou tomado deles. Ferro, mármore e ouro são raros." },

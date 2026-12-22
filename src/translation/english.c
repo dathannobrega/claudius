@@ -2505,6 +2505,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_TAB_MOVEMENTS, "Marches" },
     { TR_ONLINE_TAB_TRIBUTES, "Tributes" },
     { TR_ONLINE_WHO_PRODUCES, "Who produces..." },
+    { TR_ONLINE_WHO_HAS, "Who has" },
     { TR_ONLINE_PRODUCERS_OF, "Lands that produce: %1" },
     { TR_ONLINE_WELCOME, "Welcome, governor" },
     { TR_ONLINE_WELCOME_HELP, "Choose a free place on the map and found your city there. Look first at what its land produces: no place has everything, and the rest has to be bought from other governors... or taken from them. Iron, marble and gold are rare." },
