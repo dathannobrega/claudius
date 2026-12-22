@@ -2,7 +2,9 @@
 
 mod script;
 
-use claudius_net::abi::{BlockadeEndCode, CloseCode, ErrorCode, EventType, MissionCode, ReplyCode, State};
+use claudius_net::abi::{
+    BlockadeEndCode, CloseCode, ErrorCode, EventType, MissionCode, PeaceCode, ReplyCode, SocietyNoticeCode, State,
+};
 use claudius_net::Client;
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, Incoming, Limits};
@@ -634,4 +636,100 @@ async fn news_of_the_old_city_do_not_reach_the_new_one() {
     player.play_until(second.sim.tick).await;
     assert_eq!((player.sim, player.place), (second.sim, Some(StreamKey::City(11))));
     assert!(!player.has(EventType::StreamClosed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn governors_alliances_and_messages() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let society = |updates: Vec<SocietyUpdate>| updates.into_iter().map(WorldUpdate::Society).collect::<Vec<_>>();
+    let alliance = |members: &[AccountId]| {
+        SocietyUpdate::Alliance(Alliance { id: 5, name: "Pax".into(), founder: 3, members: members.to_vec() })
+    };
+    let with = Conversation::Player(2);
+    let said = |id, author, text: &str| Message { id, with, author, text: text.into(), at: id * 10 };
+    let chat = |from: &str| ServerMessage::Chat { from: from.into(), text: "ave".into(), at: 7 };
+    guest.send(chat("Player 3"));
+    guest.world(vec![city(10, 1, ACCOUNT), city(11, 2, 2), city(12, 3, 3), city(13, 4, 3), city(14, 5, 4)]);
+    let mut updates = society(vec![
+        SocietyUpdate::Rules(SocietyRules { goods: 100, max_members: 10, ..SocietyRules::default() }),
+        alliance(&[3, 4]),
+        SocietyUpdate::Pact { with: 3, ends: Some(99) },
+        SocietyUpdate::Proposal(Proposal { id: 8, from: 4, to: ACCOUNT, alliance: Some(5), at: 1 }),
+        SocietyUpdate::Conversation { with, unread: 2, last: 20 },
+        SocietyUpdate::Silenced { account: 4, name: "Player 4".into(), silent: true },
+    ]);
+    updates.push(WorldUpdate::SyncDone);
+    guest.world(updates);
+    player.state(State::Online).await;
+    assert_eq!(player.until(EventType::Chat).await.value, 1, "said before");
+    guest.send(chat("Player 4"));
+    guest.send(chat("Player 3"));
+    assert_eq!(player.until(EventType::Chat).await.value, 0);
+    player.poll_for(50).await;
+    assert!(!player.has(EventType::Chat), "Player 4 is silenced");
+
+    let governors: Vec<_> =
+        player.client.governors().iter().map(|g| (g.account, g.city, g.peace, g.population)).collect();
+    let expected = [
+        (ACCOUNT, 10, PeaceCode::None as i32, 500),
+        (4, 14, PeaceCode::None as i32, 500),
+        (3, 12, PeaceCode::Ending as i32, 1000),
+        (2, 11, PeaceCode::None as i32, 500),
+    ];
+    assert_eq!(governors, expected, "who waits for an answer comes first");
+    assert_eq!(player.client.governor_of(13).unwrap().peace_ends, 99);
+    assert_eq!(player.client.governor(4).unwrap().invitation_to_me, 8);
+    let summary = player.client.society();
+    assert_eq!((summary.alliance, summary.waiting, summary.unread, summary.goods_left), (0, 1, 2, 100));
+
+    // the conversation is opened, and asked for once
+    for _ in 0..3 {
+        player.client.see_messages(2);
+        player.poll_for(20).await;
+    }
+    let ClientMessage::Society { request, what } = guest.next().await else { panic!("expected a question") };
+    assert_eq!(what, SocietyRequest::ReadMessages { with, known: 0 });
+    assert_eq!(player.client.society().unread, 0);
+    guest.world(society(vec![
+        SocietyUpdate::History(vec![said(1, 2, "ave"), said(2, 2, "are you there?")]),
+        SocietyUpdate::Conversation { with, unread: 0, last: 20 },
+    ]));
+    guest.reply(request as i32, Ok(ReplyValue::Done));
+    player.until(EventType::WorldChanged).await;
+    player.poll_for(50).await;
+    assert!(!player.has(EventType::Reply), "the game did not ask for it");
+    assert_eq!((player.client.message_count(2), player.client.message_count(0)), (2, 0));
+    let first = player.client.message_get(2, 0).unwrap();
+    assert!(first.text.starts_with(b"ave\0") && first.author_name.starts_with(b"Player 2\0") && first.mine == 0);
+
+    let request = player.client.send_message(2, " yes\n");
+    let what = SocietyRequest::SendMessage { to: with, text: "yes".into() };
+    assert_eq!(guest.next().await, ClientMessage::Society { request: request as u32, what });
+    guest.reply(request, Ok(ReplyValue::Done));
+    assert_eq!(player.reply(request).await, (ReplyCode::Ok, 0));
+    for (account, text) in [(-1, "ave"), (2, " \n")] {
+        let request = player.client.send_message(account, text);
+        assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    }
+
+    // it joins, and somebody writes
+    guest.world(society(vec![alliance(&[3, 4, ACCOUNT]), SocietyUpdate::ProposalGone(8)]));
+    let inside = Conversation::Alliance;
+    guest.world(society(vec![SocietyUpdate::Message(Message { with: inside, ..said(3, 3, "welcome") })]));
+    let notice = SocietyNotice::Message { with: inside, by: 3 };
+    guest.send(ServerMessage::Notice(Notice::Society(notice)));
+    let event = player.until(EventType::Society).await;
+    assert_eq!((event.value, event.id, event.extra), (SocietyNoticeCode::Message as i32, 3, 1));
+    assert_eq!((&event.name[..], &event.text[..]), ("Player 3", "welcome"));
+    let summary = player.client.society();
+    assert_eq!((summary.alliance, summary.is_founder, summary.waiting, summary.unread_alliance), (5, 0, 0, 1));
+    assert_eq!(player.client.governor(3).unwrap().peace, PeaceCode::Allied as i32);
+    let members: Vec<_> = (0..4).filter_map(|index| player.client.member(5, index)).map(|m| m.account).collect();
+    assert_eq!(members, [3, 4, ACCOUNT]);
+    let first = player.client.alliances()[0];
+    assert_eq!((first.mine, first.members, first.founder), (1, 3, 3));
 }

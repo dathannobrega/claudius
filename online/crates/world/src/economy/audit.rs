@@ -86,6 +86,13 @@ const CHECKS: &[(&str, &str)] = &[
          from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
     ),
     (
+        "a gift waits for an answer that nobody was asked for, or the other way around",
+        "with waiting as (select id from gifts where not has_left),
+              asked as (select subject as id from crossings where purpose = 4)
+         select format('gift %s: %s waiting, %s asked', id, count(w.id), count(a.id))
+         from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
+    ),
+    (
         "goods at the gates that the city was not asked to take, or the other way around",
         "with goods as (select destination as city, resource, sum(quantity) as amount from shipments
                         where at_gates group by 1, 2),

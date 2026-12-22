@@ -463,6 +463,19 @@ pub async fn recall(unit: &mut Unit, account: AccountId, id: MarchId) -> Result<
     })
 }
 
+/// Between these players there is peace from now on.
+pub async fn on_peace(unit: &mut Unit, one: AccountId, other: AccountId) -> Result<()> {
+    let sql = "select m.id from marches m join cities c on c.id = m.target
+               where m.state in (0, 1, 2, 6) and m.mission in (0, 1)
+                   and ((m.owner = $1 and c.owner = $2) or (m.owner = $2 and c.owner = $1))
+               order by m.id";
+    for row in unit.db().query(&unit.prepare(sql).await?, &[&one, &other]).await? {
+        let mut army = load(unit, row.get(0)).await?.context("an army that has just been there")?;
+        army.turn_back(unit).await?;
+    }
+    Ok(())
+}
+
 /// The city could not pay the ships.
 pub async fn on_unpaid(unit: &mut Unit, id: MarchId, denarii: i32) -> Result<()> {
     let mut army = load(unit, id).await?.context("the ships of nobody")?;

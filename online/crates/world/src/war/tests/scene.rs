@@ -32,7 +32,10 @@ pub struct Scene {
 
 impl Scene {
     pub async fn new() -> Scene {
-        let database = TestDatabase::create().await;
+        Scene::on(TestDatabase::create().await).await
+    }
+
+    pub async fn on(database: TestDatabase) -> Scene {
         let empire = database.empire().await;
         let updates = empire.subscribe();
         let client = database.client().await;

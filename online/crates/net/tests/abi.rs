@@ -96,6 +96,16 @@ fn types_are_those_of_the_headers() {
         buildings_destroyed, loot
     });
     compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
+    compare!(all, CnGovernor = "cn_governor" {
+        account, city, alliance, peace_ends, last_message, offer_to_me, offer_by_me, invitation_to_me, invitation_by_me,
+        is_me, peace, online, population, silenced, unread, name, alliance_name
+    });
+    compare!(all, CnAlliance = "cn_alliance" { id, founder, mine, members, name, founder_name });
+    compare!(all, CnMessage = "cn_message" { id, author, time, mine, author_name, text });
+    compare!(all, CnSociety = "cn_society" {
+        alliance, peace_notice, last_alliance_message, is_founder, waiting, unread, unread_alliance, max_members,
+        goods_left, goods_left_to_allies, largest_shipment
+    });
     compare!(all, CnStats = "cn_stats" { rtt_ms, is_quic, buffered_ticks, desyncs });
     compare!(all, RawInput = "sim_input" { kind as type, faction, argc, args });
     compare_values!(
@@ -167,6 +177,26 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_CARGO_TAKEN = MissedKind::CargoTaken,
         CN_MISSED_SEA_BATTLE_WON = MissedKind::SeaBattleWon,
         CN_MISSED_SEA_BATTLE_LOST = MissedKind::SeaBattleLost,
+        CN_MISSED_GOODS_RECEIVED = MissedKind::GoodsReceived,
+        CN_MISSED_PEACE_ENDING = MissedKind::PeaceEnding,
+        CN_PEACE_NONE = PeaceCode::None,
+        CN_PEACE_ENDING = PeaceCode::Ending,
+        CN_PEACE_PACT = PeaceCode::Pact,
+        CN_PEACE_ALLIED = PeaceCode::Allied,
+        CN_SOCIETY_PACT_OFFERED = SocietyNoticeCode::PactOffered,
+        CN_SOCIETY_PACT_MADE = SocietyNoticeCode::PactMade,
+        CN_SOCIETY_PACT_ENDING = SocietyNoticeCode::PactEnding,
+        CN_SOCIETY_PACT_OVER = SocietyNoticeCode::PactOver,
+        CN_SOCIETY_INVITED = SocietyNoticeCode::Invited,
+        CN_SOCIETY_DECLINED = SocietyNoticeCode::Declined,
+        CN_SOCIETY_MEMBER_JOINED = SocietyNoticeCode::MemberJoined,
+        CN_SOCIETY_MEMBER_LEFT = SocietyNoticeCode::MemberLeft,
+        CN_SOCIETY_REMOVED = SocietyNoticeCode::Removed,
+        CN_SOCIETY_FOUNDER = SocietyNoticeCode::Founder,
+        CN_SOCIETY_MESSAGE = SocietyNoticeCode::Message,
+        CN_SOCIETY_GOODS_LEFT = SocietyNoticeCode::GoodsLeft,
+        CN_SOCIETY_GOODS_ARRIVED = SocietyNoticeCode::GoodsArrived,
+        CN_SOCIETY_GOODS_MISSING = SocietyNoticeCode::GoodsMissing,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,

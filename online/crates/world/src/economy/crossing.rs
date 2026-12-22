@@ -16,6 +16,8 @@ pub enum Purpose {
     Gates,
     /// The ships of a march.
     Fleet(MarchId),
+    /// `gifts.id`
+    Gift(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +84,7 @@ pub async fn send(unit: &Unit, crossings: &[Crossing], delivery: Delivery) -> Re
             Purpose::Rome(trade) => (1, trade),
             Purpose::Gates => (2, 0),
             Purpose::Fleet(march) => (3, march),
+            Purpose::Gift(gift) => (4, gift),
         };
         waiting.push(*reference);
         cities.push(crossing.city);
@@ -130,6 +133,7 @@ pub async fn answered(unit: &Unit, city: CityId, reference: i64) -> Result<Optio
         (1, trade) => Purpose::Rome(trade),
         (2, _) => Purpose::Gates,
         (3, march) => Purpose::Fleet(march),
+        (4, gift) => Purpose::Gift(gift),
         (other, _) => bail!("unknown purpose {other} of the crossing {reference}"),
     };
     let resource = Resource::try_from(row.get::<_, i16>(2)).map_err(|_| anyhow!("resource of {reference}"))?;

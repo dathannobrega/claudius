@@ -9,7 +9,9 @@
 use crate::metrics::Metrics;
 use crate::missed;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Missed, Notice, SimInput, StreamKey, WorldUpdate};
+use claudius_protocol::{
+    AccountId, BattleId, City, CityId, Millis, Missed, Notice, ServerMessage, SimInput, StreamKey, WorldUpdate,
+};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -25,6 +27,8 @@ pub enum Outgoing {
     /// For one player only: escrow, own marches...
     Private(AccountId, WorldUpdate),
     Notice(AccountId, Notice),
+    /// A line in the chat of the empire, for everybody.
+    Chat(ServerMessage),
     /// The connection broke during a commit and nobody knows if it happened: every player must read the world again.
     Unknown,
 }
@@ -187,6 +191,10 @@ impl Unit {
             self.remember(account, missed);
         }
         self.outgoing.push(Outgoing::Notice(account, notice));
+    }
+
+    pub fn say(&mut self, line: ServerMessage) {
+        self.outgoing.push(Outgoing::Chat(line));
     }
 
     /// Something that only matters to a player who is not connected.

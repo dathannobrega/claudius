@@ -29,7 +29,7 @@ typedef enum {
     CN_STATE_OFFLINE = 0,
     CN_STATE_CONNECTING,
     CN_STATE_CONFIRM_SERVER,   /**< First visit: show cn_server_fingerprint() and call cn_confirm_server() */
-    CN_STATE_LOGGING_IN,
+    CN_STATE_LOGGING_IN,       /**< What was said lately in the empire comes now: forget the chat of before */
     CN_STATE_ONLINE,           /**< The state of the empire is complete */
     CN_STATE_FAILED            /**< See cn_error(). Call cn_connect() to try again */
 } cn_state;
@@ -56,7 +56,7 @@ typedef enum {
     CN_EVENT_SNAPSHOT,         /**< the city or battle to load. id, value: 1 if battle, data, size. Then call cn_snapshot_loaded() */
     CN_EVENT_COMMAND_REFUSED,  /**< value: cn_reply_code, request: count of commands sent in this connection, or 0 */
     CN_EVENT_STREAM_CLOSED,    /**< value: cn_close_reason, id: battle to enter for CN_CLOSE_BESIEGED */
-    CN_EVENT_CHAT,             /**< name, text */
+    CN_EVENT_CHAT,             /**< name, text, time, value: 1 if it was said before we came, see CN_STATE_LOGGING_IN */
     CN_EVENT_ARMY_APPROACHING, /**< id: march, city, time: arrival, value: soldiers */
     CN_EVENT_SIEGE_STARTED,    /**< id: battle, city */
     CN_EVENT_BATTLE_OVER,      /**< id: battle, city. Details with cn_battle_get() */
@@ -78,7 +78,7 @@ typedef enum {
                                     extra: its fallen soldiers, id: those of the other side */
     CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
     CN_EVENT_GOALS,            /**< seasons, rankings and what Rome asks for */
-    CN_EVENT_SOCIETY           /**< pacts, alliances and messages */
+    CN_EVENT_SOCIETY           /**< pacts, alliances and messages. value: cn_society_notice */
 } cn_event_type;
 
 typedef enum {
@@ -246,7 +246,9 @@ typedef enum {
     CN_MISSED_CLOSED_PORT,      /**< that of an own fleet is over. city: the port, quantity: loads that it took */
     CN_MISSED_CARGO_TAKEN,      /**< own loads that a blockade took. city: the port */
     CN_MISSED_SEA_BATTLE_WON,   /**< city: the port, quantity: soldiers that fell on the own side */
-    CN_MISSED_SEA_BATTLE_LOST
+    CN_MISSED_SEA_BATTLE_LOST,
+    CN_MISSED_GOODS_RECEIVED,   /**< loads that somebody sent for nothing. city: the one that sent them */
+    CN_MISSED_PEACE_ENDING      /**< the peace with the governor of this city is over, or will be soon */
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -378,6 +380,115 @@ void cn_send_chat(const char *text);
 /* ---- seasons, rankings and what Rome asks for ---- */
 
 /* ---- pacts, alliances and messages ---- */
+typedef enum {
+    CN_PEACE_NONE = 0,
+    CN_PEACE_ENDING,         /**< until peace_ends, and then both can attack */
+    CN_PEACE_PACT,
+    CN_PEACE_ALLIED
+} cn_peace;
+
+/** Somebody with a city, the player too. Accounts are numbers > 0 */
+typedef struct {
+    int64_t account;
+    int64_t city;            /**< the oldest one */
+    int64_t alliance;        /**< 0 if none */
+    int64_t peace_ends;      /**< 0 but for CN_PEACE_ENDING */
+    int64_t last_message;    /**< time, 0 if they never wrote to each other */
+    int64_t offer_to_me, offer_by_me;            /**< open proposals of peace, or 0 */
+    int64_t invitation_to_me, invitation_by_me;  /**< the same, to the alliance of whoever invites */
+    int32_t is_me;
+    int32_t peace;           /**< cn_peace with the player */
+    int32_t online;
+    int32_t population;      /**< of all the cities */
+    int32_t silenced;        /**< by the player: no messages, proposals nor goods go from one to the other */
+    int32_t unread;
+    char name[CN_NAME_SIZE];
+    char alliance_name[CN_NAME_SIZE];
+} cn_governor;
+
+/** Its members are at peace with each other */
+typedef struct {
+    int64_t id;
+    int64_t founder;
+    int32_t mine;
+    int32_t members;
+    char name[CN_NAME_SIZE];
+    char founder_name[CN_NAME_SIZE];
+} cn_alliance;
+
+typedef struct {
+    int64_t id;
+    int64_t author;
+    int64_t time;
+    int32_t mine;
+    char author_name[CN_NAME_SIZE];
+    char text[CN_TEXT_SIZE];
+} cn_message;
+
+typedef struct {
+    int64_t alliance;        /**< of the player, 0 if none */
+    int64_t peace_notice;    /**< milliseconds that peace still holds after its end was announced */
+    int64_t last_alliance_message;
+    int32_t is_founder;
+    int32_t waiting;         /**< proposals that the player has not answered */
+    int32_t unread;          /**< messages, those of the alliance too */
+    int32_t unread_alliance;
+    int32_t max_members;
+    int32_t goods_left, goods_left_to_allies; /**< loads that the player can still send today */
+    int32_t largest_shipment;
+} cn_society;
+
+/** CN_EVENT_SOCIETY. id: account, city and name of the other governor, unless it says something else */
+typedef enum {
+    CN_SOCIETY_PACT_OFFERED = 0,
+    CN_SOCIETY_PACT_MADE,
+    CN_SOCIETY_PACT_ENDING,  /**< time */
+    CN_SOCIETY_PACT_OVER,
+    CN_SOCIETY_INVITED,      /**< text: the alliance */
+    CN_SOCIETY_DECLINED,
+    CN_SOCIETY_MEMBER_JOINED,
+    CN_SOCIETY_MEMBER_LEFT,
+    CN_SOCIETY_REMOVED,      /**< the player is not in the alliance any more. text: its name. Nobody else */
+    CN_SOCIETY_FOUNDER,      /**< the founder left, and now it is the player. Nobody else */
+    CN_SOCIETY_MESSAGE,      /**< text, extra: 1 if it is for the whole alliance */
+    CN_SOCIETY_GOODS_LEFT,   /**< id: city of origin, city: destination, resource, extra: loads, time: arrival */
+    CN_SOCIETY_GOODS_ARRIVED, /**< the same */
+    CN_SOCIETY_GOODS_MISSING /**< the same. The city did not have a single load */
+} cn_society_notice;
+
+void cn_society_get(cn_society *out);
+/** The player first, then those who wait for an answer, then the friends */
+int cn_governor_count(void);
+int cn_governor_get(int index, cn_governor *out);
+int cn_governor_find(int64_t account, cn_governor *out);
+/** @return 0 also for a city that the server governs */
+int cn_governor_of_city(int64_t city, cn_governor *out);
+/** The own one first, then the largest ones */
+int cn_alliance_count(void);
+int cn_alliance_get(int index, cn_alliance *out);
+/** The oldest one first */
+int cn_member_count(int64_t alliance);
+int cn_member_get(int64_t alliance, int index, cn_governor *out);
+
+/** Conversations: `with` is an account, or 0 for the own alliance. The oldest message first */
+int cn_message_count(int64_t with);
+int cn_message_get(int64_t with, int index, cn_message *out);
+/** Call it every frame while a conversation is on the screen: brings its messages, and they are not unread any more */
+void cn_see_messages(int64_t with);
+int cn_send_message(int64_t with, const char *text);
+int cn_silence(int64_t account, int silent);
+
+/** Also accepts what the other one offered, and renews a pact that is ending */
+int cn_offer_pact(int64_t account);
+int cn_end_pact(int64_t account);
+int cn_answer_proposal(int64_t proposal, int accept);
+int cn_withdraw_proposal(int64_t proposal);
+int cn_found_alliance(const char *name);
+int cn_invite(int64_t account);
+int cn_leave_alliance(void);
+int cn_remove_member(int64_t account);
+/** From an own city to one of somebody else, for nothing */
+int cn_send_goods(int64_t from, int64_t to, int32_t resource, int32_t quantity);
 
 /* ---- the end ---- */
 

@@ -670,10 +670,14 @@ pub enum MissedKind {
     /// In the port of `city`. Soldiers that fell on his side.
     SeaBattleWon,
     SeaBattleLost,
+    /// Loads that somebody sent for nothing from `city`.
+    GoodsReceived,
+    /// The governor of `city` announced the end of a pact, or that time is already over.
+    PeaceEnding,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 18] = [
+    pub const ALL: [MissedKind; 20] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -692,6 +696,8 @@ impl MissedKind {
         MissedKind::CargoTaken,
         MissedKind::SeaBattleWon,
         MissedKind::SeaBattleLost,
+        MissedKind::GoodsReceived,
+        MissedKind::PeaceEnding,
     ];
 }
 

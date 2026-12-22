@@ -192,3 +192,28 @@ capture_percent = 20
 weakest_percent = 25
 # Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
 defeat_percent = 50
+
+# What players are to each other: peace, alliances, messages and help
+[society]
+# Peace still holds for so long after somebody ends a pact or leaves an alliance: nobody is stabbed in the back
+notice = 86400                   # 24 hours
+max_members = 10                 # of an alliance. They are at peace with each other, so with many there is nobody left to fight
+proposal_lifetime = 604800       # 7 days. Then an offer or an invitation that nobody answered disappears
+proposals_per_day = 20           # offers and invitations of one player...
+proposals_to_one = 3             # ...and those of them that may be for the same person
+
+[society.messages]
+per_minute = 20                  # of one player. The chat of the empire has its own limit, `limits.chat`
+kept = 200                       # of each conversation
+lifetime = 5184000               # 60 days
+chat_kept = 50                   # lines of the chat of the empire, for whoever comes later
+
+# Loads that a player may send to the city of somebody else for nothing, in a day of UTC. It is meant as help: a mine gives some 70
+# loads in an hour, and a warehouse stores 32
+[society.goods]
+per_sender = 100
+per_receiver = 200               # from everybody together: many accounts cannot feed one city
+# The same between allies, counted apart
+per_sender_allied = 300
+per_receiver_allied = 600
+shipments_per_day = 20           # of one player, however small they are

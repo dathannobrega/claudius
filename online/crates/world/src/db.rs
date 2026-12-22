@@ -54,13 +54,24 @@ pub fn pool(url: &str, size: usize) -> Result<Pool> {
 
 /// Brings the schema up to date. Safe to run from several processes at once.
 pub async fn migrate(client: &mut Client) -> Result<()> {
+    apply(client, MIGRATIONS).await
+}
+
+/// The schema of an old server, whose last migration was this one.
+#[cfg(test)]
+pub async fn migrate_until(client: &mut Client, last: &str) -> Result<()> {
+    let count = MIGRATIONS.iter().position(|(name, _)| *name == last).context("no such migration")? + 1;
+    apply(client, &MIGRATIONS[..count]).await
+}
+
+async fn apply(client: &mut Client, migrations: &[(&str, &str)]) -> Result<()> {
     let tx = client.transaction().await?;
     tx.batch_execute(
         "select pg_advisory_xact_lock(29073);
          create table if not exists migrations (name text primary key, applied_at timestamptz not null default now());",
     )
     .await?;
-    for (name, sql) in MIGRATIONS {
+    for (name, sql) in migrations {
         if tx.query_opt("select 1 from migrations where name = $1", &[name]).await?.is_none() {
             tx.batch_execute(sql).await.with_context(|| format!("migration {name}"))?;
             tx.execute("insert into migrations (name) values ($1)", &[name]).await?;
