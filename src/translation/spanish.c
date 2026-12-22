@@ -547,7 +547,7 @@ static translation_string all_strings[] = {
     {TR_BUILDING_MONUMENT_CONSTRUCTION_DESC, "La construcción de este monumento requerirá material de un almacén, trabajadores de un campo de trabajo y arquitectos de un gremio de arquitectos." },
     {TR_BUILDING_MONUMENT_CONSTRUCTION_HALTED, "Construcción en pausa." },
     {TR_WINDOW_ADVISOR_ENTERTAINMENT_ARENA_COVERAGE, "Arena" },
-    {TR_WINDOW_ADVISOR_ENTERTAINMENT_ARENA_COVERAGE, "Arenas" },
+    {TR_WINDOW_ADVISOR_ENTERTAINMENT_ARENA_COVERAGE_PLURAL, "Arenas" },
     {TR_BUILDING_INFO_TOURISM, "(viajeros)" },
     {TR_CITY_MESSAGE_TEXT_COLOSSEUM_COMPLETE, "¡El Coliseo está terminado! ¡Que comiencen los juegos!" },
     {TR_CITY_MESSAGE_TEXT_HIPPODROME_COMPLETE, "El Hipódromo está terminado. Tus ciudadanos esperan ansiosos tu orden para que comiencen las carreras." },
