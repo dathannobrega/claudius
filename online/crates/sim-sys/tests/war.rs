@@ -297,6 +297,27 @@ fn a_strike_of_an_old_snapshot_takes_no_soldier() {
     });
 }
 
+/// The empire hears how many are home, and it knows how many it sent.
+#[test]
+fn a_strike_takes_nobody_who_is_walking_home() {
+    with_city(|sim| {
+        let id = garrison(sim, 1, 16);
+        assert_eq!(dispatch(sim, 1, id)[1], 16);
+        let others = ids_of_soldiers(sim);
+        system(sim, LEGION_RETURN, &[1, 9, id, 16, 80]).expect("return");
+        let mut events = run(sim, 1);
+        let mut walking = ids_of_soldiers(sim);
+        walking.retain(|id| !others.contains(id));
+        assert_eq!(walking.len(), 16);
+        assert!(sim.strike(1, Some(walking[7])) > 0);
+        while sim.count_strikes() > 0 {
+            events.extend(run(sim, 1));
+        }
+        assert_eq!(of_kind(&events, HOME), [[0; 0]; 0], "it was home too soon for this test");
+        assert_eq!(of_kind(&run_until(sim, HOME, MAX_MARCH), HOME), [[1, 9, id, 16]]);
+    });
+}
+
 #[test]
 fn a_return_cannot_create_soldiers() {
     with_city(|sim| {
