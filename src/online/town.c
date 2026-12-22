@@ -333,7 +333,9 @@ static int place_at(building_type type, int x, int y)
     if (type == BUILDING_HOUSE_VACANT_LOT) {
         return place_house(x, y);
     }
-    if (!is_free(x, y, size) || !map_has_road_access(x, y, size, &road)) {
+    // of a warehouse, only the office in its upper corner needs the road
+    int office = type == BUILDING_WAREHOUSE ? 1 : size;
+    if (!is_free(x, y, size) || !map_has_road_access(x, y, office, &road)) {
         return 0;
     }
     if (building_is_fort(type) && !is_free(x + size, y - 1, 4)) {

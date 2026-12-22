@@ -146,6 +146,7 @@ int inspect_value(const char *name)
         { "savings", city_data.emperor.personal_savings },
         { "tax", city_data.finance.tax_percentage },
         { "wages", city_data.labor.wages },
+        { "employed", city_data.labor.workers_employed },
         { "salary", city_data.emperor.salary_rank },
         { "favor", city_data.ratings.favor },
         { "festival_months", city_data.festival.planned.months_to_go },

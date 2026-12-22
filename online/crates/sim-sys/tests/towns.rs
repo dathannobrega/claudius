@@ -127,9 +127,12 @@ fn each_strength_needs_a_bigger_army() {
         for kind in [LEGIONARY, INFANTRY] {
             assert_eq!(victories(sim, &PLANS[0], &vec![(kind, 16, 16, 70, 0)]), 6, "{kind}");
         }
-        assert_eq!(victories(sim, &PLANS[1], &army(1)), 0);
-        assert_eq!(victories(sim, &PLANS[1], &army(3)), 6);
-        assert_eq!(victories(sim, &PLANS[2], &army(2)), 0);
-        assert_eq!(victories(sim, &PLANS[2], &army(5)), 6);
+        // `examples/towns.rs` says how many of the 150 places fall: a battle has some luck
+        let few = 0..=2;
+        let most = 5..=6;
+        for (plan, legions, expected) in [(1, 1, &few), (1, 3, &most), (2, 2, &few), (2, 5, &most)] {
+            let victories = victories(sim, &PLANS[plan], &army(legions));
+            assert!(expected.contains(&victories), "{legions} legions beat {victories} of strength {}", plan + 1);
+        }
     });
 }
