@@ -381,7 +381,7 @@ static uint32_t read_size(const uint8_t *bytes)
     return bytes[0] | bytes[1] << 8 | bytes[2] << 16 | (uint32_t) bytes[3] << 24;
 }
 
-size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
+static size_t find_war_in_snapshot(const uint8_t *snapshot)
 {
     enum { RULES = 20, SECTIONS_BEFORE = 2 };
     size_t start = RULES + sizeof(uint32_t) + read_size(snapshot + RULES);
@@ -389,6 +389,26 @@ size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
     for (int i = 0; i < SECTIONS_BEFORE; i++) {
         start += read_size(snapshot + start); // which includes itself
     }
+    return start;
+}
+
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    size_t start = find_war_in_snapshot(snapshot);
+    uint32_t old_size = read_size(snapshot + start);
+    uint32_t new_size = old_size - (uint32_t) sizeof(war_siege);
+    memmove(snapshot + start + new_size, snapshot + start + old_size, size - start - old_size);
+    for (int i = 0; i < 4; i++) {
+        snapshot[start + i] = (uint8_t) (new_size >> (8 * i));
+    }
+    size -= sizeof(war_siege);
+    sim_snapshot_write_checksum(snapshot, size);
+    return size;
+}
+
+size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    size_t start = find_war_in_snapshot(snapshot);
     // and nothing of what came after the wars
     static const uint8_t EMPTY_SECTION[] = { sizeof(uint32_t), 0, 0, 0 }; // only its own size
     memcpy(snapshot + start, EMPTY_SECTION, sizeof(EMPTY_SECTION));

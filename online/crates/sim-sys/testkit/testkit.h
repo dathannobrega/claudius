@@ -121,6 +121,13 @@ void testkit_wars_before_tick(uint32_t tick);
  */
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
 
+/**
+ * Makes a snapshot like those of the versions in which a siege took two minutes: the war did not have the last part of its
+ * state, war_siege.
+ * @return The new size
+ */
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size);
+
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);
 

@@ -34,6 +34,7 @@ extern "C" {
     fn war_get_player_faction() -> c_int;
     fn war_in_battle() -> c_int;
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn sim_set_online(online: c_int);
 }
 
@@ -215,6 +216,15 @@ impl Sim {
         let mut snapshot = self.save().expect("snapshot");
         // SAFETY: it only makes the snapshot shorter
         let size = unsafe { testkit_remove_war_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
+    }
+
+    /// A snapshot as the versions wrote it in which a siege took two minutes.
+    pub fn save_without_siege(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_siege_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
         snapshot.truncate(size);
         snapshot
     }

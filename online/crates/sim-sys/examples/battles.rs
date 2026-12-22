@@ -358,7 +358,8 @@ fn summary(results: &[Battle]) -> Vec<(String, String)> {
 fn print_summary(results: &[Battle], before: Option<&[Battle]>) {
     let title = "attacker wins  minutes: min 10% 50% 90% max  winner left";
     println!("\n{:28}{title}{}", "", if before.is_some() { "   |  the other version" } else { "" });
-    let before: HashMap<String, String> = before.map(|results| summary(results).into_iter().collect()).unwrap_or_default();
+    let before: HashMap<String, String> =
+        before.map(|results| summary(results).into_iter().collect()).unwrap_or_default();
     for (name, line) in summary(results) {
         let other = before.get(&name).map_or(String::new(), |other| format!("  |  {other}"));
         println!("{name:28}{line:46}{other}");
