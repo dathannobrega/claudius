@@ -1,0 +1,272 @@
+#include "testkit.h"
+
+#include "building/building.h"
+#include "building/construction.h"
+#include "building/construction_building.h"
+#include "building/properties.h"
+#include "city/map.h"
+#include "core/calc.h"
+#include "figure/figure.h"
+#include "figure/formation.h"
+#include "figure/formation_legion.h"
+#include "figure/properties.h"
+#include "map/building.h"
+#include "map/figure.h"
+#include "map/grid.h"
+#include "map/point.h"
+#include "map/road_network.h"
+#include "map/routing_terrain.h"
+#include "map/terrain.h"
+#include "map/tiles.h"
+#include "online/war.h"
+
+/* What the tests of the war need: garrisons and walls of any size */
+
+static int is_city_legion(int formation_id)
+{
+    const formation *m = formation_get(formation_id);
+    return m->in_use == 1 && formation_is_city_legion(m);
+}
+
+int testkit_set_garrison(int legions, int soldiers, int training, int morale)
+{
+    int total = 0;
+    formation_calculate_figures();
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        figure *f = figure_get(i);
+        if (f->state && figure_is_legion(f)) {
+            figure_delete(f);
+        }
+    }
+    for (int id = 1; id < formation_count(); id++) {
+        if (!is_city_legion(id)) {
+            continue;
+        }
+        formation *m = formation_get(id);
+        m->in_distant_battle = 0;
+        m->months_low_morale = 0;
+        m->months_very_low_morale = 0;
+        m->cursed_by_mars = 0;
+        m->standard_x = m->x_home = m->x;
+        m->standard_y = m->y_home = m->y;
+        m->layout = FORMATION_DOUBLE_LINE_1;
+        if (total >= legions) {
+            continue;
+        }
+        total++;
+        m->has_military_training = training;
+        m->morale = morale;
+        for (int i = 0; i < soldiers; i++) {
+            figure *f = figure_create(m->figure_type, m->x, m->y, DIR_0_TOP);
+            f->formation_id = id;
+            f->formation_at_rest = 1;
+            f->action_state = FIGURE_ACTION_80_SOLDIER_AT_REST;
+        }
+    }
+    formation_calculate_figures();
+    return total;
+}
+
+static int place_wall_at(int x, int y)
+{
+    int grid_offset = map_grid_offset(x, y);
+    if (!map_grid_is_inside(x, y, 1) || map_building_at(grid_offset) ||
+        map_terrain_is(grid_offset, TERRAIN_WATER | TERRAIN_ROCK | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP)) {
+        return 0;
+    }
+    while (map_figure_at(grid_offset)) {
+        figure_delete(figure_get(map_figure_at(grid_offset)));
+    }
+    map_terrain_remove(grid_offset, TERRAIN_CLEARABLE | TERRAIN_ROAD);
+    return building_construction_place_wall(grid_offset);
+}
+
+/** Of the eight sides of the two squares of the wall, `side` & 1 is the outer square */
+static void get_place(int x_center, int y_center, int distance, int side, int i, int *x, int *y)
+{
+    int d = distance + (side & 1);
+    int is_first = side & 2;
+    if (side < 4) {
+        *x = x_center + i;
+        *y = is_first ? y_center - d : y_center + d;
+    } else {
+        *x = is_first ? x_center - d : x_center + d;
+        *y = y_center + i;
+    }
+}
+
+static void demolish(int x, int y)
+{
+    int building_id = map_grid_is_inside(x, y, 1) ? map_building_at(map_grid_offset(x, y)) : 0;
+    building *b = building_main(building_get(building_id));
+    if (!building_id || b->type == BUILDING_SENATE || b->type == BUILDING_FORT_GROUND || building_is_fort(b->type)) {
+        return;
+    }
+    for (int part = 0; part < 20 && b->id; part++) {
+        b->state = BUILDING_STATE_DELETED_BY_PLAYER;
+        b = building_next(b);
+    }
+}
+
+static void man_tower(building *b)
+{
+    b->state = BUILDING_STATE_IN_USE;
+    b->num_workers = 6;
+    figure *sentry = figure_create(FIGURE_TOWER_SENTRY, b->x, b->y, DIR_0_TOP);
+    sentry->building_id = b->id;
+    sentry->action_state = FIGURE_ACTION_170_TOWER_SENTRY_AT_REST;
+    b->figure_id = sentry->id;
+    figure *ballista = figure_create(FIGURE_BALLISTA, b->x, b->y, DIR_0_TOP);
+    ballista->building_id = b->id;
+    ballista->action_state = FIGURE_ACTION_180_BALLISTA_CREATED;
+    b->figure_id4 = ballista->id;
+}
+
+/** A road that goes through the wall, along the second row or column of the gate */
+static int has_road_through(int x, int y, int is_vertical)
+{
+    for (int i = -1; i <= 2; i++) {
+        if (!map_terrain_is(is_vertical ? map_grid_offset(x + 1, y + i) : map_grid_offset(x + i, y + 1), TERRAIN_ROAD)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** The upper left corner of what stands on the wall, that has two tiles on each side */
+static int place_on_wall(building_type type, int x_center, int y_center, int distance, int side, int i)
+{
+    static const int UPPER_LEFT_SIDE[4] = { 3, 0, 7, 4 };
+    int x, y;
+    get_place(x_center, y_center, distance, UPPER_LEFT_SIDE[side], i, &x, &y);
+    if (!map_grid_is_inside(x - 1, y - 1, 4) || (type == BUILDING_GATEHOUSE && !has_road_through(x, y, side < 2))) {
+        return 0;
+    }
+    if (!building_construction_place_building(type, x, y, 1)) {
+        return 0;
+    }
+    building *b = building_get(map_building_at(map_grid_offset(x, y)));
+    return b->type == type ? (int) b->id : 0;
+}
+
+int testkit_build_walls(int distance, int towers, int has_gates)
+{
+    const building *center = building_first_of_type(BUILDING_SENATE);
+    if (!center) {
+        return 0;
+    }
+    int x_center = center->x + center->size / 2;
+    int y_center = center->y + center->size / 2;
+    int x, y;
+    for (int side = 0; side < 8; side++) {
+        for (int i = -distance - 1; i <= distance + 1; i++) {
+            get_place(x_center, y_center, distance, side, i, &x, &y);
+            demolish(x, y);
+        }
+    }
+    building_update_state();
+    int last_gate[4] = { -GRID_SIZE, -GRID_SIZE, -GRID_SIZE, -GRID_SIZE };
+    for (int side = 0; side < 4 && has_gates; side++) {
+        for (int i = 1 - distance; i < distance - 1; i++) {
+            if (i - last_gate[side] > 1 && place_on_wall(BUILDING_GATEHOUSE, x_center, y_center, distance, side, i)) {
+                last_gate[side] = i;
+            }
+        }
+    }
+    int placed = 0;
+    for (int side = 0; side < 8; side++) {
+        for (int i = -distance - 1; i <= distance + 1; i++) {
+            get_place(x_center, y_center, distance, side, i, &x, &y);
+            placed += place_wall_at(x, y);
+        }
+    }
+    int manned = 0;
+    int last_tower[4] = { -GRID_SIZE, -GRID_SIZE, -GRID_SIZE, -GRID_SIZE };
+    for (int i = -distance; i <= distance && manned < towers; i++) {
+        for (int side = 0; side < 4 && manned < towers; side++) {
+            int id = i - last_tower[side] < 6 ? 0 : place_on_wall(BUILDING_TOWER, x_center, y_center, distance, side, i);
+            if (id) {
+                man_tower(building_get(id));
+                manned++;
+                last_tower[side] = i;
+            }
+        }
+    }
+    map_tiles_update_all_walls();
+    map_tiles_update_all_roads();
+    map_routing_update_all();
+    map_road_network_update();
+    return placed ? manned + 1 : 0;
+}
+
+int testkit_delete_fort(int formation_id)
+{
+    if (formation_id <= 0 || formation_id >= formation_count() || !is_city_legion(formation_id)) {
+        return 0;
+    }
+    building *fort = building_get(formation_get(formation_id)->building_id);
+    fort->state = BUILDING_STATE_DELETED_BY_PLAYER;
+    building_next(fort)->state = BUILDING_STATE_DELETED_BY_PLAYER;
+    return 1;
+}
+
+int testkit_count_invaders(void)
+{
+    int total = 0;
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        const figure *f = figure_get(i);
+        total += f->state && f->faction_id == FIGURE_FACTION_INVADER;
+    }
+    for (int id = 1; id < formation_count(); id++) {
+        total += formation_get(id)->in_use && formation_is_invader(formation_get(id));
+    }
+    return total;
+}
+
+int testkit_count_manned_towers(void)
+{
+    int total = 0;
+    for (const building *b = building_first_of_type(BUILDING_TOWER); b; b = b->next_of_type) {
+        total += b->state == BUILDING_STATE_IN_USE && figure_get(b->figure_id)->type == FIGURE_TOWER_SENTRY &&
+            figure_get(b->figure_id4)->type == FIGURE_BALLISTA;
+    }
+    return total;
+}
+
+int testkit_kill_soldiers(int is_invader)
+{
+    int total = 0;
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        figure *f = figure_get(i);
+        if (f->state == FIGURE_STATE_ALIVE && f->action_state != FIGURE_ACTION_149_CORPSE &&
+            (is_invader ? figure_is_invader(f) : figure_is_legion(f))) {
+            f->damage = figure_properties_for_type(f->type)->max_damage;
+            f->action_state = FIGURE_ACTION_149_CORPSE;
+            f->wait_ticks = 0;
+            total++;
+        }
+    }
+    return total;
+}
+
+int testkit_block_exit(void)
+{
+    const map_tile *exit = city_map_exit_point();
+    int placed = 0;
+    for (int dy = -2; dy <= 2; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            placed += place_wall_at(exit->x + dx, exit->y + dy);
+        }
+    }
+    map_tiles_update_all_walls();
+    map_routing_update_all();
+    return placed;
+}
+
+void testkit_get_map_points(int32_t *points)
+{
+    points[0] = city_map_entry_point()->x;
+    points[1] = city_map_entry_point()->y;
+    points[2] = city_map_exit_point()->x;
+    points[3] = city_map_exit_point()->y;
+}

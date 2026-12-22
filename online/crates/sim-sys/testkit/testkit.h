@@ -69,6 +69,37 @@ void testkit_before_tick(uint32_t tick, int events);
 void testkit_get_stats(testkit_stats *stats);
 void testkit_print_stats(void);
 
+/**
+ * Fills the first legions of the city with soldiers that rest in their forts. The others stay without any.
+ * @return Number of legions that got soldiers
+ */
+int testkit_set_garrison(int legions, int soldiers, int training, int morale);
+
+/**
+ * Surrounds the senate with a square of walls, and towers with their crew. What is in the way is demolished.
+ * @param has_gates 0 = the roads end at the wall
+ * @return 1 + number of towers, or 0 if nothing could be placed
+ */
+int testkit_build_walls(int distance, int towers, int has_gates);
+
+/** The governor removes the fort of a legion. It is gone in the next day of the game */
+int testkit_delete_fort(int formation_id);
+
+/** @return Figures and formations of an invading player */
+int testkit_count_invaders(void);
+
+/** @return Towers that have a sentry and a ballista */
+int testkit_count_manned_towers(void);
+
+/** All the soldiers of one side die at once. @return How many */
+int testkit_kill_soldiers(int is_invader);
+
+/** Walls around the exit point of the map: nobody can leave. @return Number of walls */
+int testkit_block_exit(void);
+
+/** @param points Receives x and y of the entry point, x and y of the exit point */
+void testkit_get_map_points(int32_t *points);
+
 /** Only when built with TESTKIT_CLIENT: starts the engine like the desktop game does, with the original graphics, but no window */
 int testkit_init_client(const char *data_dir);
 

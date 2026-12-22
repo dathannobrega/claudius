@@ -9,6 +9,18 @@ extern "C" {
     fn testkit_before_tick(tick: u32, events: c_int);
     fn testkit_event(event: c_int, seed: u32);
     fn testkit_get_stats(stats: *mut Stats);
+    fn testkit_set_garrison(legions: c_int, soldiers: c_int, training: c_int, morale: c_int) -> c_int;
+    fn testkit_build_walls(distance: c_int, towers: c_int, has_gates: c_int) -> c_int;
+    fn testkit_delete_fort(formation_id: c_int) -> c_int;
+    fn testkit_count_invaders() -> c_int;
+    fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
+    fn testkit_count_manned_towers() -> c_int;
+    fn testkit_block_exit() -> c_int;
+    fn testkit_get_map_points(points: *mut i32);
+    fn war_get_battle(info: *mut BattleInfo) -> c_int;
+    fn war_get_legions(faction: c_int, legions: *mut BattleLegion, max: c_int) -> c_int;
+    fn war_get_rally_point(formation_id: c_int, x: *mut c_int, y: *mut c_int, layout: *mut c_int) -> c_int;
+    fn war_get_defense_doctrine() -> c_int;
 }
 
 pub const TICKS_PER_MONTH: u32 = 800;
@@ -35,6 +47,43 @@ pub struct Stats {
     pub traders: i32,
     pub figure_types: i32,
     pub building_types: i32,
+}
+
+/// Mirror of `war_battle_info` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BattleInfo {
+    pub battle_lo: u32,
+    pub battle_hi: u32,
+    pub is_fighting: i32,
+    pub has_ended: i32,
+    pub winner: i32,
+    pub end_reason: i32,
+    pub ticks_left: i32,
+    pub objective_x: i32,
+    pub objective_y: i32,
+    pub objective_radius: i32,
+    pub capture_ticks: i32,
+    pub capture_ticks_needed: i32,
+    pub buildings_before: i32,
+    pub buildings_destroyed: i32,
+    pub damage_cap_percent: i32,
+    pub city_control: i32,
+    pub attacker_control: i32,
+}
+
+/// Mirror of `war_legion_info` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BattleLegion {
+    pub formation_id: i32,
+    pub slot: i32,
+    pub figure_type: i32,
+    pub initial: i32,
+    pub alive: i32,
+    pub morale: i32,
+    pub is_broken: i32,
+    pub is_retreating: i32,
 }
 
 /// Unusual things that can happen to a city. Same order as in `testkit.h`.
@@ -100,6 +149,83 @@ impl Sim {
         let seed = self.tick();
         // SAFETY: a city is loaded
         unsafe { testkit_event(event as c_int, seed) }
+    }
+
+    /// Fills the first legions of the city with resting soldiers, the others stay empty. Returns how many got soldiers.
+    pub fn set_garrison(&mut self, legions: i32, soldiers: i32, training: bool, morale: i32) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_set_garrison(legions, soldiers, training.into(), morale) }
+    }
+
+    /// Surrounds the senate with walls and manned towers. Returns the number of towers, or `None` if there was no space.
+    pub fn build_walls(&mut self, distance: i32, towers: i32, gates: bool) -> Option<i32> {
+        // SAFETY: a city is loaded
+        let result = unsafe { testkit_build_walls(distance, towers, gates.into()) };
+        (result > 0).then(|| result - 1)
+    }
+
+    /// The governor removes the fort of a legion, which is gone within one day of the game.
+    pub fn delete_fort(&mut self, formation_id: i32) -> bool {
+        // SAFETY: a city is loaded
+        unsafe { testkit_delete_fort(formation_id) != 0 }
+    }
+
+    /// Figures and formations of an invading player.
+    pub fn count_invaders(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_invaders() }
+    }
+
+    /// All the soldiers of one side die at once.
+    pub fn kill_soldiers(&mut self, invaders: bool) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_kill_soldiers(invaders.into()) }
+    }
+
+    /// Towers that have a sentry and a ballista.
+    pub fn count_manned_towers(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_manned_towers() }
+    }
+
+    /// Walls around the exit of the map: nobody can leave.
+    pub fn block_exit(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_block_exit() }
+    }
+
+    /// Where the road enters and leaves the map.
+    pub fn map_points(&mut self) -> [(i32, i32); 2] {
+        let mut points = [0; 4];
+        // SAFETY: writes four numbers
+        unsafe { testkit_get_map_points(points.as_mut_ptr()) };
+        [(points[0], points[1]), (points[2], points[3])]
+    }
+
+    pub fn battle(&mut self) -> Option<BattleInfo> {
+        let mut info = BattleInfo::default();
+        // SAFETY: `info` is writable
+        (unsafe { war_get_battle(&mut info) } != 0).then_some(info)
+    }
+
+    pub fn battle_legions(&mut self, faction: u8) -> Vec<BattleLegion> {
+        let mut legions = [BattleLegion::default(); 48];
+        // SAFETY: the engine writes at most `len` entries
+        let count = unsafe { war_get_legions(faction.into(), legions.as_mut_ptr(), legions.len() as c_int) };
+        legions[..count.max(0) as usize].to_vec()
+    }
+
+    /// Tile and layout chosen by the governor for a legion.
+    pub fn rally_point(&mut self, formation_id: i32) -> Option<(i32, i32, i32)> {
+        let (mut x, mut y, mut layout) = (0, 0, 0);
+        // SAFETY: three writable numbers
+        let found = unsafe { war_get_rally_point(formation_id, &mut x, &mut y, &mut layout) };
+        (found != 0).then_some((x, y, layout))
+    }
+
+    pub fn defense_doctrine(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { war_get_defense_doctrine() }
     }
 
     pub fn stats(&mut self) -> Stats {
