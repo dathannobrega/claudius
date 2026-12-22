@@ -391,7 +391,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - A city without its governor sleeps after a time, see Time: snapshot, no worker. An input pushed with `Delivery::WakeUp` wakes
   it up for a moment, any other waits.
 - **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
-  only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
+  only. Shortly after a crash some cities may still wait for a place (`stages_waiting`), and those stay with their journal: let
+  them have their turn before an update. After a crash the journal would be simulated by another version of the engine and could end differently: the server
   does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
   `EXTRA_STATE_VERSION` needs code that reads the previous ones. A new section at the end of `SECTIONS` in `sim.c` does not:
   where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
@@ -430,7 +431,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel.
   What a blockade does to a full market is in `src/economy/tests/everything.rs`. `tests/world/war.rs` does the same with the whole
   server and fake cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that
-  dies three times. They need the programs of `economy.rs`.
+  dies three times. They need the programs of `economy.rs`. If a soldier is missing, `tests/world/war.rs` tells the history of
+  his city: its legions, and how it was when each siege began.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
