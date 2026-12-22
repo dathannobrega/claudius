@@ -8,7 +8,7 @@ use claudius_protocol::kinds::*;
 use claudius_protocol::{AccountId, CityId, ClientMessage, Resource, Side, SimEvent};
 use std::time::{Duration, Instant};
 
-const CITIES: i64 = 500;
+const CITIES: i32 = 500;
 const ORDERS_OF_A_CITY: i64 = 18;
 const TIMES: usize = 200;
 
@@ -98,7 +98,7 @@ async fn full_market(scene: &Scene) -> Vec<(AccountId, CityId)> {
             let spread = 5 + (index as i32 * 7 + number as i32) % 20;
             let unit_price = if is_sell { price + spread } else { price - spread };
             let sql = "insert into orders (city, is_sell, resource, unit_price, remaining, is_open, placed, expires)
-                       values ($1, $2, $3, $4, 2, true, $5, $5 + 86400000)";
+                       values ($1, $2, $3, $4, 2, true, $5::bigint, $5::bigint + 86400000)";
             let statement = unit.prepare(sql).await.unwrap();
             let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
                 [city, &is_sell, &i16::from(resource), &unit_price, &unit.now()];
@@ -129,6 +129,15 @@ async fn a_large_market() {
     assert_eq!(speed.scene.audit().await.problems, [""; 0]);
     speed.timer().await;
 
+    // everything else is a number of these, one after another
+    let statement = speed.scene.client.prepare("select 1").await.unwrap();
+    let mut times = Vec::new();
+    for _ in 0..TIMES {
+        let started = Instant::now();
+        speed.scene.client.query(&statement, &[]).await.unwrap();
+        times.push(started.elapsed());
+    }
+    speed.report("a trip to the database and back", times);
     let mut times = Vec::new();
     for _ in 0..TIMES {
         times.push(speed.timer().await);
@@ -136,9 +145,8 @@ async fn a_large_market() {
     speed.report("timer with nothing to do", times);
 
     let (mut placing, mut waiting) = (Vec::new(), Vec::new());
-    for index in 0..TIMES {
-        let city = cities[index];
-        placing.push(speed.place(city, Side::Buy, 2, 20).await);
+    for city in &cities[..TIMES] {
+        placing.push(speed.place(*city, Side::Buy, 2, 20).await);
         waiting.push(speed.answer(city.1).await);
     }
     speed.report("placing an order", placing);

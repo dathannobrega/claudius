@@ -251,6 +251,8 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting) -> Re
     let mut parcels: BTreeMap<CityId, i32> = BTreeMap::new();
     let mut deals: BTreeMap<(CityId, i32), i32> = BTreeMap::new();
     let mut gone = Vec::new();
+    // only the last one can be left with something
+    let mut left = None;
     for (order, &quantity) in waiting.iter_mut().zip(&fills) {
         let (buyer, seller) = if side == Side::Buy { (city, order.city) } else { (order.city, city) };
         let denarii = i64::from(quantity) * i64::from(order.unit_price);
@@ -270,30 +272,49 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting) -> Re
             gone.push(order.id);
             unit.publish(WorldUpdate::OrderGone(order.id));
         } else {
-            // only the last one can be left with something
-            let sql = "update orders set remaining = $2 where id = $1";
-            unit.db().execute(&unit.prepare(sql).await?, &[&order.id, &order.remaining]).await?;
+            left = Some((order.id, order.remaining));
             unit.publish(WorldUpdate::Order(order.clone()));
         }
     }
     let owner = places.get(&city).map(|place| place.owner);
-    if incoming.remaining == 0 {
+    let rest = incoming.remaining;
+    if rest == 0 {
         gone.push(id);
         if let Some(owner) = owner {
             unit.publish_to(owner, WorldUpdate::OrderGone(id));
         }
     } else {
-        let expires = unit.now() + millis(config().order_lifetime);
-        let sql = "update orders set remaining = $2, is_open = true, expires = $3 where id = $1";
-        unit.db().execute(&unit.prepare(sql).await?, &[&id, &incoming.remaining, &expires]).await?;
         unit.publish(WorldUpdate::Order(incoming));
     }
-    if !gone.is_empty() {
-        unit.db().execute(&unit.prepare("delete from orders where id = any($1)").await?, &[&gone]).await?;
-    }
-    ledger::post(unit, &[posting]).await?;
     income.retain(|_, denarii| *denarii > 0);
-    pay(unit, &income).await?;
+    // together, because a unit is mostly made of trips to the database
+    let shared: &Unit = unit;
+    tokio::try_join!(
+        async {
+            let Some((id, remaining)) = left else { return Ok(()) };
+            let statement = shared.prepare("update orders set remaining = $2 where id = $1").await?;
+            shared.db().execute(&statement, &[&id, &remaining]).await?;
+            Ok(())
+        },
+        async {
+            if rest == 0 {
+                return Ok(());
+            }
+            let expires = shared.now() + millis(config().order_lifetime);
+            let sql = "update orders set remaining = $2, is_open = true, expires = $3 where id = $1";
+            shared.db().execute(&shared.prepare(sql).await?, &[&id, &rest, &expires]).await?;
+            Ok(())
+        },
+        async {
+            if !gone.is_empty() {
+                let statement = shared.prepare("delete from orders where id = any($1)").await?;
+                shared.db().execute(&statement, &[&gone]).await?;
+            }
+            anyhow::Ok(())
+        },
+        ledger::post(shared, std::slice::from_ref(&posting)),
+        pay(shared, &income),
+    )?;
     show_escrow(unit, if side == Side::Buy { vec![city] } else { others }, &places).await?;
 
     let mut prices: BTreeMap<i32, i32> = BTreeMap::new();
