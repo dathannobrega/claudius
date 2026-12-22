@@ -34,8 +34,7 @@ fn fulfilled(client: &TestClient) -> Vec<(u8, i32)> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rome_guides_a_city_and_the_rankings_know_it() -> Result<()> {
-    // the timer looks every second, and a city that has already had a month is not told to do what it has done
-    let game = game(|config| config.simulation.ticks_per_second = 250.0).await;
+    let game = game(|_| ()).await;
     let (player, mut client, _) = game.settle("Lucius", 1).await?;
     let mut stranger = game.join(&Player::new("Marcus")).await;
     let ask = |what: GoalRequest| move |request| ClientMessage::Goals { request, what };
