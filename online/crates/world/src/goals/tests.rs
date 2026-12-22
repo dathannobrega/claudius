@@ -485,9 +485,8 @@ async fn the_snapshot_is_what_was_told() {
     assert_eq!(told, snapshot);
 }
 
-/// A month of a city is what happens the most: a thousand of them say it every 40 seconds.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_thousand_cities() {
+/// An empire as large as it can be, where everybody is in every ranking.
+async fn a_large_empire() -> (Scene, Vec<(CityId, AccountId)>) {
     let mut scene = Scene::new().await;
     let sql = "insert into accounts (public_key, name, name_key)
                    select decode(md5(n::text), 'hex'), 'P' || n, 'p' || n from generate_series(1, 1000) n;
@@ -507,9 +506,23 @@ async fn a_thousand_cities() {
         let count: i64 = scene.client.query_one("select count(*) from goal_requests", &[]).await.unwrap().get(0);
         assert_eq!(count, given);
     }
-    let sql = "select c.id, c.owner from cities c order by c.id";
-    let cities: Vec<(CityId, AccountId)> =
-        scene.client.query(sql, &[]).await.unwrap().iter().map(|row| (row.get(0), row.get(1))).collect();
+    let rows = scene.client.query("select id, owner from cities order by id", &[]).await.unwrap();
+    let cities = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+    (scene, cities)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thousand_cities() {
+    let (mut scene, cities) = a_large_empire().await;
+    scene.month(cities[0].0, [30, 10, 10, 0, 0]).await;
+    assert!(scene.places(cities[500].1).await[&Ranking::People].0 > 10);
+}
+
+/// A month of a city is what happens the most: a thousand of them say it every 40 seconds.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, it needs a computer that does nothing else"]
+async fn speed_with_a_thousand_cities() {
+    let (mut scene, cities) = a_large_empire().await;
     let timed = std::time::Instant::now();
     for (index, (city, _)) in cities.iter().enumerate().take(60) {
         scene.month(*city, [11 + index as i32 % 30, 10, 10, 0, 0]).await;
@@ -517,7 +530,7 @@ async fn a_thousand_cities() {
     let month = timed.elapsed() / 60;
     let timed = std::time::Instant::now();
     for _ in 0..20 {
-        assert!(scene.places(cities[500].1).await[&Ranking::People].0 > 10);
+        scene.places(cities[500].1).await;
     }
     let rankings = timed.elapsed() / 20;
     println!("a month takes {month:?}, the rankings {rankings:?}");

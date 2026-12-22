@@ -368,7 +368,8 @@ buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migr
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
 - `cargo test -p claudius-world --lib goals` is about requests, rankings and seasons with a clock that is set. With `--nocapture`,
-  `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers.
+  `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers. `speed_with_a_thousand_cities`
+  is a measurement: 15 to 25 ms for a month of a city, 6 to 13 ms for all the rankings, in a debug build.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
