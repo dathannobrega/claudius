@@ -1,5 +1,6 @@
 //! A realm of before the cities of the server, the goals and the society, with everything that comes with them: every timer
-//! of the server, which may crash in any of them and may be stopped for a week.
+//! of the server, which may crash in any of them and may be stopped for a week. And how long everybody waits when somebody
+//! connects: `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture`
 
 use super::{EmpireRules, Rules};
 use crate::empire::{Empire, Outgoing, Unit};
@@ -13,7 +14,7 @@ use claudius_protocol::{
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 const START: Millis = 1_699_963_200_000;
@@ -267,4 +268,63 @@ async fn an_old_realm_and_everything_new() {
     // both can still do everything
     assert_eq!(realm.number("select count(*) from crossings where at < 1699963200000").await, 0);
     assert_eq!(realm.number("select count(*) from shipments where destination = 2 and at_gates").await, 0);
+}
+
+/// Whoever connects reads everything in one unit, and nobody else can do anything meanwhile. Nor while a timer runs.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, it needs a computer that does nothing else"]
+async fn speed_of_a_full_realm() {
+    let database = TestDatabase::create().await;
+    let empire = database.empire().await;
+    let client = database.client().await;
+    let sql = "insert into accounts (public_key, name, name_key)
+                   select sha256(n::text::bytea), 'P' || n, 'p' || n from generate_series(1, 1000) n;
+               insert into slots (id, name, x, y, map, seed, produces, coastal)
+                   select n, 'S' || n, n % 1000, n % 997, 'test.map', 1, '{1, 2, 6}', true from generate_series(1, 1000) n;
+               insert into cities (slot, owner, name, population)
+                   select n, (select id from accounts where name = 'P' || n), 'C' || n, 800 from generate_series(1, 1000) n;
+               insert into orders (city, is_sell, resource, unit_price, remaining, is_open, placed, expires)
+                   select id, true, 1 + n, 1000 + n, 10, true, 0, 9999999999999 from cities, generate_series(1, 9) n;
+               insert into alliances (name, name_key, founder, founded)
+                   select 'A' || n, 'a' || n, (select id from accounts where name = 'P' || n * 10), 0
+                   from generate_series(1, 100) n;
+               insert into alliance_members (account, alliance, heard_from)
+                   select id, 1 + id % 100, 0 from accounts where public_key <> '';
+               insert into standings (account, ranking, value, since)
+                   select id, r, id, 0 from accounts, generate_series(0, 4) r where public_key <> '';
+               insert into messages (one, other, author, text, at)
+                   select 1 + (n % 2), 3 + n % 20, 1 + (n % 2), repeat('x', 200), n from generate_series(1, 4000) n;
+               analyze";
+    client.batch_execute(sql).await.unwrap();
+    for _ in 0..60 {
+        let mut unit = empire.begin().await.unwrap();
+        goals::on_timer(&mut unit).await.unwrap();
+        unit.commit().await.unwrap();
+    }
+    let (mut times, mut seen) = (Vec::new(), 0);
+    let before = empire.questions();
+    for _ in 0..100 {
+        let started = Instant::now();
+        let unit = empire.begin().await.unwrap();
+        seen = unit.cities().await.unwrap().len() + EmpireRules.snapshot(&unit, 2).await.unwrap().len();
+        drop(unit);
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let questions = (empire.questions() - before) / 100;
+    println!("a login: {seen} updates, {questions} questions, median {:.2?}, p99 {:.2?}", times[50], times[98]);
+    for timer in EmpireRules.timers() {
+        let mut times = Vec::new();
+        let before = empire.questions();
+        for _ in 0..100 {
+            let started = Instant::now();
+            let mut unit = empire.begin().await.unwrap();
+            (timer.run)(&mut unit).await.unwrap();
+            unit.commit().await.unwrap();
+            times.push(started.elapsed());
+        }
+        times.sort();
+        let questions = (empire.questions() - before) / 100;
+        println!("{}: {questions} questions, median {:.2?}, p99 {:.2?}", timer.name, times[50], times[98]);
+    }
 }
