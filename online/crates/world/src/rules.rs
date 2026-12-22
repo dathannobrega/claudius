@@ -2,6 +2,9 @@
 //!
 //! [`EmpireRules`] is the real thing: `economy` and `war`. Tests of the server put their own rules here.
 
+#[cfg(test)]
+mod tests;
+
 use crate::empire::Unit;
 use crate::{economy, goals, neighbours, society, war};
 use anyhow::Result;
