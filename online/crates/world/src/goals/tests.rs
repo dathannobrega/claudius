@@ -493,12 +493,13 @@ async fn a_large_empire() -> (Scene, Vec<(CityId, AccountId)>) {
                insert into slots (id, name, x, y, map, seed, produces, coastal)
                    select n, 'S' || n, n % 1000, n % 997, 'test.map', 1, '{1, 2, 6}', true
                    from generate_series(1, 1000) n;
-               insert into cities (slot, owner, name) select row_number() over (order by id), id, name from accounts;
+               insert into cities (slot, owner, name)
+                   select row_number() over (order by id), id, name from accounts where name_key like 'p%';
                insert into stages (kind, id, city) select 0, id, id from cities;
                insert into goal_cities (city, waits_for_report, population, best_population)
                    select id, false, 0, 0 from cities order by id offset 60;
                insert into standings (account, ranking, value, since)
-                   select id, ranking, id * 7919 % 1000 + 1, id from accounts, generate_series(0, 4) ranking";
+                   select owner, ranking, id * 7919 % 1000 + 1, id from cities, generate_series(0, 4) ranking";
     scene.client.batch_execute(sql).await.unwrap();
     // the last ones are given their requests by the timer, some at a time
     for given in [60, 120, 180, 180] {

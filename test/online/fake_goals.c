@@ -248,7 +248,7 @@ int cn_title_of_city(int64_t city, cn_title *out)
         }
         for (int title = 0; title < cn_title_count(); title++) {
             cn_title_get(title, out);
-            if (other.mine ? title == 4 : strcmp(out->name, other.owner) == 0) {
+            if (other.mine ? title == 4 : !other.neighbour && strcmp(out->name, other.owner) == 0) {
                 return 1;
             }
         }
