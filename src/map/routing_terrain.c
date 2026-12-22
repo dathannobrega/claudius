@@ -17,6 +17,12 @@
 
 static void map_routing_update_land_noncitizen(void);
 
+/** Tiles between which there is a way for enemies that destroy everything. Only calculated from terrain_land_noncitizen */
+static struct {
+    grid_u16 ids;
+    int is_valid;
+} noncitizen_areas;
+
 void map_routing_update_all(void)
 {
     map_routing_update_land();
@@ -136,6 +142,7 @@ void map_routing_update_land_citizen(void)
                 if (!map_building_at(grid_offset)) {
                     // shouldn't happen
                     terrain_land_noncitizen.items[grid_offset] = CITIZEN_4_CLEAR_TERRAIN; // BUG: should be citizen?
+                    noncitizen_areas.is_valid = 0;
                     map_terrain_remove(grid_offset, TERRAIN_BUILDING);
                     map_image_set(grid_offset, (map_random_get(grid_offset) & 7) + image_group(GROUP_TERRAIN_GRASS_1));
                     map_property_mark_draw_tile(grid_offset);
@@ -222,6 +229,7 @@ static int get_land_type_noncitizen(int grid_offset)
 
 static void map_routing_update_land_noncitizen(void)
 {
+    noncitizen_areas.is_valid = 0;
     map_grid_init_i8(terrain_land_noncitizen.items, -1);
     int grid_offset = map_data.start_offset;
     for (int y = 0; y < map_data.height; y++, grid_offset += map_data.border_size) {
@@ -415,6 +423,53 @@ int map_routing_noncitizen_is_passable(int grid_offset)
     return terrain_land_noncitizen.items[grid_offset] >= NONCITIZEN_0_PASSABLE;
 }
 
+static void calculate_noncitizen_areas(void)
+{
+    static const int NEIGHBORS[] = {
+        -GRID_SIZE - 1, -GRID_SIZE, -GRID_SIZE + 1, -1, 1, GRID_SIZE - 1, GRID_SIZE, GRID_SIZE + 1
+    };
+    static int queue[GRID_SIZE * GRID_SIZE];
+
+    map_grid_clear_u16(noncitizen_areas.ids.items);
+    int last_id = 0;
+    for (int first = 0; first < GRID_SIZE * GRID_SIZE; first++) {
+        if (noncitizen_areas.ids.items[first] || !map_routing_noncitizen_is_passable(first)) {
+            continue;
+        }
+        noncitizen_areas.ids.items[first] = ++last_id;
+        int count = 1;
+        queue[0] = first;
+        for (int i = 0; i < count; i++) {
+            for (int n = 0; n < 8; n++) {
+                int next = queue[i] + NEIGHBORS[n];
+                if (map_grid_is_valid_offset(next) && !noncitizen_areas.ids.items[next] &&
+                    map_routing_noncitizen_is_passable(next)) {
+                    noncitizen_areas.ids.items[next] = last_id;
+                    queue[count++] = next;
+                }
+            }
+        }
+    }
+    noncitizen_areas.is_valid = 1;
+}
+
+int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
+{
+    if (src_offset == dst_offset) {
+        return 1;
+    }
+    if (!map_grid_is_valid_offset(dst_offset) || !map_routing_noncitizen_is_passable(dst_offset)) {
+        return 0;
+    }
+    if (!map_grid_is_valid_offset(src_offset) || !map_routing_noncitizen_is_passable(src_offset)) {
+        return 1; // standing where it could not walk to
+    }
+    if (!noncitizen_areas.is_valid) {
+        calculate_noncitizen_areas();
+    }
+    return noncitizen_areas.ids.items[src_offset] == noncitizen_areas.ids.items[dst_offset];
+}
+
 int map_routing_is_destroyable(int grid_offset)
 {
     return terrain_land_noncitizen.items[grid_offset] > NONCITIZEN_0_PASSABLE &&
@@ -449,6 +504,7 @@ void map_routing_terrain_load_state(buffer *buf)
 {
     map_grid_load_state_i8(terrain_land_citizen.items, buf);
     map_grid_load_state_i8(terrain_land_noncitizen.items, buf);
+    noncitizen_areas.is_valid = 0;
     map_grid_load_state_i8(terrain_water.items, buf);
     map_grid_load_state_i8(terrain_walls.items, buf);
 }
