@@ -36,6 +36,7 @@
 #include "game/time.h"
 #include "map/routing.h"
 #include "map/routing_path.h"
+#include "online/portable_math.h"
 #include "scenario/map.h"
 #include "scenario/property.h"
 
@@ -85,7 +86,7 @@ static int calculate_log_score(int baseline, int multiplier_min, int multiplier_
 {
     if (input_value <= 0) input_value = 1; // Avoid log(0) errors
     double ratio = (double) input_value / baseline;
-    int score = (int) (SCORE_BASE + logarithmic_scaler * log10(ratio));
+    int score = (int) (SCORE_BASE + logarithmic_scaler * portable_log10(ratio));
     score = MIN(MAX(score, multiplier_min), multiplier_max);
     return score;
 }

@@ -239,7 +239,7 @@ void map_building_tiles_set_rubble(unsigned int building_id, int x, int y, int s
 
 static void adjust_to_absolute_xy(int *x, int *y, int size)
 {
-    switch (city_view_orientation()) {
+    switch (city_view_construction_orientation()) {
         case DIR_2_RIGHT:
             *x = *x - size + 1;
             break;

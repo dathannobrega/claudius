@@ -13,4 +13,9 @@ void scenario_earthquake_save_state(buffer *buf);
 
 void scenario_earthquake_load_state(buffer *buf);
 
+/** What the format of saved games lacks, for online cities */
+#define SCENARIO_EARTHQUAKE_EXTRA_STATE_SIZE 8
+void scenario_earthquake_save_extra_state(buffer *buf);
+void scenario_earthquake_load_extra_state(buffer *buf);
+
 #endif // SCENARIO_EARTHQUAKE_H

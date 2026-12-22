@@ -7,11 +7,13 @@
 #include "map/building.h"
 #include "map/data.h"
 #include "map/image.h"
+#include "map/image_context.h"
 #include "map/property.h"
 #include "map/random.h"
 #include "map/routing_data.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 
 static void map_routing_update_land_noncitizen(void);
 
@@ -87,6 +89,11 @@ static int get_land_type_citizen_building(int grid_offset)
 
 static int get_land_type_citizen_aqueduct(int grid_offset)
 {
+    if (sim_is_online()) {
+        // the image depends on the camera, and the server has none
+        int shape = map_image_context_get_aqueduct_shape(grid_offset);
+        return shape == 2 || shape == 3 ? CITIZEN_N3_AQUEDUCT : CITIZEN_N1_BLOCKED;
+    }
     int image_id = map_image_at(grid_offset) - image_group(GROUP_BUILDING_AQUEDUCT);
     if (image_id <= 3) {
         return CITIZEN_N3_AQUEDUCT;
@@ -297,7 +304,7 @@ static int is_wall_tile(int grid_offset)
 static int count_adjacent_wall_tiles(int grid_offset)
 {
     int adjacent = 0;
-    switch (city_view_orientation()) {
+    switch (city_view_map_orientation()) {
         case DIR_0_TOP:
             adjacent += is_wall_tile(grid_offset + map_grid_delta(0, 1));
             adjacent += is_wall_tile(grid_offset + map_grid_delta(1, 1));
@@ -428,4 +435,20 @@ int map_routing_get_destroyable(int grid_offset)
         default:
             return DESTROYABLE_NONE;
     }
+}
+
+void map_routing_terrain_save_state(buffer *buf)
+{
+    map_grid_save_state_i8(terrain_land_citizen.items, buf);
+    map_grid_save_state_i8(terrain_land_noncitizen.items, buf);
+    map_grid_save_state_i8(terrain_water.items, buf);
+    map_grid_save_state_i8(terrain_walls.items, buf);
+}
+
+void map_routing_terrain_load_state(buffer *buf)
+{
+    map_grid_load_state_i8(terrain_land_citizen.items, buf);
+    map_grid_load_state_i8(terrain_land_noncitizen.items, buf);
+    map_grid_load_state_i8(terrain_water.items, buf);
+    map_grid_load_state_i8(terrain_walls.items, buf);
 }

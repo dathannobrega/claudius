@@ -63,6 +63,13 @@ int game_file_io_write_state_to_buffer(uint8_t **out, size_t *out_size);
  */
 int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size);
 
+/**
+ * Calls `visit` with the parts of the saved state that influence the future of the city: no images, camera, messages
+ * or undo. Buildings, figures, formations, the city data and the random numbers are left out too, sim_hash.c has its
+ * own way for them. The bytes are the same in every system, and valid until this function returns.
+ */
+void game_file_io_visit_simulation_state(void (*visit)(const char *name, const uint8_t *bytes, size_t size));
+
 int game_file_io_delete_saved_game(const char *filename);
 
 #endif // GAME_FILE_IO_H

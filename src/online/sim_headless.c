@@ -4,6 +4,7 @@
 #include "building/properties.h"
 #include "core/config.h"
 #include "core/encoding.h"
+#include "core/image.h"
 #include "core/random.h"
 #include "game/campaign.h"
 #include "game/resource.h"
@@ -30,6 +31,7 @@ int sim_init_headless(const char *work_dir)
     game_state_unpause();
     encoding_determine(LANGUAGE_ENGLISH);
     translation_load(LANGUAGE_ENGLISH);
+    image_load_climate(CLIMATE_CENTRAL, 0, 1, 0);
     random_init();
     model_reset();
     building_monument_reset_stages();

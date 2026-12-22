@@ -76,6 +76,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again.
 - Cancel or expiry returns what is held.
+- Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
+  cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
+  sends them to the winner of the war as a shipment.
 - Rome trades at bad prices with a monthly quota per resource, so nobody gets stuck. Rome is the only source and sink of denarii
   besides the cities' own economy.
 
@@ -90,7 +93,10 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 5. `SIM_EVT_BATTLE_ENDED`, then `SIM_SYS_BATTLE_FINISH` takes the loot and removes the invaders, and the battle says goodbye with
    `SIM_EVT_BATTLE_FINISHED`. **The city as it is after that
    becomes the defender's city.** Since it was frozen there is nothing to merge.
-6. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
+6. If the attacker wins and had demanded a resource (`SendMarch.demand`), a part of what the city produces of it is his for some
+   days. There is one tribute for each city and resource, the last winner takes it over, and a city that defeats its collector
+   is free. This is what a war is for: to break a monopoly, not to take a city.
+7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
 
 ## The world server
 

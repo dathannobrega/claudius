@@ -281,6 +281,7 @@ list!(cn_shipment_count, cn_shipment_get, CnShipment, shipments);
 list!(cn_march_count, cn_march_get, CnMarch, marches);
 list!(cn_battle_count, cn_battle_get, CnBattle, battles);
 list!(cn_rome_count, cn_rome_get, CnRomeQuota, rome);
+list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
 
 // ---------------------------------------------------------------- requests
 
@@ -309,12 +310,12 @@ pub extern "C" fn cn_trade_with_rome(city: i64, side: i32, resource: i32, quanti
 /// # Safety
 /// `formations` must be NULL or point to `count` numbers.
 #[no_mangle]
-pub unsafe extern "C" fn cn_send_march(from: i64, to: i64, formations: *const i32, count: i32) -> c_int {
+pub unsafe extern "C" fn cn_send_march(from: i64, to: i64, formations: *const i32, count: i32, demand: i32) -> c_int {
     let formations = match usize::try_from(count) {
         Ok(count) if !formations.is_null() => unsafe { std::slice::from_raw_parts(formations, count) },
         _ => &[],
     };
-    with(0, |library| library.client.send_march(from, to, formations))
+    with(0, |library| library.client.send_march(from, to, formations, demand))
 }
 
 #[no_mangle]

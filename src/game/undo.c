@@ -28,6 +28,7 @@
 #include "map/routing_terrain.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 #include "scenario/earthquake.h"
 
 #include <string.h>
@@ -101,7 +102,8 @@ void game_undo_adjust_building(building *b)
 
 int game_undo_contains_building(int building_id)
 {
-    if (building_id <= 0 || !game_can_undo()) {
+    // the ids of the buildings of an online city do not depend on what can be undone
+    if (building_id <= 0 || !game_can_undo() || sim_is_online()) {
         return 0;
     }
     if (data.num_buildings <= 0) {

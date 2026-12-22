@@ -463,7 +463,7 @@ void repeat_invasion_without_warnings(invasion_t *invasion)
     if (invasion->repeat.times != INVASIONS_REPEAT_INFINITE) {
         invasion->repeat.times--;
     }
-    int years = random_between_from_stdlib(invasion->repeat.interval.min, invasion->repeat.interval.max);
+    int years = random_between_from_simulation(invasion->repeat.interval.min, invasion->repeat.interval.max);
 
     // If enemies retreated in previous repeating attack, reset this behavior
     int invasion_id = invasion->id;
@@ -473,7 +473,7 @@ void repeat_invasion_without_warnings(invasion_t *invasion)
     }
 
     invasion->year += years;
-    invasion->month = 2 + (random_from_stdlib() & 7);
+    invasion->month = 2 + (random_from_simulation() & 7);
 }
 
 static void repeat_invasion_with_warnings(invasion_t *invasion)
@@ -603,7 +603,7 @@ void scenario_invasion_process(void)
             if (warning->warning_years > 1) {
                 continue;
             }
-            int random_amount = random_between_from_stdlib(invasion->amount.min, invasion->amount.max);
+            int random_amount = random_between_from_simulation(invasion->amount.min, invasion->amount.max);
             // enemy invasions
             if (invasion->type == INVASION_TYPE_ENEMY_ARMY) {
                 int grid_offset = start_invasion(ENEMY_ID_TO_ENEMY_TYPE[enemy_id],
@@ -631,7 +631,7 @@ void scenario_invasion_process(void)
         if (invasion->type == INVASION_TYPE_LOCAL_UPRISING) {
             if (game_time_year() == scenario.start_year + invasion->year && game_time_month() == invasion->month) {
                 int grid_offset = start_invasion(ENEMY_0_BARBARIAN,
-                    random_between_from_stdlib(invasion->amount.min, invasion->amount.max),
+                    random_between_from_simulation(invasion->amount.min, invasion->amount.max),
                     invasion->from, invasion->attack_type, invasion->id);
                 if (grid_offset > 0) {
                     city_message_post(1, MESSAGE_LOCAL_UPRISING, data.last_internal_invasion_id, grid_offset);
@@ -652,7 +652,7 @@ int scenario_invasion_start_from_mars(void)
     if (game_campaign_is_original() && 0 <= mission && mission <= 19) {
         amount = LOCAL_UPRISING_NUM_ENEMIES[mission];
     } else if (scenario_invasion_count_total() > 0) {
-        amount = random_between_from_stdlib(3, 9);
+        amount = random_between_from_simulation(3, 9);
     } else {
         amount = 0;
     }
@@ -942,4 +942,14 @@ void scenario_invasion_load_state_old_version(buffer *buf, invasion_old_state_se
             array_remove_item(data.invasions, 0);
         }
     }
+}
+
+void scenario_invasion_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.last_action_army_id);
+}
+
+void scenario_invasion_load_extra_state(buffer *buf)
+{
+    data.last_action_army_id = buffer_read_i32(buf); // checked before it is used
 }

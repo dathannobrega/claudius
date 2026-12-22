@@ -26,6 +26,7 @@
 #include "core/calc.h"
 #include "core/config.h"
 #include "core/image.h"
+#include "core/random.h"
 #include "figure/figure.h"
 #include "figure/formation_legion.h"
 #include "figure/movement.h"
@@ -38,6 +39,7 @@
 #include "map/road_access.h"
 #include "map/terrain.h"
 #include "map/water.h"
+#include "online/economy.h"
 #include "scenario/scenario.h"
 
 #define BEGGAR_UNEMPLOYMENT_THRESHOLD 6
@@ -215,7 +217,7 @@ static void spawn_plebian(building *b)
                 }
             }
             // random spawn check
-            if (rand() % 100 < chance) {
+            if (random_from_simulation() % 100 < chance) {
                 figure *f = figure_create(FIGURE_PLEBIAN, road.x, road.y, DIR_4_BOTTOM);
                 f->action_state = FIGURE_ACTION_125_ROAMING;
                 f->building_id = b->id;
@@ -257,7 +259,7 @@ static void spawn_dog(building *b)
                 }
             }
             // random spawn check
-            if (rand() % 100 < chance) {
+            if (random_from_simulation() % 100 < chance) {
                 figure *f = figure_create(FIGURE_DOG, road.x, road.y, DIR_4_BOTTOM);
                 f->action_state = FIGURE_ACTION_125_ROAMING;
                 f->building_id = b->id;
@@ -1487,6 +1489,11 @@ static void spawn_figure_industry(building *b)
         }
         if (building_industry_has_produced_resource(b)) {
             building_industry_start_new_production(b);
+            if (building_is_raw_resource_producer(b->type) || building_is_farm(b->type)) {
+                if (economy_take_tribute(b->output_resource_id)) {
+                    return;
+                }
+            }
             figure *f = figure_create(FIGURE_CART_PUSHER, road.x, road.y, DIR_4_BOTTOM);
             f->action_state = FIGURE_ACTION_20_CARTPUSHER_INITIAL;
             f->resource_id = b->output_resource_id;
@@ -1516,6 +1523,10 @@ static void spawn_figure_wharf(building *b)
         if (b->figure_spawn_delay) {
             b->figure_spawn_delay = 0;
             b->data.industry.has_fish = 0;
+            if (economy_take_tribute(RESOURCE_FISH)) {
+                city_finance_trade_ledger_add_produced(RESOURCE_FISH);
+                return;
+            }
             figure *f = figure_create(FIGURE_CART_PUSHER, road.x, road.y, DIR_4_BOTTOM);
             f->action_state = FIGURE_ACTION_20_CARTPUSHER_INITIAL;
             f->resource_id = RESOURCE_FISH;
@@ -2356,4 +2367,16 @@ void building_figure_generate(void)
             }
         }
     }
+}
+
+void building_figure_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.beggar_counter);
+    buffer_write_i32(buf, data.houses_needed_per_beggar);
+}
+
+void building_figure_load_extra_state(buffer *buf)
+{
+    data.beggar_counter = buffer_read_i32(buf);
+    data.houses_needed_per_beggar = buffer_read_i32(buf);
 }

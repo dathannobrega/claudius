@@ -1,6 +1,7 @@
 #include "formula.h"
 
 #include "core/random.h"
+#include "online/portable_math.h"
 #include "scenario/custom_variable.h"
 #include "scenario/event/controller.h"
 #include "scenario/event/data.h"
@@ -74,7 +75,7 @@ static double parse_factor(const unsigned char **s)
     } else if (**s == '[') {
         (*s)++;
         int is_letter = isalpha(**s);
-        int id = is_letter ? parse_variable_name(s) : (int) parse_number(s);
+        int id = is_letter ? parse_variable_name(s) : portable_to_int(parse_number(s));
         if (**s == ']') (*s)++;
         return get_var_value(id);
     } else if (**s == '{') {
@@ -84,8 +85,10 @@ static double parse_factor(const unsigned char **s)
         if (**s == ',') {
             (*s)++;
             double val2 = parse_expr(s);
-            val = val1 < val2 ? random_between_from_stdlib(val1, val2 + 1) : random_between_from_stdlib(val2, val1 + 1);
-            // random_between_from_stdlib does only work if min <= max otherwise it return min so the values have to be switched
+            int min = portable_to_int(val1 < val2 ? val1 : val2);
+            int max = portable_to_int((val1 < val2 ? val2 : val1) + 1);
+            val = random_between_from_simulation(min, max);
+            // random_between_from_simulation does only work if min <= max otherwise it return min so the values have to be switched
             // +1 to make {0,3} have the possible results 0 1 2 and 3
         }
         if (**s == '}') {
@@ -110,7 +113,7 @@ static double parse_power(const unsigned char **s)
     while (**s == '^') {
         (*s)++;
         double right = parse_factor(s);
-        val = pow(val, right);
+        val = portable_pow(val, right);
     }
 
     return val;
@@ -163,7 +166,7 @@ static int formula_evaluate(const unsigned char *str)
 {
     double result = parse_expr(&str);
     // round() from <math.h> gives nearest integer (e.g. 4.5 -> 5)
-    return (int) round(result);
+    return portable_to_int(round(result));
 }
 
 int scenario_event_formula_check(scenario_formula_t *s_formula)

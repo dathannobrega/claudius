@@ -59,3 +59,13 @@ int map_soldier_strength_get_max(int x, int y, int radius, int *out_x, int *out_
     }
     return 0;
 }
+
+void map_soldier_strength_save_state(buffer *buf)
+{
+    map_grid_save_state_u8(strength.items, buf);
+}
+
+void map_soldier_strength_load_state(buffer *buf)
+{
+    map_grid_load_state_u8(strength.items, buf);
+}

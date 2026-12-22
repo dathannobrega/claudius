@@ -709,3 +709,26 @@ void building_granary_update_built_granaries_capacity(void)
         // for now, we don't handle the case where we decrease granary capacity
     }
 }
+
+void building_granaries_save_stocks(buffer *buf)
+{
+    for (int i = 0; i < MAX_GRANARIES; i++) {
+        buffer_write_i32(buf, non_getting_granaries.building_ids[i]);
+    }
+    buffer_write_i32(buf, non_getting_granaries.num_items);
+    for (int i = 0; i < RESOURCE_MAX_FOOD; i++) {
+        buffer_write_i32(buf, non_getting_granaries.total_storage[i]);
+    }
+}
+
+void building_granaries_load_stocks(buffer *buf)
+{
+    for (int i = 0; i < MAX_GRANARIES; i++) {
+        unsigned int id = buffer_read_u32(buf);
+        non_getting_granaries.building_ids[i] = id < (unsigned int) building_count() ? id : 0;
+    }
+    non_getting_granaries.num_items = calc_bound(buffer_read_i32(buf), 0, MAX_GRANARIES);
+    for (int i = 0; i < RESOURCE_MAX_FOOD; i++) {
+        non_getting_granaries.total_storage[i] = buffer_read_i32(buf);
+    }
+}

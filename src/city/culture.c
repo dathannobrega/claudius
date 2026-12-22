@@ -10,6 +10,8 @@
 #include "city/population.h"
 #include "core/calc.h"
 
+#include <string.h>
+
 #define LARARIUM_COVERAGE 10
 #define SHRINE_COVERAGE 50
 #define SMALL_TEMPLE_COVERAGE 750
@@ -335,4 +337,21 @@ void city_culture_load_state(buffer *buf, int version)
     coverage.library = buffer_read_i32(buf);
     coverage.academy = buffer_read_i32(buf);
     coverage.hospital = buffer_read_i32(buf);
+}
+
+void city_culture_reset(void)
+{
+    memset(&coverage, 0, sizeof(coverage));
+}
+
+void city_culture_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, coverage.tavern);
+    buffer_write_i32(buf, coverage.arena);
+}
+
+void city_culture_load_extra_state(buffer *buf)
+{
+    coverage.tavern = buffer_read_i32(buf);
+    coverage.arena = buffer_read_i32(buf);
 }

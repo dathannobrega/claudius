@@ -22,6 +22,8 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "map/water.h"
+#include "online/presentation.h"
+#include "online/sim.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -50,6 +52,9 @@ static void determine_leftmost_tile(void)
 
 void map_orientation_change(int counter_clockwise)
 {
+    if (sim_is_online()) {
+        presentation_begin_update();
+    }
     map_tiles_remove_entry_exit_flags();
     game_undo_disable();
     determine_leftmost_tile();
@@ -77,6 +82,11 @@ void map_orientation_change(int counter_clockwise)
 
     map_orientation_update_buildings();
     map_bridge_update_after_rotate(counter_clockwise);
+    if (sim_is_online()) {
+        // only the images change, everything else is as if the camera always faced north
+        presentation_end_update();
+        return;
+    }
     map_routing_update_walls();
 
     map_natives_check_land(0);
@@ -87,7 +97,7 @@ void map_orientation_change(int counter_clockwise)
 
 int map_orientation_for_gatehouse(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (city_view_construction_orientation()) {
         case DIR_2_RIGHT: x--; break;
         case DIR_4_BOTTOM: x--; y--; break;
         case DIR_6_LEFT: y--; break;
@@ -177,7 +187,7 @@ int map_orientation_for_gatehouse(int x, int y)
 
 int map_orientation_for_triumphal_arch(int x, int y)
 {
-    switch (city_view_orientation()) {
+    switch (city_view_construction_orientation()) {
         case DIR_2_RIGHT: x -= 2; break;
         case DIR_4_BOTTOM: x -= 2; y -= 2; break;
         case DIR_6_LEFT: y -= 2; break;

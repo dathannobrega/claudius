@@ -233,6 +233,18 @@ pub struct CnMarch {
     pub battle: i64,
     pub departed: i64,
     pub arrives: i64,
+    pub demand: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnTribute {
+    pub id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub resource: i32,
+    pub percent: i32,
+    pub until: i64,
 }
 
 #[repr(C)]

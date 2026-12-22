@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 links = "claudius_sim"
 
+[features]
+# Builds populated cities for the tests, see testkit/testkit.h
+testkit = []
+
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
@@ -12,3 +16,6 @@ thiserror.workspace = true
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }
 claudius-sim-id.workspace = true
+
+[dev-dependencies]
+claudius-sim-sys = { path = ".", features = ["testkit"] }

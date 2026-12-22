@@ -14,6 +14,7 @@
 #include "map/building_tiles.h"
 #include "map/image.h"
 #include "map/terrain.h"
+#include "online/image_groups.h"
 #include "scenario/property.h"
 
 #include <stdlib.h>
@@ -894,9 +895,22 @@ static void fix_animation_offsets(void)
     data.main[image_group(GROUP_BUILDING_ENGINEERS_POST)].animation->sprite_offset_y += 1;
 }
 
+#ifdef CLAUDIUS_HEADLESS
+static void load_image_groups(void)
+{
+    for (int i = 0; i < NUM_IMAGE_GROUPS; i++) {
+        int first = IMAGE_GROUPS[i].first_image_id;
+        data.group_image_ids[i] = first;
+        data.main[first].original.width = data.main[first].width = IMAGE_GROUPS[i].width;
+        data.main[first].original.height = data.main[first].height = IMAGE_GROUPS[i].height;
+    }
+}
+#endif
+
 int image_load_climate(int climate_id, int is_editor, int force_reload, int keep_atlas_buffers)
 {
 #ifdef CLAUDIUS_HEADLESS
+    load_image_groups();
     return 1;
 #endif
     if (climate_id == data.current_climate && is_editor == data.is_editor && !force_reload &&
