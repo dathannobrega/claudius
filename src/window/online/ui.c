@@ -81,6 +81,13 @@ void ui_forget_names(void)
 {
     num_found = 0;
 }
+
+static void (*on_cut_text)(const uint8_t *text, int missing_width);
+
+void ui_watch_cut_texts(void (*callback)(const uint8_t *text, int missing_width))
+{
+    on_cut_text = callback;
+}
 #else
 static void remember_name(const char *name, int x, int y, int width, int height)
 {}
@@ -431,6 +438,11 @@ static const uint8_t *fitting_text(const uint8_t *text, uint8_t *buffer, font_t 
     if (text_get_width(text, font) <= width) {
         return text;
     }
+#ifdef ONLINE_UI_SCRIPT
+    if (on_cut_text) {
+        on_cut_text(text, text_get_width(text, font) - width);
+    }
+#endif
     string_copy(text, buffer, TEXT_SIZE);
     text_ellipsize(buffer, font, width);
     return buffer;
