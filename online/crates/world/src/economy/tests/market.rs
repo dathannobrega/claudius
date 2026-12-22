@@ -239,7 +239,7 @@ async fn full_warehouses_are_not_asked_all_the_time() {
     for _ in 0..3600 / 10 {
         scene.after(10).await;
         for input in scene.inbox(city.1).await {
-            assert_eq!(brief(&[input.clone()]), [(SYS_IMPORT, 10, 20)]);
+            assert_eq!(brief(std::slice::from_ref(&input)), [(SYS_IMPORT, 10, 20)]);
             asked += 1;
             scene.answer(city.1, &input, 0).await;
         }
