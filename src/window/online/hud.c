@@ -77,7 +77,8 @@ static int layout_armies(int x, int y, int width)
         ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_FONT_RED);
         // the defence orders are for those who come over land
         int has_button = march.mission == CN_MISSION_SIEGE && !window_is(WINDOW_ONLINE_DEFENCE);
-        int button_width = width >= 360 && has_button ? 130 : 0;
+        int button_width = width >= 360 && has_button ?
+            ui_text_width(translation_for(TR_ONLINE_DEFENCE_ORDERS), FONT_NORMAL_BLACK) + 24 : 0;
         int text_width = width - 24 - button_width;
         int is_fleet = march.mission != CN_MISSION_SIEGE;
         const uint8_t *when = march.state == CN_MARCH_WAITING ?

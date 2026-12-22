@@ -42,6 +42,7 @@
 #define MAX_AWAITED 32
 #define MAX_CAMERAS 8
 #define TICKS_PER_LEGION_UPDATE 20
+#define TICKS_PER_REDRAW_BEHIND 10
 #define MILLIS_TO_EXPLAIN_REFUSAL 1500
 
 typedef struct {
@@ -68,6 +69,7 @@ static struct {
     int is_open;
     int enter_request;
     uint32_t next_legion_update;
+    uint32_t next_redraw_behind;
     awaited_reply awaited[MAX_AWAITED];
     int next_awaited;
     saved_camera cameras[MAX_CAMERAS];
@@ -237,6 +239,7 @@ static void open_snapshot(const cn_event *event)
     }
     data.is_open = 1;
     data.next_legion_update = 0;
+    data.next_redraw_behind = 0;
     command_set_online_sender(send_command);
     online_battle_info_start(place == ONLINE_PLACE_BATTLE ? event->id : 0);
     int has_camera = restore_camera();
@@ -569,6 +572,11 @@ void online_session_run(void)
     sim_event city_event;
     while (sim_poll_event(&city_event)) {
         online_battle_info_handle_event(&city_event);
+    }
+    if (sim_tick() >= data.next_redraw_behind && !window_is(WINDOW_CITY) && !window_is(WINDOW_CITY_MILITARY)) {
+        // the windows of the game draw what is behind them once, because there it stops until they are closed
+        data.next_redraw_behind = sim_tick() + TICKS_PER_REDRAW_BEHIND;
+        window_request_refresh();
     }
     if (data.place == ONLINE_PLACE_CITY && sim_tick() >= data.next_legion_update) {
         data.next_legion_update = sim_tick() + TICKS_PER_LEGION_UPDATE;

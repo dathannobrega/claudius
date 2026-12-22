@@ -289,8 +289,8 @@ static void layout_hall(int x, int y)
             ui_text_fit(online_text(TR_ONLINE_GOALS_SEASON_NUMBER, online_text_number(season), 0, 0), x + 14, top, 110,
                 FONT_NORMAL_PLAIN, COLOR_WHITE);
         }
-        ui_text_fit(online_goals_title(title.ranking, title.place), x + 130, top, 160, FONT_NORMAL_PLAIN, color);
-        ui_text_fit(online_text_from_utf8(title.name), x + 296, top, 200, FONT_NORMAL_PLAIN, color);
+        ui_text_fit(online_goals_title(title.ranking, title.place), x + 130, top, 180, FONT_NORMAL_PLAIN, color);
+        ui_text_fit(online_text_from_utf8(title.name), x + 318, top, 186, FONT_NORMAL_PLAIN, color);
         ui_text_right(value_of(title.ranking, title.value), x + 500, top, 100, FONT_NORMAL_PLAIN, color);
     }
 }

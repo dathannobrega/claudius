@@ -74,3 +74,8 @@ wait 500
 expect_stat warnings > 0
 expect_stat notices = 2
 shot first-steps-warning
+# soldiers at the gates, until the siege hours begin
+wait 15000
+fake army waits
+wait 600
+shot first-steps-army-waits

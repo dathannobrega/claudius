@@ -580,8 +580,9 @@ void fake_net_command(const char *command)
         set_state(CN_STATE_FAILED, 0);
     } else if (own && sea_command(command, own)) {
         // it is done
-    } else if (strcmp(command, "army") == 0 && own) {
-        cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_MARCHING, 64, 20, 95);
+    } else if ((strcmp(command, "army") == 0 || strcmp(command, "army waits") == 0) && own) {
+        int state = strcmp(command, "army") == 0 ? CN_MARCH_MARCHING : CN_MARCH_WAITING;
+        cn_march *march = add_march(foreign_city()->id, own->id, 0, state, 64, 20, 95);
         march->demand = RESOURCE_IRON;
         cn_event *event = push_event(CN_EVENT_ARMY_APPROACHING);
         event->id = march->id;

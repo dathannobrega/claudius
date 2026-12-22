@@ -51,6 +51,7 @@
 #define ZOOM_STEP 1.2f
 #define DRAG_THRESHOLD 5
 #define MAX_NAMES 300
+#define MAX_TITLES 60
 #define FLAG_FRAMES 6
 #define MILLIS_PER_FRAME 130
 
@@ -371,7 +372,7 @@ static void draw_blockades(void)
     }
 }
 
-static void draw_name(const uint8_t *text, int x, int y, color_t color)
+static int draw_name(const uint8_t *text, int x, int y, color_t color)
 {
     int width = text_get_width(text, FONT_NORMAL_PLAIN);
     name_area area = { x - width / 2 - 2, y - 1, width + 4, 13 };
@@ -379,12 +380,25 @@ static void draw_name(const uint8_t *text, int x, int y, color_t color)
         const name_area *other = &names.areas[i];
         if (area.x < other->x + other->width && other->x < area.x + area.width &&
             area.y < other->y + other->height && other->y < area.y + area.height) {
-            return;
+            return 0;
         }
     }
-    if (names.count < MAX_NAMES) {
-        names.areas[names.count++] = area;
-        draw_shadowed(text, x, y, color);
+    if (names.count >= MAX_NAMES) {
+        return 0;
+    }
+    names.areas[names.count++] = area;
+    draw_shadowed(text, x, y, color);
+    return 1;
+}
+
+/** Only below its name, or it would seem to be of another city */
+static void draw_titles(const online_slot *const *slots, int count)
+{
+    for (int i = 0; i < count; i++) {
+        const online_city *city = online_empire_city(slots[i]->city_index);
+        int height = image_get(city_image(city))->original.height;
+        draw_name(online_goals_title(city->title.ranking, city->title.place), screen_x(slots[i]->map_x),
+            screen_y(slots[i]->map_y) - height * 2 / 3 + height + 15, 0xffe8c040);
     }
 }
 
@@ -392,6 +406,8 @@ static void draw_name(const uint8_t *text, int x, int y, color_t color)
 static void draw_names(void)
 {
     static const int smallest_population[] = { 0, 5000, 1500, 0 };
+    const online_slot *titled[MAX_TITLES];
+    int num_titled = 0;
     names.count = 0;
     for (int pass = 0; pass < 4; pass++) {
         for (int i = 0; i < online_empire_slot_count(); i++) {
@@ -407,11 +423,11 @@ static void draw_names(void)
                 continue;
             }
             int height = image_get(city_image(city))->original.height;
-            draw_name(city->name, screen_x(slot->map_x), screen_y(slot->map_y) - height * 2 / 3 + height + 1,
+            int is_drawn = draw_name(city->name, screen_x(slot->map_x),
+                screen_y(slot->map_y) - height * 2 / 3 + height + 1,
                 city->net.mine ? COLOR_FONT_YELLOW : city->net.neighbour ? UI_COLOR_NEIGHBOUR : COLOR_WHITE);
-            if (city->title.place) {
-                draw_name(online_goals_title(city->title.ranking, city->title.place), screen_x(slot->map_x),
-                    screen_y(slot->map_y) - height * 2 / 3 + height + 15, 0xffe8c040);
+            if (is_drawn && city->title.place && num_titled < MAX_TITLES) {
+                titled[num_titled++] = slot;
             }
         }
         if (pass == 0) {
@@ -419,6 +435,7 @@ static void draw_names(void)
                 screen_y(ROME_Y) - image_get(images.rome)->original.height * 2 / 3 - 12, 0xffffb0a0);
         }
     }
+    draw_titles(titled, num_titled);
 }
 
 static void draw_route(float from_x, float from_y, float to_x, float to_y, color_t color)
