@@ -211,7 +211,7 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     const uint8_t *legion_does = legion_state(legion);
     if (legion_does) {
         ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(legion_does, x + 62, y + 6, width - 66, FONT_NORMAL_PLAIN,
+        ui_text_fit(legion_does, x + 58, y + 6, width - 60, FONT_NORMAL_PLAIN,
             legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,

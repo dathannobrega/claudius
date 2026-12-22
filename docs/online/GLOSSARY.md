@@ -26,6 +26,7 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | legion | legión | legião | |
 | fort | fuerte | forte | |
 | barracks | barraca | quartel | |
+| defence orders | plan defensivo | plano de defesa | What the officers do in a siege without the player |
 | garrison | guarnición | guarnição | The legions that defend a city |
 | officers | oficiales | oficiais | Who commands when the player is not there |
 | morale | moral (la) | moral (o) | |
@@ -68,4 +69,5 @@ The goods and the legions have their own keys (`TR_ONLINE_RESOURCE_*`, `TR_ONLIN
 - `{1:load|loads}` is "load" if `%1` is 1 and "loads" if it is not. Only `online_text()` understands it. Nothing is written "load(s)".
 - A number is given to the text by `online_text_number()`: 23,580 in English, and 23.580 in Spanish and Portuguese.
 - The fonts of the original game have the accents, ñ, ¿ and ¡, but not `…`, `–`, `—`, curly quotes, `«»`, `#`, `&`, `<`, `>`, `@` or `|`.
-- A button has the room of the English word: a longer one has to be looked at on the screen.
+- A button has the room of the English word. The scripts of `test/online` print every text that is drawn cut ("cut text in market, 9 pixels
+  too long: …"): the names of cities and governors may be cut, words of the game may not.
