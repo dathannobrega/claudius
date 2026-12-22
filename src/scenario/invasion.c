@@ -943,3 +943,13 @@ void scenario_invasion_load_state_old_version(buffer *buf, invasion_old_state_se
         }
     }
 }
+
+void scenario_invasion_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.last_action_army_id);
+}
+
+void scenario_invasion_load_extra_state(buffer *buf)
+{
+    data.last_action_army_id = buffer_read_i32(buf); // checked before it is used
+}

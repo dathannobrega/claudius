@@ -17,6 +17,7 @@
 #include "game/save_version.h"
 #include "game/cheats.h"
 #include "map/grid.h"
+#include "online/sim.h"
 #include "sound/effect.h"
 #include "sound/speech.h"
 #include "widget/sidebar/military.h"
@@ -93,7 +94,7 @@ int formation_assign_available_legion_regalia(formation *m, int preferred_regali
 void formation_release_legion_regalia(formation *m)
 {
     int regalia_id = m->legion_id;
-    if (regalia_id > 0 && regalia_id <= MAX_LEGIONS_REGALIA) {
+    if (regalia_id > 0 && regalia_id < MAX_LEGIONS_REGALIA) {
         available_regalia[regalia_id] = 1; //mark regalia as available again
     }
 }
@@ -118,6 +119,9 @@ void formation_refresh_regalia(void)
 
 formation *formation_create_legion(int building_id, figure_type type)
 {
+    if (sim_is_online()) {
+        formation_refresh_regalia(); // which ones are free must not depend on what happened before the city was loaded
+    }
     formation *m;
     array_new_item_after_index(formations, 1, m);
     if (!m) {

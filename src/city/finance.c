@@ -21,6 +21,7 @@
 #include "figuretype/entertainer.h"
 #include "map/data.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 
 #define MAX_HOUSE_LEVELS 20
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
@@ -409,6 +410,10 @@ static void activate_monthly_tourism(void)
 {
     for (int i = 0; i < (int) ARRAY_SIZE(tourism_modifiers); i++) {
         building_type type = tourism_modifiers[i].type;
+        if (sim_is_online()) {
+            // offline the counts grow as long as the program runs, so what a city earns depends on when it was started
+            tourism_modifiers[i].count = 0;
+        }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
             if (b->state != BUILDING_STATE_IN_USE || !b->num_workers) {
                 continue;

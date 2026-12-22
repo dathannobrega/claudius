@@ -75,7 +75,7 @@ static uint64_t read_word(const uint8_t *bytes)
     return word;
 }
 
-static uint64_t hash_bytes(const uint8_t *bytes, size_t size)
+uint64_t sim_hash_bytes(const uint8_t *bytes, size_t size)
 {
     uint64_t lanes[4] = { 0x60ea27eeadc0b5d6ull, 0xc2b2ae3d27d4eb4full, 0x165667b19e3779f9ull, 0x61c8864e7a143579ull };
     uint64_t hash = size * 0x9e3779b185ebca87ull;
@@ -126,7 +126,7 @@ static void visit_bytes(const char *name, const uint8_t *bytes, size_t size)
     if (data.write_line) {
         describe_bytes(name, bytes, size);
     } else {
-        add_section(name, hash_bytes(bytes, size));
+        add_section(name, sim_hash_bytes(bytes, size));
     }
 }
 

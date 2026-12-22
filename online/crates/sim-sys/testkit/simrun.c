@@ -6,6 +6,7 @@
  *   --rules TEXT       "key=value key=value...", see online/sim_rules.h
  *   --build            builds a whole city on the map
  *   --grow N           simulates N months, helping the city to grow, before anything else
+ *   --after-other N    first founds the same city, builds it and runs N months, to see that nothing of it is left
  *   --ticks N          then runs N ticks
  *   --events           with the script of events of testkit_before_tick()
  *   --every N          prints the hash every N ticks
@@ -14,6 +15,12 @@
  *   --rotate-every N   turns the camera every N ticks. Must not change anything
  *   --draw-every N     draws the city every N ticks, only in the client build. Must not change anything
  *   --open-windows     when drawing, also opens the advisors, the panels of the buildings, etc.
+ *   --fuzz N           loads N damaged copies of the snapshot, see testkit_fuzz(), and does nothing else
+ *   --fuzz-first N     number of the first damaged copy, to repeat one
+ *   --fuzz-ticks N     ticks to run with a damaged copy that was accepted
+ *   --keep-checksum    damaged copies keep their checksum, so all must be refused
+ *   --visit FILE       with --reload-every: before loading, runs that other city for a while in the same process, so that
+ *                      whatever the snapshot forgets has another value
  *   --out FILE         saves the city at the end
  *   --stats            prints what there is in the city at the end
  *   --describe FILE    writes everything that goes into the hash at the end, one line per element
@@ -33,6 +40,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define TICKS_OF_VISIT 60
 
 static int argc;
 static char **argv;
@@ -132,7 +141,30 @@ static void describe(const char *directory, const char *name)
     fclose(description);
 }
 
-static void reload(const char *explain_directory)
+static void ignore_events(void)
+{
+    sim_event event;
+    while (sim_poll_event(&event)) {}
+}
+
+/** Runs another city, so that nothing of ours is left in memory */
+static void visit(const char *file)
+{
+    static uint8_t *other_city;
+    static size_t other_size;
+    if (!other_city) {
+        other_city = read_file(file, &other_size);
+    }
+    if (sim_load(other_city, other_size) != SIM_OK) {
+        fail("cannot load", file, 0);
+    }
+    for (int i = 0; i < TICKS_OF_VISIT; i++) {
+        sim_step();
+        ignore_events();
+    }
+}
+
+static void reload(const char *explain_directory, const char *other_city)
 {
     uint8_t *data;
     size_t size;
@@ -142,6 +174,9 @@ static void reload(const char *explain_directory)
     }
     int result = sim_save(&data, &size);
     if (result == SIM_OK) {
+        if (other_city) {
+            visit(other_city);
+        }
         result = sim_load(data, size);
         sim_free(data);
     }
@@ -166,6 +201,15 @@ static int ends_with(const char *text, const char *end)
 {
     size_t length = strlen(text);
     return length >= strlen(end) && strcmp(text + length - strlen(end), end) == 0;
+}
+
+static void grow(unsigned int months)
+{
+    for (unsigned int i = 0; i < months * TESTKIT_TICKS_PER_MONTH; i++) {
+        testkit_before_tick(sim_tick(), 0);
+        sim_step();
+        ignore_events();
+    }
 }
 
 int main(int count, char **values)
@@ -196,20 +240,28 @@ int main(int count, char **values)
         for (char *c = rules; *c; c++) {
             *c = *c == ' ' ? '\n' : *c;
         }
+        if (option("--after-other")) {
+            sim_new_city(argv[1], rules, number("--seed", 1) + 1);
+            testkit_build_city(number("--seed", 1) + 1);
+            grow(number("--after-other", 0));
+        }
         int result = sim_new_city(argv[1], rules, number("--seed", 1));
         if (result != SIM_OK) {
             fail("cannot found a city on", argv[1], result);
         }
     }
+#ifndef _WIN32
+    if (option("--fuzz")) {
+        size_t size;
+        uint8_t *snapshot = read_file(argv[1], &size);
+        return testkit_fuzz(snapshot, size, number("--fuzz-first", 0), number("--fuzz", 0), number("--fuzz-ticks", 0),
+            has_flag("--keep-checksum")) != 0;
+    }
+#endif
     if (has_flag("--build")) {
         testkit_build_city(number("--seed", 1));
     }
-    sim_event event;
-    for (unsigned int i = 0; i < number("--grow", 0) * TESTKIT_TICKS_PER_MONTH; i++) {
-        testkit_before_tick(sim_tick(), 0);
-        sim_step();
-        while (sim_poll_event(&event)) {}
-    }
+    grow(number("--grow", 0));
     unsigned int ticks = number("--ticks", 0);
     unsigned int every = number("--every", 0);
     unsigned int reload_every = number("--reload-every", 0);
@@ -221,7 +273,7 @@ int main(int count, char **values)
             print_hash();
         }
         if (reload_every && i % reload_every == reload_every - 1) {
-            reload(option("--explain"));
+            reload(option("--explain"), option("--visit"));
         }
         if (rotate_every && i % rotate_every == rotate_every - 1) {
             game_orientation_rotate_left();
@@ -233,7 +285,7 @@ int main(int count, char **values)
 #endif
         testkit_before_tick(sim_tick(), events);
         sim_step();
-        while (sim_poll_event(&event)) {}
+        ignore_events();
     }
     print_hash();
     if (has_flag("--stats")) {

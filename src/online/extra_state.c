@@ -7,6 +7,8 @@
 #include "building/state.h"
 #include "city/culture.h"
 #include "city/data_private.h"
+#include "city/emperor.h"
+#include "city/labor.h"
 #include "core/random.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
@@ -14,12 +16,14 @@
 #include "map/routing_terrain.h"
 #include "map/soldier_strength.h"
 #include "online/sim_fields.h"
+#include "scenario/earthquake.h"
+#include "scenario/invasion.h"
 
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define EXTRA_STATE_VERSION 1
+#define EXTRA_STATE_VERSION 2
 #define DIFFERENCE_SIZE 10
 #define GRID_BYTES (GRID_SIZE * GRID_SIZE)
 
@@ -43,11 +47,18 @@ static const state_part PARTS[] = {
         building_maintenance_save_extra_state, building_maintenance_load_extra_state },
     { BUILDING_FIGURE_EXTRA_STATE_SIZE, "building_figure",
         building_figure_save_extra_state, building_figure_load_extra_state },
+    { CITY_LABOR_EXTRA_STATE_SIZE, "labor", city_labor_save_extra_state, city_labor_load_extra_state },
+    { CITY_EMPEROR_EXTRA_STATE_SIZE, "emperor", city_emperor_save_extra_state, city_emperor_load_extra_state },
+    { SCENARIO_EARTHQUAKE_EXTRA_STATE_SIZE, "earthquake_extra",
+        scenario_earthquake_save_extra_state, scenario_earthquake_load_extra_state },
+    { SCENARIO_INVASION_EXTRA_STATE_SIZE, "invasion_extra",
+        scenario_invasion_save_extra_state, scenario_invasion_load_extra_state },
     { CITY_CULTURE_EXTRA_STATE_SIZE, "culture", city_culture_save_extra_state, city_culture_load_extra_state },
     { sizeof(struct city_data_t), "city_data_extra", save_city_data, load_city_data },
 };
 
 #define NUM_PARTS (sizeof(PARTS) / sizeof(PARTS[0]))
+#define MAX_PART_SIZE (sizeof(struct city_data_t) + MAP_ROUTING_TERRAIN_STATE_SIZE + GRID_BYTES)
 
 /** A number, or an array of them, inside of a struct */
 typedef struct {
@@ -149,6 +160,13 @@ static void load_city_data(buffer *buf)
 
 void extra_state_reset(void)
 {
+    static uint8_t zeros[MAX_PART_SIZE];
+    for (unsigned int i = 0; i < NUM_PARTS; i++) {
+        buffer buf;
+        buffer_init(&buf, zeros, PARTS[i].size);
+        PARTS[i].load(&buf);
+    }
+    city_culture_reset();
 }
 
 static uint32_t read_number(const void *item, const field_info *field, unsigned int index)
