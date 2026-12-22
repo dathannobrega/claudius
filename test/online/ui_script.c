@@ -370,19 +370,22 @@ static void write_screenshot(const char *filename)
 
 /* ---- The script ---- */
 
+/** " @3000" at the end: how long to wait for it. @return milliseconds, and the name without this */
+static int split_timeout(char *name)
+{
+    char *mark = strstr(name, " @");
+    if (!mark) {
+        return DEFAULT_TIMEOUT;
+    }
+    *mark = 0;
+    return atoi(mark + 2);
+}
+
 static result press_named(char *name, int is_right)
 {
-    // " @3000" at the end: how long to wait for it
-    int timeout = DEFAULT_TIMEOUT;
-    char *mark = strstr(name, " @");
-    char clean_name[MAX_LINE];
-    snprintf(clean_name, sizeof(clean_name), "%s", name);
-    if (mark) {
-        timeout = atoi(mark + 2);
-        clean_name[mark - name] = 0;
-    }
+    int timeout = split_timeout(name);
     if (data.step == 0) {
-        if (!ui_find(clean_name, &data.from_x, &data.from_y)) {
+        if (!ui_find(name, &data.from_x, &data.from_y)) {
             return line_age() > (uint64_t) timeout ? fail("there is nothing with this name") : REPEAT;
         }
     }
@@ -407,7 +410,8 @@ static result run_line(void)
         sscanf(rest, "%s %d", word, &a);
         return wait_or_fail(strcmp(window_name(), word) == 0, a, "the window did not appear");
     } else if (strcmp(command, "wait_name") == 0) {
-        return wait_or_fail(ui_find(rest, &x, &y), DEFAULT_TIMEOUT, "there is nothing with this name");
+        a = split_timeout(rest);
+        return wait_or_fail(ui_find(rest, &x, &y), a, "there is nothing with this name");
     } else if (strcmp(command, "wait_stat") == 0) {
         a = DEFAULT_TIMEOUT;
         sscanf(rest, "%s %7s %lld %d", word, operation, &number, &a);
