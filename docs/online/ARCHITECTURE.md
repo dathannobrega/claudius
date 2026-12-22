@@ -171,7 +171,14 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   the script that visits another city before each load finds what was forgotten.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
+  `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
+  `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+- `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
+  what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
+- `cargo test --release -p claudius-world --lib economy::tests::speed -- --ignored --nocapture` measures a market of 9000 orders. On
+  2026-12-22, with the database in Docker on a busy Mac (0.4 ms for each trip to it), placing an order took 3.4 ms, a trade 5 ms,
+  a trade with 100 orders at once 39 ms, and the timer with nothing to do 1.7 ms (medians).
 - `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
   server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown

@@ -219,7 +219,7 @@ mod tests {
         assert!(refuses(|config| config.max_quantity = 1000).contains("could be worth"));
         assert!(refuses(|config| config.rome.sells_at_percent = 100_000).contains("economy.rome.goods"));
         assert!(
-            refuses(|config| drop(config.rome.goods.insert("concrete".into(), Quota::default()))).contains("concrete")
+            refuses(|config| config.rome.goods.extend([("concrete".into(), Quota::default())])).contains("concrete")
         );
         assert!(refuses(|config| config.rome.buys_at_percent = 300).contains("would pay"));
         assert!(refuses(|config| config.tribute.percent = 51).contains("percent"));
