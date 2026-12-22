@@ -39,6 +39,12 @@ typedef struct {
     sim_input input;
 } planned_input;
 
+typedef struct {
+    int64_t battle;
+    int64_t march;
+    cn_helper seen;
+} known_helper;
+
 static struct {
     int state;
     int error;
@@ -62,10 +68,12 @@ static struct {
     int num_marches;
     cn_battle battles[16];
     int num_battles;
+    known_helper helpers[16];
+    int num_helpers;
     cn_tribute tributes[16];
     int num_tributes;
     cn_away away;
-    cn_missed missed[24];
+    cn_missed missed[32];
     int num_missed;
     cn_blockade blockades[16];
     int num_blockades;
@@ -299,7 +307,7 @@ static void invent_empire(void)
     net.random = 20;
     net.next_id = 100;
     net.num_slots = net.num_cities = net.num_orders = net.num_shipments = net.num_marches = 0;
-    net.num_battles = net.num_tributes = net.num_blockades = 0;
+    net.num_battles = net.num_tributes = net.num_blockades = net.num_helpers = 0;
     memset(net.slots, 0, sizeof(net.slots));
     read_atlas();
     for (int i = 0; i < net.num_slots; i++) {
@@ -351,6 +359,8 @@ static void invent_empire(void)
     add_march(net.cities[5].id, net.cities[9].id, 0, CN_MARCH_RETURNING, 31, 200, 900);
     cn_battle battle = { ++net.next_id, net.cities[11].id, 0, SIM_FACTION_NONE, 0, now - 60000, now + 900000 };
     net.battles[net.num_battles++] = battle;
+    net.cities[7].allied_legions = 2;
+    net.cities[7].allied_soldiers = 27;
     cn_tribute tribute = { ++net.next_id, net.cities[3].id, net.cities[8].id, RESOURCE_TIMBER, 20, 700, now + 200000000ll };
     net.tributes[net.num_tributes++] = tribute;
 }
@@ -381,6 +391,106 @@ static cn_blockade *add_blockade(int64_t port, int64_t from, int soldiers, int l
     return place;
 }
 
+static cn_city *find_city(int64_t id)
+{
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].id == id) {
+            return &net.cities[i];
+        }
+    }
+    return 0;
+}
+
+static cn_event *tell_help(int what, const cn_march *march)
+{
+    cn_event *event = push_event(CN_EVENT_HELP);
+    event->side = what;
+    event->city = march->to;
+    event->id = march->from;
+    event->value = march->soldiers;
+    event->time = march->arrives;
+    return event;
+}
+
+static int legions_of(const cn_march *march)
+{
+    return (march->soldiers + 15) / 16;
+}
+
+/** `sign` -1: they are not there any more */
+static void count_camp(const cn_march *march, int sign)
+{
+    cn_city *city = find_city(march->to);
+    if (city) {
+        city->allied_legions += sign * legions_of(march);
+        city->allied_soldiers += sign * march->soldiers;
+    }
+}
+
+static void camp(cn_march *march)
+{
+    march->state = CN_MARCH_CAMPED;
+    count_camp(march, 1);
+    tell_help(CN_HELP_ARRIVED, march);
+}
+
+static known_helper *join_battle(cn_battle *battle, cn_march *march)
+{
+    int first_legion = 0;
+    for (int i = 0; i < net.num_helpers; i++) {
+        const cn_helper *other = &net.helpers[i].seen;
+        first_legion += net.helpers[i].battle == battle->id ? other->legions : 0;
+    }
+    known_helper *helper = &net.helpers[net.num_helpers < 15 ? net.num_helpers++ : 15];
+    helper->battle = battle->id;
+    helper->march = march->id;
+    cn_helper seen = { march->from, march->mine, first_legion, legions_of(march), march->soldiers, 0 };
+    helper->seen = seen;
+    march->state = CN_MARCH_FIGHTING;
+    march->battle = battle->id;
+    return helper;
+}
+
+/** What the simulation is told about its first, second... legion */
+static void describe_ally(const known_helper *helper, int index, int is_late, int32_t args[10])
+{
+    static const int types[] = { 13, 11, 12 }; /* FIGURE_FORT_LEGIONARY, JAVELIN, MOUNTED */
+    int slot = helper->seen.first_legion + index;
+    int soldiers = helper->seen.soldiers - 16 * index;
+    int32_t legion[10] = {
+        SIM_REF_LO(helper->battle), SIM_REF_HI(helper->battle), slot, types[slot % 3], soldiers > 16 ? 16 : soldiers,
+        16, is_late ? 80 : 100, 1, SIM_FACTION_ALLY, is_late
+    };
+    memcpy(args, legion, sizeof(legion));
+}
+
+/** The camped legions fight, and come back to the camp */
+static void end_help(cn_battle *battle, int attacker_won)
+{
+    for (int i = 0; i < net.num_helpers; i++) {
+        known_helper *helper = &net.helpers[i];
+        if (helper->battle != battle->id) {
+            continue;
+        }
+        helper->seen.losses = helper->seen.soldiers / 3;
+        battle->ally_losses += helper->seen.losses;
+        for (int k = 0; k < net.num_marches; k++) {
+            cn_march *march = &net.marches[k];
+            if (march->id != helper->march) {
+                continue;
+            }
+            count_camp(march, -1);
+            march->soldiers -= helper->seen.losses;
+            march->battle = 0;
+            march->state = CN_MARCH_CAMPED;
+            count_camp(march, 1);
+            if (march->mine) {
+                tell_help(attacker_won ? CN_HELP_LOST : CN_HELP_WON, march)->extra = helper->seen.losses;
+            }
+        }
+    }
+}
+
 static cn_battle *begin_battle(int64_t city, int my_faction)
 {
     int64_t now = cn_server_time();
@@ -391,6 +501,11 @@ static cn_battle *begin_battle(int64_t city, int my_faction)
     battle->my_faction = my_faction;
     battle->started = now;
     battle->ends = now + 20 * 60000;
+    for (int i = 0; i < net.num_marches; i++) {
+        if (net.marches[i].to == city && net.marches[i].state == CN_MARCH_CAMPED) {
+            join_battle(battle, &net.marches[i]);
+        }
+    }
     cn_event *event = push_event(CN_EVENT_SIEGE_STARTED);
     event->id = battle->id;
     event->city = city;
@@ -426,6 +541,7 @@ static void end_battle(cn_battle *battle, int attacker_won)
     cn_event *event = push_event(CN_EVENT_BATTLE_OVER);
     event->id = battle->id;
     event->city = battle->city;
+    end_help(battle, attacker_won);
     for (int i = 0; i < net.num_marches; i++) {
         if (net.marches[i].battle == battle->id) {
             net.marches[i].state = CN_MARCH_RETURNING;
@@ -555,6 +671,85 @@ static int sea_command(const char *command, cn_city *own)
     return 1;
 }
 
+/** Another governor of the alliance of the player, but not the one who attacks */
+static cn_city *ally_city(int index)
+{
+    for (int i = 0; i < cn_governor_count(); i++) {
+        cn_governor governor;
+        if (cn_governor_get(i, &governor) && governor.peace == CN_PEACE_ALLIED &&
+            governor.city != foreign_city()->id && !index--) {
+            return find_city(governor.city);
+        }
+    }
+    return 0;
+}
+
+static cn_march *add_help(int64_t from, int64_t to, int is_mine, int soldiers, int left)
+{
+    cn_march *march = add_march(from, to, is_mine, CN_MARCH_MARCHING, soldiers, 60, left);
+    march->mission = CN_MISSION_REINFORCE;
+    return march;
+}
+
+static void enter_battle_late(cn_march *march)
+{
+    for (int i = 0; i < net.num_battles; i++) {
+        cn_battle *battle = &net.battles[i];
+        if (battle->city != march->to || battle->is_over) {
+            continue;
+        }
+        count_camp(march, 1);
+        const known_helper *helper = join_battle(battle, march);
+        tell_help(CN_HELP_ARRIVED, march)->extra = 1;
+        for (int k = 0; k < helper->seen.legions && net.num_inputs < MAX_INPUTS; k++) {
+            planned_input *planned = &net.inputs[net.num_inputs++];
+            planned->tick = net.allowed_tick + INPUT_DELAY_TICKS;
+            planned->input.type = SIM_SYS_BATTLE_ADD_LEGION;
+            planned->input.faction = SIM_FACTION_ALLY;
+            planned->input.argc = 10;
+            describe_ally(helper, k, 1, planned->input.args);
+        }
+    }
+}
+
+static void help_command(const char *command, cn_city *own)
+{
+    cn_city *first = ally_city(0);
+    cn_city *second = ally_city(1);
+    if (!first || !second) {
+        printf("fake net: the player has no allies\n");
+        return;
+    }
+    if (strcmp(command, "coming") == 0) {
+        tell_help(CN_HELP_COMING, add_help(first->id, own->id, 0, 24, 95));
+    } else if (strcmp(command, "here") == 0) {
+        camp(add_help(first->id, own->id, 0, 28, 0));
+        camp(add_help(second->id, own->id, 0, 16, 0));
+    } else if (strcmp(command, "there") == 0) {
+        camp(add_help(own->id, first->id, 1, 30, 0));
+    } else if (strcmp(command, "siege") == 0) {
+        cn_battle *battle = begin_battle(first->id, SIM_FACTION_ALLY);
+        cn_march *march = add_march(foreign_city()->id, first->id, 0, CN_MARCH_FIGHTING, 64, 20, 0);
+        march->battle = battle->id;
+        battle->march = march->id;
+    } else if (strcmp(command, "enters") == 0) {
+        for (int i = 0; i < net.num_marches; i++) {
+            if (net.marches[i].mission == CN_MISSION_REINFORCE && net.marches[i].state == CN_MARCH_MARCHING) {
+                enter_battle_late(&net.marches[i]);
+            }
+        }
+    } else if (strcmp(command, "news") == 0) {
+        // what else there is to be told
+        cn_march march = { 0, own->id, first->id, 1, CN_MARCH_CAMPED, 24 };
+        tell_help(CN_HELP_CHANGED, &march);
+        tell_help(CN_HELP_LEFT, &march)->extra = CN_HELP_END_SENT_HOME;
+        tell_help(CN_HELP_LEFT, &march)->extra = CN_HELP_END_NO_ALLIANCE;
+        march.from = first->id;
+        march.to = own->id;
+        tell_help(CN_HELP_LEFT, &march)->extra = CN_HELP_END_RECALLED;
+    }
+}
+
 void fake_net_command(const char *command)
 {
     int number = 0;
@@ -578,6 +773,8 @@ void fake_net_command(const char *command)
         net.error = CN_ERROR_LOST;
         net.place = 0;
         set_state(CN_STATE_FAILED, 0);
+    } else if (strncmp(command, "help ", 5) == 0 && own) {
+        help_command(command + 5, own);
     } else if (own && sea_command(command, own)) {
         // it is done
     } else if (strcmp(command, "army") == 0 && own) {
@@ -639,7 +836,9 @@ void fake_net_command(const char *command)
             { CN_MISSED_REQUEST_FULFILLED, 0, own->id, 0, 3, 25, 1050 },
             { CN_MISSED_TITLE, CN_RANKING_TRADE, 0, 2, 1, 2, 0 },
             { CN_MISSED_GOODS_RECEIVED, RESOURCE_WHEAT, foreign_city()->id, 0, 2, 35, 0 },
-            { CN_MISSED_PEACE_ENDING, 0, net.cities[8].id, 0, 1, 0, 0 }
+            { CN_MISSED_PEACE_ENDING, 0, net.cities[8].id, 0, 1, 0, 0 },
+            { CN_MISSED_HELP_WON, 0, net.cities[6].id, 904, 1, 6, 0 },
+            { CN_MISSED_HELP_LOST, 0, net.cities[7].id, 905, 1, 19, 0 }
         };
         if (strcmp(command, "away quiet") != 0) {
             net.num_missed = sizeof(missed) / sizeof(missed[0]);
@@ -689,9 +888,9 @@ static int read_file(const char *path, uint8_t **contents, size_t *size)
     return is_complete;
 }
 
-static void send_battle_input(int type, int count, const int32_t *args)
+static void send_battle_input(int type, int faction, int count, const int32_t *args)
 {
-    sim_input input = { (uint16_t) type, SIM_FACTION_NONE, (uint8_t) count };
+    sim_input input = { (uint16_t) type, (uint8_t) faction, (uint8_t) count };
     memcpy(input.args, args, count * sizeof(int32_t));
     int result = sim_apply(&input);
     if (result != SIM_OK) {
@@ -702,21 +901,29 @@ static void send_battle_input(int type, int count, const int32_t *args)
 
 static void begin_simulated_battle(int64_t id)
 {
-    int is_attacker = 0;
+    int my_faction = SIM_FACTION_CITY;
     for (int i = 0; i < net.num_battles; i++) {
         if (net.battles[i].id == id) {
-            is_attacker = net.battles[i].my_faction == SIM_FACTION_ATTACKER;
+            my_faction = net.battles[i].my_faction;
         }
     }
     int32_t begin[] = {
-        SIM_REF_LO(id), SIM_REF_HI(id), 20 * 60 * 20, 30, is_attacker ? SIM_CONTROL_AI : SIM_CONTROL_HUMAN,
-        is_attacker ? SIM_CONTROL_HUMAN : SIM_CONTROL_AI
+        SIM_REF_LO(id), SIM_REF_HI(id), 20 * 60 * 20, 30,
+        my_faction == SIM_FACTION_CITY ? SIM_CONTROL_HUMAN : SIM_CONTROL_AI,
+        my_faction == SIM_FACTION_ATTACKER ? SIM_CONTROL_HUMAN : SIM_CONTROL_AI
     };
-    send_battle_input(SIM_SYS_BATTLE_BEGIN, 6, begin);
+    send_battle_input(SIM_SYS_BATTLE_BEGIN, SIM_FACTION_CITY, 6, begin);
     static const int types[] = { 13, 11, 12, 13 }; /* FIGURE_FORT_LEGIONARY, JAVELIN, MOUNTED */
     for (int i = 0; i < 4; i++) {
         int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i], 16, 16, 80 - 10 * i, 1 };
-        send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, 8, legion);
+        send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, SIM_FACTION_ATTACKER, 8, legion);
+    }
+    for (int i = 0; i < net.num_helpers; i++) {
+        for (int k = 0; net.helpers[i].battle == id && k < net.helpers[i].seen.legions; k++) {
+            int32_t legion[10];
+            describe_ally(&net.helpers[i], k, 0, legion);
+            send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, SIM_FACTION_ALLY, 10, legion);
+        }
     }
 }
 
@@ -794,10 +1001,14 @@ int cn_can_step(uint32_t next_tick)
 void cn_send_input(const sim_input *input)
 {
     net.inputs_sent++;
-    if (net.refuse_next) {
+    int is_watching = 0;
+    for (int i = 0; net.place == 2 && i < net.num_battles; i++) {
+        is_watching |= net.battles[i].id == net.place_id && net.battles[i].my_faction == SIM_FACTION_ALLY;
+    }
+    if (net.refuse_next || is_watching) {
         net.refuse_next = 0;
         cn_event *event = push_event(CN_EVENT_COMMAND_REFUSED);
-        event->value = CN_REPLY_RATE_LIMITED;
+        event->value = is_watching ? CN_REPLY_REFUSED : CN_REPLY_RATE_LIMITED;
         event->request = (int32_t) net.inputs_sent;
         return;
     }
@@ -875,7 +1086,7 @@ static void advance_marches(void)
     for (int i = 0; i < net.num_marches; i++) {
         cn_march *march = &net.marches[i];
         if (now < march->arrives || march->state == CN_MARCH_FIGHTING || march->state == CN_MARCH_WAITING ||
-            march->state == CN_MARCH_STATIONED) {
+            march->state == CN_MARCH_STATIONED || march->state == CN_MARCH_CAMPED) {
             continue;
         }
         world_changed();
@@ -883,6 +1094,8 @@ static void advance_marches(void)
             march->state = CN_MARCH_MARCHING;
             march->departed = now;
             march->arrives = now + 25000;
+        } else if (march->state == CN_MARCH_MARCHING && march->mission == CN_MISSION_REINFORCE) {
+            camp(march);
         } else if (march->state == CN_MARCH_MARCHING) {
             if (march->mine && march->mission != CN_MISSION_SIEGE) {
                 march->state = CN_MARCH_STATIONED;
@@ -1046,6 +1259,26 @@ int cn_away_get(cn_away *out)
 
 LIST(blockade, cn_blockade, net.blockades, net.num_blockades)
 
+int cn_helper_count(int64_t battle)
+{
+    int count = 0;
+    for (int i = 0; i < net.num_helpers; i++) {
+        count += net.helpers[i].battle == battle;
+    }
+    return count;
+}
+
+int cn_helper_get(int64_t battle, int index, cn_helper *out)
+{
+    for (int i = 0; i < net.num_helpers; i++) {
+        if (net.helpers[i].battle == battle && !index--) {
+            *out = net.helpers[i].seen;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int32_t cn_fleet_cost(int32_t mission)
 {
     return mission == CN_MISSION_BLOCKADE ? 250 : mission == CN_MISSION_ESCORT ? 100 : 0;
@@ -1183,12 +1416,27 @@ int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t c
     return reply_later(CN_REPLY_OK, march->id, 200);
 }
 
+int cn_reinforce(int64_t from, int64_t to, const int32_t *formations, int32_t count)
+{
+    const cn_city *city = find_city(to);
+    if (fake_net_refuses() || !city || city->allied_legions + count > 3) {
+        return reply_later(CN_REPLY_CAMP_FULL, 0, 200);
+    }
+    cn_march *march = add_march(from, to, 1, CN_MARCH_MOBILIZING, 16 * count, 0, 6);
+    march->mission = CN_MISSION_REINFORCE;
+    world_changed();
+    return reply_later(CN_REPLY_OK, march->id, 200);
+}
+
 int cn_recall_march(int64_t march)
 {
     for (int i = 0; i < net.num_marches; i++) {
         if (net.marches[i].id == march) {
             if (net.marches[i].state == CN_MARCH_STATIONED && net.marches[i].mission == CN_MISSION_BLOCKADE) {
                 open_port(net.marches[i].to, CN_BLOCKADE_RECALLED, 0);
+            }
+            if (net.marches[i].state == CN_MARCH_CAMPED) {
+                count_camp(&net.marches[i], -1);
             }
             net.marches[i].state = CN_MARCH_RETURNING;
             net.marches[i].departed = cn_server_time();

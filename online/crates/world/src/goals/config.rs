@@ -88,6 +88,8 @@ pub struct RankingsConfig {
     /// Points for a siege against a city with as many people or more. Fewer people, fewer points.
     pub conquest: i32,
     pub defence: i32,
+    /// What an ally whose legions helped to win a defence gets, in percent of that.
+    pub help_percent: i32,
     /// For each time that the same player beat the same city in the season.
     pub repeated_percent: i32,
     /// What counts of a trade with a city that the server governs, or of a victory over it.
@@ -151,7 +153,14 @@ impl Default for SizesConfig {
 
 impl Default for RankingsConfig {
     fn default() -> Self {
-        RankingsConfig { pair_denarii: 5000, conquest: 100, defence: 60, repeated_percent: 50, neighbour_percent: 50 }
+        RankingsConfig {
+            pair_denarii: 5000,
+            conquest: 100,
+            defence: 60,
+            help_percent: 50,
+            repeated_percent: 50,
+            neighbour_percent: 50,
+        }
     }
 }
 
@@ -190,9 +199,11 @@ impl GoalsConfig {
         ] {
             ensure!((0..=1000).contains(&percent), "goals.{name} must be from 0 to 1000");
         }
-        for (name, percent) in
-            [("repeated_percent", rankings.repeated_percent), ("neighbour_percent", rankings.neighbour_percent)]
-        {
+        for (name, percent) in [
+            ("help_percent", rankings.help_percent),
+            ("repeated_percent", rankings.repeated_percent),
+            ("neighbour_percent", rankings.neighbour_percent),
+        ] {
             ensure!((0..=100).contains(&percent), "goals.rankings.{name} must be from 0 to 100");
         }
         ensure!(sizes.most_loads > 0, "goals.sizes.most_loads must be at least 1");

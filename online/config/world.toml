@@ -209,6 +209,12 @@ weakest_percent = 25
 # Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
 defeat_percent = 50
 
+# Legions that camp in the city of an ally and help to defend it. It costs nothing, and lasts until somebody calls them back
+[war.reinforcements]
+# In one city, from all its allies together. Never more than one above those that the city has itself, so that nobody hides a
+# fortress in a village. 0: nobody helps
+max_legions = 3
+
 # Cities that the server governs. For the players they are cities like the others: they trade in the market, and can be besieged.
 # They have no simulation, except during a battle, so they cost nothing.
 [neighbours]
@@ -337,6 +343,7 @@ pair_denarii = 5000              # the most that counts between two cities in a 
 # For a siege that is won against a city with as many people or more. Fewer people, fewer points
 conquest = 100
 defence = 60
+help_percent = 50                # of the points of a defence, for each ally whose legions helped to win it
 repeated_percent = 50            # for each time that the same player beat the same city in the season
 neighbour_percent = 50           # what a trade with a city that the server governs counts, or a victory over it
 

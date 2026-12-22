@@ -227,8 +227,13 @@ impl Unit {
     ) -> Result<Vec<City>> {
         let sql = format!(
             "select c.id, c.slot, c.name, c.owner, a.name, c.population, c.siege_window_start,
-                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until, c.neighbour
-             from cities c join accounts a on a.id = c.owner {filter}"
+                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until, c.neighbour,
+                 allies.legions, allies.soldiers
+             from cities c join accounts a on a.id = c.owner
+             cross join lateral (select count(*)::int as legions, coalesce(sum(l.alive), 0)::int as soldiers
+                 from marches m join legions l on l.march = m.id
+                 where m.target = c.id and m.state = 7 and l.state = 1 and l.alive > 0) allies
+             {filter}"
         );
         let statement = self.prepare(&sql).await?;
         let rows = self.db().query(&statement, args).await?;
@@ -247,6 +252,8 @@ impl Unit {
             truce_until: row.get(8),
             blockade_soldiers: war.sea.soldiers_to_close(row.get(5)),
             neighbour: row.get::<_, i16>(9) as u8,
+            allied_legions: row.get(10),
+            allied_soldiers: row.get(11),
         };
         Ok(rows.iter().map(city).collect())
     }

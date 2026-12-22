@@ -15,7 +15,7 @@ use crate::db;
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, GoalRequest, ReplyValue, RequestError, Resource, WorldUpdate};
-use rankings::Side;
+use rankings::{Side, Victory};
 use std::sync::OnceLock;
 
 pub use config::{GoalsConfig, RankingsConfig, RewardsConfig, SizesConfig, StepsConfig};
@@ -61,6 +61,8 @@ pub enum Deed {
     Trade { seller: Option<CityId>, buyer: Option<CityId>, resource: Resource, quantity: i32, unit_price: i32 },
     /// A siege with a winner. The losses are soldiers.
     Siege { attacker: CityId, defender: CityId, attacker_won: bool, attacker_losses: i32, defender_losses: i32 },
+    /// Legions of this city helped an ally to repel an attacker. It is called once per governor who did.
+    Help { helper: CityId, attacker: CityId },
 }
 
 /// If something is wrong here only the glory is lost: the trade, the siege or the month goes on.
@@ -102,8 +104,16 @@ async fn count(unit: &mut Unit, deed: Deed) -> Result<()> {
             let (Some(winner), Some(loser)) = (side(unit, Some(winner)).await?, side(unit, Some(loser)).await?) else {
                 return Ok(());
             };
-            rankings::on_siege(unit, &winner, &loser, attacker_won).await?;
+            let victory = if attacker_won { Victory::Conquest } else { Victory::Defence };
+            rankings::on_victory(unit, &winner, &loser, victory).await?;
             requests::on_victory(unit, winner.city).await
+        }
+        Deed::Help { helper, attacker } => {
+            let (Some(helper), Some(loser)) = (side(unit, Some(helper)).await?, side(unit, Some(attacker)).await?)
+            else {
+                return Ok(());
+            };
+            rankings::on_victory(unit, &helper, &loser, Victory::Help).await
         }
     }
 }
@@ -114,6 +124,12 @@ async fn side(unit: &Unit, city: Option<CityId>) -> Result<Option<Side>> {
     let sql = "select owner, population, neighbour > 0 from cities where id = $1";
     let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&city]).await?;
     Ok(row.map(|row| Side { city, owner: row.get(0), population: row.get(1), is_neighbour: row.get(2) }))
+}
+
+/// Forts of a city, as far as anybody knows: `None` before its first report.
+pub async fn legions_of(unit: &Unit, city: CityId) -> Result<Option<i32>> {
+    let sql = "select legions from goal_cities where city = $1 and not waits_for_report";
+    Ok(unit.db().query_opt(&unit.prepare(sql).await?, &[&city]).await?.map(|row| row.get(0)))
 }
 
 /// On a refusal the caller drops the unit.

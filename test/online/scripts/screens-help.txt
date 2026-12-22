@@ -1,0 +1,172 @@
+# Legions that defend the city of an ally: sending, camping, fighting and coming home. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+size 1024 768
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+fake society own alliance
+wait 300
+# the legions are known only after a visit
+press enter
+wait_window city 20000
+wait 1000
+fake help coming
+wait 1500
+shot help-coming
+fake help here
+wait 700
+shot help-here
+key_until menu Escape
+press empire
+wait_window empire
+wait 700
+shot help-own-city
+press tab movements
+wait 400
+shot help-movements
+press diplomacy
+wait_window diplomacy
+wait 400
+press tab governors
+wait 300
+press governor 0
+wait 300
+shot help-governor
+press tab alliances
+wait 400
+shot help-members
+press tab governors
+wait 300
+press reinforce
+wait_window army
+wait 300
+press legion 1
+press legion 2
+wait 300
+shot help-send
+fake refuse
+press send it
+wait 700
+shot help-refused
+press send it
+wait_window diplomacy
+wait 500
+press close
+wait_window empire
+wait 300
+shot help-sent
+# the city of an ally that others attack
+fake help there
+wait 500
+press diplomacy
+wait_window diplomacy
+press tab governors
+wait 300
+press governor 0
+press see on map
+wait_window empire
+wait 500
+shot help-ally-city
+fake help siege
+wait_window siege
+wait 300
+shot help-siege-of-ally
+press not now
+wait_window empire
+wait 300
+shot help-ally-besieged
+press reinforce
+wait_window army
+wait 300
+shot help-send-to-siege
+press cancel
+wait_window empire
+press watch battle
+wait_window battle 20000
+wait 2500
+press legion 2
+press legion 2
+wait 500
+shot help-watch
+size 1920 1080
+fake hurry 1500
+wait 9000
+press legion 3
+press legion 3
+wait 500
+shot help-watch-wide
+size 1024 768
+fake end won
+wait_window report 20000
+wait 500
+shot help-report-won
+press close
+wait 300
+fake help siege
+wait_window siege
+press not now
+wait_window empire
+fake end lost
+wait_window report
+wait 500
+shot help-report-lost
+press close
+wait 300
+# the own city, with allies in it and one more on his way
+fake army
+wait 300
+shot help-army-comes
+fake siege
+wait_window siege
+wait 300
+shot help-siege
+press command battle
+wait_window battle 20000
+wait 2500
+shot help-battle-1
+press legion 2
+press legion 2
+wait 500
+shot help-battle-ally
+# into the water
+click 30 390
+wait 700
+shot help-battle-no-way
+fake help coming
+wait 300
+shot help-battle-coming
+fake help enters
+wait 1500
+shot help-battle-entered
+size 1920 1080
+fake hurry 1500
+wait 9000
+press legion 5
+press legion 5
+wait 500
+shot help-battle-wide
+size 1024 768
+fake end won
+wait_window report 20000
+wait 500
+shot help-report-own
+press close
+wait 500
+fake help news
+wait 700
+shot help-news

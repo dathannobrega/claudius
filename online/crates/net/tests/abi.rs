@@ -80,7 +80,7 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnSlot = "cn_slot" { id, x, y, coastal, city, produces, name });
     compare!(all, CnCity = "cn_city" {
         id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, truce_until,
-        blockade_soldiers, neighbour, name, owner
+        blockade_soldiers, neighbour, allied_legions, allied_soldiers, name, owner
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives, held_until });
@@ -93,8 +93,9 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnAway = "cn_away" { city, since, tick, population, treasury });
     compare!(all, CnBattle = "cn_battle" {
         id, city, march, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
-        buildings_destroyed, loot
+        ally_losses, buildings_destroyed, loot
     });
+    compare!(all, CnHelper = "cn_helper" { city, mine, first_legion, legions, soldiers, losses });
     compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
     compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
     compare!(all, CnRomanRequest = "cn_roman_request" {
@@ -126,6 +127,7 @@ fn types_are_those_of_the_headers() {
         SIM_FACTION_NONE = FACTION_NONE,
         SIM_FACTION_CITY = FACTION_CITY,
         SIM_FACTION_ATTACKER = FACTION_ATTACKER,
+        SIM_FACTION_ALLY = FACTION_ALLY,
         CN_STATE_OFFLINE = State::Offline,
         CN_STATE_CONNECTING = State::Connecting,
         CN_STATE_CONFIRM_SERVER = State::ConfirmServer,
@@ -168,6 +170,16 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_AWAY = EventType::Away,
         CN_EVENT_GOALS = EventType::Goals,
         CN_EVENT_SOCIETY = EventType::Society,
+        CN_EVENT_HELP = EventType::Help,
+        CN_HELP_COMING = HelpEvent::Coming,
+        CN_HELP_ARRIVED = HelpEvent::Arrived,
+        CN_HELP_LEFT = HelpEvent::Left,
+        CN_HELP_CHANGED = HelpEvent::Changed,
+        CN_HELP_WON = HelpEvent::Won,
+        CN_HELP_LOST = HelpEvent::Lost,
+        CN_HELP_END_RECALLED = HelpEndCode::Recalled,
+        CN_HELP_END_SENT_HOME = HelpEndCode::SentHome,
+        CN_HELP_END_NO_ALLIANCE = HelpEndCode::NoAlliance,
         CN_MISSED_BOUGHT = MissedKind::Bought,
         CN_MISSED_SOLD = MissedKind::Sold,
         CN_MISSED_NO_MONEY = MissedKind::NoMoney,
@@ -190,6 +202,8 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_TITLE = MissedKind::Title,
         CN_MISSED_GOODS_RECEIVED = MissedKind::GoodsReceived,
         CN_MISSED_PEACE_ENDING = MissedKind::PeaceEnding,
+        CN_MISSED_HELP_WON = MissedKind::HelpWon,
+        CN_MISSED_HELP_LOST = MissedKind::HelpLost,
         CN_PEACE_NONE = PeaceCode::None,
         CN_PEACE_ENDING = PeaceCode::Ending,
         CN_PEACE_PACT = PeaceCode::Pact,
@@ -229,6 +243,8 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_TRUCE = ReplyCode::Truce,
         CN_REPLY_AT_PEACE = ReplyCode::AtPeace,
         CN_REPLY_NEIGHBOUR = ReplyCode::Neighbour,
+        CN_REPLY_NOT_ALLIED = ReplyCode::NotAllied,
+        CN_REPLY_CAMP_FULL = ReplyCode::CampFull,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,
@@ -239,9 +255,11 @@ fn types_are_those_of_the_headers() {
         CN_MARCH_FIGHTING = MarchStateCode::Fighting,
         CN_MARCH_RETURNING = MarchStateCode::Returning,
         CN_MARCH_STATIONED = MarchStateCode::Stationed,
+        CN_MARCH_CAMPED = MarchStateCode::Camped,
         CN_MISSION_SIEGE = MissionCode::Siege,
         CN_MISSION_BLOCKADE = MissionCode::Blockade,
         CN_MISSION_ESCORT = MissionCode::Escort,
+        CN_MISSION_REINFORCE = MissionCode::Reinforce,
         CN_BLOCKADE_TIME_OVER = BlockadeEndCode::TimeOver,
         CN_BLOCKADE_RECALLED = BlockadeEndCode::Recalled,
         CN_BLOCKADE_BROKEN = BlockadeEndCode::Broken,

@@ -39,6 +39,11 @@ pub fn of(notice: &Notice) -> Option<Missed> {
             let kind = if won { MissedKind::SeaBattleWon } else { MissedKind::SeaBattleLost };
             missed(kind, port, 0, losses, 0)
         }
+        Notice::HelpFought { battle, city, won, losses, .. } => {
+            let kind = if won { MissedKind::HelpWon } else { MissedKind::HelpLost };
+            let (resource, times, quantity, denarii) = (0, 1, losses.into(), 0);
+            Some(Missed { kind, city, resource, battle, times, quantity, denarii })
+        }
         Notice::Goals(GoalNotice::Fulfilled { city, request, paid }) => {
             missed(MissedKind::RequestFulfilled, city, 0, request.glory, paid.into())
         }
@@ -58,6 +63,10 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         | Notice::BlockadeStarted { .. }
         | Notice::BlockadeOver { .. }
         | Notice::ServerRestart { .. }
+        | Notice::HelpComing { .. }
+        | Notice::HelpArrived { .. }
+        | Notice::HelpLeft { .. }
+        | Notice::GarrisonChanged { .. }
         | Notice::Goals(GoalNotice::SeasonOver { .. })
         | Notice::Society(_) => None,
     }

@@ -14,6 +14,7 @@
 #include "input/scroll.h"
 #include "input/zoom.h"
 #include "map/grid.h"
+#include "online/client/empire.h"
 #include "online/client/text.h"
 #include "sound/city.h"
 #include "widget/city/city.h"
@@ -33,6 +34,7 @@
 #define TILE_HEIGHT 30
 #define MAX_CACHED_TILES 64
 #define FORMATION_IMAGE_SIZE 46
+#define COLOR_ALLY 0xff40a860
 
 static struct {
     int was_sidebar_collapsed;
@@ -206,21 +208,28 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     if (is_selected || (ui_is_drawing() && (state & UI_HOVERED))) {
         ui_frame(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
     }
-    ui_image_in(legion->image_id, x + 3, y + 3, 28, 28);
+    if (legion->ally_city) {
+        ui_fill(x + 1, y + 1, 3, WAR_LEGION_ROW_HEIGHT - 5, is_gone ? 0xff5a4a38 : COLOR_ALLY);
+    }
+    ui_image_in(legion->image_id, x + 4, y + 3, 28, 28);
     const uint8_t *soldiers = online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->alive),
         online_text_number(legion->initial), 0);
     const uint8_t *legion_does = legion_state(legion);
-    if (legion_does) {
+    const uint8_t *name = lang_get_string(legion->name_group, legion->name_id);
+    if (legion->ally_city) {
+        name = online_text(TR_ONLINE_HELP_LEGION_OF, name, online_empire_city_name(legion->ally_city), 0);
+    }
+    if (legion_does || (legion->ally_city && !is_gone)) {
         ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(legion_does, x + 62, y + 6, width - 66, FONT_NORMAL_PLAIN,
-            legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
+        ui_text_fit(legion_does ? legion_does : online_empire_city_name(legion->ally_city), x + 62, y + 6, width - 66,
+            FONT_NORMAL_PLAIN, legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,
             is_gone ? 0xff9a8f80 : 0);
     }
     ui_bar(x + 36, y + 22, width - 42, 7, is_gone ? 0 : legion->morale, morale_color(legion->morale));
-    ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP,
-        lang_get_string(legion->name_group, legion->name_id), soldiers, online_text_number(legion->morale)));
+    ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP, name,
+        soldiers, online_text_number(legion->morale)));
     return state & UI_CLICKED ? 1 : 0;
 }
 
@@ -234,7 +243,8 @@ void war_view_draw_banner(const online_battle_legion *legion, int is_enemy, int 
     clip_to_map();
     int left = x - BANNER_WIDTH / 2;
     int top = y - BANNER_HEIGHT - 46 * 100 / city_view_get_scale();
-    color_t color = is_enemy ? 0xffc02a1a : is_selected ? COLOR_FONT_YELLOW : 0xff4a78c8;
+    color_t color = is_enemy ? 0xffc02a1a : is_selected ? COLOR_FONT_YELLOW :
+        legion->ally_city ? COLOR_ALLY : 0xff4a78c8;
     if (legion->is_broken && !is_selected) {
         color = 0xff9a9a9a; // whoever runs is no danger now, and no help
     }

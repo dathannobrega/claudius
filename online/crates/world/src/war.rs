@@ -1,15 +1,16 @@
 //! Marches, sieges, blockades and their consequences. See "War" in docs/online/ARCHITECTURE.md.
 //!
 //! An army leaves its city, crosses the empire, waits for the hours in which the city can be besieged, fights on a copy of
-//! it and comes back. Or it goes to a port, to close it or to keep it open. All the state is in the tables of
-//! `migrations/0003_war.sql` and `0005_sea.sql`, every change of it is one [`Unit`], and
-//! at every moment either the timer or an answer of a city moves it on. A city or a battle that does not answer is asked
+//! it and comes back. Or it goes to a port, to close it or to keep it open, or to the city of an ally, to help to defend it.
+//! All the state is in the tables of `migrations/0003_war.sql`, `0005_sea.sql` and `0010_reinforcements.sql`, every change of
+//! it is one [`Unit`], and at every moment either the timer or an answer of a city moves it on. A city or a battle that does not answer is asked
 //! again and, in the end, given up: nobody stays on the road, nor besieged, for ever.
 
 mod audit;
 mod cities;
 mod config;
 mod marches;
+mod reinforcements;
 mod sea;
 mod sieges;
 #[cfg(test)]
@@ -29,7 +30,7 @@ use std::time::Duration;
 
 pub use audit::audit;
 pub use cities::window_minutes;
-pub use config::{LootConfig, SeaConfig, ShieldConfig, WarConfig};
+pub use config::{LootConfig, ReinforcementsConfig, SeaConfig, ShieldConfig, WarConfig};
 pub use marches::on_unpaid;
 pub use sieges::merit;
 
@@ -44,7 +45,7 @@ pub fn config() -> &'static WarConfig {
     CONFIG.get_or_init(WarConfig::default)
 }
 
-/// `SendMarch`, `SendFleet`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
+/// `SendMarch`, `SendFleet`, `Reinforce`, `RecallMarch` and `SetSiegeWindow`. On a refusal the caller drops the unit.
 pub async fn handle_request(
     unit: &mut Unit,
     account: AccountId,
@@ -56,6 +57,9 @@ pub async fn handle_request(
         }
         ClientMessage::SendFleet { from, to, formations, mission, .. } => {
             marches::send_fleet(unit, account, *from, *to, formations, *mission).await
+        }
+        ClientMessage::Reinforce { from, to, formations, .. } => {
+            marches::reinforce(unit, account, *from, *to, formations).await
         }
         ClientMessage::RecallMarch { march, .. } => marches::recall(unit, account, *march).await,
         ClientMessage::SetSiegeWindow { city, start_minute, .. } => {
@@ -123,6 +127,12 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
 /// siege that has begun goes on.
 pub async fn on_peace(unit: &mut Unit, one: AccountId, other: AccountId) -> Result<()> {
     marches::on_peace(unit, one, other).await
+}
+
+/// These players are not in the same alliance any more: the legions that one of them has in the city of the other go home.
+/// Those that are fighting there do it after the battle.
+pub async fn on_alliance_over(unit: &mut Unit, one: AccountId, other: AccountId) -> Result<()> {
+    reinforcements::part(unit, one, other).await
 }
 
 /// A city that begins now has time to grow before anybody can attack it. The caller publishes the city.

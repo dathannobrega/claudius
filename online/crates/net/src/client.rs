@@ -2,8 +2,9 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnMarch, CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot, CnSociety,
-    CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot,
+    CnSociety, CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
+    ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -617,6 +618,14 @@ impl Client {
         self.world.battles()
     }
 
+    pub fn helper_count(&self, battle: BattleId) -> usize {
+        self.world.helper_count(battle)
+    }
+
+    pub fn helper(&self, battle: BattleId, index: usize) -> Option<CnHelper> {
+        self.world.helper(battle, index)
+    }
+
     pub fn rome(&mut self) -> &[CnRomeQuota] {
         self.world.rome()
     }
@@ -637,11 +646,11 @@ impl Client {
         self.world.blockades()
     }
 
-    /// Denarii for each legion of a fleet, 0 if there is no such mission.
     pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
         self.world.garrison(strength)
     }
 
+    /// Denarii for each legion of a fleet, 0 if there is no such mission.
     pub fn fleet_cost(&self, mission: i32) -> i32 {
         fleet_mission(mission).map_or(0, |mission| self.world.fleet_cost(mission))
     }
@@ -746,6 +755,11 @@ impl Client {
             formations,
             mission,
         })
+    }
+
+    pub fn reinforce(&mut self, from: CityId, to: CityId, formations: &[i32]) -> i32 {
+        let formations = (1..=MAX_FORMATIONS).contains(&formations.len()).then(|| formations.to_vec());
+        self.ask(formations, |request, formations| ClientMessage::Reinforce { request, from, to, formations })
     }
 
     pub fn recall_march(&mut self, march: MarchId) -> i32 {
@@ -907,7 +921,7 @@ fn goods(side: i32, resource: i32) -> Option<(Side, Resource)> {
     Some((side, self::resource(resource)?))
 }
 
-/// A siege is no mission for a fleet.
+/// Those by land are no missions for a fleet.
 fn fleet_mission(mission: i32) -> Option<Mission> {
     [Mission::Blockade, Mission::Escort].into_iter().find(|known| MissionCode::from(*known) as i32 == mission)
 }
@@ -926,6 +940,10 @@ fn c_missed(missed: &Missed) -> CnMissed {
         quantity: missed.quantity,
         denarii: missed.denarii,
     }
+}
+
+fn help(kind: HelpEvent, id: i64, city: CityId, soldiers: i32) -> Event {
+    Event { side: kind as i32, id, city, value: soldiers, ..Event::new(EventType::Help) }
 }
 
 /// `None` for those that need to know the empire.
@@ -988,6 +1006,22 @@ fn notice_event(notice: Notice) -> Option<Event> {
             id: enemy_losses.into(),
             ..Event::new(EventType::SeaBattle)
         },
+        Notice::HelpComing { from, city, soldiers, arrives, .. } => {
+            Event { time: arrives, ..help(HelpEvent::Coming, from, city, soldiers) }
+        }
+        Notice::HelpArrived { from, city, soldiers, battle, .. } => {
+            Event { extra: battle.is_some().into(), ..help(HelpEvent::Arrived, from, city, soldiers) }
+        }
+        Notice::HelpLeft { from, city, soldiers, reason, .. } => {
+            Event { extra: HelpEndCode::from(reason) as i32, ..help(HelpEvent::Left, from, city, soldiers) }
+        }
+        Notice::GarrisonChanged { march, city, allied_soldiers } => {
+            help(HelpEvent::Changed, march, city, allied_soldiers)
+        }
+        Notice::HelpFought { battle, city, won, soldiers, losses } => {
+            let kind = if won { HelpEvent::Won } else { HelpEvent::Lost };
+            Event { extra: losses, ..help(kind, battle, city, soldiers) }
+        }
         Notice::Goals(notice) => goals::event(notice),
         Notice::Society(_) => return None,
     })

@@ -1,6 +1,8 @@
 #ifndef ONLINE_CLIENT_DRIVER_H
 #define ONLINE_CLIENT_DRIVER_H
 
+#include "online/sim_types.h"
+
 #include <stdint.h>
 
 /**
@@ -18,8 +20,12 @@ typedef struct {
     int max_frame_millis;     /**< The longest time spent in one call */
 } online_driver_stats;
 
-/** The city was just loaded */
-void online_driver_start(void);
+/**
+ * The city was just loaded
+ * @param on_refused Called with what the city was told to do and could not, whoever asked for it. Not while it hurries:
+ *                   that was long ago
+ */
+void online_driver_start(void (*on_refused)(const sim_input *input));
 void online_driver_stop(void);
 
 /** Simulates what is due. Call it in every frame, whatever the player is doing */

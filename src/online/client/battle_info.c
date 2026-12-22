@@ -45,10 +45,27 @@ void online_battle_info_handle_event(const sim_event *event)
 int online_battle_info_my_faction(void)
 {
     cn_battle battle;
-    if (data.battle && online_empire_find_battle(data.battle, &battle) && battle.my_faction != SIM_FACTION_NONE) {
-        return battle.my_faction;
+    int is_attacker = data.battle && online_empire_find_battle(data.battle, &battle) &&
+        battle.my_faction == SIM_FACTION_ATTACKER;
+    return is_attacker ? SIM_FACTION_ATTACKER : SIM_FACTION_CITY;
+}
+
+int online_battle_info_is_watching(void)
+{
+    cn_battle battle;
+    return data.battle && online_empire_find_battle(data.battle, &battle) && battle.my_faction == SIM_FACTION_ALLY;
+}
+
+int online_battle_info_obeys(int formation_id)
+{
+    online_battle_legion legions[2 * ONLINE_MAX_LEGIONS];
+    int count = online_battle_info_legions(online_battle_info_my_faction(), legions, 2 * ONLINE_MAX_LEGIONS);
+    for (int i = 0; i < count; i++) {
+        if (legions[i].formation_id == formation_id) {
+            return legions[i].alive > 0 && !legions[i].is_broken && !legions[i].is_retreating;
+        }
     }
-    return SIM_FACTION_CITY;
+    return 0;
 }
 
 int online_battle_info_get(online_battle_info *info)
@@ -106,11 +123,11 @@ int online_battle_info_get(online_battle_info *info)
 }
 
 /** Soldiers also fight against prefects and others who pass by: that is not a battle */
-static int has_enemy_soldiers_near(const online_battle_legion *legion, int faction)
+static int has_enemy_soldiers_near(const online_battle_legion *legion, int is_invader)
 {
     for (int i = 1; i < formation_count(); i++) {
         const formation *m = formation_get(i);
-        if (m->in_use != 1 || !m->is_legion || m->faction_id == faction || m->in_distant_battle) {
+        if (m->in_use != 1 || !m->is_legion || formation_is_invader(m) == is_invader || m->in_distant_battle) {
             continue;
         }
         for (int n = 0; n < MAX_FORMATION_FIGURES; n++) {
@@ -147,10 +164,24 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
             break;
         }
     }
-    legion->is_fighting = m->recent_fight > 0 && has_enemy_soldiers_near(legion, m->faction_id);
+    legion->is_fighting = m->recent_fight > 0 && !war_is_truce() &&
+        has_enemy_soldiers_near(legion, formation_is_invader(m));
+    legion->ally_city = 0;
     legion->image_id = m->legion_flag_id;
     legion->name_group = m->legion_name_group;
     legion->name_id = m->legion_name_id;
+}
+
+static int64_t city_of_ally(int slot)
+{
+    for (int i = 0; i < cn_helper_count(data.battle); i++) {
+        cn_helper helper;
+        if (cn_helper_get(data.battle, i, &helper) && slot >= helper.first_legion &&
+            slot < helper.first_legion + helper.legions) {
+            return helper.city;
+        }
+    }
+    return -1; // nobody that is known, but not the city
 }
 
 int online_battle_info_legions(int faction, online_battle_legion *legions, int max)
@@ -168,6 +199,7 @@ int online_battle_info_legions(int faction, online_battle_legion *legions, int m
             legions[i].is_broken = list[i].is_broken;
             legions[i].can_rally = list[i].is_broken && list[i].can_rally;
             legions[i].is_retreating = list[i].is_retreating;
+            legions[i].ally_city = list[i].faction == SIM_FACTION_ALLY ? city_of_ally(list[i].slot) : 0;
         }
         return count;
     }
@@ -193,7 +225,8 @@ int online_battle_info_own_legion_at(int grid_offset)
         return 0;
     }
     const formation *m = formation_get(formation_id);
-    return m->faction_id == online_battle_info_my_faction() && !m->in_distant_battle ? formation_id : 0;
+    int is_mine = formation_is_invader(m) == (online_battle_info_my_faction() == SIM_FACTION_ATTACKER);
+    return is_mine && !m->in_distant_battle ? formation_id : 0;
 }
 
 int online_battle_info_can_use_layout(int formation_id, int layout)

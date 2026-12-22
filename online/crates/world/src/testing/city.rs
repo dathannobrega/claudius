@@ -59,7 +59,7 @@ pub struct FakeCity {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct FakeLegion {
-    /// Formation of a legion of the city, slot of an attacker.
+    /// Formation of a legion of the city, slot of those that come from outside.
     id: i32,
     figure_type: i32,
     initial: i32,
@@ -83,6 +83,7 @@ struct FakeBattle {
     ends: u32,
     control: [i32; 2],
     attackers: Vec<FakeLegion>,
+    allies: Vec<FakeLegion>,
     begun: bool,
     ended: bool,
 }
@@ -209,6 +210,7 @@ impl FakeCity {
                     ends: self.tick + arg(2) as u32,
                     control: [arg(4), arg(5)],
                     attackers: Vec::new(),
+                    allies: Vec::new(),
                     begun: false,
                     ended: false,
                 });
@@ -216,8 +218,12 @@ impl FakeCity {
             }
             SYS_BATTLE_ADD_LEGION if args.len() >= 8 => {
                 let Some(battle) = &mut self.battle else { return NOT_ALLOWED };
-                battle.begun = true;
-                battle.attackers.push(FakeLegion {
+                if battle.ended {
+                    return NOT_ALLOWED;
+                }
+                // allies may come at any time, but there is no battle without attackers
+                let side = if arg(8) == i32::from(FACTION_ALLY) { &mut battle.allies } else { &mut battle.attackers };
+                side.push(FakeLegion {
                     id: arg(2),
                     figure_type: arg(3),
                     initial: arg(4),
@@ -227,6 +233,7 @@ impl FakeCity {
                     training: arg(7),
                     away: false,
                 });
+                battle.begun = !battle.attackers.is_empty();
                 OK
             }
             SYS_BATTLE_CONTROL => {
@@ -277,6 +284,7 @@ impl FakeCity {
             CMD_LEGION_MOVE..=CMD_DEFENSE_DOCTRINE => {
                 let own = match input.faction {
                     FACTION_CITY => &self.legions,
+                    FACTION_ALLY => return NOT_ALLOWED,
                     _ => match &self.battle {
                         Some(battle) => &battle.attackers,
                         None => return NOT_ALLOWED,
@@ -309,17 +317,21 @@ impl FakeCity {
             let battle = self.battle.as_mut().expect("checked");
             // soldiers of a human fight better, so that the control matters for the outcome
             let advantage = 40 * (battle.control[0] - battle.control[1]);
-            let side = if victim % 100 < 50 + advantage { &mut self.legions } else { &mut battle.attackers };
-            let mut alive: Vec<_> = side.iter_mut().filter(|legion| !legion.away && legion.alive > 0).collect();
+            let mut alive: Vec<_> = match victim % 100 < 50 + advantage {
+                true => self.legions.iter_mut().chain(&mut battle.allies).collect(),
+                false => battle.attackers.iter_mut().collect(),
+            };
+            alive.retain(|legion| !legion.away && legion.alive > 0);
             if !alive.is_empty() {
                 let index = victim as usize / 100 % alive.len();
                 alive[index].alive -= 1;
             }
         }
-        let attackers: i32 = self.battle.iter().flat_map(|b| &b.attackers).map(|legion| legion.alive).sum();
+        let count = |legions: &[FakeLegion]| legions.iter().map(|legion| legion.alive).sum::<i32>();
+        let (attackers, allies) = self.battle.as_ref().map_or((0, 0), |b| (count(&b.attackers), count(&b.allies)));
         if attackers == 0 {
             self.end_battle(true, FACTION_CITY, 0);
-        } else if self.soldiers() == 0 {
+        } else if self.soldiers() + allies == 0 {
             self.end_battle(true, FACTION_ATTACKER, 4);
         } else if self.tick >= ends {
             self.end_battle(true, FACTION_CITY, 2);
@@ -333,7 +345,9 @@ impl FakeCity {
         }
         let [low, high] = ref_args(battle.id);
         let mut reports = Vec::new();
-        for (faction, legions) in [(FACTION_CITY, &self.legions), (FACTION_ATTACKER, &battle.attackers)] {
+        let sides =
+            [(FACTION_CITY, &self.legions), (FACTION_ATTACKER, &battle.attackers), (FACTION_ALLY, &battle.allies)];
+        for (faction, legions) in sides {
             for l in legions.iter().filter(|legion| legion.initial > 0) {
                 reports.push([low, high, faction.into(), l.id, l.figure_type, l.initial, l.alive, l.morale]);
             }
@@ -475,6 +489,7 @@ impl Engine for FakeCity {
     fn legions(&mut self) -> Vec<Legion> {
         let attackers =
             self.battle.iter().flat_map(|battle| &battle.attackers).map(|legion| (FACTION_ATTACKER, legion));
+        let allies = self.battle.iter().flat_map(|battle| &battle.allies).map(|legion| (FACTION_ALLY, legion));
         let own = self.legions.iter().map(|legion| (FACTION_CITY, legion));
         let legion = |(faction, l): (u8, &FakeLegion)| Legion {
             formation: l.id,
@@ -485,7 +500,7 @@ impl Engine for FakeCity {
             morale: l.morale,
             in_city: !l.away,
         };
-        own.chain(attackers).map(legion).collect()
+        own.chain(attackers).chain(allies).map(legion).collect()
     }
 }
 
@@ -530,6 +545,28 @@ mod tests {
             answers,
             [(1, 0, EVT_TREASURY_DEBITED, vec![1, 0, 1000, 0]), (1, 1, EVT_IMPORTED, vec![2, 0, 1, 100, 44])]
         );
+    }
+
+    #[test]
+    fn allies_fight_for_the_city() {
+        let mut city = city();
+        city.legions.clear();
+        assert_eq!(city.apply(&SimInput::new(SYS_BATTLE_BEGIN, FACTION_CITY, [9, 0, 18000, 50, 1, 1])), OK);
+        let mut add = |slot, faction: u8| {
+            let args = [9, 0, slot, 11, 16, 16, 80, 1, faction.into(), 0];
+            assert_eq!(city.apply(&SimInput::new(SYS_BATTLE_ADD_LEGION, faction, args)), OK);
+        };
+        add(0, FACTION_ATTACKER);
+        (0..3).for_each(|slot| add(slot, FACTION_ALLY));
+        let mut reports = Vec::new();
+        while !reports.iter().any(|event: &SimEvent| event.kind == EVT_BATTLE_ENDED) {
+            city.step();
+            reports.extend(events(&mut city));
+        }
+        reports.retain(|event| event.kind != EVT_CITY_REPORT);
+        assert_eq!(reports.pop().unwrap().args[2], i32::from(FACTION_CITY));
+        let known: Vec<_> = reports.iter().map(|event| (event.args[2], event.args[3])).collect();
+        assert_eq!(known, [(2, 0), (3, 0), (3, 1), (3, 2)]);
     }
 
     #[test]

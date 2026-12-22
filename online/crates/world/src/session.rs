@@ -445,6 +445,7 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::TradeWithRome { request, .. }
         | ClientMessage::SendMarch { request, .. }
         | ClientMessage::SendFleet { request, .. }
+        | ClientMessage::Reinforce { request, .. }
         | ClientMessage::RecallMarch { request, .. }
         | ClientMessage::EnterBattle { request, .. }
         | ClientMessage::SetSiegeWindow { request, .. }

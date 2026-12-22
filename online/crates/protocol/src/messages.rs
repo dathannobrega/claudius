@@ -101,7 +101,8 @@ pub enum ClientMessage {
         /// time. It must be something that the land gives. `None` to be content with the loot.
         demand: Option<Resource>,
     },
-    /// Turns the march around while it is still on the road. A fleet leaves the port where it is.
+    /// Turns the march around while it is still on the road. A fleet leaves the port where it is, and legions the camp in the
+    /// city of an ally. The governor of that city can send them home in the same way.
     RecallMarch {
         request: u32,
         march: MarchId,
@@ -140,6 +141,14 @@ pub enum ClientMessage {
         request: u32,
         what: GoalRequest,
     },
+    /// Legions that camp in the city of an ally until somebody calls them back, and help to defend it. The answer is
+    /// `MarchSent`.
+    Reinforce {
+        request: u32,
+        from: CityId,
+        to: CityId,
+        formations: Vec<i32>,
+    },
 }
 
 /// What an army is for.
@@ -150,6 +159,8 @@ pub enum Mission {
     Blockade,
     /// A fleet that keeps a port open, the own one or that of a friend.
     Escort,
+    /// Legions that help to defend the city of an ally.
+    Reinforce,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -318,6 +329,10 @@ pub enum RequestError {
     AtPeace,
     #[error("not with a city that Rome governs")]
     Neighbour,
+    #[error("only for the city of an ally")]
+    NotAllied,
+    #[error("no more legions of allies fit in the city")]
+    CampFull,
 }
 
 // ---------------------------------------------------------------- shared state of the empire
@@ -392,6 +407,9 @@ pub struct City {
     pub blockade_soldiers: i32,
     /// 0 for the city of a player. The others are governed by the server, and this is how strong they are.
     pub neighbour: u8,
+    /// Of its allies, in its camp: whoever attacks it fights against them too, unless he is at peace with their owner.
+    pub allied_legions: i32,
+    pub allied_soldiers: i32,
 }
 
 /// Of a city that the server governs, see [`City::neighbour`].
@@ -502,6 +520,8 @@ pub enum MarchState {
     Stationed {
         until: Millis,
     },
+    /// In the city of an ally, until somebody calls them back. During a siege in which they help it is `Fighting`.
+    Camped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +534,22 @@ pub struct Battle {
     pub started: Millis,
     pub ends: Millis,
     pub outcome: Option<BattleOutcome>,
+    /// Allies of the city who fight in it, in the order in which they came.
+    pub helpers: Vec<Helper>,
+}
+
+/// An army that helps to defend the city of an ally.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Helper {
+    pub account: AccountId,
+    pub from: CityId,
+    /// Its legions have the slots from this one on in the simulation, with [`FACTION_ALLY`](crate::kinds::FACTION_ALLY).
+    pub first_slot: i32,
+    pub legions: i32,
+    /// When it came to the battle.
+    pub soldiers: i32,
+    /// Known at the end.
+    pub losses: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,7 +558,10 @@ pub struct BattleOutcome {
     /// `SIM_BATTLE_END_*`
     pub reason: i32,
     pub attacker_losses: i32,
+    /// Of the legions of the city itself.
     pub defender_losses: i32,
+    /// Of its allies.
+    pub ally_losses: i32,
     pub buildings_destroyed: i32,
     /// Resource 0 is denarii.
     pub loot: Vec<(Resource, i32)>,
@@ -631,6 +670,55 @@ pub enum Notice {
     },
     Goals(GoalNotice),
     Society(SocietyNotice),
+    /// Legions of an ally are on their way to help. For the governor of `city`.
+    HelpComing {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        arrives: Millis,
+    },
+    /// They are there, for both governors. If the city is under siege they fight in this battle.
+    HelpArrived {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        battle: Option<BattleId>,
+    },
+    /// They go home, for both governors but whoever wanted it.
+    HelpLeft {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        reason: HelpEnd,
+    },
+    /// For whoever has an army on its way to `city`: from now on so many soldiers of its allies are in there.
+    GarrisonChanged {
+        march: MarchId,
+        city: CityId,
+        allied_soldiers: i32,
+    },
+    /// A battle in which legions of the player helped to defend `city` is over. Those who are left are in its camp again.
+    HelpFought {
+        battle: BattleId,
+        city: CityId,
+        won: bool,
+        soldiers: i32,
+        losses: i32,
+    },
+}
+
+/// Why legions leave the city of an ally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpEnd {
+    /// By their own governor.
+    Recalled,
+    /// By the governor of the city.
+    SentHome,
+    /// They are not in the same alliance any more.
+    NoAlliance,
 }
 
 /// What a player finds when he comes back to a city.
@@ -698,10 +786,13 @@ pub enum MissedKind {
     GoodsReceived,
     /// The governor of `city` announced the end of a pact, or that time is already over.
     PeaceEnding,
+    /// His legions helped to defend `city`. Soldiers that fell.
+    HelpWon,
+    HelpLost,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 22] = [
+    pub const ALL: [MissedKind; 24] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -724,6 +815,8 @@ impl MissedKind {
         MissedKind::Title,
         MissedKind::GoodsReceived,
         MissedKind::PeaceEnding,
+        MissedKind::HelpWon,
+        MissedKind::HelpLost,
     ];
 }
 
@@ -745,9 +838,9 @@ impl Validate for ClientMessage {
             }
             ClientMessage::FoundCity { name, .. } => limits.at_most(name.len(), MAX_NAME * 4),
             ClientMessage::Command { input, .. } => limits.at_most(input.args.len(), crate::MAX_ARGS),
-            ClientMessage::SendMarch { formations, .. } | ClientMessage::SendFleet { formations, .. } => {
-                limits.at_most(formations.len(), 20)
-            }
+            ClientMessage::SendMarch { formations, .. }
+            | ClientMessage::SendFleet { formations, .. }
+            | ClientMessage::Reinforce { formations, .. } => limits.at_most(formations.len(), 20),
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
             ClientMessage::Society { what, .. } => what.validate(limits),
             _ => {}

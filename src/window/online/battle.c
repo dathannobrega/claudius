@@ -38,6 +38,7 @@ static struct {
     int num_own;
     online_battle_legion enemies[WAR_MAX_LEGIONS];
     int num_enemies;
+    int is_watching;                /**< The governor of the city commands the own legions */
 } data;
 
 static const online_battle_legion *selected_legion(void)
@@ -56,6 +57,7 @@ static void refresh(void)
         memset(&data.info, 0, sizeof(data.info));
         data.info.my_faction = online_battle_info_my_faction();
     }
+    data.is_watching = online_battle_info_is_watching();
     int my_faction = data.info.my_faction;
     int enemy_faction = my_faction == SIM_FACTION_ATTACKER ? SIM_FACTION_CITY : SIM_FACTION_ATTACKER;
     data.num_own = online_battle_info_legions(my_faction, data.own, WAR_MAX_LEGIONS);
@@ -83,7 +85,7 @@ static int has_legions_to_retreat(void)
 
 static int can_give_orders(void)
 {
-    return !data.info.has_ended && !online_session_is_reconnecting();
+    return !data.info.has_ended && !data.is_watching && !online_session_is_reconnecting();
 }
 
 /* ---- Orders ---- */
@@ -105,6 +107,10 @@ static void select_legion(int formation_id, int is_camera_moved)
 
 static void order_move(int x, int y, int grid_offset)
 {
+    const online_battle_legion *legion = selected_legion();
+    if (!legion || legion->is_broken || legion->is_retreating) {
+        return;
+    }
     const formation *m = formation_get(data.selected);
     if (!is_attacker() && formation_legion_at_building(grid_offset) == data.selected) {
         city_command_legion_return_home(m);
@@ -163,19 +169,22 @@ static void layout_advice(int x, int y, int width)
     if (!data.info.is_fighting) {
         return;
     }
+    int is_watching = online_battle_info_is_watching();
     if (data.info.is_garrison_broken) {
-        ui_text_fit(online_text(is_attacker() ? TR_ONLINE_ATTACK_GARRISON_BROKEN : TR_ONLINE_DEFEND_GARRISON_BROKEN,
+        ui_text_fit(online_text(is_watching ? TR_ONLINE_HELP_WATCH_BROKEN : is_attacker() ? TR_ONLINE_ATTACK_GARRISON_BROKEN : TR_ONLINE_DEFEND_GARRISON_BROKEN,
             online_text_duration(data.info.garrison_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN,
             is_attacker() ? UI_COLOR_DIM : UI_COLOR_ALERT);
         return;
     }
     if (data.info.truce_millis_left) {
-        ui_text_fit(online_text(is_attacker() ? TR_ONLINE_ATTACK_TRUCE : TR_ONLINE_DEFEND_TRUCE,
+        ui_text_fit(online_text(is_watching ? TR_ONLINE_HELP_WATCH_TRUCE :
+            is_attacker() ? TR_ONLINE_ATTACK_TRUCE : TR_ONLINE_DEFEND_TRUCE,
             online_text_duration(data.info.truce_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         return;
     }
     int is_urgent = !is_attacker() && data.info.stage == WAR_STAGE_HEART;
-    ui_text_fit(translation_for(advices[data.info.stage][is_attacker()]), x, y, width, FONT_NORMAL_PLAIN,
+    ui_text_fit(translation_for(is_watching ? TR_ONLINE_HELP_WATCH_FIGHT :
+        advices[data.info.stage][is_attacker()]), x, y, width, FONT_NORMAL_PLAIN,
         is_urgent ? UI_COLOR_ALERT : UI_COLOR_DIM);
 }
 
@@ -241,6 +250,10 @@ static void layout_status(void)
 static void layout_orders(int x, int y, int width)
 {
     const online_battle_legion *legion = selected_legion();
+    if (data.is_watching) {
+        ui_text_lines(translation_for(TR_ONLINE_HELP_WATCHER), x, y + 2, width, FONT_NORMAL_WHITE, 0);
+        return;
+    }
     if (!legion) {
         ui_text_lines(translation_for(TR_ONLINE_SELECT_LEGION), x, y + 6, width, FONT_NORMAL_WHITE, 0);
         return;
@@ -258,7 +271,8 @@ static void layout_orders(int x, int y, int width)
     y += 96;
     int flags = UI_FILLED | (is_obeying ? 0 : UI_DISABLED);
     if (ui_button("retreat legion", x, y, width, BUTTON_HEIGHT,
-        translation_for(is_attacker() ? TR_ONLINE_RETREAT_LEGION : TR_ONLINE_RETURN_TO_FORT), flags)) {
+        translation_for(is_attacker() ? TR_ONLINE_RETREAT_LEGION :
+            legion->ally_city ? TR_ONLINE_HELP_BACK_TO_CAMP : TR_ONLINE_RETURN_TO_FORT), flags)) {
         city_command_legion_return_home(formation_get(data.selected));
     }
 }
@@ -280,7 +294,10 @@ static void layout_panel(void)
             select_legion(data.own[i].formation_id, 1);
         }
     }
-    if (data.info.has_ended) {
+    if (data.info.has_ended || data.is_watching) {
+        if (!data.info.has_ended) {
+            layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
+        }
         if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
             UI_FILLED)) {
             online_session_leave();
@@ -329,7 +346,8 @@ static void layout(void)
         city = online_empire_city_name(battle.city);
     }
     war_view_layout_frame(online_text(TR_ONLINE_SIEGE_OF, city, 0, 0),
-        translation_for(is_attacker() ? TR_ONLINE_INVADING_COMMANDER : TR_ONLINE_DEFENDING_COMMANDER));
+        translation_for(data.is_watching ? TR_ONLINE_HELP_WATCHING :
+            is_attacker() ? TR_ONLINE_INVADING_COMMANDER : TR_ONLINE_DEFENDING_COMMANDER));
     if (window_is(WINDOW_ONLINE_BATTLE) || ui_is_drawing()) {
         layout_panel();
     }
