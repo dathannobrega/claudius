@@ -1,15 +1,32 @@
 //! Market, ledger, shipments and trade with Rome. See "Money and goods" in docs/online/ARCHITECTURE.md.
+//!
+//! What a player asks for begins with something that leaves the city, and nothing else happens until the city answers. All
+//! the state is in the tables of `migrations/0002_economy.sql`, and every change of it is one [`Unit`].
+
+mod config;
+mod crossing;
+mod goods;
+mod ledger;
+mod shipments;
+#[cfg(test)]
+mod tests;
+mod tribute;
 
 use crate::empire::Unit;
-use anyhow::Result;
-use claudius_protocol::{AccountId, CityId, ClientMessage, ReplyValue, RequestError, SimEvent, WorldUpdate};
-use serde::{Deserialize, Serialize};
+use anyhow::{bail, Context, Result};
+use claudius_protocol::kinds::*;
+use claudius_protocol::{
+    ref_from_args, AccountId, CityId, ClientMessage, ReplyValue, RequestError, Resource, SimEvent, WorldUpdate,
+};
+use std::collections::HashMap;
 use std::sync::OnceLock;
+use tokio_postgres::Row;
 
-/// `[economy]` in the configuration file.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct EconomyConfig {}
+pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
+pub use shipments::{distance, travel_time};
+
+/// The most that the simulation moves at once, `MAX_AMOUNT` in `src/online/economy.c`.
+const MAX_AMOUNT: i32 = 1_000_000;
 
 static CONFIG: OnceLock<EconomyConfig> = OnceLock::new();
 
@@ -31,17 +48,108 @@ pub async fn handle_request(
     Ok(Err(RequestError::Invalid))
 }
 
-/// Events 0x100..0x200 of a city. Called once per event, in the same unit that marks it as seen.
-pub async fn on_event(_unit: &mut Unit, _city: CityId, _event: &SimEvent) -> Result<()> {
-    Ok(())
+/// Events 0x100..0x200 of a city. Called once per event, in the same unit that marks it as seen. Nevertheless, an event
+/// that comes again changes nothing.
+pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result<()> {
+    let (reference, done) = match (event.kind, &event.args[..]) {
+        (EVT_TREASURY_DEBITED, &[low, high, _, taken]) => (ref_from_args(low, high), taken),
+        (EVT_EXPORTED | EVT_IMPORTED, &[low, high, _, _, moved]) => (ref_from_args(low, high), moved),
+        (EVT_TRIBUTE, _) => return tribute::on_loads(unit, city, event).await,
+        _ => bail!("an event that nobody understands: {event:?}"),
+    };
+    let Some(asked) = crossing::answered(unit, city, reference).await? else {
+        tracing::warn!(city, ?event, "nobody waits for this answer");
+        return Ok(());
+    };
+    anyhow::ensure!((0..=asked.amount).contains(&done), "{done} of {} in {event:?}", asked.amount);
+    match asked.purpose {
+        crossing::Purpose::Gates => {
+            shipments::on_answer(unit, reference, city, asked.resource, asked.amount, done).await
+        }
+        crossing::Purpose::Order(_) | crossing::Purpose::Rome(_) => bail!("nobody asks for this yet"),
+    }
 }
 
 /// Called about once per second.
-pub async fn on_timer(_unit: &mut Unit) -> Result<()> {
+pub async fn on_timer(unit: &mut Unit) -> Result<()> {
+    let sql = "select exists (select 1 from shipments where not at_gates and arrives <= $1),
+                   exists (select 1 from gates where next_try <= $1),
+                   exists (select 1 from tributes where ended is null and until <= $1),
+                   exists (select 1 from tributes where convoy_at <= $1)";
+    let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
+    if row.get(0) {
+        shipments::arrive(unit).await?;
+    }
+    if row.get(1) {
+        shipments::ask(unit).await?;
+    }
+    if row.get(2) {
+        tribute::end_old(unit).await?;
+    }
+    if row.get(3) {
+        tribute::send_convoys(unit).await?;
+    }
     Ok(())
 }
 
-/// Everything about the economy that this player may see, sent when connecting.
-pub async fn snapshot(_unit: &Unit, _account: AccountId) -> Result<Vec<WorldUpdate>> {
-    Ok(Vec::new())
+/// Everything about the economy that this player may see, sent when connecting. The same as receiving every update since
+/// the beginning.
+pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
+    let mut updates = shipments::snapshot(unit, account).await?;
+    updates.extend(tribute::snapshot(unit).await?);
+    Ok(updates)
+}
+
+/// `from` lost a siege against `to`, that wanted this resource: a part of what its land gives of it goes to `to` for some
+/// days. To be called in the unit that ends the siege. Whoever collected it before does not any more.
+pub async fn start_tribute(unit: &mut Unit, from: CityId, to: CityId, resource: Resource) -> Result<()> {
+    tribute::start(unit, from, to, resource).await
+}
+
+/// `from` frees itself from everything that it pays to `to`.
+pub async fn end_tributes(unit: &mut Unit, from: CityId, to: CityId) -> Result<()> {
+    tribute::end_all(unit, from, to).await
+}
+
+/// What a battle has already taken from the warehouses and the treasury of `from` goes to `to`. To be called once, when
+/// the battle is finished: the goods leave then and travel as any other shipment. The denarii arrive at once.
+pub async fn deliver_loot(
+    unit: &mut Unit,
+    from: CityId,
+    to: CityId,
+    goods: &[(Resource, i32)],
+    denarii: i32,
+) -> Result<()> {
+    shipments::deliver_loot(unit, from, to, goods, denarii).await
+}
+
+/// What the economy needs to know about a city, or about Rome.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    owner: AccountId,
+    position: (i16, i16),
+    is_coastal: bool,
+}
+
+type Places = HashMap<CityId, Place>;
+
+/// Those that do not exist are missing in the answer.
+async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
+    if cities.is_empty() {
+        return Ok(Places::new());
+    }
+    let sql = "select c.id, c.owner, s.x, s.y, s.coastal from cities c join slots s on s.id = c.slot
+               where c.id = any($1)";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
+    let place = |row: &Row| Place { owner: row.get(1), position: (row.get(2), row.get(3)), is_coastal: row.get(4) };
+    Ok(rows.iter().map(|row| (row.get(0), place(row))).collect())
+}
+
+/// Rome has its harbour in Ostia.
+fn place_of(rome: &RomeConfig) -> Place {
+    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true }
+}
+
+fn resource_of(row: &Row, column: usize) -> Result<Resource> {
+    Resource::try_from(row.get::<_, i16>(column)).context("a resource that does not exist")
 }
