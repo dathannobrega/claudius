@@ -2569,7 +2569,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_RECALL, "Recall" },
     { TR_ONLINE_RECALL_QUESTION, "Call the army back home?" },
     { TR_ONLINE_NO_MOVEMENTS, "No army marches and nothing is being carried." },
-    { TR_ONLINE_SHIPMENT_TIME, "%1 %2, in %3" },
+    { TR_ONLINE_SHIPMENT_TIME, "%1 %2, %3" },
     { TR_ONLINE_NO_TRIBUTES, "Nobody pays a tribute. Who loses a war gives a part of what the land produces to the winner, for some time." },
     { TR_ONLINE_YOU_PAY, "You pay %1% of: %2" },
     { TR_ONLINE_YOU_RECEIVE, "You receive %1% of: %2" },
