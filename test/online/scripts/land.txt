@@ -1,0 +1,39 @@
+# A whole land from far away, and the clearing of rocks. For each kind:
+#   play.py build-fake <directory with the original game> test/online/scripts/land.txt CLAUDIUS_FAKE_OWN_CITY=1 \
+#       CLAUDIUS_FAKE_KNOWN=1 CLAUDIUS_FAKE_MAP=land:valley
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+size 3840 2160
+wait 500
+go_to_tile 60 60
+wait 300
+shot land-near
+move 1800 1000
+wheel -1
+wait 400
+wheel -1
+wait 400
+wheel -1
+wait 400
+wheel -1
+wait 400
+wheel -1
+wait 1000
+go_to_tile 60 60
+wait 500
+shot land

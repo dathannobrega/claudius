@@ -6,6 +6,7 @@
 #include "map/bridge.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "map/image.h"
 #include "map/property.h"
 #include "map/ring.h"
 #include "map/routing.h"
@@ -511,38 +512,52 @@ void map_terrain_save_state_legacy(buffer *buf)
     map_grid_save_state_u32_to_u16(terrain_grid.items, buf);
 }
 
+static void mark_original_tree(int base_offset, int image_id)
+{
+    map_terrain_add(base_offset, TERRAIN_ORIGINALLY_TREE);
+    int image_tree_group = image_group(GROUP_TERRAIN_TREE);
+    int ring;
+    if (image_id >= image_tree_group + 8 && image_id < image_tree_group + 16) {
+        ring = 1;
+    } else if (image_id >= image_tree_group + 16 && image_id < image_tree_group + 24) {
+        ring = 2;
+    } else if (image_id >= image_tree_group + 24 && image_id < image_tree_group + 32) {
+        ring = 3;
+    } else {
+        return;
+    }
+    int start = map_ring_start(1, ring);
+    int end = map_ring_end(1, ring);
+    for (int i = start; i < end; i++) {
+        int current_offset = base_offset + map_ring_tile(i)->grid_offset;
+        if (map_grid_is_valid_offset(current_offset) &&
+            !map_terrain_is_superset(current_offset, TERRAIN_MAP_EDGE)) {
+            map_terrain_add(current_offset, TERRAIN_ORIGINALLY_TREE);
+        }
+    }
+}
+
+void map_terrain_mark_original_trees(void)
+{
+    for (int grid_offset = 0; grid_offset < GRID_SIZE * GRID_SIZE; grid_offset++) {
+        if (map_terrain_is(grid_offset, TERRAIN_TREE) && !map_terrain_is(grid_offset, TERRAIN_WATER)) {
+            mark_original_tree(grid_offset, map_image_at(grid_offset));
+        }
+    }
+}
+
 static void determine_original_trees(buffer *images, int legacy_buffer)
 {
     for (int y = 0; y < GRID_SIZE; y++) {
         for (int x = 0; x < GRID_SIZE; x++) {
             if (terrain_grid.items[x + GRID_SIZE * y] & TERRAIN_TREE &&
                 !(terrain_grid.items[x + GRID_SIZE * y] & TERRAIN_WATER)) {
-                terrain_grid.items[x + GRID_SIZE * y] |= TERRAIN_ORIGINALLY_TREE;
+                int image_id = 0;
                 if (images) {
                     buffer_set(images, (x + GRID_SIZE * y) * (legacy_buffer ? 2 : 4));
-                    int image_id = legacy_buffer ? buffer_read_u16(images) : buffer_read_u32(images);
-                    int image_tree_group = image_group(GROUP_TERRAIN_TREE);
-                    int ring;
-                    if (image_id >= image_tree_group + 8 && image_id < image_tree_group + 16) {
-                        ring = 1;
-                    } else if (image_id >= image_tree_group + 16 && image_id < image_tree_group + 24) {
-                        ring = 2;
-                    } else if (image_id >= image_tree_group + 24 && image_id < image_tree_group + 32) {
-                        ring = 3;
-                    } else {
-                        continue;
-                    }
-                    int start = map_ring_start(1, ring);
-                    int end = map_ring_end(1, ring);
-                    int base_offset = x + GRID_SIZE * y;
-                    for (int i = start; i < end; i++) {
-                        int current_offset = base_offset + map_ring_tile(i)->grid_offset;
-                        if (map_grid_is_valid_offset(current_offset) &&
-                            !map_terrain_is_superset(current_offset, TERRAIN_MAP_EDGE)) {
-                            map_terrain_add(current_offset, TERRAIN_ORIGINALLY_TREE);
-                        }
-                    }
+                    image_id = legacy_buffer ? buffer_read_u16(images) : buffer_read_u32(images);
                 }
+                mark_original_tree(x + GRID_SIZE * y, image_id);
             }
         }
     }

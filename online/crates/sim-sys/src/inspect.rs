@@ -2,7 +2,7 @@
 //! Mirror of `testkit/inspect.h`.
 
 use crate::{commands::GRID_SIZE, RawInput, Sim, FACTION_CITY, MAX_ARGS};
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_char, c_int, CStr, CString};
 
 extern "C" {
     fn inspect_get_map(map: *mut Map);
@@ -24,6 +24,11 @@ extern "C" {
     fn inspect_copy_settings(from_id: c_int, to_id: c_int, kind: *mut u16, args: *mut i32) -> c_int;
     fn inspect_rotate_camera(quarter_turns: c_int);
     fn inspect_tile_under_mouse(size: c_int, x: *mut c_int, y: *mut c_int);
+    fn inspect_get_land_uses(uses: *mut LandUses);
+    fn land_last_attempts() -> c_int;
+    fn land_kind_name(index: c_int) -> *const c_char;
+    fn land_survey_measure(survey: *mut LandSurvey, pieces: *mut u8);
+    fn sim_snapshot_write_checksum(snapshot: *mut u8, size: usize);
 }
 
 const MAX_RESOURCES: usize = 32;
@@ -64,6 +69,60 @@ impl Map {
     }
 }
 
+/// Mirror of `land_survey` in `src/online/land_survey.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LandSurvey {
+    pub size: i32,
+    pub free: i32,
+    pub main_piece: i32,
+    pub main_room: i32,
+    pub second_piece: i32,
+    pub pockets: i32,
+    pub pocket_tiles: i32,
+    pub rock: i32,
+    pub water: i32,
+    pub raised: i32,
+    pub is_exit_reached: i32,
+}
+
+/// Mirror of `inspect_land_uses`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LandUses {
+    pub farms: i32,
+    pub mines: i32,
+    pub clay_pits: i32,
+    pub lumber_yards: i32,
+    pub docks: i32,
+    pub fishing_points: i32,
+    pub wharves: i32,
+    pub bridges: i32,
+    pub shortest_bridge: i32,
+    pub is_river_open: i32,
+}
+
+/// Names of the kinds of `src/online/land.h`, as in `land:valley`.
+pub fn land_kinds() -> Vec<String> {
+    (0..)
+        .map_while(|index| {
+            // SAFETY: the function only returns texts of the program, or null
+            let name = unsafe { land_kind_name(index) };
+            (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_str().expect("UTF-8").to_owned())
+        })
+        .collect()
+}
+
+/// Makes a snapshot good again after a test changed it.
+pub fn write_checksum(snapshot: &mut [u8]) {
+    assert!(snapshot.len() > 28, "not even the header");
+    // SAFETY: writes in the header, and reads the rest
+    unsafe { sim_snapshot_write_checksum(snapshot.as_mut_ptr(), snapshot.len()) }
+}
+
+pub const PIECE_OTHER: u8 = 1;
+pub const PIECE_MAIN: u8 = 2;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Building {
@@ -87,6 +146,25 @@ impl Sim {
         let mut map = Map::default();
         unsafe { inspect_get_map(&mut map) };
         map
+    }
+
+    /// How much room there is for a city, and for each tile of the grid whether it is in the main piece or in another one.
+    pub fn land_survey(&mut self) -> (LandSurvey, Vec<u8>) {
+        let mut survey = LandSurvey::default();
+        let mut pieces = vec![0; (GRID_SIZE * GRID_SIZE) as usize];
+        unsafe { land_survey_measure(&mut survey, pieces.as_mut_ptr()) };
+        (survey, pieces)
+    }
+
+    pub fn land_uses(&mut self) -> LandUses {
+        let mut uses = LandUses::default();
+        unsafe { inspect_get_land_uses(&mut uses) };
+        uses
+    }
+
+    /// How often the generator had to begin again for the last land, counting from 1.
+    pub fn land_attempts(&mut self) -> i32 {
+        unsafe { land_last_attempts() }
     }
 
     /// Flags of [`terrain`]. All of them outside of the map.

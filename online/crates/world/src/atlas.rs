@@ -19,6 +19,9 @@ use tokio_postgres::error::SqlState;
 /// Loading a map the first time may be slow on a busy machine.
 const FOUNDING_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Before the name of a land that the simulation makes for the city, see `src/online/land.h`. Any other `map` is a file.
+const LAND_PREFIX: &str = "land:";
+
 const CHANGED: &str = "the program of the workers changed, the server must be restarted";
 
 #[derive(Debug, Deserialize)]
@@ -38,9 +41,9 @@ pub struct Place {
     /// Thousandths of the width and height of the empire map.
     pub x: u16,
     pub y: u16,
-    /// A file of `simulation.maps`.
+    /// `land:` and a kind of land, or a file of `simulation.maps`.
     pub map: String,
-    /// The same map with another seed is another land.
+    /// The same map with another seed is another land. A file has the same terrain, but produces other things.
     pub seed: i32,
 }
 
@@ -55,8 +58,12 @@ pub fn read(path: &Path, maps: &Path) -> Result<Vec<Place>> {
         ensure!(names.insert(name.to_lowercase()), "atlas: there are two places called {name}");
         ensure!(*x <= 1000 && *y <= 1000, "atlas: {name} is outside of the map");
         ensure!(positions.insert((*x, *y)), "atlas: {name} is in the same position as another place");
+        // whether the simulation knows the kind of land is seen when it is asked about it
         let is_plain = Path::new(map).components().all(|part| matches!(part, Component::Normal(_)));
-        ensure!(is_plain && maps.join(map).is_file(), "atlas: {name} needs the map `{map}`, which does not exist");
+        ensure!(
+            map.starts_with(LAND_PREFIX) || is_plain && maps.join(map).is_file(),
+            "atlas: {name} needs the map `{map}`, which does not exist"
+        );
     }
     Ok(atlas.places)
 }
@@ -102,9 +109,11 @@ async fn survey(world: &Arc<World>, places: &[Place]) -> Result<HashMap<(String,
     let mut hashes: HashMap<&str, i64> = HashMap::new();
     for place in places {
         if !hashes.contains_key(&place.map[..]) {
-            let content = std::fs::read(world.config.simulation.maps.join(&place.map))?;
             let mut hasher = DefaultHasher::new();
-            content.hash(&mut hasher);
+            // the version of the simulation already says how it makes lands
+            if !place.map.starts_with(LAND_PREFIX) {
+                std::fs::read(world.config.simulation.maps.join(&place.map))?.hash(&mut hasher);
+            }
             hashes.insert(&place.map, hasher.finish() as i64);
         }
     }
@@ -168,8 +177,12 @@ async fn look_at(world: Arc<World>, lands: Vec<(String, i32)>) -> Result<Vec<((S
 
 /// Returns the version of the simulation.
 async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i32) -> Result<String> {
-    let path = std::path::absolute(config.simulation.maps.join(map))?;
-    let map_path = path.to_str().context("the path of the maps is not UTF-8")?.to_owned();
+    let map_path = if map.starts_with(LAND_PREFIX) {
+        map.to_owned()
+    } else {
+        let path = std::path::absolute(config.simulation.maps.join(map))?;
+        path.to_str().context("the path of the maps is not UTF-8")?.to_owned()
+    };
     let request = Request::New { map_path, rules: config.rules_text(), seed: seed as u32 };
     match worker.call(&request, FOUNDING_TIMEOUT).await? {
         Response::Ready { sim_build, .. } => Ok(sim_build),
@@ -302,5 +315,24 @@ mod tests {
             assert!(!is_good_name(bad), "{bad}");
         }
         assert!(!is_good_name(&"a".repeat(33)));
+    }
+
+    #[test]
+    fn maps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (atlas, maps) = (dir.path().join("atlas.toml"), dir.path().join("maps"));
+        std::fs::create_dir(&maps).unwrap();
+        std::fs::write(maps.join("Roma.map"), "").unwrap();
+        let read = |map: &str| {
+            let text = format!("[[place]]\nid = 1\nname = \"Roma\"\nx = 1\ny = 1\nmap = {map:?}\nseed = 1\n");
+            std::fs::write(&atlas, text).unwrap();
+            super::read(&atlas, &maps)
+        };
+        for good in ["Roma.map", "land:valley", "land:coast-northern"] {
+            assert_eq!(read(good).unwrap()[0].map, good);
+        }
+        for bad in ["", "Capua.map", "../atlas.toml", "Land:valley"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
     }
 }

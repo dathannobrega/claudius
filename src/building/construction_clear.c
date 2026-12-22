@@ -24,6 +24,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "online/city_command.h"
+#include "online/rock_clearing.h"
 #include "translation/translation.h"
 #include "window/popup_dialog.h"
 
@@ -37,6 +38,7 @@ static struct {
     int monument_confirmed;
     void (*on_answer)(int flags);
     int flags;
+    int takes_last_rock_of_mine;
     int repairable_buildings[MAX_REPAIRABLE_BUILDINGS];
 } confirm;
 
@@ -335,19 +337,36 @@ int building_construction_clear_land_dialog(int x_start, int y_start, int x_end,
     return 0;
 }
 
+static void confirm_rock_of_mine(int accepted, int checked)
+{
+    confirm.on_answer(accepted == 1 ? confirm.flags | CITY_CONSTRUCT_MINES : confirm.flags);
+}
+
+/** The answer to the first question. In an online city there may be another one */
+static void answer(int flags)
+{
+    confirm.flags = flags;
+    if (confirm.takes_last_rock_of_mine) {
+        window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_ROCK_CONFIRM_MINE_TITLE),
+            translation_for(TR_ONLINE_ROCK_CONFIRM_MINE), 0, confirm_rock_of_mine);
+    } else {
+        confirm.on_answer(flags);
+    }
+}
+
 static void confirm_delete_fort(int accepted, int checked)
 {
-    confirm.on_answer(accepted == 1 ? confirm.flags | CITY_CONSTRUCT_FORTS : confirm.flags);
+    answer(accepted == 1 ? confirm.flags | CITY_CONSTRUCT_FORTS : confirm.flags);
 }
 
 static void confirm_delete_bridge(int accepted, int checked)
 {
-    confirm.on_answer(accepted == 1 ? confirm.flags | CITY_CONSTRUCT_BRIDGES : confirm.flags);
+    answer(accepted == 1 ? confirm.flags | CITY_CONSTRUCT_BRIDGES : confirm.flags);
 }
 
 static void confirm_delete_monument(int accepted, int checked)
 {
-    confirm.on_answer(accepted == 1 ? CITY_CONSTRUCT_MONUMENTS : 0);
+    answer(accepted == 1 ? CITY_CONSTRUCT_MONUMENTS : 0);
 }
 
 void building_construction_ask_clear_land(int x_start, int y_start, int x_end, int y_end, void (*on_answer)(int flags))
@@ -357,6 +376,7 @@ void building_construction_ask_clear_land(int x_start, int y_start, int x_end, i
     // mini monuments go without a question
     confirm.flags = has_mini_monument ? CITY_CONSTRUCT_MONUMENTS : 0;
     confirm.on_answer = on_answer;
+    confirm.takes_last_rock_of_mine = rock_clearing_takes_last_of_mine(x_start, y_start, x_end, y_end);
     if (dialog == CITY_CONSTRUCT_FORTS) {
         window_popup_dialog_show(POPUP_DIALOG_DELETE_FORT, confirm_delete_fort, 2);
     } else if (dialog == CITY_CONSTRUCT_MONUMENTS) {
@@ -365,7 +385,7 @@ void building_construction_ask_clear_land(int x_start, int y_start, int x_end, i
     } else if (dialog == CITY_CONSTRUCT_BRIDGES) {
         window_popup_dialog_show(POPUP_DIALOG_DELETE_BRIDGE, confirm_delete_bridge, 2);
     } else {
-        on_answer(confirm.flags);
+        answer(confirm.flags);
     }
 }
 

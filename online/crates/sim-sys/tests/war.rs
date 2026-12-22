@@ -4,8 +4,10 @@
 
 mod common;
 
+use claudius_sim_sys::inspect::land_kinds;
 use claudius_sim_sys::{Legion, RawEvent, Sim, SimError, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
+use std::path::Path;
 
 /// The longest that the server may have to wait for the answer to a dispatch or a return.
 const MAX_MARCH: u32 = 4_810;
@@ -425,6 +427,64 @@ fn a_city_that_cuts_itself_off_loses_its_road() {
         assert_eq!((battle.objective_x, battle.objective_y), entry);
         let result = fight(sim);
         assert_eq!((result.winner, result.reason), (2, CAPTURED));
+    });
+}
+
+/// The invaders come in by the road, get to the center, and can go back. CLAUDIUS_TEST_LANDS tries more seeds of each kind.
+#[test]
+fn every_kind_of_land_can_be_besieged() {
+    let seeds: i32 = std::env::var("CLAUDIUS_TEST_LANDS").map_or(2, |n| n.parse().expect("a number"));
+    with_city(move |sim| {
+        for kind in land_kinds() {
+            let (mut slowest, mut farthest) = (0, 0);
+            for seed in 1..=seeds {
+                let land = format!("land:{kind}");
+                let what = format!("{land} {seed}");
+                let stats = sim.new_populated_city(Path::new(&land), "", seed as u32, 5).expect("city");
+                assert!(sim.summary().expect("summary").population > 300, "{what}: {stats:?}");
+                assert_eq!(sim.set_garrison(5, 16, true, 80), 5);
+                let peace = sim.save().expect("save");
+                // this city closes some of its forts, and some of its bridges, with buildings
+                let forts: Vec<i32> = legions_of(sim, FACTION_CITY).iter().map(|l| l.formation_id).collect();
+                let leaves = |sim: &mut Sim, (march, &id): (usize, &i32)| dispatch(sim, march as i32 + 1, id)[1] >= 15;
+                assert!(
+                    forts.iter().enumerate().any(|fort| leaves(sim, fort)),
+                    "{what}: no legion of the city goes away"
+                );
+
+                sim.load(&peace).expect("load");
+                sim.set_garrison(0, 0, false, 0);
+                let [entry, _] = sim.map_points();
+                begin(sim, LONG, 30, AI, AI, &army(3));
+                let battle = info(sim);
+                let distance = (battle.objective_x - entry.0).abs().max((battle.objective_y - entry.1).abs());
+                let result = fight(sim);
+                assert_eq!((result.winner, result.reason), (2, CAPTURED), "{what}: {battle:?} {result:?}");
+                finish(sim, 10, 10);
+
+                sim.load(&peace).expect("load");
+                sim.set_garrison(0, 0, false, 0);
+                begin(sim, LONG, 30, HUMAN, HUMAN, &army(3));
+                let ids: Vec<i32> = legions_of(sim, FACTION_ATTACKER).iter().map(|l| l.formation_id).collect();
+                for id in ids {
+                    // the exact place may have a building
+                    let _ = attacker(
+                        sim,
+                        MOVE,
+                        &[id, (entry.0 + battle.objective_x) / 2, (entry.1 + battle.objective_y) / 2],
+                    );
+                }
+                run(sim, 600);
+                attacker(sim, RETREAT_ALL, &[]).expect("all go back");
+                let back = fight(sim);
+                assert_eq!((back.winner, back.reason), (1, RETREATED), "{what}: {back:?}");
+                assert!(back.alive(FACTION_ATTACKER) > 24, "{what}: they left alive: {back:?}");
+                finish(sim, 100, 100);
+                slowest = slowest.max(result.ticks);
+                farthest = farthest.max(distance);
+            }
+            println!("land:{kind}: the center is up to {farthest} tiles away and taken in {} s", slowest / 20);
+        }
     });
 }
 

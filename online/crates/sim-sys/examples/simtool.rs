@@ -1,11 +1,10 @@
 //! Runs a city from the command line. Prints the hash, for comparing machines and code paths.
 //!
-//! simtool <map or snapshot> <ticks> [--seed N] [--script FILE] [--reload-at N] [--out FILE] [--report]
+//! simtool <map, land or snapshot> <ticks> [--seed N] [--script FILE] [--reload-at N] [--out FILE] [--report]
 //!
 //! The script has a command per line, `tick type arg arg...`, see `src/script.rs`. The ones that fail are listed.
 
-use claudius_sim_sys::{script, Sim};
-use std::path::Path;
+use claudius_sim_sys::{map_path, script, Sim};
 use std::time::Instant;
 
 fn main() {
@@ -16,13 +15,13 @@ fn main() {
 
     let work_dir = std::env::temp_dir().join(format!("simtool-{}", std::process::id()));
     std::fs::create_dir_all(&work_dir).expect("work dir");
-    let input = std::fs::canonicalize(&args[1]).expect("input file");
+    let input = map_path(&args[1]).expect("input file");
     let mut sim = Sim::init(&work_dir).expect("engine");
     if input.extension().is_some_and(|e| e == "clsn") {
         sim.load(&std::fs::read(&input).expect("snapshot")).expect("load");
     } else {
         let seed = option("--seed").map_or(1, |v| v.parse().expect("seed"));
-        sim.new_city(Path::new(&input), "", seed).expect("new city");
+        sim.new_city(&input, "", seed).expect("new city");
     }
 
     let script = option("--script").map_or(Vec::new(), |file| {

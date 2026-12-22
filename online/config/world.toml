@@ -58,6 +58,13 @@ difficulty = 2
 gods_enabled = true
 npc_trade = false
 scenario_invasions = false
+# Rocks can be cleared, at a price: each tile costs so many denarii (a tree costs 2) and so many days of work, and only some
+# are worked on at the same time. A day lasts 2.5 seconds, so with these numbers a tile takes 2 minutes, the place of a
+# granary (9 tiles) 6 minutes and 540 denarii, and a whole massif of 200 tiles 100 minutes and 12000 denarii: a mountain
+# that is in the way can be opened, but nobody flattens a province. With 0 tiles rocks stay for ever.
+rock_clearing_cost = 60
+rock_clearing_days = 48
+rock_clearing_tiles = 4
 
 # Trade between the cities. Percentages of prices are of those of the traders of the original game.
 [economy]

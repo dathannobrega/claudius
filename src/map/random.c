@@ -21,6 +21,11 @@ void map_random_init(void)
     }
 }
 
+void map_random_set(int grid_offset, uint8_t value)
+{
+    random.items[grid_offset] = value;
+}
+
 int map_random_get(int grid_offset)
 {
     return random.items[grid_offset];

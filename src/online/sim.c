@@ -26,6 +26,8 @@
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/founding.h"
+#include "online/land.h"
+#include "online/rock_clearing.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
 #include "online/state_check.h"
@@ -75,6 +77,7 @@ static const struct {
     { economy_reset, economy_save_state, economy_load_state },
     { war_reset, war_save_state, war_load_state },
     { absence_reset, absence_save_state, absence_load_state },
+    { rock_clearing_reset, rock_clearing_save_state, rock_clearing_load_state },
 };
 
 #define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
@@ -99,6 +102,7 @@ void sim_set_online(int online)
         war_reset();
         war_set_player_faction(SIM_FACTION_CITY);
         absence_reset();
+        rock_clearing_reset();
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
@@ -172,7 +176,9 @@ static int found_city(const char *map_path, uint32_t seed)
 {
     static const uint8_t NAME[] = "Online";
     random_init();
-    if (!game_file_start_scenario_from_path(NAME, map_path)) {
+    int has_started = strncmp(map_path, LAND_PREFIX, strlen(LAND_PREFIX)) == 0 ?
+        game_file_start_scenario_from_land(NAME, map_path, seed) : game_file_start_scenario_from_path(NAME, map_path);
+    if (!has_started) {
         return SIM_ERR_BAD_MAP;
     }
     random_seed(seed);

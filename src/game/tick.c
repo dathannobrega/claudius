@@ -52,6 +52,7 @@
 #include "map/water_supply.h"
 #include "online/city_figures.h"
 #include "online/economy.h"
+#include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "online/war.h"
 #include "scenario/demand_change.h"
@@ -154,7 +155,7 @@ static void advance_day(void)
 static void advance_tick(void)
 {
     // NB: these ticks are noop:
-    // 0, 11, 13, 14, 15, 18, 26, 41 (and 10 in single player)
+    // 0, 11, 13, 14, 15, 18, 41 (and 10, 26 in single player)
     // max is 49
     switch (game_time_tick()) {
         case 1: city_gods_calculate_moods(1); break;
@@ -177,6 +178,7 @@ static void advance_tick(void)
         case 23: house_population_update_migration(); break;
         case 24: house_population_evict_overcrowded(); break;
         case 25: city_labor_update(); break;
+        case 26: rock_clearing_advance_day(); break;
         case 27: map_water_supply_update_reservoir_fountain(); break;
         case 28: map_water_supply_update_buildings(); break;
         case 29: formation_update_all(1); break;

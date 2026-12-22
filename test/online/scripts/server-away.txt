@@ -1,0 +1,38 @@
+# After server-visit.txt, against a server with a short `idle_grace`. When the file "left" appears in the home of the player,
+# say in the database that he left hours ago, and then create the file "back":
+#   update cities set governor_left = now() - interval '3 hours' where not governor_present
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press connect
+wait_window empire
+wait 1000
+press enter
+wait_window city 20000
+wait 2000
+stats before leaving
+key_until menu Escape
+press leave
+wait_window popup
+wait 300
+dialog_click 291 203
+wait_window empire
+signal left
+wait_file back 60000
+wait 300
+press enter
+wait_window away 20000
+wait 700
+shot real-away
+press close
+wait_window city
+remember_tick
+wait 5000
+expect_stat ticks_passed > 90
+expect_stat desyncs = 0
+expect_stat population > 0
+stats after coming back

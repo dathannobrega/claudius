@@ -42,7 +42,9 @@
 #include "map/water_supply.h"
 #include "online/city_command.h"
 #include "online/city_preview.h"
+#include "online/rock_clearing.h"
 #include "online/sim.h"
+#include "online/sim_rules.h"
 #include "scenario/allowed_building.h"
 #include "scenario/map.h"
 
@@ -1031,6 +1033,7 @@ void building_construction_update(int x, int y, int grid_offset)
         if (items_placed >= 0) {
             current_cost *= items_placed;
         }
+        current_cost += rock_clearing_count(data.start.x, data.start.y, x, y) * sim_rules_rock_clearing_cost();
     } else if (type == BUILDING_REPAIR_LAND) {
         int cost = building_construction_repair_land(1, data.start.x, data.start.y, x, y, &repaired_buildings);
         if (cost >= 0) {
@@ -1373,6 +1376,8 @@ int building_construction_execute(building_type type, int x_start, int y_start, 
             items_placed = building_construction_clear_land(x_start, y_start, x_end, y_end, flags);
         }
         placement_cost *= items_placed;
+        placement_cost += sim_rules_rock_clearing_cost() *
+            rock_clearing_order(x_start, y_start, x_end, y_end, flags & CITY_CONSTRUCT_MINES);
         map_property_clear_constructing_and_deleted();
     } else if (type == BUILDING_REPAIR_LAND) {
         // The repairs are paid one by one. In the original game asking for them has a price too, even if the player

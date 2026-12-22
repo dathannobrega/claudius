@@ -30,7 +30,9 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `key Escape`, `text Nova Roma`, `erase 10` | |
 | `size 1920 1080`, `shot NAME`, `hide 3000` | `hide`: as if the window was minimized for this time |
 | `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |
-| `go_to_tile X Y`, `tile_click X Y`, `tile_drag X Y X Y` | |
+| `go_to_rocks 3 3` | the same with rocks that can be cleared |
+| `go_to_tile X Y`, `tile_click X Y`, `tile_rclick X Y`, `tile_drag X Y X Y` | |
+| `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |

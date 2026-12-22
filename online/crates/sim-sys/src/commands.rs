@@ -64,6 +64,7 @@ pub const CONSTRUCT_FORTS: i32 = 1;
 pub const CONSTRUCT_MONUMENTS: i32 = 2;
 pub const CONSTRUCT_BRIDGES: i32 = 4;
 pub const CONSTRUCT_REPAIR: i32 = 8;
+pub const CONSTRUCT_MINES: i32 = 16;
 
 /// Instead of a value, for the arguments that allow it.
 pub const KEEP: i32 = -1;

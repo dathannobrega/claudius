@@ -41,7 +41,10 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/command.{c,h}` | Everything a player can do to a city, as data |
 | `src/online/city_command.{c,h}` | Commands of the governor |
 | `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city |
-| `src/online/founding.{c,h}` | Turns a scenario map into an online city: no goals nor events, raw materials given by the land and the seed |
+| `src/online/land.{c,h}` | Makes lands from a kind and a seed |
+| `src/online/land_survey.{c,h}` | Measures how much room a land leaves for a city |
+| `src/online/founding.{c,h}` | Turns a scenario map or a land into an online city: no goals nor events, raw materials given by the land and the seed |
+| `src/online/rock_clearing.{c,h}` | Rocks that the governor ordered to be cleared, and the work of every day |
 | `src/online/war*.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome, computer commander |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
@@ -78,6 +81,26 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 - `cities.governor_left` and the columns beside it are how the city was when he left, and the table `missed` adds up the notices
   that he would have got. He gets both, once, in `ServerMessage::Away` before the city that he enters.
 - The empire (market, shipments, marches, sieges) runs on real time, always.
+
+## Lands
+
+- A place of the atlas has a map, which is a file of `res/maps` or a land such as `land:valley`, and a seed. The kinds are valley,
+  coast, plain, hills, forest and desert, and an ending chooses another climate: `land:coast-northern`, `land:coast-desert`.
+- A land is a pure function of its name and its seed, with integers and random numbers of its own, so it is the same on every
+  system. `land.c` places water, rock and slopes in clusters by the edges, looks at the result with `land_survey.c`, opens
+  the way where something was cut off, and begins again when that is not enough, at most three times.
+- What every land has: at least half of it is a single piece where one can build, reached from the road without a bridge; the
+  road goes from one edge to another, for traders and for armies; meadow, trees, and rock beside usable land for mines; water
+  with room for wharves where there are fishing points; a sea or a river open to ships on coasts and in valleys. In a valley the smaller bank
+  has at least a tenth of the land, and there is a place for a bridge.
+- The maps of the scenarios were not made for this: from the road of Trajans Bridge one reaches 5% of the map without a bridge,
+  and only one of the ten maps reaches 45%. They stay for the cities that were founded on them. A place with a city keeps its
+  map and its seed for ever, whatever the atlas says, and its land is in its snapshots. A free place gets those of the atlas
+  whenever the server starts, so changing `land.c` or the atlas only changes the places that nobody took.
+- In an online city the tool that clears land also takes rocks. It is paid at once, and the workers need days: `rock_clearing_cost`,
+  `rock_clearing_days` and `rock_clearing_tiles` in `[rules]` of `online/config/world.toml`, which explains the numbers. Slopes
+  stay. The last rock beside a mine or a quarry is only taken when the governor says so. The work stops during a siege, like the
+  calendar.
 
 ## Money and goods
 
@@ -233,12 +256,14 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 - **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
   only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
   does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
-  `EXTRA_STATE_VERSION` needs code that reads the previous ones. A city that cannot be loaded is given up without touching
+  `EXTRA_STATE_VERSION` needs code that reads the previous ones. A new section at the end of `SECTIONS` in `sim.c` does not:
+  where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
 - **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database.
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
-  regions where Rome had them. Only before the empire has players: a city keeps its land for ever.
+  regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
+  the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.
 - The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
@@ -250,6 +275,9 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   garbage in the memory, other compilers, Linux in a container, the engine of the client with the original graphics, sieges, and
   damaged snapshots. `cargo test --release -p claudius-sim-sys` is the short version. Run it after any change of the simulation.
   To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
+- `online/target/release/examples/landsurvey <map or land>... [--seeds N] [--uses] [--pictures DIR]` measures and draws lands.
+  `cargo test --release -p claudius-sim-sys --test lands` checks what every land must have, and `every_kind_of_land_can_be_besieged` in
+  `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
 - `online/target/release/examples/battles` prints who wins between armies of several sizes, with and without walls, and the time of

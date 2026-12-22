@@ -10,7 +10,7 @@ pub mod testkit;
 mod types;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use types::*;
@@ -115,6 +115,7 @@ impl Sim {
         Ok(Sim { _not_sync: std::marker::PhantomData })
     }
 
+    /// `map` is a file, or the name of a land that the engine makes, see `map_path`.
     pub fn new_city(&mut self, map: &Path, rules: &str, seed: u32) -> Result<(), SimError> {
         let map = path_to_c(map)?;
         let rules = CString::new(rules).map_err(|_| SimError::BadArgs)?;
@@ -186,6 +187,15 @@ impl Sim {
         text.truncate(size);
         String::from_utf8_lossy(&text).into_owned()
     }
+}
+
+/// What the engine needs to find the map that a person wrote: it works in another folder, so a file needs its whole path.
+/// The name of a land (`land:valley`, see `src/online/land.h`) is not a file.
+pub fn map_path(name: &str) -> std::io::Result<PathBuf> {
+    if name.starts_with("land:") {
+        return Ok(name.into());
+    }
+    std::fs::canonicalize(name)
 }
 
 fn path_to_c(path: &Path) -> Result<CString, SimError> {

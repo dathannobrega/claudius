@@ -17,12 +17,16 @@
 #include "figure/formation.h"
 #include "figure/roamer_preview.h"
 #include "game/resource.h"
+#include "map/bridge.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "map/routing.h"
 #include "map/terrain.h"
+#include "map/water.h"
 #include "online/city_command.h"
 #include "online/city_preview.h"
 #include "online/command.h"
+#include "online/land_survey.h"
 #include "scenario/map.h"
 #include "scenario/request.h"
 
@@ -317,4 +321,112 @@ void inspect_tile_under_mouse(int building_size, int *x, int *y)
     if (orientation == DIR_4_BOTTOM || orientation == DIR_6_LEFT) {
         *y += building_size - 1;
     }
+}
+
+#define MIN_MEADOW_OF_FARM 5
+
+static int is_room(int x, int y, int size, int *num_meadow)
+{
+    if (!map_grid_is_inside(x, y, size)) {
+        return 0;
+    }
+    *num_meadow = 0;
+    for (int i = 0; i < size * size; i++) {
+        int grid_offset = map_grid_offset(x + i % size, y + i / size);
+        if (map_terrain_is(grid_offset, TERRAIN_NOT_CLEAR & ~(TERRAIN_TREE | TERRAIN_SHRUB))) {
+            return 0;
+        }
+        *num_meadow += map_terrain_is(grid_offset, TERRAIN_MEADOW);
+    }
+    return 1;
+}
+
+static int is_way_by_water_near(int x, int y, int size)
+{
+    for (int dy = -2; dy < size + 2; dy++) {
+        for (int dx = -2; dx < size + 2; dx++) {
+            if (map_grid_is_inside(x + dx, y + dy, 1) && map_routing_distance(map_grid_offset(x + dx, y + dy)) > 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int count_shores(int size)
+{
+    int count = 0;
+    for (int y = 0; y < map_grid_height(); y++) {
+        for (int x = 0; x < map_grid_width(); x++) {
+            count += !map_water_determine_orientation(x, y, size, 0, 0, 0, 1, 0) && is_way_by_water_near(x, y, size);
+        }
+    }
+    return count;
+}
+
+static void count_bridges(inspect_land_uses *uses)
+{
+    static const struct { int x; int y; } STEPS[] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+    static uint8_t pieces[GRID_SIZE * GRID_SIZE];
+    land_survey survey;
+    land_survey_measure(&survey, pieces);
+    for (int y = 1; y < map_grid_height() - 1; y++) {
+        for (int x = 1; x < map_grid_width() - 1; x++) {
+            static grid_slice blocking;
+            int length, direction;
+            blocking.size = 0;
+            int end = map_bridge_calculate_length_direction(x, y, &length, &direction, &blocking);
+            if (!end) {
+                continue;
+            }
+            int step = map_grid_delta(STEPS[direction / 2].x, STEPS[direction / 2].y);
+            if (pieces[map_grid_offset(x, y) - step] == LAND_PIECE_MAIN && pieces[end + step] == LAND_PIECE_OTHER) {
+                uses->bridges++;
+                if (!uses->shortest_bridge || length < uses->shortest_bridge) {
+                    uses->shortest_bridge = length;
+                }
+            }
+        }
+    }
+}
+
+static inspect_land_uses *current_uses;
+
+static void count_wharves(int x, int y)
+{
+    map_routing_calculate_distances_water_boat(x, y);
+    int count = count_shores(2);
+    if (!current_uses->fishing_points++ || count < current_uses->wharves) {
+        current_uses->wharves = count;
+    }
+}
+
+void inspect_get_land_uses(inspect_land_uses *uses)
+{
+    current_uses = uses;
+    memset(uses, 0, sizeof(inspect_land_uses));
+    for (int y = 0; y < map_grid_height(); y++) {
+        for (int x = 0; x < map_grid_width(); x++) {
+            int meadow;
+            if (is_room(x, y, 3, &meadow)) {
+                uses->farms += meadow >= MIN_MEADOW_OF_FARM;
+            }
+            if (is_room(x, y, 2, &meadow)) {
+                uses->mines += map_terrain_exists_rock_in_radius(x, y, 2, 1);
+                uses->clay_pits += map_terrain_exists_tile_in_radius_with_type(x, y, 2, 3, TERRAIN_WATER);
+                uses->lumber_yards +=
+                    map_terrain_exists_tile_in_radius_with_type(x, y, 2, 1, TERRAIN_SHRUB | TERRAIN_TREE);
+            }
+        }
+    }
+    if (scenario_map_has_river_entry()) {
+        map_point entry = scenario_map_river_entry();
+        map_point exit = scenario_map_river_exit();
+        map_routing_calculate_distances_water_boat(entry.x, entry.y);
+        uses->docks = count_shores(3);
+        uses->is_river_open = map_routing_distance(map_grid_offset(exit.x, exit.y)) > 0;
+    }
+
+    scenario_map_foreach_fishing_point(count_wharves);
+    count_bridges(uses);
 }

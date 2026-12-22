@@ -69,10 +69,18 @@ static void survey_land(land *l)
     }
 }
 
+static int num_fishing_points;
+
+static void count_fishing_point(int x, int y)
+{
+    num_fishing_points++;
+}
+
 static int has_fishing_points(void)
 {
-    map_point fish;
-    return scenario_map_closest_fishing_point(0, 0, &fish);
+    num_fishing_points = 0;
+    scenario_map_foreach_fishing_point(count_fishing_point);
+    return num_fishing_points > 0;
 }
 
 static void shuffle(resource_type *items, int count)
@@ -193,7 +201,7 @@ void founding_prepare_city(uint32_t seed)
 
     // the client must not look for the empire in its own files
     scenario.empire.id = SCENARIO_CUSTOM_EMPIRE;
-    if (!sim_rules_npc_trade()) {
+    if (!sim_rules_npc_trade() || !empire_object_get_our_city()) { // a land that was made for us has no empire
         leave_only_our_city();
     }
     city_military_determine_distant_battle_city();

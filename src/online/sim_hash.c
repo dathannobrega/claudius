@@ -14,6 +14,7 @@
 #include "online/absence.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
+#include "online/rock_clearing.h"
 #include "online/sim_fields.h"
 #include "online/sim_hash.h"
 #include "online/sim_rules.h"
@@ -315,6 +316,7 @@ static void visit_everything(void)
     visit_section("economy", economy_save_state);
     visit_section("war", war_save_state);
     visit_section("absence", absence_save_state);
+    visit_section("rock_clearing", rock_clearing_save_state);
 }
 
 uint64_t sim_hash(void)

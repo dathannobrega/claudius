@@ -44,6 +44,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/city.h"
@@ -334,6 +335,10 @@ color_t city_draw_get_color_mask(int grid_offset, int is_top)
             // Hover effect - only if not deleted or selected
             color_mask = COLOR_MASK_HOVER;
         }
+    }
+
+    if (rock_clearing_is_ordered(grid_offset)) {
+        color_mask = COLOR_MASK_PASTEL_ORANGE;
     }
 
     if (is_top && map_property_is_deleted(grid_offset) && !is_multi_tile_terrain(grid_offset)) {

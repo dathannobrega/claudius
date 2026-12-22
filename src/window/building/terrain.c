@@ -7,8 +7,15 @@
 #include "core/dir.h"
 #include "core/random.h"
 #include "figure/figure.h"
+#include "game/time.h"
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
+#include "graphics/text.h"
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/text.h"
+#endif
+#include "online/rock_clearing.h"
+#include "online/sim_rules.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/building/figures.h"
@@ -18,6 +25,38 @@ void window_building_draw_no_people(building_info_context *c)
     outer_panel_draw(c->x_offset, c->y_offset, c->width_blocks, c->height_blocks);
     lang_text_draw_centered(70, 0, c->x_offset, c->y_offset + 10, BLOCK_SIZE * c->width_blocks, FONT_LARGE_BLACK);
 }
+
+#ifdef CLAUDIUS_ONLINE
+static const uint8_t *get_months(int days)
+{
+    int months = (days + GAME_TIME_DAYS_PER_MONTH - 1) / GAME_TIME_DAYS_PER_MONTH;
+    if (months <= 1) {
+        return translation_for(TR_ONLINE_ROCK_ONE_MONTH);
+    }
+    return online_text(TR_ONLINE_ROCK_MONTHS, online_text_number(months), 0, 0);
+}
+
+/** The original text says that rocks can never be cleared */
+static int draw_rock_clearing(const building_info_context *c)
+{
+    rock_clearing_info info;
+    rock_clearing_get_info(c->grid_offset, &info);
+    const uint8_t *text;
+    if (info.is_waiting) {
+        text = online_text(TR_ONLINE_ROCK_WAITING, get_months(info.days_left), 0, 0);
+    } else if (info.is_ordered) {
+        text = online_text(TR_ONLINE_ROCK_IN_WORK, online_text_number(info.percent_done), get_months(info.days_left), 0);
+    } else if (info.can_be_ordered) {
+        text = online_text(TR_ONLINE_ROCK_CAN_BE_CLEARED, online_text_number(sim_rules_rock_clearing_cost()),
+            get_months(sim_rules_rock_clearing_days()), online_text_number(sim_rules_rock_clearing_tiles()));
+    } else {
+        return 0;
+    }
+    text_draw_multiline(text, c->x_offset + 40, c->y_offset + BLOCK_SIZE * c->height_blocks - 125,
+        BLOCK_SIZE * (c->width_blocks - 4), 0, FONT_NORMAL_BLACK, 0);
+    return 1;
+}
+#endif
 
 void window_building_draw_terrain(building_info_context *c)
 {
@@ -80,6 +119,11 @@ void window_building_draw_terrain(building_info_context *c)
                     c->x_offset, c->y_offset + 10, BLOCK_SIZE * c->width_blocks, FONT_LARGE_BLACK);
             }
         }
+#ifdef CLAUDIUS_ONLINE
+        if (c->figure.count == 0 && c->terrain_type == TERRAIN_INFO_ROCK && draw_rock_clearing(c)) {
+            // everything was said
+        } else
+#endif
         if (c->figure.count == 0 && c->terrain_type == TERRAIN_INFO_MARSHLAND) {
             lang_text_draw_multiline(CUSTOM_TRANSLATION, TR_TERRAIN_MARSHLAND_DESC,
                 c->x_offset + 40, c->y_offset + BLOCK_SIZE * c->height_blocks - 125,
