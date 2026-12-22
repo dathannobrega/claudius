@@ -582,7 +582,7 @@ void building_house_process_evolve_and_consume_goods(void)
         active_devolve_delay = DEVOLVE_DELAY;
     }
 
-    time_millis last_update = time_get_millis();
+    time_millis last_update = time_get_update_stamp();
 
     for (building_type type = BUILDING_HOUSE_VACANT_LOT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         building *next_of_type = 0; // evolve_callback changes the building type

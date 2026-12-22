@@ -97,7 +97,7 @@ static int random_industry_strikes(int num_strikes)
     }
 
     for (int i = 0; i < num_strikes; i++) {
-        int index = random_from_stdlib() % total_industries;
+        int index = random_from_simulation() % total_industries;
 
         // Prevent the same building from being selected twice
         int current = index + 1;
@@ -610,7 +610,7 @@ void building_industry_start_strikes(void)
     }
     int base_chance = 60 - city_data.sentiment.value;
     int strike_chance = base_chance * base_chance / 36;
-    if (random_from_stdlib() % 100 > strike_chance) {
+    if (random_from_simulation() % 100 > strike_chance) {
         return;
     }
     int to_strike = calc_bound(city_data.population.population / 2000, 1, 12);

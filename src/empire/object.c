@@ -1204,6 +1204,6 @@ empire_city_icon_type empire_object_get_random_icon_for_empire_object(full_empir
         array_size = sizeof(alloc_roman_town) / sizeof(empire_city_icon_type);
         random_array = alloc_roman_town;
     }
-    empire_city_icon_type random_icon = random_array[random_between_from_stdlib(0, array_size)];
+    empire_city_icon_type random_icon = random_array[random_between_from_simulation(0, array_size)];
     return random_icon;
 }

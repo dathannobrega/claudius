@@ -69,7 +69,7 @@ static int get_looter_destination(figure *f)
     }
 
     if (options) {
-        int random_index = random_from_stdlib() % options;
+        int random_index = random_from_simulation() % options;
         building_id = possible_destinations[random_index].building_id;
 
         building *storage = building_get(building_id);
