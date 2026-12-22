@@ -42,7 +42,7 @@ async fn a_battle_is_prepared() {
     let inputs = scene.inbox(StreamKey::Battle(battle)).await;
     assert!(inputs.iter().all(|input| reference(input) == battle));
     let expected = [
-        (SYS_BATTLE_BEGIN, vec![18_000, 20, CONTROL_AI, CONTROL_AI]),
+        (SYS_BATTLE_BEGIN, vec![24_000, 20, CONTROL_AI, CONTROL_AI]),
         (SYS_BATTLE_ADD_LEGION, vec![0, 11, 16, 16, 80, 1]),
         (SYS_BATTLE_ADD_LEGION, vec![2, 13, 12, 16, 80, 1]),
     ];
@@ -52,7 +52,7 @@ async fn a_battle_is_prepared() {
     assert_eq!(notices[1..], [(capua.0, started.clone()), (roma.0, started)]);
     let seen = &scene.battles().await[0];
     assert_eq!((seen.attacker, seen.defender, seen.city), (roma.0, capua.0, capua.1));
-    assert_eq!((seen.ends - seen.started, &seen.outcome), (900_000, &None));
+    assert_eq!((seen.ends - seen.started, &seen.outcome), (1_200_000, &None));
 
     let stranger = scene.city("Ostia", (1, 1)).await;
     let unit = scene.unit().await;
@@ -390,8 +390,8 @@ async fn begin_late(is_fast: bool) {
     let mut scene = Scene::new().await;
     let (roma, _, battle) = siege(&mut scene, &[16], None).await;
     let looks = "select looks::bigint from battles";
-    // fifteen minutes of battle, and as much for each look
-    scene.after(80 * MINUTE).await;
+    // twenty minutes of battle, and fifteen for each look
+    scene.after(85 * MINUTE).await;
     assert_eq!(scene.number(looks).await, 4);
     let sql = "insert into snapshots (kind, stage, tick, sim_build, data) values (1, $1, 1000, 'test', '')";
     scene.client.execute(sql, &[&battle]).await.unwrap();

@@ -1,0 +1,117 @@
+# The stages of a siege, for whoever defends and for whoever attacks. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+size 1024 768
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+fake siege
+wait_window siege
+wait 300
+shot battle-siege
+press command battle
+wait_window battle 20000
+wait 2500
+press legion 1
+press legion 1
+wait 300
+shot battle-defence-1
+fake hurry 1500
+wait 10000
+shot battle-defence-2
+# they come in while the legion waits in its fort
+fake hurry 900
+wait 7000
+shot battle-defence-3
+size 1920 1080
+fake hurry 700
+wait 6000
+shot battle-defence-4-wide
+fake hurry 1800
+wait 12000
+shot battle-defence-5-wide
+size 1024 768
+wait 500
+shot battle-defence-5
+fake end lost
+wait_window report 20000
+wait 700
+shot battle-defence-report
+press close
+wait 1000
+key_until empire Escape
+wait 500
+fake attack
+wait_window siege
+wait 300
+shot battle-attack-siege
+press command battle
+wait_window battle 20000
+wait 2500
+press legion 1
+press legion 1
+wait 300
+shot battle-attack-1
+# all of them to the center, which is around the tile 54 4 in this city
+go_to_tile 51 14
+wait 300
+tile_click 51 14
+press legion 2
+press legion 2
+go_to_tile 51 14
+wait 300
+tile_click 50 16
+press legion 3
+press legion 3
+go_to_tile 51 14
+wait 300
+tile_click 51 12
+press legion 4
+press legion 4
+go_to_tile 51 14
+wait 300
+tile_click 52 17
+wait 500
+size 1920 1080
+fake hurry 1300
+wait 9000
+press legion 1
+press legion 1
+wait 300
+shot battle-attack-2-wide
+fake hurry 1200
+wait 9000
+press legion 3
+press legion 3
+wait 300
+shot battle-attack-3-wide
+size 1024 768
+fake hurry 1200
+wait 9000
+press legion 3
+press legion 3
+wait 300
+shot battle-attack-4
+fake hurry 1200
+wait 9000
+press legion 1
+press legion 1
+wait 300
+shot battle-attack-5

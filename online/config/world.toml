@@ -163,7 +163,7 @@ shortest_march = 300
 warning = 900
 max_marches = 3                  # armies of one city that are out at once
 longest_wait = 129600            # 36 hours. An army that could not begin its siege in this time goes home
-battle_duration = 900            # at the most. If nobody has won by then, the city has
+battle_duration = 1200           # 20 minutes at the most. If nobody has won by then, the city has
 damage_cap_percent = 20          # buildings that a siege may destroy
 news = 86400                     # everybody sees the outcome of a battle for one day
 # Without an answer from a city, or from a battle once its time is over, somebody looks what happened
@@ -269,7 +269,7 @@ walls = false
 towers = 0
 loot_denarii = 2000
 loot_goods = 2000
-[[neighbours.strength]]      # 2: for two or three
+[[neighbours.strength]]      # 2: for two or three. One may try its luck
 population = 500
 legions = 2
 soldiers = 14
