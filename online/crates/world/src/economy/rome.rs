@@ -15,15 +15,6 @@ use anyhow::{Context, Result};
 use claudius_protocol::{AccountId, CityId, Notice, ReplyValue, RequestError, Resource, RomeQuota, Side, WorldUpdate};
 use tokio_postgres::Row;
 
-fn part(price: i32, percent: i32) -> i32 {
-    (i64::from(price) * i64::from(percent) / 100).clamp(1, i32::MAX.into()) as i32
-}
-
-/// What Rome pays for a load, and what it asks.
-fn prices(rome: &RomeConfig, good: &Good) -> (i32, i32) {
-    (part(good.price_paid, rome.buys_at_percent), part(good.price, rome.sells_at_percent))
-}
-
 fn city_quota(rome: &RomeConfig, good: &Good) -> Quota {
     rome.goods.get(good.name).copied().unwrap_or_default()
 }
@@ -40,7 +31,7 @@ const COLUMNS: &str = "resource, renews, buys - bought, sells - sold";
 
 fn quota(row: &Row) -> Result<RomeQuota> {
     let resource = resource_of(row, 0)?;
-    let (buys_at, sells_at) = prices(&config().rome, goods::find(resource).context("a good that was removed")?);
+    let (buys_at, sells_at) = config().rome.prices(goods::find(resource).context("a good that was removed")?);
     Ok(RomeQuota { resource, buys_at, sells_at, buys_left: row.get(2), sells_left: row.get(3), renews: row.get(1) })
 }
 
@@ -111,7 +102,7 @@ pub async fn trade(
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&i16::from(resource), &city]).await?;
     let rome = &config().rome;
     let limit = city_quota(rome, good);
-    let (buys_at, sells_at) = prices(rome, good);
+    let (buys_at, sells_at) = rome.prices(good);
     let (empire_left, city_left, unit_price): (i32, i32, i32) = match side {
         Side::Sell => (row.get(1), limit.buys - row.get::<_, i32>(3), buys_at),
         Side::Buy => (row.get(2), limit.sells - row.get::<_, i32>(4), sells_at),
@@ -213,7 +204,7 @@ mod tests {
     fn rome_is_always_a_bad_deal() {
         let config = super::super::EconomyConfig::default();
         for good in &GOODS {
-            let (buys_at, sells_at) = prices(&config.rome, good);
+            let (buys_at, sells_at) = config.rome.prices(good);
             let (lowest, highest) = config.prices(good);
             assert!(buys_at < good.price_paid && good.price < sells_at, "{}", good.name);
             assert!(lowest <= buys_at && sells_at < highest, "players can agree on something better: {}", good.name);

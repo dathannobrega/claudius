@@ -1,7 +1,7 @@
 use super::goods::{self, GOODS};
 use super::MAX_AMOUNT;
 use crate::config::seconds;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use claudius_protocol::kinds::MAX_TRIBUTE_PERCENT;
 use claudius_protocol::Millis;
 use serde::{Deserialize, Serialize};
@@ -148,6 +148,10 @@ impl Default for TributeConfig {
     }
 }
 
+fn part(price: i32, percent: i32) -> i32 {
+    (i64::from(price) * i64::from(percent) / 100).clamp(1, i32::MAX.into()) as i32
+}
+
 pub fn millis(duration: Duration) -> Millis {
     duration.as_millis() as Millis
 }
@@ -174,7 +178,10 @@ impl EconomyConfig {
         ensure!(prices && rome.sells_at_percent <= 100_000, "economy.rome: buying from Rome to sell to Rome would pay");
         ensure!(rome.cities_percent >= 0 && rome.min_cities > 0, "economy.rome: the empire would have no quota");
         for (name, quota) in &rome.goods {
-            ensure!(GOODS.iter().any(|good| good.name == name), "economy.rome.goods: `{name}` cannot be traded");
+            let good = GOODS.iter().find(|good| good.name == name);
+            let good = good.with_context(|| format!("economy.rome.goods: `{name}` cannot be traded"))?;
+            let most = i64::from(rome.prices(good).1) * i64::from(quota.sells);
+            ensure!(most <= MAX_AMOUNT.into(), "economy.rome.goods.{name}: it could be worth {most} denarii");
             let allowed = 0..=self.max_quantity;
             ensure!(allowed.contains(&quota.buys) && allowed.contains(&quota.sells), "economy.rome.goods.{name}");
         }
@@ -186,7 +193,36 @@ impl EconomyConfig {
 
     /// The lowest and the highest price that an order may have.
     pub fn prices(&self, good: &goods::Good) -> (i32, i32) {
-        let part = |percent: i32| (i64::from(good.price) * i64::from(percent) / 100).clamp(1, i32::MAX.into()) as i32;
-        (part(self.min_price_percent), part(self.max_price_percent))
+        (part(good.price, self.min_price_percent), part(good.price, self.max_price_percent))
+    }
+}
+
+impl RomeConfig {
+    /// What Rome pays for a load, and what it asks.
+    pub fn prices(&self, good: &goods::Good) -> (i32, i32) {
+        (part(good.price_paid, self.buys_at_percent), part(good.price, self.sells_at_percent))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_worth_more_than_the_simulation_can_move() {
+        let refuses = |change: fn(&mut EconomyConfig)| {
+            let mut config = EconomyConfig::default();
+            config.check().unwrap();
+            change(&mut config);
+            config.check().unwrap_err().to_string()
+        };
+        assert!(refuses(|config| config.max_quantity = 1000).contains("could be worth"));
+        assert!(refuses(|config| config.rome.sells_at_percent = 100_000).contains("economy.rome.goods"));
+        assert!(
+            refuses(|config| drop(config.rome.goods.insert("concrete".into(), Quota::default()))).contains("concrete")
+        );
+        assert!(refuses(|config| config.rome.buys_at_percent = 300).contains("would pay"));
+        assert!(refuses(|config| config.tribute.percent = 51).contains("percent"));
+        assert!(refuses(|config| config.longest_retry = Duration::from_secs(1)).contains("longest_retry"));
     }
 }
