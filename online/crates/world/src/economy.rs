@@ -3,6 +3,24 @@
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, ClientMessage, ReplyValue, RequestError, SimEvent, WorldUpdate};
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+/// `[economy]` in the configuration file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EconomyConfig {}
+
+static CONFIG: OnceLock<EconomyConfig> = OnceLock::new();
+
+/// Called once by the server, before anything else. The defaults apply if it never is.
+pub fn configure(config: EconomyConfig) {
+    let _ = CONFIG.set(config);
+}
+
+pub fn config() -> &'static EconomyConfig {
+    CONFIG.get_or_init(EconomyConfig::default)
+}
 
 /// `PlaceOrder`, `CancelOrder` and `TradeWithRome`. On a refusal the caller drops the unit.
 pub async fn handle_request(
