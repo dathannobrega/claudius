@@ -12,6 +12,8 @@
  *   --reload-every N   saves and loads every N ticks. Must not change anything
  *   --explain DIR      if a reload changes something, writes what in DIR/before.txt and DIR/after.txt, and stops
  *   --rotate-every N   turns the camera every N ticks. Must not change anything
+ *   --draw-every N     draws the city every N ticks, only in the client build. Must not change anything
+ *   --open-windows     when drawing, also opens the advisors, the panels of the buildings, etc.
  *   --out FILE         saves the city at the end
  *   --stats            prints what there is in the city at the end
  *   --describe FILE    writes everything that goes into the hash at the end, one line per element
@@ -212,6 +214,7 @@ int main(int count, char **values)
     unsigned int every = number("--every", 0);
     unsigned int reload_every = number("--reload-every", 0);
     unsigned int rotate_every = number("--rotate-every", 0);
+    unsigned int draw_every = number("--draw-every", 0);
     int events = has_flag("--events");
     for (unsigned int i = 0; i < ticks; i++) {
         if (every && i % every == 0) {
@@ -223,6 +226,11 @@ int main(int count, char **values)
         if (rotate_every && i % rotate_every == rotate_every - 1) {
             game_orientation_rotate_left();
         }
+#ifdef TESTKIT_CLIENT
+        if (draw_every && i % draw_every == draw_every - 1) {
+            testkit_draw(i / draw_every, has_flag("--open-windows"));
+        }
+#endif
         testkit_before_tick(sim_tick(), events);
         sim_step();
         while (sim_poll_event(&event)) {}

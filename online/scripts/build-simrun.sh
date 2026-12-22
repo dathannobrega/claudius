@@ -20,7 +20,7 @@ files=$(tr ' ")' '\n\n\n' < "$root/CMakeLists.txt" | sed -n 's|^.*${PROJECT_SOUR
     grep -E '^(src/|ext/(tinyfiledialogs|spng|sxml|zip))' | grep -v '^src/online/client/' |
     grep -E -v '^src/platform/' || true)
 files="$files src/platform/file_manager.c src/platform/file_manager_cache.c src/platform/log.c src/platform/prefs.c"
-files="$files src/platform/user_path.c src/online/headless_platform.c src/online/sim_headless.c"
+files="$files src/platform/user_path.c src/online/headless_platform.c src/online/image_groups.c src/online/sim_headless.c"
 files="$files $testkit/citygen.c $testkit/simrun.c"
 defines="-DNDEBUG"
 if [ "$kind" = client ]; then

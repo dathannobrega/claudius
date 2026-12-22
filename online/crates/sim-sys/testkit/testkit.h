@@ -72,4 +72,11 @@ void testkit_print_stats(void);
 /** Only when built with TESTKIT_CLIENT: starts the engine like the desktop game does, with the original graphics, but no window */
 int testkit_init_client(const char *data_dir);
 
+/**
+ * Only when built with TESTKIT_CLIENT: draws, on no screen, the city with another overlay at each step
+ * @param open_windows Also opens the windows that a player can open, one at each step: all the advisors, panels of
+ *        buildings, the empire...
+ */
+void testkit_draw(unsigned int step, int open_windows);
+
 #endif // TESTKIT_H

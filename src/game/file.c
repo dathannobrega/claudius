@@ -497,6 +497,8 @@ static void initialize_online_city(void)
     scenario_map_init();
     city_view_init();
     presentation_begin_update();
+    image_load_climate(scenario_property_climate(), 0, 0, 0);
+    image_load_enemy(scenario_property_enemy());
     map_image_update_all();
     map_orientation_update_buildings();
     presentation_end_update();
@@ -509,9 +511,6 @@ static void initialize_online_city(void)
     game_undo_disable();
     game_state_reset_overlay();
     building_menu_update();
-
-    image_load_climate(scenario_property_climate(), 0, 0, 0);
-    image_load_enemy(scenario_property_enemy());
 
     game_cheat_reset_markets_filled();
     setting_set_default_game_speed();
