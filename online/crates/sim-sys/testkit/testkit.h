@@ -77,6 +77,9 @@ void testkit_print_stats(void);
  */
 int testkit_set_garrison(int legions, int soldiers, int training, int morale);
 
+/** The same with soldiers of these types, one for each legion, whatever their forts were built for */
+int testkit_set_garrison_of(const int32_t *types, int legions, int soldiers, int training, int morale);
+
 /**
  * Surrounds the senate with a square of walls, and towers with their crew. What is in the way is demolished.
  * @param has_gates 0 = the roads end at the wall

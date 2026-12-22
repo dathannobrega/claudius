@@ -10,6 +10,13 @@ extern "C" {
     fn testkit_event(event: c_int, seed: u32);
     fn testkit_get_stats(stats: *mut Stats);
     fn testkit_set_garrison(legions: c_int, soldiers: c_int, training: c_int, morale: c_int) -> c_int;
+    fn testkit_set_garrison_of(
+        types: *const i32,
+        legions: c_int,
+        soldiers: c_int,
+        training: c_int,
+        morale: c_int,
+    ) -> c_int;
     fn testkit_build_walls(distance: c_int, towers: c_int, has_gates: c_int) -> c_int;
     fn testkit_delete_fort(formation_id: c_int) -> c_int;
     fn testkit_count_invaders() -> c_int;
@@ -162,6 +169,12 @@ impl Sim {
     pub fn set_garrison(&mut self, legions: i32, soldiers: i32, training: bool, morale: i32) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_set_garrison(legions, soldiers, training.into(), morale) }
+    }
+
+    /// The same with soldiers of these types, whatever the forts of the city were built for.
+    pub fn set_garrison_of(&mut self, types: &[i32], soldiers: i32, training: bool, morale: i32) -> i32 {
+        // SAFETY: a city is loaded, and the engine reads one type for each legion
+        unsafe { testkit_set_garrison_of(types.as_ptr(), types.len() as c_int, soldiers, training.into(), morale) }
     }
 
     /// Surrounds the senate with walls and manned towers. Returns the number of towers, or `None` if there was no space.

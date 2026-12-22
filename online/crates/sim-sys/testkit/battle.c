@@ -35,7 +35,7 @@ static int is_city_legion(int formation_id)
     return m->in_use == 1 && formation_is_city_legion(m);
 }
 
-int testkit_set_garrison(int legions, int soldiers, int training, int morale)
+static int set_garrison(const int32_t *types, int legions, int soldiers, int training, int morale)
 {
     int total = 0;
     formation_calculate_figures();
@@ -59,6 +59,9 @@ int testkit_set_garrison(int legions, int soldiers, int training, int morale)
         if (total >= legions) {
             continue;
         }
+        if (types) {
+            m->figure_type = types[total];
+        }
         total++;
         m->has_military_training = training;
         m->morale = morale;
@@ -71,6 +74,16 @@ int testkit_set_garrison(int legions, int soldiers, int training, int morale)
     }
     formation_calculate_figures();
     return total;
+}
+
+int testkit_set_garrison(int legions, int soldiers, int training, int morale)
+{
+    return set_garrison(0, legions, soldiers, training, morale);
+}
+
+int testkit_set_garrison_of(const int32_t *types, int legions, int soldiers, int training, int morale)
+{
+    return set_garrison(types, legions, soldiers, training, morale);
 }
 
 static int place_wall_at(int x, int y)
@@ -155,6 +168,16 @@ static int place_on_wall(building_type type, int x_center, int y_center, int dis
     return b->type == type ? (int) b->id : 0;
 }
 
+static int is_far_from_others(const int8_t *has_tower, int i, int space)
+{
+    for (int other = i - space + 1; other < i + space; other++) {
+        if (other >= 0 && has_tower[other]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int testkit_build_walls(int distance, int towers, int has_gates)
 {
     const building *center = building_first_of_type(BUILDING_SENATE);
@@ -187,14 +210,20 @@ int testkit_build_walls(int distance, int towers, int has_gates)
         }
     }
     int manned = 0;
-    int last_tower[4] = { -GRID_SIZE, -GRID_SIZE, -GRID_SIZE, -GRID_SIZE };
-    for (int i = -distance; i <= distance && manned < towers; i++) {
-        for (int side = 0; side < 4 && manned < towers; side++) {
-            int id = i - last_tower[side] < 6 ? 0 : place_on_wall(BUILDING_TOWER, x_center, y_center, distance, side, i);
-            if (id) {
-                man_tower(building_get(id));
-                manned++;
-                last_tower[side] = i;
+    int8_t has_tower[4][2 * GRID_SIZE] = { 0 };
+    // closer to each other where a fort or a rock takes the place of some
+    for (int space = 6; space >= 3; space--) {
+        for (int i = -distance; i <= distance && manned < towers; i++) {
+            for (int side = 0; side < 4 && manned < towers; side++) {
+                if (!is_far_from_others(has_tower[side], i + distance, space)) {
+                    continue;
+                }
+                int id = place_on_wall(BUILDING_TOWER, x_center, y_center, distance, side, i);
+                if (id) {
+                    man_tower(building_get(id));
+                    manned++;
+                    has_tower[side][i + distance] = 1;
+                }
             }
         }
     }
