@@ -888,6 +888,18 @@ fn the_calendar_stops_during_a_siege() {
     });
 }
 
+/// Otherwise the calendar of a single player city opened after that would not move.
+#[test]
+fn whoever_leaves_a_siege_leaves_the_war() {
+    with_city(|sim| {
+        garrison(sim, 3, 16);
+        begin(sim, 3_000, 30, HUMAN, HUMAN, &army(2));
+        run(sim, 200);
+        assert_eq!(sim.summary().expect("summary").in_battle, 1);
+        assert_eq!(sim.leave_online_game_as_attacker(), (false, 1));
+    });
+}
+
 fn next(random: &mut u64) -> u64 {
     *random ^= *random << 13;
     *random ^= *random >> 7;

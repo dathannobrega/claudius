@@ -22,6 +22,10 @@ extern "C" {
     fn war_get_legions(faction: c_int, legions: *mut BattleLegion, max: c_int) -> c_int;
     fn war_get_rally_point(formation_id: c_int, x: *mut c_int, y: *mut c_int, layout: *mut c_int) -> c_int;
     fn war_get_defense_doctrine() -> c_int;
+    fn war_set_player_faction(faction: c_int);
+    fn war_get_player_faction() -> c_int;
+    fn war_in_battle() -> c_int;
+    fn sim_set_online(online: c_int);
 }
 
 pub const TICKS_PER_MONTH: u32 = 800;
@@ -169,6 +173,19 @@ impl Sim {
     pub fn delete_fort(&mut self, formation_id: i32) -> bool {
         // SAFETY: a city is loaded
         unsafe { testkit_delete_fort(formation_id) != 0 }
+    }
+
+    /// What the client does when the attacker goes back to the main menu in the middle of the siege.
+    /// Returns whether the single player game would still be at war, and the faction of the player there.
+    pub fn leave_online_game_as_attacker(&mut self) -> (bool, i32) {
+        // SAFETY: the engine is only used by the thread that owns `self`
+        unsafe {
+            war_set_player_faction(2);
+            sim_set_online(0);
+            let result = (war_in_battle() != 0, war_get_player_faction());
+            sim_set_online(1);
+            result
+        }
     }
 
     /// Figures and formations of an invading player.

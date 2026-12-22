@@ -92,6 +92,9 @@ void sim_set_online(int online)
     city_preview_discard();
     data.online = online;
     if (!online) {
+        // the next city may be of a single player game
+        war_reset();
+        war_set_player_faction(SIM_FACTION_CITY);
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
