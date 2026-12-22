@@ -397,7 +397,8 @@ impl Stage {
             self.on_result(past, result);
         }
         if let Some(hash) = hash {
-            if self.stop == Some(Stop::BattleFinished) {
+            // there may be more turns to simulate, with or without a hash
+            if self.stop == Some(Stop::BattleFinished) && tick == self.allowed {
                 self.final_hash = Some(hash);
             }
             self.hashes.push_back((tick, hash));
@@ -454,7 +455,8 @@ impl Stage {
             let (events, hash) = (std::mem::take(&mut self.farewell), self.final_hash.unwrap_or_default());
             self.closing = true;
             self.effects.push(Job::CloseBattle { snapshot, events, hash });
-        } else if saving.store {
+        } else if saving.store && self.farewell.is_empty() {
+            // with a farewell, it would confirm the end of the battle before its effects
             self.storing = Some(snapshot.tick);
             self.effects.push(Job::Store(snapshot));
         }

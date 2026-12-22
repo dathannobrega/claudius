@@ -1,5 +1,5 @@
 use crate::crashes::verify;
-use crate::{kill, Game};
+use crate::{kill, signal, Game};
 use anyhow::{ensure, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{AccountId, BattleId, CityId, ClientMessage, CloseReason, ReplyValue, RequestError, StreamKey};
@@ -137,6 +137,33 @@ async fn siege(game: &Game, attacker: AccountId, city: CityId) -> Result<BattleI
     let battle = RecordingRules::besiege(&unit, attacker, city, 3, random_range(200..1500)).await?;
     unit.commit().await?;
     Ok(battle)
+}
+
+/// When the battle finishes, a slow worker still has turns to simulate, some of them with a hash. The replay must end
+/// with the hash of the last one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_worker_ends_the_battle_well() -> Result<()> {
+    let game = Game::start(|config| config.simulation.turn = Duration::from_millis(200)).await;
+    let (_, client, city) = game.settle("Lucius", 1).await?;
+    let attacker = client.account;
+    drop(client);
+    let mut was_late = 0;
+    for _ in 0..10 {
+        let battle = siege(&game, attacker, city).await?;
+        let ended = format!("select count(*) from test_events where stage = {battle} and event = {EVT_BATTLE_ENDED}");
+        game.eventually(&ended, 1).await?;
+        // the input that finishes the battle waits for the next turn
+        let workers = game.workers();
+        workers.iter().for_each(|&worker| signal(worker, libc::SIGSTOP));
+        was_late += game.count(&format!("select count(*) from inbox where kind = 1 and stage = {battle}")).await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        workers.iter().for_each(|&worker| signal(worker, libc::SIGCONT));
+        check_end(&game, battle, city).await?;
+        if was_late >= 3 {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("the worker was late only {was_late} times")
 }
 
 /// Whatever is happening when the server or a worker dies, the battle has one end.

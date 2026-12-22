@@ -75,9 +75,8 @@ async fn insist_on_playing(
             tokio::time::sleep(Duration::from_millis(20)).await;
             continue;
         };
-        let result = play(&mut client, city, stop).await;
+        let result = play(&mut client, city, stop, matched).await;
         ensure!(client.mirror.mismatched.is_empty(), "different at the ticks {:?}", client.mirror.mismatched);
-        matched.fetch_add(client.mirror.matched, Ordering::Relaxed);
         match result {
             Err(error) if !error.is::<Gone>() => return Err(error),
             _ => {}
@@ -86,14 +85,16 @@ async fn insist_on_playing(
     Ok(())
 }
 
-async fn play(client: &mut TestClient, city: CityId, stop: &AtomicBool) -> Result<()> {
+async fn play(client: &mut TestClient, city: CityId, stop: &AtomicBool, matched: &AtomicU32) -> Result<()> {
     let enter = |request| ClientMessage::EnterCity { request, city };
     while client.request(enter).await?.is_err() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     while !stop.load(Ordering::Relaxed) {
         client.command(random_range(1..100), [random_range(0..3), random_range(0..160)]);
+        let before = client.mirror.matched;
         client.receive().await?.context(Gone(None))?;
+        matched.fetch_add(client.mirror.matched - before, Ordering::Relaxed);
         if random_range(0..2000) == 0 {
             client.send(&ClientMessage::LeaveCity);
             return Ok(());
@@ -127,6 +128,12 @@ async fn trade(game: &Game, cities: &[(CityId, i32)], stop: &AtomicBool) {
     }
 }
 
+const PUSHED: &str = "select count(*) from test_pushed";
+
+fn enough(pushed: i64, matched: &AtomicU32) -> bool {
+    pushed > 100 && matched.load(Ordering::Relaxed) > 20
+}
+
 struct Chaos {
     seconds: u64,
     /// Out of 10 faults, how many are of the whole server and how many of the database.
@@ -155,7 +162,10 @@ async fn survive(chaos: Chaos) -> Result<()> {
     let faults = async {
         let mut counts = [0; 3];
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(chaos.seconds) {
+        // on a busy machine it takes longer until enough happened
+        while started.elapsed() < Duration::from_secs(chaos.seconds)
+            || (!enough(game.count(PUSHED).await, &matched) && started.elapsed() < Duration::from_secs(120))
+        {
             tokio::time::sleep(Duration::from_millis(random_range(0..700))).await;
             let die = random_range(0..10);
             if die < chaos.servers {
@@ -184,11 +194,10 @@ async fn survive(chaos: Chaos) -> Result<()> {
     game.stop().await;
     let pushed = verify(&game, &cities).await?;
     let [servers, databases, workers] = counts;
-    let matched = matched.into_inner();
     println!(
-        "{servers} servers, {databases} databases and {workers} workers killed: {pushed} inputs, {matched} hashes"
+        "{servers} servers, {databases} databases and {workers} workers killed: {pushed} inputs, {matched:?} hashes"
     );
-    ensure!(pushed > 100 && matched > 20, "too little happened");
+    ensure!(enough(pushed as i64, &matched), "too little happened");
     Ok(())
 }
 

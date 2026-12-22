@@ -37,10 +37,15 @@ impl Watcher {
     }
 
     pub fn check(&self, result: Result<(), SendError>) -> bool {
-        if result == Err(SendError::TooSlow) {
-            tracing::info!(account = self.account, "peer too slow");
-            self.metrics.peers_too_slow_total.inc();
-            self.sender.close();
+        match result {
+            Ok(()) | Err(SendError::Closed) => {}
+            Err(error) => {
+                tracing::info!(account = self.account, %error, "dropping a player");
+                if error == SendError::TooSlow {
+                    self.metrics.peers_too_slow_total.inc();
+                }
+                self.sender.close();
+            }
         }
         result.is_ok()
     }

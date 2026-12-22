@@ -140,6 +140,10 @@ impl Game {
 }
 
 pub fn kill(process: i32) {
+    signal(process, libc::SIGKILL);
+}
+
+pub fn signal(process: i32, signal: i32) {
     // SAFETY: no memory involved
-    unsafe { libc::kill(process, libc::SIGKILL) };
+    unsafe { libc::kill(process, signal) };
 }

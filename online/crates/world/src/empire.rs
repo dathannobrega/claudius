@@ -187,6 +187,10 @@ impl Unit {
         self.select_cities("order by c.id", &[]).await
     }
 
+    pub async fn cities_of(&self, owner: AccountId) -> Result<Vec<City>> {
+        self.select_cities("where c.owner = $1 order by c.id", &[&owner]).await
+    }
+
     async fn select_cities(
         &self,
         filter: &str,

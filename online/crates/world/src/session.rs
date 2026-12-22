@@ -41,8 +41,8 @@ fn goodbye<T>(reason: GoodbyeReason, detail: impl Into<String>) -> Result<T, End
 impl From<SendError> for End {
     fn from(error: SendError) -> Self {
         match error {
-            SendError::Closed => End::Closed,
             SendError::TooSlow => End::Goodbye(GoodbyeReason::TooSlow, String::new()),
+            _ => End::Closed,
         }
     }
 }
@@ -231,8 +231,7 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
 async fn show_presence(server: &Server, account: AccountId) {
     let publish = async {
         let mut unit = server.world.empire.begin().await?;
-        let cities = unit.cities().await?;
-        for city in cities.into_iter().filter(|city| city.owner == account) {
+        for city in unit.cities_of(account).await? {
             unit.publish(WorldUpdate::City(city));
         }
         unit.commit().await
