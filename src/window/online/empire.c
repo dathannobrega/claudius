@@ -787,7 +787,8 @@ static void layout_march(const cn_march *march, int y)
     int width = PANEL_TEXT_WIDTH - 40;
     font_t font = march->mine ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN;
     color_t color = is_against_player(march) ? UI_COLOR_ALERT : march->mine ? 0 : UI_COLOR_DIM;
-    ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(march->from), online_empire_city_name(march->to), 0),
+    ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(march->from), online_empire_city_name(march->to),
+        0),
         x, y + 6, width, font, color);
     int can_recall = march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
         march->state == CN_MARCH_WAITING);

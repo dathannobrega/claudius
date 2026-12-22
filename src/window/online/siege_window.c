@@ -57,7 +57,8 @@ static void layout_day(int x, int y)
         }
     }
     for (int hour = 0; hour <= 24; hour += 3) {
-        ui_text_centered(online_text_number(hour), x + hour * 2 * HALF_HOUR_WIDTH - 16, y + 34, 32, FONT_NORMAL_BLACK, 0);
+        ui_text_centered(online_text_number(hour), x + hour * 2 * HALF_HOUR_WIDTH - 16, y + 34, 32, FONT_NORMAL_BLACK,
+            0);
     }
 }
 
@@ -76,7 +77,8 @@ static void layout(void)
     ui_text_centered(hours, x, y + 62, TEXT_WIDTH, FONT_LARGE_BLACK, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
-    if (ui_button("save hours", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_SAVE),
+    if (ui_button("save hours", x, bottom, width, 27,
+        translation_for(data.is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_SAVE),
         data.is_waiting ? UI_DISABLED : 0)) {
         data.is_waiting = 1;
         online_session_await(cn_set_siege_window(data.city, minute_of_day(data.start - offset)), on_changed);

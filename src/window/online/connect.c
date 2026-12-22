@@ -155,9 +155,11 @@ static void layout_status(int y)
     }
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
     int is_dangerous = error == CN_ERROR_SERVER_CHANGED;
+    int was_inside = error == CN_ERROR_REPLACED || error == CN_ERROR_KICKED || error == CN_ERROR_LOST;
     ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
-    ui_text(translation_for(is_dangerous ? TR_ONLINE_DANGER : TR_ONLINE_NOT_POSSIBLE), data.x + MARGIN + 4, y + 6,
-        FONT_NORMAL_RED, 0);
+    translation_key title = is_dangerous ? TR_ONLINE_DANGER :
+        was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
+    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_RED, 0);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 

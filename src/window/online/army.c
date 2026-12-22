@@ -76,7 +76,8 @@ static void on_sent(int reply_code, int64_t id)
 {
     data.is_waiting = 0;
     if (reply_code == CN_REPLY_OK) {
-        online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_ARMY_SENT, online_empire_city_name(data.to), 0, 0));
+        online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_ARMY_SENT, online_empire_city_name(data.to), 0,
+            0));
         if (window_is(WINDOW_ONLINE_ARMY)) {
             window_go_back();
         }

@@ -218,7 +218,8 @@ static void layout_panel(void)
     }
     layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
     if (data.info.has_ended) {
-        if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE), UI_FILLED)) {
+        if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
+            UI_FILLED)) {
             online_session_leave();
         }
     } else if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,

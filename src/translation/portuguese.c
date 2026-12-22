@@ -2353,6 +2353,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LOGGING_IN, "Entrando em %1..." },
     { TR_ONLINE_KEY_EXPLANATION, "Não há senha: este computador guarda uma chave que identifica você. Suas cidades só podem ser governadas de um computador que a tenha." },
     { TR_ONLINE_NOT_POSSIBLE, "Não foi possível entrar" },
+    { TR_ONLINE_DISCONNECTED, "Você não está mais conectado" },
     { TR_ONLINE_DANGER, "Atenção: este pode não ser o servidor verdadeiro" },
     { TR_ONLINE_FIRST_VISIT, "Esta é sua primeira visita a este servidor. Esta é a impressão digital dele:" },
     { TR_ONLINE_FIRST_VISIT_CHECK, "Se puder, compare com a divulgada por quem administra o servidor. A partir de agora o jogo se lembra dela e avisa se outro servidor tomar o lugar deste." },

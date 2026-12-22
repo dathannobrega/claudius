@@ -557,7 +557,8 @@ static result run_line(void)
         return NEXT_FRAME;
     } else if (strcmp(command, "tile_click") == 0) {
         sscanf(rest, "%d %d", &a, &b);
-        if (data.step == 0 && !find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.to_x, &data.to_y)) {
+        if (data.step == 0 && !find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.to_x,
+            &data.to_y)) {
             return fail("the tile is not seen");
         }
         return click(data.to_x, data.to_y, 0);

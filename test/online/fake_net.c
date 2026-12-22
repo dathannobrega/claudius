@@ -251,7 +251,8 @@ static void invent_empire(void)
 {
     static const char *owners[] = {
         "Lucius Verus", "Cornelia", "Marcus Aemilius", "Julia Domna", "Gaius Marius", "Livia Drusilla", "Tiberius",
-        "Jos\xc3\xa9 da Concei\xc3\xa7\xc3\xa3o", "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd", "Agrippina the Younger of Ara Agrippinensium",
+        "Jos\xc3\xa9 da Concei\xc3\xa7\xc3\xa3o", "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd",
+            "Agrippina the Younger of Ara Agrippinensium",
         "Septimius", "Fl\xc3\xa1via"
     };
     int prices[RESOURCE_MAX];
@@ -296,7 +297,8 @@ static void invent_empire(void)
         int from = next_random(net.num_cities);
         int to = next_random(net.num_cities);
         if (from != to) {
-            add_shipment(net.cities[from].id, i % 5 ? net.cities[to].id : 0, RESOURCE_MIN + next_random(RESOURCE_MAX - 1),
+            add_shipment(net.cities[from].id, i % 5 ? net.cities[to].id : 0,
+            RESOURCE_MIN + next_random(RESOURCE_MAX - 1),
                 4 + next_random(40), next_random(2), next_random(1000), 60 + next_random(2000));
         }
     }

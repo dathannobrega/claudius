@@ -5,7 +5,8 @@
 
 /**
  * @file
- * The time of an online city. The server says which ticks may be simulated and with which inputs, and this decides when:
+ * The time of an online city. The server says which ticks may be simulated and with which inputs, and this decides
+ * when:
  * as evenly as possible, some moments after they arrive, so that a late packet is not noticed.
  */
 

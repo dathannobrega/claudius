@@ -2430,6 +2430,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LOGGING_IN, "Entering %1..." },
     { TR_ONLINE_KEY_EXPLANATION, "There is no password: this computer keeps a key that identifies you. Your cities can only be governed from a computer that has it." },
     { TR_ONLINE_NOT_POSSIBLE, "It was not possible to enter" },
+    { TR_ONLINE_DISCONNECTED, "You are no longer connected" },
     { TR_ONLINE_DANGER, "Warning: this may not be the real server" },
     { TR_ONLINE_FIRST_VISIT, "This is your first visit to this server. This is its fingerprint:" },
     { TR_ONLINE_FIRST_VISIT_CHECK, "If you can, compare it with the one published by whoever runs the server. From now on the game remembers it, and warns you if another server takes its place." },
