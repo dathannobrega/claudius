@@ -334,8 +334,8 @@ buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migr
 `online/config/world.toml`, and the screen in `src/window/online/goals.c`.
 
 - It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a founding, a month of a city, the trades of
-  an order, a siege with a winner) in the unit where it happened, so it counts once like the event itself. No city is asked for anything. If the counting
-  fails, its part of the unit is undone and logged, and the trade or the siege goes on.
+  an order, a siege with a winner) in the unit where it happened, so it counts once like the event itself. No city is asked for
+  anything. If the counting fails, its part of the unit is undone and logged, and the trade or the siege goes on.
 - **Requests.** Every city has three open ones. A new city begins with six first steps, in order; one that existed before skips
   those it has already done, which its next monthly report and the ledger tell. The others are chosen in `choice.rs`, a pure
   function of what the city is: goods that its land gives or lacks, a bit more people, culture or prosperity than ever, some
