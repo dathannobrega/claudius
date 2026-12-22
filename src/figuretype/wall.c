@@ -60,7 +60,7 @@ void figure_ballista_action(figure *f)
         f->state = FIGURE_STATE_DEAD;
     }
     map_figure_delete(f);
-    switch (city_view_orientation()) {
+    switch (city_view_map_orientation()) {
         case DIR_0_TOP: f->x = b->x; f->y = b->y; break;
         case DIR_2_RIGHT: f->x = b->x + 1; f->y = b->y; break;
         case DIR_4_BOTTOM: f->x = b->x + 1; f->y = b->y + 1; break;

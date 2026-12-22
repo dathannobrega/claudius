@@ -501,6 +501,11 @@ void map_terrain_save_state(buffer *buf)
     map_grid_save_state_u32(terrain_grid.items, buf);
 }
 
+void map_terrain_load_grid(buffer *buf)
+{
+    map_grid_load_state_u32(terrain_grid.items, buf);
+}
+
 void map_terrain_save_state_legacy(buffer *buf)
 {
     map_grid_save_state_u32_to_u16(terrain_grid.items, buf);

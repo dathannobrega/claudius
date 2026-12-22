@@ -10,9 +10,11 @@
  *   --events           with the script of events of testkit_before_tick()
  *   --every N          prints the hash every N ticks
  *   --reload-every N   saves and loads every N ticks. Must not change anything
+ *   --explain DIR      if a reload changes something, writes what in DIR/before.txt and DIR/after.txt, and stops
  *   --rotate-every N   turns the camera every N ticks. Must not change anything
  *   --out FILE         saves the city at the end
  *   --stats            prints what there is in the city at the end
+ *   --describe FILE    writes everything that goes into the hash at the end, one line per element
  *   --report           prints the hash of every section at the end
  *   --graphics DIR     data files of the original game, only in the client build
  *   --verbose          shows the log of the game
@@ -23,6 +25,7 @@
 #include "core/log.h"
 #include "game/orientation.h"
 #include "online/sim.h"
+#include "online/sim_hash.h"
 #include "platform/log.h"
 
 #include <stdio.h>
@@ -108,10 +111,33 @@ static void save_file(const char *name)
     sim_free(data);
 }
 
-static void reload(void)
+static FILE *description;
+
+static void write_description_line(const char *line)
+{
+    fprintf(description, "%s\n", line);
+}
+
+static void describe(const char *directory, const char *name)
+{
+    char path[1000];
+    snprintf(path, sizeof(path), "%s%s%s", directory, *directory ? "/" : "", name);
+    description = fopen(path, "w");
+    if (!description) {
+        fail("cannot write", path, 0);
+    }
+    sim_hash_describe(write_description_line);
+    fclose(description);
+}
+
+static void reload(const char *explain_directory)
 {
     uint8_t *data;
     size_t size;
+    uint64_t hash = sim_hash();
+    if (explain_directory) {
+        describe(explain_directory, "before.txt");
+    }
     int result = sim_save(&data, &size);
     if (result == SIM_OK) {
         result = sim_load(data, size);
@@ -119,6 +145,12 @@ static void reload(void)
     }
     if (result != SIM_OK) {
         fail("cannot reload", "", result);
+    }
+    if (sim_hash() != hash) {
+        if (explain_directory) {
+            describe(explain_directory, "after.txt");
+        }
+        fail("a reload changed the city at tick", "", (int) sim_tick());
     }
 }
 
@@ -186,7 +218,7 @@ int main(int count, char **values)
             print_hash();
         }
         if (reload_every && i % reload_every == reload_every - 1) {
-            reload();
+            reload(option("--explain"));
         }
         if (rotate_every && i % rotate_every == rotate_every - 1) {
             game_orientation_rotate_left();
@@ -202,6 +234,9 @@ int main(int count, char **values)
     if (has_flag("--report")) {
         static char text[65536];
         printf("%.*s", (int) sim_hash_report(text, sizeof(text)), text);
+    }
+    if (option("--describe")) {
+        describe("", option("--describe"));
     }
     if (option("--out")) {
         save_file(option("--out"));

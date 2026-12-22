@@ -6,13 +6,16 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 
 
 
 void city_draw_bridge(int x, int y, float scale, int grid_offset)
 {
     if (!map_terrain_is(grid_offset, TERRAIN_WATER)) {
-        map_sprite_clear_tile(grid_offset);
+        if (!sim_is_online()) {
+            map_sprite_clear_tile(grid_offset);
+        }
         return;
     }
     if (map_terrain_is(grid_offset, TERRAIN_BUILDING) && !map_is_bridge(grid_offset)) {
@@ -22,7 +25,7 @@ void city_draw_bridge(int x, int y, float scale, int grid_offset)
     if (map_property_is_deleted(grid_offset)) {
         color_mask = COLOR_MASK_RED;
     }
-    city_draw_bridge_tile(x, y, scale, map_sprite_bridge_at(grid_offset), color_mask);
+    city_draw_bridge_tile(x, y, scale, map_bridge_sprite_on_screen(grid_offset), color_mask);
 }
 
 void city_draw_bridge_tile(int x, int y, float scale, int bridge_sprite_id, color_t color_mask)

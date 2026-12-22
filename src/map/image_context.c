@@ -513,9 +513,8 @@ static void set_terrain_reservoir(
     }
 }
 
-const terrain_image *map_image_context_get_aqueduct(int grid_offset, int include_construction)
+static void set_tiles_aqueduct(int grid_offset, int tiles[MAX_TILES], int include_construction)
 {
-    int tiles[MAX_TILES] = { 0,0,0,0,0,0,0,0 };
     int has_road = map_terrain_is(grid_offset, TERRAIN_ROAD) ? 1 : 0;
     for (int i = 0; i < MAX_TILES; i += 2) {
         int offset = grid_offset + map_grid_direction_delta(i);
@@ -533,5 +532,36 @@ const terrain_image *map_image_context_get_aqueduct(int grid_offset, int include
     set_terrain_reservoir(grid_offset, 2, EDGE_X0Y1, tiles, include_construction);
     set_terrain_reservoir(grid_offset, 4, EDGE_X1Y0, tiles, include_construction);
     set_terrain_reservoir(grid_offset, 6, EDGE_X2Y1, tiles, include_construction);
+}
+
+const terrain_image *map_image_context_get_aqueduct(int grid_offset, int include_construction)
+{
+    int tiles[MAX_TILES] = { 0,0,0,0,0,0,0,0 };
+    set_tiles_aqueduct(grid_offset, tiles, include_construction);
     return get_image(CONTEXT_AQUEDUCT, tiles);
+}
+
+static int get_offset_facing_north(int group, const int tiles[MAX_TILES])
+{
+    const struct terrain_image_context *context = context_pointers[group].context;
+    for (int i = 0; i < context_pointers[group].size; i++) {
+        if (context_matches_tiles(&context[i], tiles)) {
+            return context[i].offset_for_orientation[0];
+        }
+    }
+    return -1;
+}
+
+int map_image_context_get_aqueduct_shape(int grid_offset)
+{
+    int tiles[MAX_TILES] = { 0 };
+    set_tiles_aqueduct(grid_offset, tiles, 0);
+    return get_offset_facing_north(CONTEXT_AQUEDUCT, tiles);
+}
+
+int map_image_context_get_road_shape(int grid_offset)
+{
+    int tiles[MAX_TILES] = { 0 };
+    set_tiles_road(grid_offset, tiles);
+    return get_offset_facing_north(CONTEXT_DIRT_ROAD, tiles);
 }

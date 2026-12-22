@@ -2358,3 +2358,15 @@ void building_figure_generate(void)
         }
     }
 }
+
+void building_figure_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.beggar_counter);
+    buffer_write_i32(buf, data.houses_needed_per_beggar);
+}
+
+void building_figure_load_extra_state(buffer *buf)
+{
+    data.beggar_counter = buffer_read_i32(buf);
+    data.houses_needed_per_beggar = buffer_read_i32(buf);
+}

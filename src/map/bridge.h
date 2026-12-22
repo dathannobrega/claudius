@@ -31,6 +31,12 @@ int map_bridge_find_start_and_direction(int grid_offset, int *axis, int *axis_di
 
 void map_bridge_update_after_rotate(int counter_clockwise);
 
+/**
+ * @return The part of a bridge to draw on a tile. The sprite grid already has it, except in an online city: that grid is
+ * the same for everyone there, for a camera facing north
+ */
+int map_bridge_sprite_on_screen(int grid_offset);
+
 void map_bridge_recalculate_buildings_from_sprites(void);
 
 int map_bridge_has_figures(int grid_offset);

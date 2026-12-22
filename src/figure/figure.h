@@ -166,8 +166,12 @@ void figure_kill_all(void);
 
 int figure_target_is_alive(const figure *f);
 
+/** @param list May be 0 to save only `seq` */
 void figure_save_state(buffer *list, buffer *seq);
 
 void figure_load_state(buffer *list, buffer *seq, int version);
+
+/** Fills `out` with what would be left of `f` after saving and loading the game */
+void figure_get_as_saved(const figure *f, figure *out);
 
 #endif // FIGURE_FIGURE_H

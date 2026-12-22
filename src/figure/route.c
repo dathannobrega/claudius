@@ -160,6 +160,12 @@ void figure_route_add(figure *f)
         path->figure_id = f->id;
         f->routing_path_id = path->id;
         f->routing_path_length = path_length;
+    } else {
+        // nobody uses it, so it must look like what is left after loading a saved game
+        free(path->directions);
+        path->directions = 0;
+        path->total_directions = 0;
+        array_trim(paths);
     }
 }
 
@@ -209,7 +215,7 @@ void figure_route_advance_tile(int path_id)
 void figure_route_save_state(buffer *figures, buffer *buf_paths)
 {
     unsigned int size = paths.size * sizeof(uint32_t);
-    uint8_t *buf_data = malloc(size);
+    uint8_t *buf_data = calloc(1, size);
     buffer_init(figures, buf_data, size);
 
     unsigned int paths_memory_size = 0;
@@ -220,7 +226,7 @@ void figure_route_save_state(buffer *figures, buffer *buf_paths)
     }
 
     size = sizeof(uint32_t) + paths_memory_size;
-    buf_data = malloc(size);
+    buf_data = calloc(1, size);
     buffer_init(buf_paths, buf_data, size);
     buffer_write_u32(buf_paths, paths.size);
 
@@ -342,6 +348,7 @@ void figure_route_load_state(buffer *figures, buffer *buf_paths, int version)
                 buffer_read_raw(buf_paths, path->directions, path->total_directions);
             } else {
                 buffer_skip(buf_paths, path->total_directions);
+                path->total_directions = 0;
             }
         }
         if (path->figure_id) {

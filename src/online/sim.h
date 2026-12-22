@@ -45,6 +45,12 @@ int sim_apply(const sim_input *input);
 /** Advances exactly one tick. */
 void sim_step(void);
 
+/**
+ * @return 1 while the simulation of an online city runs: in a tick, applying an input, founding or loading a city. What
+ * the engine does at any other time, such as drawing or showing what the player is about to build, is only for this player
+ */
+int sim_is_running(void);
+
 /** @return Ticks since the city was founded */
 uint32_t sim_tick(void);
 

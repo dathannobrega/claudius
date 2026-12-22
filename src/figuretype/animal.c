@@ -352,7 +352,7 @@ void figure_zebra_action(figure *f)
 static void set_horse_destination(figure *f, int state)
 {
     building *b = building_get(f->building_id);
-    int orientation = city_view_orientation();
+    int orientation = city_view_map_orientation();
     int rotation =  b->subtype.orientation;
     if (state == HORSE_CREATED) {
         map_figure_delete(f);

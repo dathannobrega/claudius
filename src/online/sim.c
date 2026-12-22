@@ -40,6 +40,7 @@
 static struct {
     int online;
     int has_city;
+    int is_running;
     int is_stepping;
     uint32_t tick;
     struct {
@@ -86,6 +87,7 @@ void sim_set_online(int online)
 /** Whatever runs between these two must do the same on every computer */
 static void begin_simulation(void)
 {
+    data.is_running = 1;
     time_next_update_stamp();
     random_set_deterministic(1);
 }
@@ -93,6 +95,12 @@ static void begin_simulation(void)
 static void end_simulation(void)
 {
     random_set_deterministic(0);
+    data.is_running = 0;
+}
+
+int sim_is_running(void)
+{
+    return data.is_running;
 }
 
 static void reset_sections(void)

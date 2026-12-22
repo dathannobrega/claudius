@@ -890,8 +890,15 @@ void formation_update_all(int second_time)
 
 void formations_save_state(buffer *buf, buffer *totals)
 {
+    buffer_write_i32(totals, data.id_last_in_use);
+    buffer_write_i32(totals, data.id_last_legion);
+    buffer_write_i32(totals, data.num_legions);
+    if (!buf) {
+        return;
+    }
+
     int buf_size = 4 + formations.size * CURRENT_BUFFER_SIZE_PER_FORMATION;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     memset(buf_data, 0, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, CURRENT_BUFFER_SIZE_PER_FORMATION);
@@ -962,9 +969,6 @@ void formations_save_state(buffer *buf, buffer *totals)
         buffer_skip(buf, 13);
         buffer_write_i16(buf, f->invasion_sequence);
     }
-    buffer_write_i32(totals, data.id_last_in_use);
-    buffer_write_i32(totals, data.id_last_legion);
-    buffer_write_i32(totals, data.num_legions);
 }
 
 void formations_load_state(buffer *buf, buffer *totals, int version)

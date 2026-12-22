@@ -327,7 +327,7 @@ static void init_file_piece(file_piece *piece, int size, int compressed)
     if (piece->dynamic) {
         buffer_init(&piece->buf, 0, 0);
     } else {
-        void *data = malloc(size);
+        void *data = calloc(1, size);
         memset(data, 0, size);
         buffer_init(&piece->buf, data, size);
     }
@@ -1082,7 +1082,7 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
     }
 }
 
-static void savegame_save_to_state(savegame_state *state)
+static void savegame_save_to_state(savegame_state *state, int with_big_lists)
 {
     buffer_write_i32(state->file_version, SAVE_GAME_CURRENT_VERSION);
     buffer_write_u32(state->resource_version, RESOURCE_CURRENT_VERSION);
@@ -1105,16 +1105,16 @@ static void savegame_save_to_state(savegame_state *state)
     map_desirability_save_state(state->desirability_grid);
     map_elevation_save_state(state->elevation_grid);
 
-    figure_save_state(state->figures, state->figure_sequence);
+    figure_save_state(with_big_lists ? state->figures : 0, state->figure_sequence);
     figure_route_save_state(state->route_figures, state->route_paths);
-    formations_save_state(state->formations, state->formation_totals);
+    formations_save_state(with_big_lists ? state->formations : 0, state->formation_totals);
 
     city_data_save_state(state->city_data,
         state->city_graph_order,
         state->city_entry_exit_xy,
         state->city_entry_exit_grid_offset);
 
-    building_save_state(state->buildings,
+    building_save_state(with_big_lists ? state->buildings : 0,
         state->building_extra_highest_id,
         state->building_extra_highest_id_ever,
         state->building_extra_sequence,
@@ -1973,7 +1973,7 @@ int game_file_io_write_saved_game(const char *filename)
     init_savegame_data(SAVE_GAME_CURRENT_VERSION);
 
     log_info("Saving game", filename, 0);
-    savegame_save_to_state(&savegame_data.state);
+    savegame_save_to_state(&savegame_data.state, 1);
 
     FILE *fp = file_open(filename, "wb");
     if (!fp) {
@@ -2003,7 +2003,7 @@ int game_file_io_write_state_to_buffer(uint8_t **out, size_t *out_size)
 {
     resource_set_mapping(RESOURCE_CURRENT_VERSION);
     init_savegame_data(SAVE_GAME_CURRENT_VERSION);
-    savegame_save_to_state(&savegame_data.state);
+    savegame_save_to_state(&savegame_data.state, 1);
 
     size_t total = 0;
     for (int i = 0; i < savegame_data.num_pieces; i++) {
@@ -2024,6 +2024,80 @@ int game_file_io_write_state_to_buffer(uint8_t **out, size_t *out_size)
     *out = data;
     *out_size = total;
     return 1;
+}
+
+void game_file_io_visit_simulation_state(void (*visit)(const char *name, const uint8_t *bytes, size_t size))
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    const savegame_state *state = &savegame_data.state;
+    savegame_save_to_state(&savegame_data.state, 0);
+
+#define VISIT(piece) visit(#piece, state->piece->data, state->piece->size)
+    VISIT(edge_grid);
+    VISIT(bitfields_grid);
+    VISIT(building_grid);
+    VISIT(building_damage_grid);
+    VISIT(rubble_grid);
+    VISIT(terrain_grid);
+    VISIT(aqueduct_grid);
+    VISIT(figure_grid);
+    VISIT(sprite_grid);
+    VISIT(random_grid);
+    VISIT(desirability_grid);
+    VISIT(elevation_grid);
+    VISIT(building_extra_sequence);
+    VISIT(figure_sequence);
+    VISIT(formation_totals);
+    VISIT(route_figures);
+    VISIT(route_paths);
+    VISIT(game_time);
+    VISIT(model_data);
+    VISIT(production_rates);
+    VISIT(monument_stages);
+    VISIT(emperor_change_time);
+    VISIT(emperor_change_state);
+    VISIT(empire_cities);
+    VISIT(custom_empire);
+    VISIT(trade_prices);
+    VISIT(trade_routes);
+    VISIT(trade_history);
+    VISIT(finance_ledger);
+    VISIT(figure_names);
+    VISIT(figure_traders);
+    VISIT(culture_coverage);
+    VISIT(scenario_campaign_mission);
+    VISIT(scenario_settings);
+    VISIT(scenario_is_custom);
+    VISIT(scenario);
+    VISIT(requests);
+    VISIT(invasions);
+    VISIT(last_invasion_id);
+    VISIT(invasion_warnings);
+    VISIT(demand_changes);
+    VISIT(price_changes);
+    VISIT(allowed_buildings);
+    VISIT(custom_variables);
+    VISIT(scenario_events);
+    VISIT(scenario_conditions);
+    VISIT(scenario_actions);
+    VISIT(scenario_formulas);
+    VISIT(scenario_texts);
+    VISIT(max_game_year);
+    VISIT(earthquake);
+    VISIT(gladiator_revolt);
+    VISIT(enemy_armies);
+    VISIT(enemy_army_totals);
+    VISIT(building_list_burning);
+    VISIT(building_storages);
+    VISIT(deliveries);
+    VISIT(visited_buildings);
+    VISIT(tutorial_part1);
+    VISIT(tutorial_part2);
+    VISIT(tutorial_part3);
+#undef VISIT
+
+    clear_savegame_pieces();
 }
 
 int game_file_io_read_state_from_buffer(const uint8_t *data, size_t size)

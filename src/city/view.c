@@ -9,6 +9,7 @@
 #include "graphics/renderer.h"
 #include "map/grid.h"
 #include "map/image.h"
+#include "online/sim.h"
 #include "widget/minimap.h"
 
 #define TILE_WIDTH_PIXELS 60
@@ -231,6 +232,16 @@ void city_view_init(void)
 int city_view_orientation(void)
 {
     return data.orientation;
+}
+
+int city_view_map_orientation(void)
+{
+    return sim_is_online() ? DIR_0_TOP : data.orientation;
+}
+
+int city_view_construction_orientation(void)
+{
+    return sim_is_running() ? DIR_0_TOP : data.orientation;
 }
 
 void city_view_reset_orientation(void)
