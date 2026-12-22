@@ -367,4 +367,48 @@ pub unsafe extern "C" fn cn_send_chat(text: *const c_char) {
 
 // ---------------------------------------------------------------- seasons, rankings and what Rome asks for
 
+list!(cn_roman_request_count, cn_roman_request_get, CnRomanRequest, roman_requests);
+list!(cn_standing_count, cn_standing_get, CnStanding, standings);
+list!(cn_title_count, cn_title_get, CnTitle, titles);
+list!(cn_hall_count, cn_hall_get, CnTitle, hall);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_goals_get(out: *mut CnGoals) -> c_int {
+    let goals = with(None, |library| library.client.goals());
+    unsafe { write(out, goals) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_requests_state_get(city: i64, out: *mut CnRequestsState) -> c_int {
+    let state = with(None, |library| library.client.requests_state(city));
+    unsafe { write(out, state) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_title_of_city(city: i64, out: *mut CnTitle) -> c_int {
+    let title = with(None, |library| library.client.title_of(city));
+    unsafe { write(out, title) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_exchange_request(id: i64) -> c_int {
+    with(0, |library| library.client.exchange_request(id))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_ask_rankings() -> c_int {
+    with(0, |library| library.client.ask_rankings())
+}
+
+#[no_mangle]
+pub extern "C" fn cn_ask_hall() -> c_int {
+    with(0, |library| library.client.ask_hall())
+}
+
 // ---------------------------------------------------------------- pacts, alliances and messages

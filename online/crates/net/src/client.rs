@@ -1,8 +1,9 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnMarch, CnMissed, CnOrder, CnRomeQuota,
-    CnShipment, CnSlot, CnStats, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnGoals, CnMarch, CnMissed, CnOrder,
+    CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot, CnStanding, CnStats, CnTitle, CnTribute,
+    ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -622,6 +623,52 @@ impl Client {
     /// Denarii for each legion of a fleet, 0 if there is no such mission.
     pub fn fleet_cost(&self, mission: i32) -> i32 {
         fleet_mission(mission).map_or(0, |mission| self.world.fleet_cost(mission))
+    }
+
+    // ---------------------------------------------------------------- goals
+
+    pub fn goals(&self) -> Option<CnGoals> {
+        self.world.goals.season()
+    }
+
+    pub fn roman_requests(&self) -> &[CnRomanRequest] {
+        self.world.goals.requests()
+    }
+
+    pub fn requests_state(&self, city: CityId) -> Option<CnRequestsState> {
+        self.world.goals.state_of(city)
+    }
+
+    pub fn standings(&self) -> &[CnStanding] {
+        self.world.goals.standings()
+    }
+
+    pub fn titles(&self) -> &[CnTitle] {
+        self.world.goals.titles()
+    }
+
+    pub fn hall(&self) -> &[CnTitle] {
+        self.world.goals.hall()
+    }
+
+    pub fn title_of(&self, city: CityId) -> Option<CnTitle> {
+        self.world.title_of(city)
+    }
+
+    pub fn exchange_request(&mut self, id: RequestId) -> i32 {
+        self.ask_goals(GoalRequest::Exchange { id })
+    }
+
+    pub fn ask_rankings(&mut self) -> i32 {
+        self.ask_goals(GoalRequest::Rankings)
+    }
+
+    pub fn ask_hall(&mut self) -> i32 {
+        self.ask_goals(GoalRequest::HallOfFame)
+    }
+
+    fn ask_goals(&mut self, what: GoalRequest) -> i32 {
+        self.ask(Some(()), |request, ()| ClientMessage::Goals { request, what })
     }
 
     // ---------------------------------------------------------------- requests

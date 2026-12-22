@@ -96,6 +96,13 @@ fn types_are_those_of_the_headers() {
         buildings_destroyed, loot
     });
     compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
+    compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
+    compare!(all, CnRomanRequest = "cn_roman_request" {
+        id, city, kind, resource, target, progress, denarii, glory, step
+    });
+    compare!(all, CnRequestsState = "cn_requests_state" { city, next, exchange, paid, most });
+    compare!(all, CnStanding = "cn_standing" { ranking, place, mine, value, name });
+    compare!(all, CnTitle = "cn_title" { season, ranking, place, mine, value, name });
     compare!(all, CnStats = "cn_stats" { rtt_ms, is_quic, buffered_ticks, desyncs });
     compare!(all, RawInput = "sim_input" { kind as type, faction, argc, args });
     compare_values!(
@@ -167,6 +174,8 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_CARGO_TAKEN = MissedKind::CargoTaken,
         CN_MISSED_SEA_BATTLE_WON = MissedKind::SeaBattleWon,
         CN_MISSED_SEA_BATTLE_LOST = MissedKind::SeaBattleLost,
+        CN_MISSED_REQUEST_FULFILLED = MissedKind::RequestFulfilled,
+        CN_MISSED_TITLE = MissedKind::Title,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,
@@ -206,6 +215,24 @@ fn types_are_those_of_the_headers() {
         CN_BLOCKADE_BROKEN = BlockadeEndCode::Broken,
         CN_BLOCKADE_DEFEATED = BlockadeEndCode::Defeated,
         CN_BLOCKADE_SHIELDED = BlockadeEndCode::Shielded,
+        CN_GOAL_SEASON_OVER = GoalEvent::SeasonOver,
+        CN_GOAL_FULFILLED = GoalEvent::Fulfilled,
+        CN_GOAL_TITLE = GoalEvent::Title,
+        CN_REQUEST_PEOPLE = RequestKind::People,
+        CN_REQUEST_FOOD = RequestKind::Food,
+        CN_REQUEST_SELL = RequestKind::Sell,
+        CN_REQUEST_BUY = RequestKind::Buy,
+        CN_REQUEST_LEGIONS = RequestKind::Legions,
+        CN_REQUEST_CULTURE = RequestKind::Culture,
+        CN_REQUEST_PROSPERITY = RequestKind::Prosperity,
+        CN_REQUEST_PARTNERS = RequestKind::Partners,
+        CN_REQUEST_VICTORY = RequestKind::Victory,
+        CN_RANKING_PEOPLE = Ranking::People,
+        CN_RANKING_TRADE = Ranking::Trade,
+        CN_RANKING_CULTURE = Ranking::Culture,
+        CN_RANKING_WAR = Ranking::War,
+        CN_RANKING_GLORY = Ranking::Glory,
+        CN_RANKING_MAX = Ranking::ALL.len(),
     );
     let dir = TempDir::new();
     let (source, program) = (dir.0.join("abi.c"), dir.0.join("abi"));

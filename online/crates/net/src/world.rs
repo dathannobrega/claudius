@@ -1,8 +1,8 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode,
-    MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute,
+    MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::goals::Goals;
 use crate::society::Society;
@@ -84,7 +84,7 @@ impl World {
             tributes: Table::new(MAX_MOVING),
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
-            goals: Goals::default(),
+            goals: Goals::new(account),
             society: Society::default(),
         }
     }
@@ -143,6 +143,11 @@ impl World {
             let battle = Battle { outcome: Some(outcome.clone()), ..battle.clone() };
             self.apply(WorldUpdate::Battle(battle));
         }
+    }
+
+    /// What everybody sees beside the name of the governor of a city.
+    pub fn title_of(&self, city: CityId) -> Option<CnTitle> {
+        self.goals.title_of(self.cities.items.get(&city)?.owner)
     }
 
     /// The battle being fought in a city, if there is one.

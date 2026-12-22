@@ -28,6 +28,7 @@ use std::sync::OnceLock;
 pub use audit::audit;
 pub use config::{LootConfig, SeaConfig, ShieldConfig, WarConfig};
 pub use marches::on_unpaid;
+pub use sieges::merit;
 
 static CONFIG: OnceLock<WarConfig> = OnceLock::new();
 

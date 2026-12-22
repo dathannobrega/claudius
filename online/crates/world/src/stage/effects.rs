@@ -258,14 +258,17 @@ impl Work {
         let city = self.stage.city;
         match event.kind {
             kinds::EVT_CITY_REPORT => {
-                let [_, _, population, treasury, culture, prosperity, peace, ..] = event.args[..] else {
+                let [_, _, population, treasury, culture, prosperity, _peace, _favor, _unemployment, food_months, _wages, legions, ..] =
+                    event.args[..]
+                else {
                     return Err(anyhow!("short report"));
                 };
                 let sql = "update cities set population = $2, treasury = $3 where id = $1";
                 unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await?;
                 unit.publish_city(city).await?;
                 economy::on_month(unit, city).await?;
-                goals::on_deed(unit, Deed::Month { city, population, culture, prosperity, peace }).await
+                let report = goals::Report { population, culture, prosperity, food_months, legions };
+                goals::on_deed(unit, Deed::Month { city, report }).await
             }
             kinds::EVT_CITY_LOST => {
                 tracing::warn!(city, args = ?event.args, "the scenario would have ended here");

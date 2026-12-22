@@ -204,6 +204,15 @@ impl From<BlockadeEnd> for BlockadeEndCode {
     }
 }
 
+/// `cn_goal_event`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalEvent {
+    SeasonOver = 0,
+    Fulfilled,
+    Title,
+}
+
 pub const SIDE_BUY: i32 = 0;
 pub const SIDE_SELL: i32 = 1;
 
@@ -385,6 +394,62 @@ pub struct CnStats {
     pub is_quic: i32,
     pub buffered_ticks: i32,
     pub desyncs: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnGoals {
+    pub season: i32,
+    pub ends: i64,
+    pub season_glory: i64,
+    pub total_glory: i64,
+}
+
+/// `cn_request_kind` is `RequestKind` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRomanRequest {
+    pub id: i64,
+    pub city: i64,
+    pub kind: i32,
+    pub resource: i32,
+    pub target: i32,
+    pub progress: i32,
+    pub denarii: i32,
+    pub glory: i32,
+    pub step: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRequestsState {
+    pub city: i64,
+    pub next: i64,
+    pub exchange: i64,
+    pub paid: i32,
+    pub most: i32,
+}
+
+/// `cn_ranking` is `Ranking` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnStanding {
+    pub ranking: i32,
+    pub place: i32,
+    pub mine: i32,
+    pub value: i64,
+    pub name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnTitle {
+    pub season: i32,
+    pub ranking: i32,
+    pub place: i32,
+    pub mine: i32,
+    pub value: i64,
+    pub name: Name,
 }
 
 /// `sim_input`
