@@ -75,7 +75,8 @@ ELSE()
         PATH_SUFFIXES include include/SDL2
         PATHS ${SDL2_SEARCH_PATHS}
       )
-      if(SDL2_MIXER_INCLUDE_DIR)
+      # When configuring again the cache may already have the path of a plain library, which has no such folder
+      if(SDL2_MIXER_INCLUDE_DIR AND EXISTS "${SDL2_MIXER_INCLUDE_DIR}/Headers")
         set(SDL2_MIXER_INCLUDE_DIR "${SDL2_MIXER_INCLUDE_DIR}/Headers")
       endif()
     endif()
