@@ -266,6 +266,13 @@ void war_view_draw_area(int x, int y, int radius, color_t color)
     graphics_reset_clip_rectangle();
 }
 
+static void draw_label(int left, int top, int width, const uint8_t *text, color_t color)
+{
+    ui_fill(left, top, width, 20, 0xe0201810);
+    ui_frame(left, top, width, 20, color);
+    text_draw(text, left + 6, top + 5, FONT_NORMAL_WHITE, 0);
+}
+
 void war_view_draw_flag(int x, int y, const uint8_t *text, color_t color)
 {
     int pixel_x, pixel_y;
@@ -273,12 +280,22 @@ void war_view_draw_flag(int x, int y, const uint8_t *text, color_t color)
         return;
     }
     clip_to_map();
-    int width = text_get_width(text, FONT_NORMAL_WHITE) + 12;
     int top = pixel_y - 44;
     ui_fill(pixel_x - 1, top, 2, 44, COLOR_BLACK);
-    ui_fill(pixel_x, top, width, 20, 0xe0201810);
-    ui_frame(pixel_x, top, width, 20, color);
-    text_draw(text, pixel_x + 6, top + 5, FONT_NORMAL_WHITE, 0);
+    draw_label(pixel_x, top, text_get_width(text, FONT_NORMAL_WHITE) + 12, text, color);
+    graphics_reset_clip_rectangle();
+}
+
+void war_view_draw_label_below(int x, int y, const uint8_t *text, color_t color)
+{
+    int pixel_x, pixel_y;
+    if (!ui_is_drawing() || !tile_to_pixels(x, y, &pixel_x, &pixel_y) || is_far_from_map(pixel_x, pixel_y)) {
+        return;
+    }
+    clip_to_map();
+    int width = text_get_width(text, FONT_NORMAL_WHITE) + 12;
+    ui_fill(pixel_x - 1, pixel_y, 2, 24, color);
+    draw_label(pixel_x - width / 2, pixel_y + 24, width, text, color);
     graphics_reset_clip_rectangle();
 }
 

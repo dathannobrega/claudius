@@ -306,7 +306,7 @@ static void draw_over_map(void)
         war_view_draw_area(data.info.objective_x, data.info.objective_y, data.info.objective_radius, COLOR_FONT_YELLOW);
     }
     if (data.info.breach_x) {
-        war_view_draw_flag(data.info.breach_x, data.info.breach_y, translation_for(TR_ONLINE_BREACH), 0xffc02a1a);
+        war_view_draw_label_below(data.info.breach_x, data.info.breach_y, translation_for(TR_ONLINE_BREACH), 0xffc02a1a);
     }
     war_view_draw_order_mark();
     for (int i = 0; i < data.num_enemies; i++) {
