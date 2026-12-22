@@ -24,6 +24,7 @@ extern "C" {
     fn inspect_copy_settings(from_id: c_int, to_id: c_int, kind: *mut u16, args: *mut i32) -> c_int;
     fn inspect_rotate_camera(quarter_turns: c_int);
     fn inspect_tile_under_mouse(size: c_int, x: *mut c_int, y: *mut c_int);
+    fn land_survey_measure(survey: *mut LandSurvey, pieces: *mut u8);
 }
 
 const MAX_RESOURCES: usize = 32;
@@ -64,6 +65,26 @@ impl Map {
     }
 }
 
+/// Mirror of `land_survey` in `src/online/land_survey.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LandSurvey {
+    pub size: i32,
+    pub free: i32,
+    pub main_piece: i32,
+    pub main_room: i32,
+    pub second_piece: i32,
+    pub pockets: i32,
+    pub pocket_tiles: i32,
+    pub rock: i32,
+    pub water: i32,
+    pub raised: i32,
+    pub is_exit_reached: i32,
+}
+
+pub const PIECE_OTHER: u8 = 1;
+pub const PIECE_MAIN: u8 = 2;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Building {
@@ -87,6 +108,14 @@ impl Sim {
         let mut map = Map::default();
         unsafe { inspect_get_map(&mut map) };
         map
+    }
+
+    /// How much room there is for a city, and for each tile of the grid whether it is in the main piece or in another one.
+    pub fn land_survey(&mut self) -> (LandSurvey, Vec<u8>) {
+        let mut survey = LandSurvey::default();
+        let mut pieces = vec![0; (GRID_SIZE * GRID_SIZE) as usize];
+        unsafe { land_survey_measure(&mut survey, pieces.as_mut_ptr()) };
+        (survey, pieces)
     }
 
     /// Flags of [`terrain`]. All of them outside of the map.

@@ -597,6 +597,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/presentation.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
+    ${PROJECT_SOURCE_DIR}/src/online/land_survey.c
     ${PROJECT_SOURCE_DIR}/src/online/sim.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
