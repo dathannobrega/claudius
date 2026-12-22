@@ -77,4 +77,19 @@ void inspect_rotate_camera(int quarter_turns);
 /** The tile under the mouse when the northern corner of a building of this size is at x, y */
 void inspect_tile_under_mouse(int building_size, int *x, int *y);
 
+/**
+ * What a city would only have after years: finished monuments, workers, legions with soldiers, all kinds of goods, savings,
+ * trade routes, the emperor asking for goods and for soldiers. Not a command: only to have something to try the commands on
+ */
+void inspect_make_prosperous(void);
+
+/** Every building gets all its workers, until the city calculates them again at the end of the day */
+void inspect_employ(void);
+
+/** The building falls down and leaves rubble that can be repaired */
+void inspect_collapse(int building_id);
+
+/** Copies the settings of a building and pastes them on another one. @return As inspect_release_mouse() */
+int inspect_copy_settings(int from_id, int to_id, uint16_t *type, int32_t *args);
+
 #endif // TESTKIT_INSPECT_H

@@ -1,21 +1,30 @@
 #include "inspect.h"
 
+#include "building/barracks.h"
 #include "building/building.h"
 #include "building/construction.h"
+#include "building/data_transfer.h"
+#include "building/destruction.h"
+#include "building/granary.h"
 #include "building/monument.h"
 #include "building/rotation.h"
+#include "building/warehouse.h"
 #include "city/data_private.h"
 #include "city/view.h"
 #include "core/direction.h"
+#include "empire/city.h"
 #include "figure/figure.h"
+#include "figure/formation.h"
 #include "figure/roamer_preview.h"
 #include "game/resource.h"
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "online/city_command.h"
 #include "online/city_preview.h"
 #include "online/command.h"
 #include "scenario/map.h"
+#include "scenario/request.h"
 
 #include <string.h>
 
@@ -187,6 +196,16 @@ static void keep_input(const sim_input *input)
     mouse.input = *input;
 }
 
+static int take_input(uint16_t *type, int32_t *args)
+{
+    command_set_online_sender(0);
+    if (mouse.is_sent) {
+        *type = mouse.input.type;
+        memcpy(args, mouse.input.args, sizeof(mouse.input.args));
+    }
+    return mouse.is_sent ? mouse.input.argc : 0;
+}
+
 int inspect_release_mouse(uint16_t *type, int32_t *args)
 {
     mouse.is_sent = 0;
@@ -194,12 +213,86 @@ int inspect_release_mouse(uint16_t *type, int32_t *args)
     if (building_construction_in_progress()) {
         building_construction_place();
     }
-    command_set_online_sender(0);
-    if (mouse.is_sent) {
-        *type = mouse.input.type;
-        memcpy(args, mouse.input.args, sizeof(mouse.input.args));
+    return take_input(type, args);
+}
+
+int inspect_copy_settings(int from_id, int to_id, uint16_t *type, int32_t *args)
+{
+    mouse.is_sent = 0;
+    command_set_online_sender(keep_input);
+    if (building_data_transfer_copy(building_get(from_id), 1)) {
+        city_command_building_paste(building_get(to_id));
     }
-    return mouse.is_sent ? mouse.input.argc : 0;
+    building_data_transfer_clear(0);
+    return take_input(type, args);
+}
+
+static void fill_storages(void)
+{
+    resource_type resource = RESOURCE_MIN;
+    for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        for (int space = 0; space < 8; space++) {
+            building_warehouse_try_add_resource(b, resource, 4, 0);
+            resource = resource + 1 < RESOURCE_MAX ? resource + 1 : RESOURCE_MIN;
+        }
+    }
+    for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        for (resource_type food = RESOURCE_MIN_FOOD; food < RESOURCE_MAX_FOOD; food++) {
+            building_granary_try_add_resource(b, food, 4, 0, 0);
+        }
+    }
+}
+
+void inspect_employ(void)
+{
+    for (int id = 1; id < building_count(); id++) {
+        building *b = building_get(id);
+        if (b->state == BUILDING_STATE_IN_USE && !b->house_size) {
+            b->num_workers = building_get_laborers(b->type);
+        }
+    }
+}
+
+static void recruit(void)
+{
+    for (building *b = building_first_of_type(BUILDING_BARRACKS); b; b = b->next_of_type) {
+        for (int i = 0; i < MAX_FORMATION_FIGURES; i++) {
+            building_barracks_create_soldier(b, b->x, b->y);
+        }
+    }
+}
+
+void inspect_make_prosperous(void)
+{
+    building_monument_finish_monuments();
+    fill_storages();
+    inspect_employ();
+    recruit();
+    for (int id = 0; id < empire_city_get_array_size(); id++) {
+        const empire_city *city = empire_city_get(id);
+        if ((id % 2 == 0 || city->is_sea_trade) && city->in_use && city->type == EMPIRE_CITY_TRADE && !city->is_open) {
+            empire_city_open_trade(id, 0);
+        }
+    }
+    city_data.emperor.personal_savings += 10000;
+    city_data.distant_battle.months_until_battle = 24;
+    for (resource_type r = RESOURCE_WHEAT; r <= RESOURCE_DENARII; r += 7) {
+        int id = scenario_request_new();
+        if (id < 0) {
+            continue;
+        }
+        scenario_request request = *scenario_request_get(id);
+        request.resource = r;
+        request.amount.min = request.amount.max = request.amount.requested = 2;
+        request.deadline_years = 5;
+        scenario_request_update(&request);
+        scenario_request_force_start(id);
+    }
+}
+
+void inspect_collapse(int building_id)
+{
+    building_destroy_by_collapse(building_get(building_id));
 }
 
 void inspect_rotate_camera(int quarter_turns)
