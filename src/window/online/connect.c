@@ -154,7 +154,10 @@ static void layout_status(int y)
 {
     int width = data.width - 2 * MARGIN;
     if (cn_get_state() != CN_STATE_FAILED && !data.is_name_missing) {
-        ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
+        y += ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
+        if (language_choice_is_possible() && language_choice_get() != LANGUAGE_CHOICE_AUTOMATIC) {
+            ui_text_lines(translation_for(TR_ONLINE_LANGUAGE_HELP), data.x + MARGIN, y + 12, width, FONT_NORMAL_BROWN, 0);
+        }
         return;
     }
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();

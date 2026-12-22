@@ -1,0 +1,30 @@
+# Choosing the language of our texts: when connecting, and in the options. Whoever plays next at the same home keeps the last one
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+wait 300
+shot language-automatic
+press language 1
+wait 200
+shot language-english
+press language 3
+wait 200
+shot language-portuguese
+hover language 3
+wait 1200
+shot language-help
+press language 2
+wait 200
+shot language-spanish
+press back
+wait_window main_menu
+wait 300
+shot language-main-menu
+dialog_click 320 342
+wait_window config
+wait 400
+shot language-options
