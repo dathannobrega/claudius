@@ -178,14 +178,16 @@ fn no_setting_of_the_game_is_left_to_the_player() {
     let snapshot = std::fs::read(&snapshot).expect("snapshot");
     let snapshot = String::from_utf8_lossy(&snapshot);
 
-    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/core/config.c");
-    let config = std::fs::read_to_string(config).expect("config.c");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/core");
+    let config = std::fs::read_to_string(source.join("config.c")).expect("config.c");
     let names: Vec<&str> = config
         .lines()
         .filter(|line| line.trim_start().starts_with("[CONFIG_GP_"))
         .filter_map(|line| line.split('"').nth(1))
         .collect();
-    assert!(names.len() > 50, "only {} settings found", names.len());
+    let list = std::fs::read_to_string(source.join("config.h")).expect("config.h");
+    let settings = list.lines().filter(|line| line.trim_start().starts_with("CONFIG_GP_")).count();
+    assert!(settings > 0 && names.len() == settings, "{settings} settings, {} with a name in the file", names.len());
     let missing: Vec<&&str> = names.iter().filter(|name| !snapshot.contains(&format!("\n{name}="))).collect();
     assert!(missing.is_empty(), "not imposed: {missing:?}");
 }
