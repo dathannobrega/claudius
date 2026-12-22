@@ -1,0 +1,509 @@
+//! The client against a scripted server, over the real transports.
+
+mod script;
+
+use claudius_net::abi::{CloseCode, ErrorCode, EventType, ReplyCode, State};
+use claudius_net::Client;
+use claudius_protocol::*;
+use claudius_transport::{fingerprint, Incoming, Limits};
+use script::common::{soon, Server, TempDir};
+use script::*;
+use std::time::Duration;
+use tokio::time::sleep;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn first_visit_asks_and_the_second_does_not() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    for accept in [false, true] {
+        player.connect(&server, "Marcus");
+        assert_eq!(player.client.state(), State::Connecting);
+        player.state(State::ConfirmServer).await;
+        assert_eq!(player.client.fingerprint(), fingerprint(&server.key));
+        // the server did not hear a word
+        assert_eq!(soon(server.accept().await.receiver.recv()).await, None);
+        player.client.confirm_server(accept);
+        if !accept {
+            assert_eq!(player.client.state(), State::Offline);
+        }
+    }
+    let guest = Guest::login(&server).await;
+    assert_eq!(guest.hello.name, "Marcus");
+    assert_eq!((guest.hello.protocol, guest.hello.sim_build.as_str()), (PROTOCOL_VERSION, BUILD));
+    player.state(State::Online).await;
+    assert_eq!(player.client.server_name(), "Test empire");
+    assert_eq!(player.client.stats().is_quic, 1);
+    drop(player);
+
+    // another day
+    let mut player = Player::new(&dir);
+    player.connect(&server, "");
+    let again = Guest::login(&server).await;
+    assert_eq!(again.hello.public_key, guest.hello.public_key);
+    player.state(State::Online).await;
+    assert!(!player.seen.contains(&State::ConfirmServer));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_with_another_key_hears_nothing() {
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    let server = Server::start(Limits::default()).await;
+    let known = format!("127.0.0.1:{} {}\n", server.addr().port(), "ab".repeat(32));
+    std::fs::write(dir.0.join("known_servers"), &known).unwrap();
+    drop(player);
+    player = Player::new(&dir);
+    player.connect(&server, "Marcus");
+    let event = player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::ServerChanged);
+    assert!(!event.text.is_empty());
+    // accepting now is too late
+    player.client.confirm_server(true);
+    player.quiet(300).await;
+    assert_eq!(player.client.state(), State::Failed);
+    assert_eq!(std::fs::read_to_string(dir.0.join("known_servers")).unwrap(), known);
+
+    // the address of an invitation says which key is the good one
+    player.client.connect(&format!("claudius://127.0.0.1:{}#spki={}", server.addr().port(), "cd".repeat(32)), "Marcus");
+    player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::ServerChanged);
+    player.client.connect(&invitation(&server), "Marcus");
+    let _guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    assert!(!player.seen.contains(&State::ConfirmServer));
+    assert!(std::fs::read_to_string(dir.0.join("known_servers")).unwrap() != known);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_addresses_and_dead_servers_fail() {
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect("not an address", "Marcus");
+    assert_eq!((player.client.state(), player.client.error()), (State::Failed, ErrorCode::BadAddress));
+    player.state(State::Failed).await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    player.client.connect(&format!("127.0.0.1:{port}"), "Marcus");
+    player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::Unreachable);
+    // cancelled in the middle
+    player.client.connect(&format!("127.0.0.1:{port}"), "Marcus");
+    player.client.disconnect();
+    player.quiet(2500).await;
+    assert_eq!((player.client.state(), player.client.error()), (State::Offline, ErrorCode::None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refusals_at_the_door_are_explained() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    for (reason, code) in [
+        (GoodbyeReason::ProtocolMismatch, ErrorCode::UpdateNeeded),
+        (GoodbyeReason::SimulationMismatch, ErrorCode::UpdateNeeded),
+        (GoodbyeReason::BadSignature, ErrorCode::Kicked),
+        (GoodbyeReason::NameInvalid, ErrorCode::NameInvalid),
+        (GoodbyeReason::NameTaken, ErrorCode::NameTaken),
+        (GoodbyeReason::ServerFull, ErrorCode::ServerFull),
+        (GoodbyeReason::Misbehaving, ErrorCode::Kicked),
+        (GoodbyeReason::ShuttingDown, ErrorCode::Lost),
+    ] {
+        player.client.connect(&invitation(&server), "Marcus");
+        let mut connection = server.accept().await;
+        if reason != GoodbyeReason::ServerFull {
+            // a full server does not even listen
+            assert!(matches!(soon(connection.receiver.recv()).await, Some(Incoming::Control(_))));
+        }
+        let goodbye = ServerMessage::Goodbye { reason, detail: "because".into() };
+        connection.sender.send(encode(&goodbye)).unwrap();
+        drop(connection);
+        let event = player.state(State::Failed).await;
+        assert_eq!((player.client.error(), event.text.as_str()), (code, "because"), "{reason:?}");
+    }
+    let accepting = tokio::time::timeout(Duration::from_millis(500), server.listener.accept());
+    assert!(accepting.await.is_err(), "it must not try again by itself");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    guest.world(vec![slot(1, Some(10)), slot(2, Some(11)), slot(3, None), city(10, 1, ACCOUNT), city(11, 2, 99)]);
+    player.state(State::LoggingIn).await;
+    player.quiet(100).await;
+    assert_eq!(player.client.slots().len(), 0, "not complete yet");
+    guest.world(vec![order(5, 11, 7, 30), order(6, 10, 7, 20), WorldUpdate::SyncDone]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    assert_eq!(player.client.slots().len(), 3);
+    let cities: Vec<_> = player.client.cities().iter().map(|city| (city.id, city.mine)).collect();
+    assert_eq!(cities, [(10, 1), (11, 0)]);
+    let orders: Vec<_> = player.client.orders().iter().map(|order| (order.id, order.mine)).collect();
+    assert_eq!(orders, [(6, 1), (5, 0)]);
+
+    // the lists only change when polling
+    guest.world(vec![WorldUpdate::OrderGone(6), order(7, 11, 7, 10)]);
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(player.client.orders()[0].id, 6);
+    player.until(EventType::WorldChanged).await;
+    assert_eq!(player.client.orders().iter().map(|order| order.id).collect::<Vec<_>>(), [7, 5]);
+
+    guest.send(ServerMessage::Chat { from: "Gaius".into(), text: "ave".into(), at: 5 });
+    let chat = player.until(EventType::Chat).await;
+    assert_eq!((chat.name.as_str(), chat.text.as_str(), chat.time), ("Gaius", "ave", 5));
+    let notice = Notice::ArmyApproaching { march: 1, city: 10, arrives: 77, soldiers: 32 };
+    guest.send(ServerMessage::Notice(notice));
+    let event = player.until(EventType::ArmyApproaching).await;
+    assert_eq!((event.id, event.city, event.time, event.value), (1, 10, 77, 32));
+    let notice = Notice::TradeDone { city: 10, side: Side::Sell, resource: 7, quantity: 3, unit_price: 20 };
+    guest.send(ServerMessage::Notice(notice));
+    let event = player.until(EventType::TradeDone).await;
+    assert_eq!((event.city, event.side, event.resource, event.value, event.id), (10, 1, 7, 3, 20));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_are_answered_once() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    // without a server
+    let request = player.client.cancel_order(1);
+    assert!(request > 0);
+    assert_eq!(player.reply(request).await, (ReplyCode::Internal, 0));
+
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    let request = player.client.found_city(3, " Nova Roma ");
+    let message = guest.next().await;
+    assert_eq!(message, ClientMessage::FoundCity { request: request as u32, slot: 3, name: "Nova Roma".into() });
+    guest.reply(request, Ok(ReplyValue::CityFounded(12)));
+    guest.reply(request, Err(RequestError::NoMoney));
+    guest.reply(12345, Ok(ReplyValue::Done));
+    assert_eq!(player.reply(request).await, (ReplyCode::Ok, 12));
+    player.quiet(100).await;
+
+    let request = player.client.place_order(10, 1, 7, 4, 50);
+    let expected = ClientMessage::PlaceOrder {
+        request: request as u32,
+        city: 10,
+        side: Side::Sell,
+        resource: 7,
+        quantity: 4,
+        unit_price: 50,
+    };
+    assert_eq!(guest.next().await, expected);
+    guest.reply(request, Err(RequestError::NoGoods));
+    assert_eq!(player.reply(request).await, (ReplyCode::NoGoods, 0));
+    let request = player.client.send_march(10, 11, &[4, 5]);
+    let expected = ClientMessage::SendMarch { request: request as u32, from: 10, to: 11, formations: vec![4, 5] };
+    assert_eq!(guest.next().await, expected);
+
+    for request in [
+        player.client.place_order(10, 2, 7, 4, 50),
+        player.client.place_order(10, 1, 300, 4, 50),
+        player.client.trade_with_rome(10, 1, 0, 4),
+        player.client.send_march(10, 11, &[]),
+        player.client.send_march(10, 11, &[1; 21]),
+        player.client.set_siege_window(10, 1440),
+    ] {
+        assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    }
+    player.client.send_chat("  \n ");
+    player.client.send_chat(&"ñ".repeat(500));
+    assert_eq!(guest.next().await, ClientMessage::Chat { text: "ñ".repeat(MAX_CHAT) });
+
+    // the march is not answered before the connection is lost
+    guest.vanish().await;
+    assert_eq!(player.reply(request).await, (ReplyCode::Internal, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plays_in_lockstep_and_repairs_what_diverges() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+
+    let request = player.client.enter(StreamKey::City(10));
+    let mut city = guest.let_in(StreamKey::City(10)).await;
+    // turns before the snapshot is even sent
+    city.advance(&mut guest, 5, &[SimInput::new(1, 1, vec![42])]);
+    city.send_snapshot(&mut guest);
+    city.advance(&mut guest, 5, &[]);
+    assert_eq!(player.reply(request).await, (ReplyCode::Ok, 0));
+    player.play_until(city.sim.tick).await;
+    assert_eq!(player.sim, city.sim);
+    assert_eq!(player.client.stats().buffered_ticks, 0);
+
+    // commands of the player come back in a turn
+    player.client.send_input(SimInput::new(7, 1, vec![1, 2, 3]));
+    let ClientMessage::Command { seq: 1, input } = guest.next().await else { panic!("expected a command") };
+    city.advance(&mut guest, 3, &[input]);
+    guest.send(ServerMessage::CommandRefused { seq: 1, reason: RequestError::Refused });
+    player.play_until(city.sim.tick).await;
+    assert_eq!(player.sim, city.sim);
+    let refused = player.until(EventType::CommandRefused).await;
+    assert_eq!((refused.request, refused.value), (1, ReplyCode::Refused as i32));
+
+    // hashes are compared, and reported
+    city.advance_with_hash(&mut guest, 4);
+    player.play_until(city.sim.tick).await;
+    let report = ClientMessage::HashReport { tick: city.sim.tick, hash: city.sim.hash() };
+    assert_eq!(guest.next().await, report);
+    assert_eq!(player.client.stats().desyncs, 0);
+
+    // something goes wrong in the client
+    player.sim.state ^= 1;
+    city.advance_with_hash(&mut guest, 4);
+    player.play_until(city.sim.tick).await;
+    assert!(matches!(guest.next().await, ClientMessage::HashReport { .. }));
+    assert_eq!(guest.next().await, ClientMessage::Resync);
+    assert_eq!(player.client.stats().desyncs, 1);
+    city.advance(&mut guest, 2, &[]);
+    city.announce_snapshot(&mut guest);
+    city.advance(&mut guest, 2, &[]);
+    city.send_snapshot(&mut guest);
+    player.play_until(city.sim.tick).await;
+    assert_eq!(player.sim, city.sim);
+
+    // a missing turn. The second trouble in a row waits a second
+    city.sim.tick += 1;
+    city.advance(&mut guest, 1, &[]);
+    player.poll_for(1200).await;
+    assert_eq!(guest.next().await, ClientMessage::Resync);
+    assert_eq!(player.client.stats().desyncs, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_of_city_do_not_mix_their_turns() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    player.client.send_input(SimInput::new(1, 1, vec![]));
+    assert_eq!(player.until(EventType::CommandRefused).await.value, ReplyCode::NotInCity as i32);
+
+    player.client.enter(StreamKey::City(10));
+    let mut first = guest.let_in(StreamKey::City(10)).await;
+    first.send_snapshot(&mut guest);
+    first.advance(&mut guest, 5, &[]);
+    player.play_until(first.sim.tick).await;
+
+    let request = player.client.enter(StreamKey::Battle(77));
+    assert!(!player.client.can_step(first.sim.tick + 1));
+    first.advance(&mut guest, 50, &[SimInput::new(9, 1, vec![])]);
+    let mut battle = guest.let_in(StreamKey::Battle(77)).await;
+    battle.send_snapshot(&mut guest);
+    battle.advance(&mut guest, 3, &[]);
+    assert_eq!(player.reply(request).await, (ReplyCode::Ok, 0));
+    player.play_until(battle.sim.tick).await;
+    assert_eq!((player.sim, player.place), (battle.sim, Some(StreamKey::Battle(77))));
+
+    guest.send(ServerMessage::StreamClosed { stream: StreamKey::City(10), reason: CloseReason::Left });
+    guest.send(ServerMessage::StreamClosed { stream: StreamKey::Battle(77), reason: CloseReason::BattleOver });
+    assert_eq!(player.until(EventType::StreamClosed).await.value, CloseCode::BattleOver as i32);
+
+    // refused: the city is under siege
+    let request = player.client.enter(StreamKey::City(10));
+    let ClientMessage::EnterCity { .. } = guest.next().await else { panic!("expected to enter") };
+    guest.reply(request, Err(RequestError::Besieged));
+    assert_eq!(player.reply(request).await, (ReplyCode::Besieged, 0));
+
+    player.client.enter(StreamKey::City(10));
+    guest.let_in(StreamKey::City(10)).await;
+    player.client.leave();
+    assert_eq!(guest.next().await, ClientMessage::LeaveCity);
+    assert_eq!(player.until(EventType::StreamClosed).await.value, CloseCode::Left as i32);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn comes_back_to_the_same_city_after_losing_the_connection() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    guest.world(vec![city(10, 1, ACCOUNT), city(11, 2, 99), WorldUpdate::SyncDone]);
+    player.state(State::Online).await;
+    player.client.enter(StreamKey::City(10));
+    let mut city_10 = guest.let_in(StreamKey::City(10)).await;
+    city_10.send_snapshot(&mut guest);
+    city_10.advance(&mut guest, 5, &[]);
+    player.play_until(city_10.sim.tick).await;
+
+    guest.vanish().await;
+    player.state(State::Connecting).await;
+    assert_eq!(player.client.cities().len(), 2, "the empire is still shown");
+    // full at the first attempt
+    let connection = server.accept().await;
+    let goodbye = ServerMessage::Goodbye { reason: GoodbyeReason::ServerFull, detail: String::new() };
+    connection.sender.send(encode(&goodbye)).unwrap();
+    drop(connection);
+
+    let mut guest = Guest::enter(&server).await;
+    guest.world(vec![city(10, 1, ACCOUNT), WorldUpdate::SyncDone]);
+    player.state(State::Online).await;
+    assert_eq!(player.client.cities().len(), 1);
+    let mut again = guest.let_in_at(StreamKey::City(10), city_10.sim).await;
+    again.advance(&mut guest, 30, &[SimInput::new(3, 1, vec![3])]);
+    again.send_snapshot(&mut guest);
+    again.advance(&mut guest, 5, &[]);
+    player.play_until(again.sim.tick).await;
+    assert_eq!(player.sim, again.sim);
+    assert!(!player.seen.contains(&State::Failed));
+
+    // besieged while the connection was down
+    guest.vanish().await;
+    let mut guest = Guest::enter(&server).await;
+    guest.world(vec![city(10, 1, ACCOUNT), battle(5, 10), WorldUpdate::SyncDone]);
+    player.poll_for(100).await;
+    let ClientMessage::EnterCity { request, city: 10 } = guest.next().await else { panic!("expected to enter") };
+    guest.reply(request as i32, Err(RequestError::Besieged));
+    let closed = player.until(EventType::StreamClosed).await;
+    assert_eq!((closed.value, closed.id), (CloseCode::Besieged as i32, 5));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gives_up_after_a_while_and_not_before() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    server.listener.close();
+    let start = std::time::Instant::now();
+    guest.vanish().await;
+    player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::Lost);
+    assert!(start.elapsed() > timing().give_up_after, "{:?}", start.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn does_not_come_back_when_it_is_not_wanted() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    for (reason, code) in [
+        (GoodbyeReason::Replaced, ErrorCode::Replaced),
+        (GoodbyeReason::Misbehaving, ErrorCode::Kicked),
+        (GoodbyeReason::SimulationMismatch, ErrorCode::UpdateNeeded),
+    ] {
+        player.client.connect(&invitation(&server), "Marcus");
+        let mut guest = Guest::login(&server).await;
+        player.state(State::Online).await;
+        guest.send(ServerMessage::Goodbye { reason, detail: String::new() });
+        drop(guest);
+        player.state(State::Failed).await;
+        assert_eq!(player.client.error(), code);
+    }
+    let accepting = tokio::time::timeout(Duration::from_millis(500), server.listener.accept());
+    assert!(accepting.await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn survives_a_hostile_server() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+
+    // a snapshot that decompresses to 1 GiB
+    player.client.enter(StreamKey::City(10));
+    let mut city = guest.let_in(StreamKey::City(10)).await;
+    let bomb = zstd::encode_all(std::io::Read::take(std::io::repeat(0), 1 << 30), 1).unwrap();
+    assert!(bomb.len() < MAX_BULK_FRAME);
+    city.announce_snapshot(&mut guest);
+    guest.connection.sender.send_bulk(city.bulk, bomb).unwrap();
+    player.poll_for(1500).await;
+    assert_eq!(guest.next().await, ClientMessage::Resync);
+    city.announce_snapshot(&mut guest);
+    guest.connection.sender.send_bulk(city.bulk, &b"not zstd"[..]).unwrap();
+    player.poll_for(1500).await;
+    assert_eq!(guest.next().await, ClientMessage::Resync);
+    city.announce_snapshot(&mut guest);
+    city.send_snapshot(&mut guest);
+    city.advance(&mut guest, 1, &[]);
+    player.play_until(city.sim.tick).await;
+
+    // endless chat: a frame ends anyway
+    let sender = guest.connection.sender.clone();
+    let flood = tokio::spawn(async move {
+        let chat = ServerMessage::Chat { from: "x".repeat(1000), text: "€".repeat(1000), at: 0 };
+        while !sender.is_closed() {
+            if sender.send(encode(&chat)).is_err() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        }
+    });
+    sleep(Duration::from_millis(300)).await;
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        let mut events = 0;
+        while player.client.poll().is_some() {
+            events += 1;
+        }
+        assert!(events > 0 && events <= 1000, "{events}");
+        assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+        sleep(Duration::from_millis(20)).await;
+    }
+
+    // nonsense: the connection is closed, and tried again
+    guest.connection.sender.close();
+    flood.await.unwrap();
+    let mut guest = tokio::select! {
+        guest = Guest::login(&server) => guest,
+        () = player.poll_forever() => unreachable!(),
+    };
+    player.state(State::Online).await;
+    guest.let_in(StreamKey::City(10)).await;
+    guest.connection.sender.send(vec![0xff; 100]).unwrap();
+    assert_eq!(soon(guest.last_words()).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn knows_the_time_of_the_server() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    guest.time_offset = 3_600_000;
+    player.state(State::Online).await;
+    let answering = tokio::spawn(async move {
+        let _ = tokio::time::timeout(Duration::from_millis(1500), guest.next()).await;
+        guest
+    });
+    player.poll_for(1500).await;
+    let guest = answering.await.unwrap();
+    let error = player.client.server_time() - guest.time();
+    assert!(error.abs() < 50, "{error} ms of error");
+    assert!(player.client.stats().rtt_ms < 50);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_said_last_arrives_when_the_game_ends() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    player.client.send_chat("vale");
+    let start = std::time::Instant::now();
+    let client: Client = player.client;
+    drop(client);
+    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+    assert_eq!(guest.next().await, ClientMessage::Chat { text: "vale".into() });
+    assert_eq!(soon(guest.last_words()).await, None);
+}

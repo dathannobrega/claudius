@@ -176,6 +176,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "claudius-net"
+version = "0.1.0"
+dependencies = [
+ "claudius-protocol",
+ "claudius-transport",
+ "ring",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
 name = "claudius-protocol"
 version = "0.1.0"
 dependencies = [

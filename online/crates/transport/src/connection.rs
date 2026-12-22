@@ -113,6 +113,11 @@ impl Sender {
     pub async fn closed(&self) {
         let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
     }
+
+    /// Ends some time after [`Self::close`], when what was queued has been delivered or given up.
+    pub async fn finished(&self) {
+        self.queue.closed().await;
+    }
 }
 
 impl Receiver {
