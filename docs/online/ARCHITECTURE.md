@@ -111,7 +111,7 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   behind, or a second one, cannot change anything.
 - A worker that dies is replaced and simulates the journal again. If it dies again, the inputs are applied one by one to
   find the one that kills it, which goes into quarantine (`journal.quarantined`): it never happened, and whoever sent it is
-  told. A stage that cannot go on anyway is given up (`stages.failure`) and tried again later. An event whose rules fail five
+  told. The row stays in the journal to find out why. A stage that cannot go on anyway is given up (`stages.failure`) and tried again later. An event whose rules fail five
   times is put aside in `failed_events` and the city goes on. All of this needs somebody to look: see the metrics
   `stages_failed_total`, `inputs_quarantined_total` and `events_failed_total`.
 - A city without its governor sleeps: snapshot, no worker, and its time stops. An input pushed with `Delivery::WakeUp` wakes

@@ -349,8 +349,9 @@ impl Work {
                     &[&kind, &id, &oldest],
                 )
                 .await?;
-                tx.execute("delete from journal where kind = $1 and stage = $2 and tick <= $3", &[&kind, &id, &oldest])
-                    .await?;
+                // what is in quarantine stays, for whoever has to find out why
+                let sql = "delete from journal where kind = $1 and stage = $2 and tick <= $3 and not quarantined";
+                tx.execute(sql, &[&kind, &id, &oldest]).await?;
             }
             // the first snapshot and the whole journal of a battle are its replay
             StreamKey::Battle(_) => {
@@ -394,8 +395,8 @@ impl Work {
         )
         .await?;
 
-        for table in ["snapshots", "journal", "seen_events"] {
-            db.execute(&format!("delete from {table} where kind = 0 and stage = $1"), &[&city]).await?;
+        for old in ["snapshots where true", "journal where not quarantined", "seen_events where true"] {
+            db.execute(&format!("delete from {old} and kind = 0 and stage = $1"), &[&city]).await?;
         }
         db.execute(
             "update stages set epoch = epoch + 1, confirmed_tick = $2, failure = null, failed_at = null

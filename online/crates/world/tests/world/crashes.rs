@@ -248,7 +248,8 @@ async fn poisoned_by(kind: u16) -> Result<()> {
     client.until("the verdict", |client| client.refused.contains(&(culprit, RequestError::Internal))).await?;
     client.command(13, [4]);
     let (snapshots, matched) = (client.mirror.snapshots, client.mirror.matched);
-    client.follow(1500).await?;
+    // several snapshots later the culprit is still there to be looked at
+    client.follow(3500).await?;
     assert!(client.mirror.mismatched.is_empty() && client.mirror.matched > matched);
     assert!(snapshots <= 2 && client.mirror.snapshots <= 2, "one new snapshot is enough");
     assert_eq!(client.refused, [(culprit, RequestError::Internal)]);
