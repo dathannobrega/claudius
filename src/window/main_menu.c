@@ -28,7 +28,19 @@
 #include "window/select_campaign.h"
 #include "window/video.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/connect.h"
+
+#define MAX_BUTTONS 7
+#define ONLINE_BUTTON_Y 170
+/* Of everything below the button of the online game */
+#define Y_OFFSET 40
+#define PANEL_HEIGHT_BLOCKS 25
+#else
 #define MAX_BUTTONS 6
+#define Y_OFFSET 0
+#define PANEL_HEIGHT_BLOCKS 22
+#endif
 
 static void button_click(const generic_button *button);
 
@@ -39,11 +51,14 @@ static struct {
 
 static generic_button buttons[] = {
     {192, 130, 256, 25, button_click, 0, 1},
-    {192, 170, 256, 25, button_click, 0, 2},
-    {192, 210, 256, 25, button_click, 0, 3},
-    {192, 250, 256, 25, button_click, 0, 4},
-    {192, 290, 256, 25, button_click, 0, 5},
-    {192, 330, 256, 25, button_click, 0, 6},
+    {192, 170 + Y_OFFSET, 256, 25, button_click, 0, 2},
+    {192, 210 + Y_OFFSET, 256, 25, button_click, 0, 3},
+    {192, 250 + Y_OFFSET, 256, 25, button_click, 0, 4},
+    {192, 290 + Y_OFFSET, 256, 25, button_click, 0, 5},
+    {192, 330 + Y_OFFSET, 256, 25, button_click, 0, 6},
+#ifdef CLAUDIUS_ONLINE
+    {192, ONLINE_BUTTON_Y, 256, 25, button_click, 0, 7},
+#endif
 };
 
 static void draw_version_string(void)
@@ -69,7 +84,7 @@ static void draw_background(void)
 
     if (!window_is(WINDOW_FILE_DIALOG)) {
         graphics_in_dialog();
-        outer_panel_draw(162, 32, 20, 22);
+        outer_panel_draw(162, 32, 20, PANEL_HEIGHT_BLOCKS);
         if (!data.logo_image_id) {
             data.logo_image_id = assets_get_image_id("UI", "Main Menu Banner");
         }
@@ -92,11 +107,15 @@ static void draw_foreground(void)
     }
 
     lang_text_draw_centered(CUSTOM_TRANSLATION, TR_MAIN_MENU_SELECT_CAMPAIGN, 192, 137, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 2, 192, 177, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 3, 192, 217, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(9, 8, 192, 257, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(2, 0, 192, 297, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 5, 192, 337, 256, FONT_NORMAL_GREEN);
+    lang_text_draw_centered(30, 2, 192, 177 + Y_OFFSET, 256, FONT_NORMAL_GREEN);
+    lang_text_draw_centered(30, 3, 192, 217 + Y_OFFSET, 256, FONT_NORMAL_GREEN);
+    lang_text_draw_centered(9, 8, 192, 257 + Y_OFFSET, 256, FONT_NORMAL_GREEN);
+    lang_text_draw_centered(2, 0, 192, 297 + Y_OFFSET, 256, FONT_NORMAL_GREEN);
+    lang_text_draw_centered(30, 5, 192, 337 + Y_OFFSET, 256, FONT_NORMAL_GREEN);
+
+#ifdef CLAUDIUS_ONLINE
+    lang_text_draw_centered(CUSTOM_TRANSLATION, TR_ONLINE_EMPIRE, 192, ONLINE_BUTTON_Y + 7, 256, FONT_NORMAL_GREEN);
+#endif
 
     graphics_reset_dialog();
 }
@@ -145,6 +164,11 @@ static void button_click(const generic_button *button)
     } else if (type == 6) {
         window_popup_dialog_show(POPUP_DIALOG_QUIT, confirm_exit, 1);
     }
+#ifdef CLAUDIUS_ONLINE
+    else if (type == 7) {
+        window_online_connect_show();
+    }
+#endif
 }
 
 void window_main_menu_show(int restart_music)

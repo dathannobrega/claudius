@@ -1,0 +1,112 @@
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 1000
+expect_stat online = 1
+shot city-new
+go_to_area 7 7
+wait 300
+# road
+click 994 314
+wait_window build_menu
+click 705 393
+wait 200
+tile_drag 0 6 6 6
+wait 600
+# houses
+click 894 314
+wait 200
+tile_drag 0 4 5 5
+wait 200
+shot city-construction
+rclick 300 300
+wait 1500
+shot city-built
+wait_stat population > 0 60000
+stats people arrived
+# time goes on with the menu open
+click 25 12
+wait_window top_menu
+remember_tick
+shot city-file-menu
+wait 3000
+expect_stat ticks_passed > 55
+click 100 12
+wait 300
+shot city-options-menu
+key Escape
+wait 300
+# with the message list, the advisors and a dialog
+remember_tick
+click 903 190
+wait 3000
+expect_stat ticks_passed > 55
+shot city-advisors
+rclick 300 300
+wait_window city
+# hidden: the city goes on, and there is no jump when it comes back
+remember_tick
+hide 4000
+wait 200
+expect_stat ticks_passed > 80
+stats after hiding
+# a slow network
+fake late 1500
+wait 4000
+stats after a late turn
+# connection lost for a while
+fake drop 4000
+wait 500
+shot city-reconnecting
+wait 2500
+wait_stat state = 4
+wait 1500
+expect_window city
+shot city-reconnected
+remember_tick
+wait 2000
+expect_stat ticks_passed > 35
+stats after reconnecting
+# a new snapshot while playing
+fake resync
+wait 1500
+expect_window city
+expect_stat open = 1
+# Escape opens the menu of the city
+key_until menu Escape
+wait 200
+names
+shot city-menu
+press continue
+wait_window city
+# the classic map of the empire opens the online one
+click 982 190
+wait_window empire
+wait 300
+names
+shot city-empire
+key Escape
+wait_window city
+# leaving
+key_until menu Escape
+press leave
+wait 300
+shot city-leave
+names

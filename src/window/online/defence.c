@@ -1,0 +1,216 @@
+#include "defence.h"
+
+#include "city/view.h"
+#include "figure/formation.h"
+#include "graphics/screen.h"
+#include "graphics/window.h"
+#include "input/scroll.h"
+#include "map/grid.h"
+#include "online/client/battle_info.h"
+#include "online/client/session.h"
+#include "online/client/text.h"
+#include "online/command.h"
+#include "window/city.h"
+#include "window/online/hud.h"
+#include "window/online/ui.h"
+#include "window/online/war_view.h"
+
+#define BUTTON_HEIGHT 25
+#define ORDERS_HEIGHT 122
+
+static struct {
+    int selected;
+    ui_list list;
+    online_battle_legion legions[WAR_MAX_LEGIONS];
+    int num_legions;
+} data;
+
+static const online_battle_legion *selected_legion(void)
+{
+    for (int i = 0; i < data.num_legions; i++) {
+        if (data.legions[i].formation_id == data.selected) {
+            return &data.legions[i];
+        }
+    }
+    return 0;
+}
+
+static void refresh(void)
+{
+    data.num_legions = online_battle_info_legions(SIM_FACTION_CITY, data.legions, WAR_MAX_LEGIONS);
+    if (!selected_legion()) {
+        data.selected = 0;
+    }
+}
+
+static void send_rally_point(int formation_id, int x, int y, int layout)
+{
+    int32_t args[] = { formation_id, x, y, layout };
+    command_send(SIM_CMD_LEGION_RALLY, 4, args);
+    war_view_mark_order(x, y);
+}
+
+static int layout_doctrines(int x, int y, int width)
+{
+    static const struct {
+        int doctrine;
+        translation_key name;
+        translation_key explanation;
+    } doctrines[] = {
+        { SIM_DOCTRINE_DEFEND_GATES, TR_ONLINE_DOCTRINE_GATES, TR_ONLINE_DOCTRINE_GATES_TEXT },
+        { SIM_DOCTRINE_HOLD_CENTER, TR_ONLINE_DOCTRINE_CENTER, TR_ONLINE_DOCTRINE_CENTER_TEXT },
+        { SIM_DOCTRINE_AGGRESSIVE_SALLY, TR_ONLINE_DOCTRINE_SALLY, TR_ONLINE_DOCTRINE_SALLY_TEXT }
+    };
+    ui_text_fit(translation_for(TR_ONLINE_DOCTRINE), x, y + 4, width, FONT_NORMAL_WHITE, 0);
+    y += 22;
+    int current = online_battle_info_doctrine();
+    for (int i = 0; i < 3; i++) {
+        if (ui_button(ui_name("doctrine", doctrines[i].doctrine), x, y, width, BUTTON_HEIGHT,
+            translation_for(doctrines[i].name), UI_FILLED | (current == doctrines[i].doctrine ? UI_SELECTED : 0))) {
+            int32_t args[] = { doctrines[i].doctrine };
+            command_send(SIM_CMD_DEFENSE_DOCTRINE, 1, args);
+        }
+        ui_tooltip(x, y, width, BUTTON_HEIGHT, translation_for(doctrines[i].explanation));
+        y += BUTTON_HEIGHT + 3;
+    }
+    return y;
+}
+
+static void layout_orders(int x, int y, int width)
+{
+    const online_battle_legion *legion = selected_legion();
+    if (!legion) {
+        ui_text_lines(translation_for(data.num_legions ? TR_ONLINE_DEFENCE_HELP : TR_ONLINE_NO_LEGIONS), x, y, width,
+            FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    int rally_x, rally_y, rally_layout;
+    if (!online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
+        ui_text_lines(translation_for(TR_ONLINE_CHOOSE_RALLY), x, y, width, FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    int layout = war_view_layout_formations(legion, rally_layout, x, y, width);
+    if (layout >= 0) {
+        send_rally_point(data.selected, rally_x, rally_y, layout);
+    }
+}
+
+static void layout_panel(void)
+{
+    int x = war_view_panel_x() + 8;
+    int width = WAR_PANEL_WIDTH - 16;
+    int bottom = screen_height() - BUTTON_HEIGHT - 8;
+    int list_y = layout_doctrines(x, WAR_PANEL_CONTENT_Y, width) + 6;
+    int visible = ui_list_visible_rows(bottom - ORDERS_HEIGHT - list_y, WAR_LEGION_ROW_HEIGHT);
+    int first = ui_list_begin(&data.list, x, list_y, width + 4, visible * WAR_LEGION_ROW_HEIGHT, WAR_LEGION_ROW_HEIGHT,
+        data.num_legions);
+    int row_width = data.num_legions > visible ? width - 28 : width;
+    for (int i = first; i < data.num_legions && i < first + visible; i++) {
+        if (war_view_layout_legion_row(&data.legions[i], x, list_y + (i - first) * WAR_LEGION_ROW_HEIGHT, row_width,
+            data.legions[i].formation_id == data.selected)) {
+            data.selected = data.legions[i].formation_id;
+        }
+    }
+    layout_orders(x, bottom - ORDERS_HEIGHT + 8, width);
+    if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
+        war_view_close();
+        window_city_show();
+        return;
+    }
+    ui_block_mouse(war_view_panel_x(), WAR_PANEL_CONTENT_Y - 4, WAR_PANEL_WIDTH, screen_height());
+}
+
+static void draw_over_map(void)
+{
+    for (int i = 0; i < data.num_legions; i++) {
+        const online_battle_legion *legion = &data.legions[i];
+        int x, y, layout;
+        if (online_battle_info_rally_point(legion->formation_id, &x, &y, &layout)) {
+            int is_selected = legion->formation_id == data.selected;
+            color_t color = is_selected ? COLOR_FONT_YELLOW : 0xff4a78c8;
+            war_view_draw_area(x, y, 1, color);
+            war_view_draw_flag(x, y, online_text(TR_ONLINE_RALLY_OF, online_text_number(legion->number), 0, 0), color);
+        }
+        war_view_draw_banner(legion, 0, legion->formation_id == data.selected);
+    }
+    war_view_draw_order_mark();
+}
+
+static void layout(void)
+{
+    if (ui_is_drawing()) {
+        draw_over_map();
+    }
+    war_view_layout_frame(translation_for(TR_ONLINE_DEFENCE_TITLE), translation_for(TR_ONLINE_DEFENCE_ORDERS));
+    if (window_is(WINDOW_ONLINE_DEFENCE) || ui_is_drawing()) {
+        layout_panel();
+    }
+}
+
+static void draw_background(void)
+{
+    refresh();
+    war_view_draw_city();
+    ui_draw(layout);
+    window_online_hud_draw();
+}
+
+static void draw_foreground(void)
+{
+    window_request_refresh();
+}
+
+static void handle_input(const mouse *m, const hotkeys *h)
+{
+    refresh();
+    if (window_online_hud_handle_input(m, h)) {
+        return;
+    }
+    ui_handle_input(layout, m, h);
+    if (!window_is(WINDOW_ONLINE_DEFENCE)) {
+        return;
+    }
+    map_tile tile;
+    int is_right_clicked;
+    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked)) {
+        int clicked = online_battle_info_own_legion_at(tile.grid_offset);
+        if (clicked) {
+            data.selected = clicked;
+        } else if (data.selected) {
+            int x, y, layout_id;
+            if (!online_battle_info_rally_point(data.selected, &x, &y, &layout_id)) {
+                layout_id = formation_get(data.selected)->layout;
+            }
+            if (!online_battle_info_can_use_layout(data.selected, layout_id)) {
+                layout_id = FORMATION_DOUBLE_LINE_1;
+            }
+            send_rally_point(data.selected, tile.x, tile.y, layout_id);
+        }
+    }
+    if (h->close_pressed || is_right_clicked) {
+        if (data.selected) {
+            data.selected = 0;
+        } else {
+            war_view_close();
+            window_city_show();
+        }
+    }
+}
+
+void window_online_defence_show(void)
+{
+    if (!online_session_is_open() || online_session_place() != ONLINE_PLACE_CITY) {
+        return;
+    }
+    scroll_stop();
+    war_view_open();
+    refresh();
+    window_type window = {
+        WINDOW_ONLINE_DEFENCE,
+        draw_background,
+        draw_foreground,
+        handle_input,
+        ui_get_tooltip
+    };
+    window_show(&window);
+}

@@ -727,8 +727,10 @@ int text_draw_multiline(const uint8_t *str, int x_offset, int y_offset, int box_
             for (int i = 0; i < word_num_chars; i++) {
                 if (line_index == 0 && *str <= ' ') {
                     str++; // skip whitespace at start of line
-                } else {
+                } else if (line_index < (int) sizeof(tmp_line) - 1) {
                     tmp_line[line_index++] = *str++;
+                } else {
+                    str++; // characters without width: the line would never end
                 }
             }
             if (!*str) {

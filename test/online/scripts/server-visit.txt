@@ -1,0 +1,76 @@
+# Against a real server on port 29473, by a player who was never there
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text 127.0.0.1:29473
+press connect
+wait_name accept
+wait 200
+shot real-confirm
+press accept
+wait_window empire
+wait 1000
+shot real-empire
+click 230 415
+wait 300
+shot real-place
+press found
+wait_window found_city
+press city name
+erase 40
+text Nova Roma
+press found it
+wait_window city 40000
+wait 1500
+stats just founded
+shot real-city-new
+go_to_area 7 7
+wait 300
+click 994 314
+wait_window build_menu
+click 705 393
+wait 200
+tile_drag 0 6 6 6
+wait 800
+click 894 314
+wait 200
+tile_drag 0 4 5 5
+wait 800
+rclick 300 300
+wait_stat population > 0 90000
+wait 5000
+stats people arrived
+shot real-city
+remember_tick
+wait 10000
+expect_stat ticks_passed > 190
+expect_stat ticks_passed < 212
+stats ten seconds later
+hide 5000
+wait 500
+stats after hiding
+key_until menu Escape
+press leave
+wait_window popup
+wait 300
+dialog_click 291 203
+wait_window empire
+wait 1500
+shot real-lobby-again
+expect_stat open = 0
+press enter
+wait_window city 20000
+wait 2000
+stats back again
+expect_stat population > 0
+expect_stat desyncs = 0
+shot real-city-again

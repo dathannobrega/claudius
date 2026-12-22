@@ -496,13 +496,13 @@ static void initialize_online_city(void)
     map_beach_image_clear();
 
     scenario_map_init();
-    city_view_init();
     presentation_begin_update();
     image_load_climate(scenario_property_climate(), 0, 0, 0);
     image_load_enemy(scenario_property_enemy());
     map_image_update_all();
     map_orientation_update_buildings();
     presentation_end_update();
+    city_view_init(); // after the images: what has none is out of the map
     city_message_init_problem_areas();
     city_message_clear_scroll();
 

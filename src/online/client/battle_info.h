@@ -1,0 +1,69 @@
+#ifndef ONLINE_CLIENT_BATTLE_INFO_H
+#define ONLINE_CLIENT_BATTLE_INFO_H
+
+#include "online/sim_types.h"
+
+#include <stdint.h>
+
+/**
+ * @file
+ * What the screens of the war need to know about the city that is loaded: the only place of the client that asks the
+ * war of the simulation (online/war.h).
+ */
+
+typedef struct {
+    int is_fighting;          /**< 0 before the first invader arrives and after the end */
+    int has_ended;
+    int attacker_won;
+    int my_faction;           /**< SIM_FACTION_* */
+    int is_enemy_human;       /**< The other side has a player giving orders now */
+    int64_t millis_left;
+    int has_objective;        /**< What the invaders have to capture is known */
+    int objective_x;
+    int objective_y;
+    int objective_radius;
+    int capture_percent;
+    int buildings_destroyed;
+    int damage_percent;       /**< Of all the buildings that there were */
+    int damage_cap_percent;   /**< Not more than this can be destroyed, 0 if it is not known */
+} online_battle_info;
+
+typedef struct {
+    int formation_id;
+    int number;               /**< 1 for the first legion of its side */
+    int figure_type;
+    int initial;
+    int alive;
+    int morale;
+    int is_broken;            /**< It runs, and does not obey */
+    int is_retreating;
+    int layout;
+    int x;
+    int y;
+    int image_id;             /**< Its standard */
+    int name_group;
+    int name_id;
+} online_battle_legion;
+
+/** @param battle The id of the battle of the city that was just loaded, 0 if it is at peace */
+void online_battle_info_start(int64_t battle);
+void online_battle_info_handle_event(const sim_event *event);
+
+/** @return 0 if there is no battle */
+int online_battle_info_get(online_battle_info *info);
+/** @param faction SIM_FACTION_* @return Number of legions written */
+int online_battle_info_legions(int faction, online_battle_legion *legions, int max);
+int online_battle_info_my_faction(void);
+
+/** @return the formation of the own legion with a soldier or with its standard in the tile, or 0 */
+int online_battle_info_own_legion_at(int grid_offset);
+int online_battle_info_can_use_layout(int formation_id, int layout);
+void online_battle_info_go_to_own_legions(void);
+
+/* The orders for the computer, when it has to defend the city */
+
+/** @return 0 if the player did not choose a place for this legion */
+int online_battle_info_rally_point(int formation_id, int *x, int *y, int *layout);
+int online_battle_info_doctrine(void);
+
+#endif // ONLINE_CLIENT_BATTLE_INFO_H

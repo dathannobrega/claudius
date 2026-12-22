@@ -148,6 +148,11 @@ void window_draw(int force)
     update_input_after();
 }
 
+int window_is_drawing_underlying(void)
+{
+    return data.underlying_windows_redrawing > 0;
+}
+
 void window_draw_underlying_window(void)
 {
     if (data.underlying_windows_redrawing < MAX_QUEUE) {

@@ -1,0 +1,965 @@
+#include "fake_net.h"
+
+#include "game/resource.h"
+#include "game/system.h"
+#include "online/client/net.h"
+#include "online/sim.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/*
+ * An invented empire that lives in the same process, instead of the network library. It has no rules to speak of: it
+ * shows the screens everything that they have to show. See README.md
+ */
+
+#define MAX_SLOTS 200
+#define MAX_CITIES 80
+#define MAX_LIST 600
+#define MAX_EVENTS 64
+#define MAX_INPUTS 1024
+#define MAX_REPLIES 32
+#define TICKS_PER_TURN 2
+#define TURN_MILLIS 100
+#define INPUT_DELAY_TICKS 4
+#define FOREIGN_CITIES 55
+
+typedef struct {
+    int request;
+    int code;
+    int64_t id;
+    uint64_t due;
+    int enter;             /* 1 city, 2 battle */
+} delayed_reply;
+
+typedef struct {
+    uint32_t tick;
+    sim_input input;
+} planned_input;
+
+static struct {
+    int state;
+    int error;
+    uint64_t state_until;
+    char host[256];
+    char player[CN_NAME_SIZE];
+    int is_known_server;
+    int next_request;
+    int64_t next_id;
+    unsigned int random;
+
+    cn_slot slots[MAX_SLOTS];
+    int num_slots;
+    cn_city cities[MAX_CITIES];
+    int num_cities;
+    cn_order orders[MAX_LIST];
+    int num_orders;
+    cn_shipment shipments[MAX_LIST];
+    int num_shipments;
+    cn_march marches[MAX_LIST];
+    int num_marches;
+    cn_battle battles[16];
+    int num_battles;
+    cn_tribute tributes[16];
+    int num_tributes;
+    cn_rome_quota rome[RESOURCE_MAX];
+
+    cn_event events[MAX_EVENTS];
+    int first_event;
+    int num_events;
+    delayed_reply replies[MAX_REPLIES];
+
+    int place;             /* 0 none, 1 city, 2 battle */
+    int64_t place_id;
+    uint8_t *snapshot;
+    size_t snapshot_size;
+    int is_streaming;
+    int has_dropped;
+    uint32_t first_tick;
+    uint32_t allowed_tick;
+    uint64_t next_turn;
+    uint64_t stream_started;
+    uint32_t turns;
+    int late_millis;
+    planned_input inputs[MAX_INPUTS];
+    int num_inputs;
+    uint32_t inputs_sent;
+    int refuse_next;
+    int64_t last_restart;
+} net;
+
+static int next_random(int max)
+{
+    net.random = net.random * 1103515245u + 12345u;
+    return (int) ((net.random >> 16) % (unsigned int) max);
+}
+
+int64_t cn_server_time(void)
+{
+    static int64_t offset;
+    if (!offset) {
+        offset = (int64_t) time(0) * 1000 - (int64_t) system_get_ticks();
+    }
+    return offset + (int64_t) system_get_ticks();
+}
+
+static cn_event *push_event(int type)
+{
+    if (net.num_events == MAX_EVENTS) {
+        net.first_event = (net.first_event + 1) % MAX_EVENTS;
+        net.num_events--;
+    }
+    cn_event *event = &net.events[(net.first_event + net.num_events++) % MAX_EVENTS];
+    memset(event, 0, sizeof(cn_event));
+    event->type = type;
+    return event;
+}
+
+static void world_changed(void)
+{
+    push_event(CN_EVENT_WORLD_CHANGED);
+}
+
+static void set_state(int state, int millis)
+{
+    net.state = state;
+    net.state_until = millis ? system_get_ticks() + millis : 0;
+    push_event(CN_EVENT_STATE_CHANGED)->value = state;
+}
+
+static int reply_later(int code, int64_t id, int millis)
+{
+    int request = ++net.next_request;
+    for (int i = 0; i < MAX_REPLIES; i++) {
+        if (!net.replies[i].request) {
+            net.replies[i].request = request;
+            net.replies[i].code = code;
+            net.replies[i].id = id;
+            net.replies[i].due = system_get_ticks() + millis;
+            net.replies[i].enter = 0;
+            break;
+        }
+    }
+    return request;
+}
+
+/* ---- The empire ---- */
+
+static void read_atlas(void)
+{
+    FILE *file = fopen("online/config/atlas.toml", "r");
+    const char *path = getenv("CLAUDIUS_FAKE_ATLAS");
+    if (!file && path) {
+        file = fopen(path, "r");
+    }
+    char line[300];
+    cn_slot *slot = 0;
+    while (file && fgets(line, sizeof(line), file)) {
+        if (strncmp(line, "[[place]]", 9) == 0) {
+            slot = net.num_slots < MAX_SLOTS ? &net.slots[net.num_slots++] : 0;
+        } else if (slot) {
+            sscanf(line, "id = %d", &slot->id);
+            sscanf(line, "x = %d", &slot->x);
+            sscanf(line, "y = %d", &slot->y);
+            sscanf(line, "name = \"%100[^\"]\"", slot->name);
+        }
+    }
+    if (file) {
+        fclose(file);
+    }
+    for (int i = net.num_slots; i < 60 && !file; i++) {
+        slot = &net.slots[net.num_slots++];
+        slot->id = i + 1;
+        slot->x = 80 + next_random(800);
+        slot->y = 80 + next_random(800);
+        snprintf(slot->name, CN_NAME_SIZE, "Place %d", i + 1);
+    }
+}
+
+static int64_t invent_products(void)
+{
+    static const int common[] = {
+        RESOURCE_WHEAT, RESOURCE_VEGETABLES, RESOURCE_FRUIT, RESOURCE_MEAT, RESOURCE_CLAY, RESOURCE_TIMBER,
+        RESOURCE_OLIVES, RESOURCE_VINES, RESOURCE_SAND, RESOURCE_STONE
+    };
+    static const int rare[] = { RESOURCE_IRON, RESOURCE_MARBLE, RESOURCE_GOLD };
+    int64_t products = 0;
+    for (int i = 0; i < 4; i++) {
+        products |= (int64_t) 1 << common[next_random(10)];
+    }
+    if (next_random(4) == 0) {
+        products |= (int64_t) 1 << rare[next_random(3)];
+    }
+    return products;
+}
+
+static cn_city *add_city(int slot, const char *name, const char *owner, int is_mine)
+{
+    cn_city *city = &net.cities[net.num_cities++];
+    memset(city, 0, sizeof(cn_city));
+    city->id = ++net.next_id;
+    city->slot = net.slots[slot].id;
+    city->mine = is_mine;
+    city->online = is_mine || next_random(3) == 0;
+    city->population = is_mine ? 0 : next_random(3) ? 200 + next_random(2500) : 3000 + next_random(9000);
+    city->siege_window_start = next_random(24) * 60;
+    city->siege_window_minutes = 240;
+    snprintf(city->name, CN_NAME_SIZE, "%s", name);
+    snprintf(city->owner, CN_NAME_SIZE, "%s", owner);
+    net.slots[slot].city = city->id;
+    return city;
+}
+
+static void add_order(int64_t city, int is_mine, int side, int resource, int quantity, int price)
+{
+    if (net.num_orders < MAX_LIST) {
+        cn_order order = { ++net.next_id, city, is_mine, side, resource, quantity, price };
+        net.orders[net.num_orders++] = order;
+    }
+}
+
+static void add_shipment(int64_t from, int64_t to, int resource, int quantity, int by_sea, int passed, int left)
+{
+    if (net.num_shipments < MAX_LIST) {
+        int64_t now = cn_server_time();
+        cn_shipment shipment = {
+            ++net.next_id, from, to, resource, quantity, by_sea, now - passed * 1000, now + left * 1000
+        };
+        net.shipments[net.num_shipments++] = shipment;
+    }
+}
+
+static cn_march *add_march(int64_t from, int64_t to, int is_mine, int state, int soldiers, int passed, int left)
+{
+    int64_t now = cn_server_time();
+    cn_march *march = &net.marches[net.num_marches < MAX_LIST - 1 ? net.num_marches++ : 0];
+    memset(march, 0, sizeof(cn_march));
+    march->id = ++net.next_id;
+    march->from = from;
+    march->to = to;
+    march->mine = is_mine;
+    march->state = state;
+    march->soldiers = soldiers;
+    march->departed = now - passed * 1000;
+    march->arrives = now + left * 1000;
+    return march;
+}
+
+static void invent_empire(void)
+{
+    static const char *owners[] = {
+        "Lucius Verus", "Cornelia", "Marcus Aemilius", "Julia Domna", "Gaius Marius", "Livia Drusilla", "Tiberius",
+        "Jos\xc3\xa9 da Concei\xc3\xa7\xc3\xa3o", "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd", "Agrippina the Younger of Ara Agrippinensium",
+        "Septimius", "Fl\xc3\xa1via"
+    };
+    int prices[RESOURCE_MAX];
+    net.random = 20;
+    net.next_id = 100;
+    net.num_slots = net.num_cities = net.num_orders = net.num_shipments = net.num_marches = 0;
+    net.num_battles = net.num_tributes = 0;
+    memset(net.slots, 0, sizeof(net.slots));
+    read_atlas();
+    for (int i = 0; i < net.num_slots; i++) {
+        net.slots[i].produces = invent_products();
+        net.slots[i].coastal = next_random(2);
+        if (net.slots[i].coastal) {
+            net.slots[i].produces |= (int64_t) 1 << RESOURCE_FISH;
+        }
+    }
+    int64_t now = cn_server_time();
+    for (int i = 0; i < FOREIGN_CITIES && i < net.num_slots; i++) {
+        int slot = 1 + next_random(net.num_slots - 1);
+        if (!net.slots[slot].city) {
+            cn_city *city = add_city(slot, net.slots[slot].name, owners[next_random(12)], 0);
+            city->shield_until = next_random(4) == 0 ? now + (1 + next_random(70)) * 3600000ll : 0;
+        }
+    }
+    if (getenv("CLAUDIUS_FAKE_OWN_CITY")) {
+        add_city(0, "Nova Roma", net.player, 1)->population = 1960;
+    }
+    for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        prices[r] = 20 + next_random(180);
+        cn_rome_quota quota = { r, prices[r] / 2, prices[r] * 2, 40, 25, now + 5 * 3600000ll };
+        if (next_random(5) == 0) {
+            quota.buys_at = quota.buys_left = 0;
+        }
+        net.rome[r] = quota;
+        for (int i = next_random(24); i > 0; i--) {
+            int side = next_random(2);
+            add_order(net.cities[next_random(net.num_cities)].id, 0, side, r, 1 + next_random(60),
+                prices[r] + (side ? next_random(30) : -next_random(prices[r] / 2)));
+        }
+    }
+    for (int i = 0; i < 14; i++) {
+        int from = next_random(net.num_cities);
+        int to = next_random(net.num_cities);
+        if (from != to) {
+            add_shipment(net.cities[from].id, i % 5 ? net.cities[to].id : 0, RESOURCE_MIN + next_random(RESOURCE_MAX - 1),
+                4 + next_random(40), next_random(2), next_random(1000), 60 + next_random(2000));
+        }
+    }
+    add_march(net.cities[2].id, net.cities[7].id, 0, CN_MARCH_MARCHING, 48, 300, 400)->demand = RESOURCE_WHEAT;
+    add_march(net.cities[5].id, net.cities[9].id, 0, CN_MARCH_RETURNING, 31, 200, 900);
+    cn_battle battle = { ++net.next_id, net.cities[11].id, SIM_FACTION_NONE, 0, now - 60000, now + 900000 };
+    net.battles[net.num_battles++] = battle;
+    cn_tribute tribute = { ++net.next_id, net.cities[3].id, net.cities[8].id, RESOURCE_TIMBER, 20, now + 200000000ll };
+    net.tributes[net.num_tributes++] = tribute;
+}
+
+static cn_city *own_city(void)
+{
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].mine) {
+            return &net.cities[i];
+        }
+    }
+    return 0;
+}
+
+static cn_city *foreign_city(void)
+{
+    return own_city() == &net.cities[4] ? &net.cities[5] : &net.cities[4];
+}
+
+/* ---- Battles ---- */
+
+static cn_battle *begin_battle(int64_t city, int my_faction)
+{
+    int64_t now = cn_server_time();
+    cn_battle *battle = &net.battles[net.num_battles < 15 ? net.num_battles++ : 15];
+    memset(battle, 0, sizeof(cn_battle));
+    battle->id = ++net.next_id;
+    battle->city = city;
+    battle->my_faction = my_faction;
+    battle->started = now;
+    battle->ends = now + 20 * 60000;
+    cn_event *event = push_event(CN_EVENT_SIEGE_STARTED);
+    event->id = battle->id;
+    event->city = city;
+    return battle;
+}
+
+static void close_stream(int reason, int64_t id)
+{
+    if (net.place) {
+        net.place = 0;
+        net.is_streaming = 0;
+        cn_event *event = push_event(CN_EVENT_STREAM_CLOSED);
+        event->value = reason;
+        event->id = id;
+    }
+}
+
+static void end_battle(cn_battle *battle, int attacker_won)
+{
+    battle->is_over = 1;
+    battle->attacker_won = attacker_won;
+    battle->reason = attacker_won ? SIM_BATTLE_END_OBJECTIVE_CAPTURED : SIM_BATTLE_END_ATTACKER_DEFEATED;
+    battle->attacker_losses = 23;
+    battle->defender_losses = 41;
+    battle->buildings_destroyed = 17;
+    if (attacker_won) {
+        battle->loot[0] = 1840;
+        battle->loot[RESOURCE_WHEAT] = 12;
+        battle->loot[RESOURCE_WEAPONS] = 6;
+        battle->loot[RESOURCE_POTTERY] = 9;
+        battle->loot[RESOURCE_MARBLE] = 3;
+    }
+    cn_event *event = push_event(CN_EVENT_BATTLE_OVER);
+    event->id = battle->id;
+    event->city = battle->city;
+    for (int i = 0; i < net.num_marches; i++) {
+        if (net.marches[i].battle == battle->id) {
+            net.marches[i].state = CN_MARCH_RETURNING;
+            net.marches[i].departed = cn_server_time();
+            net.marches[i].arrives = cn_server_time() + 40000;
+        }
+    }
+    if (net.place == 2 && net.place_id == battle->id) {
+        close_stream(CN_CLOSE_BATTLE_OVER, battle->id);
+    }
+    world_changed();
+}
+
+void fake_net_command(const char *command)
+{
+    int number = 0;
+    cn_city *own = own_city();
+    if (sscanf(command, "drop %d", &number) == 1) {
+        net.has_dropped = 1;
+        net.is_streaming = 0;
+        set_state(CN_STATE_CONNECTING, number);
+    } else if (sscanf(command, "late %d", &number) == 1) {
+        net.late_millis = number;
+    } else if (strcmp(command, "resync") == 0) {
+        net.is_streaming = 0;
+        net.has_dropped = 1;
+    } else if (strcmp(command, "lost") == 0) {
+        net.error = CN_ERROR_LOST;
+        net.place = 0;
+        set_state(CN_STATE_FAILED, 0);
+    } else if (strcmp(command, "army") == 0 && own) {
+        cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_MARCHING, 64, 20, 95);
+        march->demand = RESOURCE_IRON;
+        cn_event *event = push_event(CN_EVENT_ARMY_APPROACHING);
+        event->id = march->id;
+        event->city = own->id;
+        event->time = march->arrives;
+        event->value = march->soldiers;
+    } else if (strcmp(command, "siege") == 0 && own) {
+        cn_battle *battle = begin_battle(own->id, SIM_FACTION_CITY);
+        cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_FIGHTING, 64, 20, 0);
+        march->battle = battle->id;
+        close_stream(CN_CLOSE_BESIEGED, battle->id);
+    } else if (strcmp(command, "attack") == 0 && own) {
+        cn_battle *battle = begin_battle(foreign_city()->id, SIM_FACTION_ATTACKER);
+        add_march(own->id, foreign_city()->id, 1, CN_MARCH_FIGHTING, 48, 20, 0)->battle = battle->id;
+    } else if (strncmp(command, "end ", 4) == 0) {
+        for (int i = 0; i < net.num_battles; i++) {
+            if (!net.battles[i].is_over && net.battles[i].my_faction != SIM_FACTION_NONE) {
+                int is_attacker = net.battles[i].my_faction == SIM_FACTION_ATTACKER;
+                end_battle(&net.battles[i], (strcmp(command, "end won") == 0) == is_attacker);
+            }
+        }
+    } else if (strcmp(command, "tribute") == 0 && own) {
+        int64_t now = cn_server_time();
+        cn_tribute pays = { ++net.next_id, own->id, foreign_city()->id, RESOURCE_TIMBER, 20, now + 180000000ll };
+        cn_tribute gets = { ++net.next_id, net.cities[9].id, own->id, RESOURCE_IRON, 20, now + 90000000ll };
+        net.tributes[net.num_tributes++] = pays;
+        net.tributes[net.num_tributes++] = gets;
+    } else if (strcmp(command, "full") == 0 && own) {
+        cn_event *event = push_event(CN_EVENT_WAREHOUSES_FULL);
+        event->city = own->id;
+        event->resource = RESOURCE_WINE;
+        event->value = 8;
+    } else if (strcmp(command, "restart") == 0) {
+        push_event(CN_EVENT_SERVER_RESTART)->time = cn_server_time() + 60000;
+    } else if (strcmp(command, "refuse") == 0) {
+        net.refuse_next = 1;
+    } else if (strcmp(command, "chat") == 0) {
+        static const char *lines[] = {
+            "Salve! Does anybody sell marble?", "I have 20 blocks in Carrara, look at the market",
+            "Ol\xc3\xa1 a todos! Algu\xc3\xa9m quer trocar vinho por ferro? Tenho muito vinho e nenhuma mina, "
+            "e a guerra custa caro demais para quem s\xc3\xb3 tem um forte pequeno",
+            "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82 \xe4\xbd\xa0\xe5\xa5\xbd"
+        };
+        for (int i = 0; i < 4; i++) {
+            cn_event *event = push_event(CN_EVENT_CHAT);
+            snprintf(event->name, CN_NAME_SIZE, "%s", net.cities[i].owner);
+            snprintf(event->text, CN_TEXT_SIZE, "%s", lines[i]);
+        }
+    }
+    world_changed();
+}
+
+/* ---- The city that is played ---- */
+
+static int read_file(const char *path, uint8_t **contents, size_t *size)
+{
+    FILE *file = path ? fopen(path, "rb") : 0;
+    if (!file) {
+        return 0;
+    }
+    fseek(file, 0, SEEK_END);
+    *size = (size_t) ftell(file);
+    fseek(file, 0, SEEK_SET);
+    *contents = malloc(*size);
+    int is_complete = *contents && fread(*contents, 1, *size, file) == *size;
+    fclose(file);
+    return is_complete;
+}
+
+static void send_battle_input(int type, int count, const int32_t *args)
+{
+    sim_input input = { (uint16_t) type, SIM_FACTION_NONE, (uint8_t) count };
+    memcpy(input.args, args, count * sizeof(int32_t));
+    int result = sim_apply(&input);
+    if (result != SIM_OK) {
+        // without the war in the simulation there is only the city to look at
+        printf("fake net: the simulation refuses input %x: %d\n", type, result);
+    }
+}
+
+static void begin_simulated_battle(int64_t id)
+{
+    int is_attacker = 0;
+    for (int i = 0; i < net.num_battles; i++) {
+        if (net.battles[i].id == id) {
+            is_attacker = net.battles[i].my_faction == SIM_FACTION_ATTACKER;
+        }
+    }
+    int32_t begin[] = {
+        SIM_REF_LO(id), SIM_REF_HI(id), 20 * 60 * 20, 30, is_attacker ? SIM_CONTROL_AI : SIM_CONTROL_HUMAN,
+        is_attacker ? SIM_CONTROL_HUMAN : SIM_CONTROL_AI
+    };
+    send_battle_input(SIM_SYS_BATTLE_BEGIN, 6, begin);
+    static const int types[] = { 13, 11, 12, 13 }; /* FIGURE_FORT_LEGIONARY, JAVELIN, MOUNTED */
+    for (int i = 0; i < 4; i++) {
+        int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i], 16, 16, 80 - 10 * i, 1 };
+        send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, 8, legion);
+    }
+}
+
+/** What the server would send: the city as it is */
+static int make_snapshot(void)
+{
+    if (net.snapshot) {
+        sim_free(net.snapshot);
+        net.snapshot = 0;
+    }
+    if (!net.has_dropped) {
+        uint8_t *contents = 0;
+        size_t size = 0;
+        int result;
+        if (read_file(getenv("CLAUDIUS_FAKE_CITY"), &contents, &size)) {
+            result = sim_load(contents, size);
+        } else {
+            const char *map = getenv("CLAUDIUS_FAKE_MAP");
+            result = sim_new_city(map ? map : "res/maps/Tripontium.map", "", 7);
+        }
+        free(contents);
+        if (result != SIM_OK) {
+            printf("fake net: the city cannot be made: %d\n", result);
+            return 0;
+        }
+        if (net.place == 2) {
+            begin_simulated_battle(net.place_id);
+        }
+    }
+    net.has_dropped = 0;
+    return sim_save(&net.snapshot, &net.snapshot_size) == SIM_OK;
+}
+
+static void send_snapshot(void)
+{
+    if (!make_snapshot()) {
+        close_stream(CN_CLOSE_SERVER_ERROR, 0);
+        return;
+    }
+    cn_event *event = push_event(CN_EVENT_SNAPSHOT);
+    event->id = net.place_id;
+    event->value = net.place == 2;
+    event->data = net.snapshot;
+    event->size = net.snapshot_size;
+}
+
+void cn_snapshot_loaded(int ok, uint32_t tick)
+{
+    net.is_streaming = ok;
+    net.first_tick = net.allowed_tick = tick;
+    net.num_inputs = 0;
+    net.turns = 0;
+    net.stream_started = net.next_turn = system_get_ticks();
+}
+
+/** A turn every 100 ms, which arrives a bit later, and sometimes much later */
+static void receive_turns(void)
+{
+    uint64_t now = system_get_ticks();
+    while (net.is_streaming && now >= net.next_turn) {
+        net.allowed_tick += TICKS_PER_TURN;
+        net.turns++;
+        uint64_t next = net.stream_started + (uint64_t) net.turns * TURN_MILLIS;
+        net.next_turn = next + next_random(35) + (next_random(120) == 0 ? 250 : 0) + net.late_millis;
+        net.late_millis = 0;
+    }
+}
+
+int cn_can_step(uint32_t next_tick)
+{
+    receive_turns();
+    return net.is_streaming && net.state == CN_STATE_ONLINE && next_tick <= net.allowed_tick;
+}
+
+void cn_send_input(const sim_input *input)
+{
+    net.inputs_sent++;
+    if (net.refuse_next) {
+        net.refuse_next = 0;
+        cn_event *event = push_event(CN_EVENT_COMMAND_REFUSED);
+        event->value = CN_REPLY_RATE_LIMITED;
+        event->request = (int32_t) net.inputs_sent;
+        return;
+    }
+    if (net.num_inputs < MAX_INPUTS) {
+        net.inputs[net.num_inputs].tick = net.allowed_tick + INPUT_DELAY_TICKS;
+        net.inputs[net.num_inputs].input = *input;
+        net.inputs[net.num_inputs].input.faction = SIM_FACTION_CITY;
+        for (int i = 0; net.place == 2 && i < net.num_battles; i++) {
+            if (net.battles[i].id == net.place_id) {
+                net.inputs[net.num_inputs].input.faction = (uint8_t) net.battles[i].my_faction;
+            }
+        }
+        net.num_inputs++;
+    }
+}
+
+int cn_next_input(uint32_t tick, sim_input *input)
+{
+    if (!net.num_inputs || net.inputs[0].tick > tick) {
+        return 0;
+    }
+    *input = net.inputs[0].input;
+    memmove(&net.inputs[0], &net.inputs[1], --net.num_inputs * sizeof(planned_input));
+    return 1;
+}
+
+int cn_tick_done(uint32_t tick)
+{
+    return tick % 100 == 0;
+}
+
+void cn_report_hash(uint32_t tick, uint64_t hash)
+{}
+
+/* ---- Time passes ---- */
+
+static void advance_connection(void)
+{
+    if (!net.state_until || system_get_ticks() < net.state_until) {
+        return;
+    }
+    net.state_until = 0;
+    if (net.state == CN_STATE_CONNECTING) {
+        static const struct {
+            const char *host;
+            int error;
+        } failures[] = {
+            { "nobody", CN_ERROR_UNREACHABLE }, { "changed", CN_ERROR_SERVER_CHANGED },
+            { "old", CN_ERROR_UPDATE_NEEDED }, { "full", CN_ERROR_SERVER_FULL }, { "taken", CN_ERROR_NAME_TAKEN }
+        };
+        for (int i = 0; i < 5; i++) {
+            if (strcmp(net.host, failures[i].host) == 0) {
+                net.error = failures[i].error;
+                set_state(CN_STATE_FAILED, 0);
+                return;
+            }
+        }
+        if (net.has_dropped) {
+            set_state(CN_STATE_ONLINE, 0);
+        } else if (net.is_known_server) {
+            set_state(CN_STATE_LOGGING_IN, 300);
+        } else {
+            set_state(CN_STATE_CONFIRM_SERVER, 0);
+        }
+    } else if (net.state == CN_STATE_LOGGING_IN) {
+        invent_empire();
+        set_state(CN_STATE_ONLINE, 0);
+    }
+}
+
+static void advance_marches(void)
+{
+    int64_t now = cn_server_time();
+    for (int i = 0; i < net.num_marches; i++) {
+        cn_march *march = &net.marches[i];
+        if (now < march->arrives || march->state == CN_MARCH_FIGHTING || march->state == CN_MARCH_WAITING) {
+            continue;
+        }
+        world_changed();
+        if (march->state == CN_MARCH_MOBILIZING) {
+            march->state = CN_MARCH_MARCHING;
+            march->departed = now;
+            march->arrives = now + 25000;
+        } else if (march->state == CN_MARCH_MARCHING) {
+            if (march->mine) {
+                march->state = CN_MARCH_FIGHTING;
+                march->battle = begin_battle(march->to, SIM_FACTION_ATTACKER)->id;
+            } else {
+                march->state = CN_MARCH_WAITING;
+            }
+        } else {
+            net.marches[i--] = net.marches[--net.num_marches];
+        }
+    }
+    for (int i = 0; i < net.num_shipments; i++) {
+        if (now >= net.shipments[i].arrives) {
+            net.shipments[i--] = net.shipments[--net.num_shipments];
+            world_changed();
+        }
+    }
+}
+
+int cn_poll(cn_event *event)
+{
+    advance_connection();
+    if (net.state == CN_STATE_ONLINE) {
+        advance_marches();
+        for (int i = 0; i < MAX_REPLIES; i++) {
+            delayed_reply *reply = &net.replies[i];
+            if (reply->request && system_get_ticks() >= reply->due) {
+                cn_event *answer = push_event(CN_EVENT_REPLY);
+                answer->request = reply->request;
+                answer->value = reply->code;
+                answer->id = reply->id;
+                reply->request = 0;
+                if (reply->enter && reply->code == CN_REPLY_OK) {
+                    net.place = reply->enter;
+                    net.place_id = reply->id;
+                    send_snapshot();
+                }
+            }
+        }
+        if (net.has_dropped && net.place) {
+            send_snapshot();
+        }
+        net.has_dropped = 0;
+    }
+    if (!net.num_events) {
+        return 0;
+    }
+    *event = net.events[net.first_event];
+    net.first_event = (net.first_event + 1) % MAX_EVENTS;
+    net.num_events--;
+    return 1;
+}
+
+/* ---- Connection ---- */
+
+int cn_init(const char *data_dir, const char *sim_build_id)
+{
+    net.is_known_server = getenv("CLAUDIUS_FAKE_KNOWN") != 0;
+    return 1;
+}
+
+void cn_shutdown(void)
+{
+    sim_free(net.snapshot);
+    net.snapshot = 0;
+}
+
+void cn_connect(const char *address, const char *name)
+{
+    snprintf(net.host, sizeof(net.host), "%s", address);
+    snprintf(net.player, sizeof(net.player), "%s", name);
+    net.error = 0;
+    net.place = 0;
+    net.has_dropped = 0;
+    set_state(CN_STATE_CONNECTING, 500);
+}
+
+void cn_disconnect(void)
+{
+    net.place = 0;
+    net.is_streaming = 0;
+    net.state = CN_STATE_OFFLINE;
+    net.state_until = 0;
+    net.num_events = 0;
+    memset(net.replies, 0, sizeof(net.replies));
+}
+
+void cn_confirm_server(int accept)
+{
+    if (accept && net.state == CN_STATE_CONFIRM_SERVER) {
+        net.is_known_server = 1;
+        set_state(CN_STATE_LOGGING_IN, 300);
+    }
+}
+
+const char *cn_server_fingerprint(void)
+{
+    return "3f1c 9ab2 77d0 e4c8 0b65 f21e 8d43 a97c";
+}
+
+const char *cn_server_name(void)
+{
+    return "Imperium Claudii";
+}
+
+int cn_get_state(void)
+{
+    return net.state;
+}
+
+int cn_error(void)
+{
+    return net.error;
+}
+
+void cn_get_stats(cn_stats *stats)
+{
+    memset(stats, 0, sizeof(cn_stats));
+    stats->rtt_ms = 38;
+    stats->is_quic = 1;
+    stats->buffered_ticks = net.is_streaming ? (int) (net.allowed_tick - sim_tick()) : 0;
+}
+
+/* ---- Reading the empire ---- */
+
+#define LIST(name, type, list, count) \
+    int cn_##name##_count(void) \
+    { \
+        return count; \
+    } \
+    int cn_##name##_get(int index, type *out) \
+    { \
+        if (index < 0 || index >= count) { \
+            return 0; \
+        } \
+        *out = list[index]; \
+        return 1; \
+    }
+
+LIST(slot, cn_slot, net.slots, net.num_slots)
+LIST(city, cn_city, net.cities, net.num_cities)
+LIST(order, cn_order, net.orders, net.num_orders)
+LIST(shipment, cn_shipment, net.shipments, net.num_shipments)
+LIST(march, cn_march, net.marches, net.num_marches)
+LIST(battle, cn_battle, net.battles, net.num_battles)
+LIST(rome, cn_rome_quota, (&net.rome[RESOURCE_MIN]), (RESOURCE_MAX - RESOURCE_MIN))
+LIST(tribute, cn_tribute, net.tributes, net.num_tributes)
+
+/* ---- Requests ---- */
+
+static int enter(int kind, int64_t id)
+{
+    net.place = 0;
+    net.is_streaming = 0;
+    net.has_dropped = 0;
+    int request = reply_later(CN_REPLY_OK, id, 700);
+    for (int i = 0; i < MAX_REPLIES; i++) {
+        if (net.replies[i].request == request) {
+            net.replies[i].enter = kind;
+        } else if (net.replies[i].enter) {
+            net.replies[i].enter = 0;
+        }
+    }
+    return request;
+}
+
+int cn_enter_city(int64_t city)
+{
+    return enter(1, city);
+}
+
+int cn_enter_battle(int64_t battle)
+{
+    return enter(2, battle);
+}
+
+void cn_leave(void)
+{
+    close_stream(CN_CLOSE_LEFT, 0);
+}
+
+int cn_found_city(int32_t slot, const char *name)
+{
+    for (int i = 0; i < net.num_slots; i++) {
+        if (net.slots[i].id != slot) {
+            continue;
+        }
+        if (net.slots[i].city) {
+            return reply_later(CN_REPLY_TAKEN, 0, 200);
+        }
+        int64_t id = add_city(i, name, net.player, 1)->id;
+        world_changed();
+        return reply_later(CN_REPLY_OK, id, 300);
+    }
+    return reply_later(CN_REPLY_NOT_FOUND, 0, 200);
+}
+
+int cn_place_order(int64_t city, int32_t side, int32_t resource, int32_t quantity, int32_t unit_price)
+{
+    for (int i = 0; i < net.num_orders && quantity > 0; i++) {
+        cn_order *order = &net.orders[i];
+        if (order->mine || order->resource != resource || order->side == side ||
+            (side ? order->unit_price < unit_price : order->unit_price > unit_price)) {
+            continue;
+        }
+        int traded = quantity < order->remaining ? quantity : order->remaining;
+        cn_event *event = push_event(CN_EVENT_TRADE_DONE);
+        event->city = city;
+        event->value = traded;
+        event->id = order->unit_price;
+        event->resource = resource;
+        event->side = side;
+        add_shipment(side ? city : order->city, side ? order->city : city, resource, traded, next_random(2), 0, 240);
+        quantity -= traded;
+        order->remaining -= traded;
+        if (!order->remaining) {
+            net.orders[i--] = net.orders[--net.num_orders];
+        }
+    }
+    if (quantity > 0) {
+        add_order(city, 1, side, resource, quantity, unit_price);
+        for (int i = 0; i < net.num_cities && !side; i++) {
+            if (net.cities[i].id == city) {
+                net.cities[i].escrow += (int64_t) quantity * unit_price;
+            }
+        }
+    }
+    world_changed();
+    return reply_later(CN_REPLY_OK, net.next_id, 150);
+}
+
+int cn_cancel_order(int64_t order)
+{
+    for (int i = 0; i < net.num_orders; i++) {
+        if (net.orders[i].id == order && net.orders[i].mine) {
+            net.orders[i] = net.orders[--net.num_orders];
+            world_changed();
+            return reply_later(CN_REPLY_OK, 0, 150);
+        }
+    }
+    return reply_later(CN_REPLY_NOT_FOUND, 0, 150);
+}
+
+int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity)
+{
+    cn_rome_quota *quota = &net.rome[resource];
+    int32_t *left = side ? &quota->buys_left : &quota->sells_left;
+    if (*left < quantity) {
+        return reply_later(CN_REPLY_QUOTA_EXCEEDED, 0, 150);
+    }
+    *left -= quantity;
+    add_shipment(side ? city : 0, side ? 0 : city, resource, quantity, 0, 0, 180);
+    world_changed();
+    return reply_later(CN_REPLY_OK, net.next_id, 150);
+}
+
+int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand)
+{
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].id == to && net.cities[i].shield_until > cn_server_time()) {
+            return reply_later(CN_REPLY_SHIELDED, 0, 200);
+        }
+    }
+    cn_march *march = add_march(from, to, 1, CN_MARCH_MOBILIZING, 16 * count, 0, 6);
+    march->demand = demand;
+    world_changed();
+    return reply_later(CN_REPLY_OK, march->id, 200);
+}
+
+int cn_recall_march(int64_t march)
+{
+    for (int i = 0; i < net.num_marches; i++) {
+        if (net.marches[i].id == march) {
+            net.marches[i].state = CN_MARCH_RETURNING;
+            net.marches[i].departed = cn_server_time();
+            net.marches[i].arrives = cn_server_time() + 20000;
+            world_changed();
+            return reply_later(CN_REPLY_OK, 0, 150);
+        }
+    }
+    return reply_later(CN_REPLY_NOT_FOUND, 0, 150);
+}
+
+int cn_set_siege_window(int64_t city, int32_t start_minute)
+{
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].id == city) {
+            net.cities[i].siege_window_start = start_minute;
+        }
+    }
+    world_changed();
+    return reply_later(CN_REPLY_OK, 0, 150);
+}
+
+void cn_send_chat(const char *text)
+{
+    cn_event *event = push_event(CN_EVENT_CHAT);
+    snprintf(event->name, CN_NAME_SIZE, "%s", net.player);
+    snprintf(event->text, CN_TEXT_SIZE, "%s", text);
+}
