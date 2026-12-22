@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 pub const MAX_ARGS: usize = 16;
 
 pub const FACTION_CITY: u8 = 1;

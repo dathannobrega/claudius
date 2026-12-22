@@ -351,6 +351,8 @@ pub enum WorldUpdate {
     },
     Goals(GoalUpdate),
     Society(SocietyUpdate),
+    /// What defends the cities of the server, by their strength from 1 on. They never change while the server runs.
+    Garrisons(Vec<Garrison>),
 }
 
 /// A place in the empire where a city can be founded.
@@ -386,6 +388,19 @@ pub struct City {
     pub blockade_soldiers: i32,
     /// 0 for the city of a player. The others are governed by the server, and this is how strong they are.
     pub neighbour: u8,
+}
+
+/// Of a city that the server governs, see [`City::neighbour`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Garrison {
+    pub legions: i32,
+    /// In all of them.
+    pub soldiers: i32,
+    /// Of its walls.
+    pub towers: i32,
+    pub has_walls: bool,
+    /// What the first victory of a player gives, in denarii.
+    pub loot: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

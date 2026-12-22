@@ -17,6 +17,7 @@ mod tests;
 mod timer;
 
 use crate::empire::Unit;
+use crate::neighbours;
 use anyhow::{bail, ensure, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
@@ -24,8 +25,10 @@ use claudius_protocol::{
     WorldUpdate,
 };
 use std::sync::OnceLock;
+use std::time::Duration;
 
 pub use audit::audit;
+pub use cities::window_minutes;
 pub use config::{LootConfig, SeaConfig, ShieldConfig, WarConfig};
 pub use marches::on_unpaid;
 
@@ -111,11 +114,17 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
     let sea = &config().sea;
     updates.push(WorldUpdate::FleetCosts { blockade: sea.blockade_cost, escort: sea.escort_cost });
     updates.extend(marches::snapshot(unit, account).await?);
+    updates.push(neighbours::garrisons());
     Ok(updates)
 }
 
 /// A city that begins now has time to grow before anybody can attack it. The caller publishes the city.
 pub async fn protect_new_city(unit: &Unit, city: CityId) -> Result<()> {
-    cities::raise_shield(unit, city, config().shield.new_city).await?;
+    shield(unit, city, config().shield.new_city).await
+}
+
+/// Nobody can attack the city for so long. The caller publishes it.
+pub async fn shield(unit: &Unit, city: CityId, time: Duration) -> Result<()> {
+    cities::raise_shield(unit, city, time).await?;
     Ok(())
 }

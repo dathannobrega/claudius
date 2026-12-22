@@ -46,7 +46,7 @@ async fn tell(unit: &Unit, tribute: &Tribute, percent: i32) -> Result<()> {
 
 /// `from` lost a war against `to`, which wanted this resource. If somebody else was collecting it, not any more.
 pub async fn start(unit: &mut Unit, from: CityId, to: CityId, resource: Resource) -> Result<()> {
-    if from == to || !super::can_be_tribute(resource) {
+    if from == to || !super::is_from_land(resource) {
         tracing::warn!(from, to, resource, "this cannot be a tribute");
         return Ok(());
     }

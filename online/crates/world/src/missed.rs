@@ -53,7 +53,9 @@ pub fn of(notice: &Notice) -> Option<Missed> {
 
 pub async fn store(unit: &Unit, account: AccountId, missed: &Missed) -> Result<()> {
     let sql = "insert into missed (account, kind, city, resource, battle, times, quantity, denarii)
-               values ($1, $2, $3, $4, $5, $6, $7, $8)
+               select id, $2, $3, $4, $5, $6, $7, $8 from accounts
+               -- nobody comes back to the cities of the server
+               where id = $1 and public_key <> ''
                on conflict (account, kind, city, resource, battle) do update set
                    times = missed.times + excluded.times,
                    quantity = excluded.quantity + case when missed.kind = $9 then 0 else missed.quantity end,

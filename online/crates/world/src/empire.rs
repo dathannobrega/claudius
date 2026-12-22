@@ -235,7 +235,7 @@ impl Unit {
             online: self.empire.online.contains(row.get(3)),
             shield_until: row.get(7),
             siege_window_start: row.get::<_, i16>(6) as u16,
-            siege_window_minutes: war.siege_window_minutes,
+            siege_window_minutes: crate::war::window_minutes(row.get::<_, i16>(9) > 0),
             truce_until: row.get(8),
             blockade_soldiers: war.sea.soldiers_to_close(row.get(5)),
             neighbour: row.get::<_, i16>(9) as u8,

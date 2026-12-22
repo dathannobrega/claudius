@@ -9,6 +9,7 @@ mod config;
 mod crossing;
 mod goods;
 mod ledger;
+mod offers;
 mod orders;
 mod rome;
 mod shipments;
@@ -29,6 +30,8 @@ use tokio_postgres::Row;
 
 pub use audit::{audit, Audit};
 pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
+pub use goods::{worth as goods_worth, GOODS};
+pub use offers::{keep as keep_offers, Offer};
 pub use shipments::{distance, travel_time};
 
 /// The most that the simulation moves at once, `MAX_AMOUNT` in `src/online/economy.c`.
@@ -149,8 +152,8 @@ pub async fn start_tribute(unit: &mut Unit, from: CityId, to: CityId, resource: 
     tribute::start(unit, from, to, resource).await
 }
 
-/// Whether a war can be about this resource: the land gives it.
-pub fn can_be_tribute(resource: Resource) -> bool {
+/// A food or a raw material. Only about these there can be a war.
+pub fn is_from_land(resource: Resource) -> bool {
     goods::find(resource).is_some_and(|good| good.from_land)
 }
 

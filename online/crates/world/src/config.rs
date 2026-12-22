@@ -271,6 +271,7 @@ impl Config {
         }
         self.economy.check()?;
         self.war.check()?;
+        self.neighbours.check()?;
         for name in self.rules.keys() {
             let valid = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
             ensure!(valid && !name.is_empty(), "rules: `{name}` is not the name of a rule");

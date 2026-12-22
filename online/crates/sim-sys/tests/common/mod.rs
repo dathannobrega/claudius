@@ -21,6 +21,7 @@ pub const ADD_LEGION: u16 = 0x8103;
 pub const CONTROL: u16 = 0x8104;
 pub const FINISH: u16 = 0x8105;
 pub const SHIELD: u16 = 0x8106;
+pub const RAISE_TOWN: u16 = 0x8300;
 
 pub const DEPARTED: u16 = 0x200;
 pub const HOME: u16 = 0x201;
