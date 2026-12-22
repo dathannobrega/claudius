@@ -825,6 +825,9 @@ static int is_near_wall(int x, int y)
 
 static war_stage get_stage(const battle_count *count)
 {
+    if (war_is_truce()) {
+        return WAR_STAGE_APPROACH;
+    }
     if (count->invaders_at_objective || war.battle.capture_ticks) {
         return WAR_STAGE_HEART;
     }
@@ -846,6 +849,10 @@ static war_stage get_stage(const battle_count *count)
         } else if (is_near_wall(m->x_home, m->y_home)) {
             stage = WAR_STAGE_BREACH;
         }
+    }
+    if (stage == WAR_STAGE_APPROACH) {
+        // whoever is thrown back does not arrive again
+        return war.siege.stage == WAR_STAGE_HEART ? WAR_STAGE_STREETS : war.siege.stage;
     }
     return stage;
 }
@@ -1097,7 +1104,8 @@ int war_get_battle(war_battle_info *info)
         .stage = war.siege.stage,
         .rout_ticks = battle->defeated_ticks,
         .rout_ticks_needed = can_garrison_rally() ?
-            TICKS_UNTIL_BROKEN_GARRISON_LOSES : TICKS_UNTIL_DEAD_GARRISON_LOSES
+            TICKS_UNTIL_BROKEN_GARRISON_LOSES : TICKS_UNTIL_DEAD_GARRISON_LOSES,
+        .truce_ticks_left = war_get_truce_ticks_left()
     };
     if (war.siege.wall_x && battle->ticks - war.siege.wall_ticks <= TICKS_TO_FORGET_WALL) {
         info->wall_x = war.siege.wall_x;

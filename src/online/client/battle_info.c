@@ -83,6 +83,7 @@ int online_battle_info_get(online_battle_info *info)
         info->objective_radius = war.objective_radius;
         info->capture_percent = war.capture_ticks_needed > 0 ? war.capture_ticks * 100 / war.capture_ticks_needed : 0;
         info->capture_millis = (int64_t) war.capture_ticks * MILLIS_PER_TICK;
+        info->truce_millis_left = (int64_t) war.truce_ticks_left * MILLIS_PER_TICK;
         info->capture_millis_needed = (int64_t) war.capture_ticks_needed * MILLIS_PER_TICK;
         info->stage = war.stage;
         info->is_garrison_broken = war.rout_ticks > 0;

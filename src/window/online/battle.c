@@ -165,6 +165,11 @@ static void layout_advice(int x, int y, int width)
             is_attacker() ? UI_COLOR_DIM : UI_COLOR_ALERT);
         return;
     }
+    if (data.info.truce_millis_left) {
+        ui_text_fit(online_text(is_attacker() ? TR_ONLINE_ATTACK_TRUCE : TR_ONLINE_DEFEND_TRUCE,
+            online_text_duration(data.info.truce_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        return;
+    }
     int is_urgent = !is_attacker() && data.info.stage == WAR_STAGE_HEART;
     ui_text_fit(translation_for(advices[data.info.stage][is_attacker()]), x, y, width, FONT_NORMAL_PLAIN,
         is_urgent ? UI_COLOR_ALERT : UI_COLOR_DIM);

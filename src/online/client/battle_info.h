@@ -28,6 +28,7 @@ typedef struct {
     int stage;                /**< war_stage: what they are fighting for */
     int is_garrison_broken;   /**< No legion of the city fights: it is lost if none comes back in time */
     int64_t garrison_millis_left;
+    int64_t truce_millis_left; /**< Until then nobody can fight, 0 if they can */
     int breach_x;             /**< The wall that is being brought down, 0 if there is none */
     int breach_y;
     int buildings_destroyed;

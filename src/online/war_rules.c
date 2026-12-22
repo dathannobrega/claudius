@@ -18,6 +18,12 @@
  * see what happens and to give an order that still matters.
  */
 
+/**
+ * In the first minute they arrive and get their orders. The camp of the invaders may be beside a fort: without this its
+ * legion would die before its commander, who has just been told that there is a siege, sees where it is
+ */
+#define TICKS_OF_TRUCE 1200
+
 /** Percentage of the speed in the other battles */
 #define MARCH_SPEED 55
 
@@ -30,7 +36,7 @@
 #define DAMAGE_TO_CITY 215
 
 /** The same for the bolts of the towers. In the other battles each one kills, and eight towers win without any soldier */
-#define DAMAGE_OF_BOLTS 40
+#define DAMAGE_OF_BOLTS 30
 
 /** A soldier takes one point of what is in his way after so many turns, and a turn is these ticks */
 #define TICKS_BETWEEN_BLOWS_TO_WALLS 4
@@ -63,8 +69,21 @@ static int is_running(const figure *f)
     return f->action_state == FIGURE_ACTION_148_FLEEING && (f->x != f->destination_x || f->y != f->destination_y);
 }
 
+int war_get_truce_ticks_left(void)
+{
+    return war_is_fighting() && war.battle.ticks < TICKS_OF_TRUCE ? TICKS_OF_TRUCE - war.battle.ticks : 0;
+}
+
+int war_is_truce(void)
+{
+    return war_get_truce_ticks_left() > 0;
+}
+
 int war_can_catch(const figure *f, const figure *opponent)
 {
+    if (war_is_truce() && is_in_siege(f) && is_in_siege(opponent)) {
+        return 0;
+    }
     // only horses run after those who run
     return !war_is_fighting() || (!is_running(f) && (!is_running(opponent) || f->type == FIGURE_FORT_MOUNTED));
 }

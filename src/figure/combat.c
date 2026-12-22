@@ -346,6 +346,9 @@ static int is_valid_missile_target(figure *f, formation *l)
 
 int figure_combat_get_missile_target_for_soldier(figure *shooter, int max_distance, map_point *tile)
 {
+    if (war_is_truce()) {
+        return 0;
+    }
     if (figure_is_invader(shooter)) {
         return figure_combat_get_missile_target_for_enemy(shooter, max_distance, city_figures_soldiers() < 4, tile);
     }

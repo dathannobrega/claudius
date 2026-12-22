@@ -31,9 +31,6 @@
 #define TICKS_TO_WAIT_IN_ASSAULT 200
 #define TICKS_UNTIL_STUCK 2000
 
-/** Nobody goes further in the first minute, so that whoever defends sees where they are and can give his orders */
-#define TICKS_IN_CAMP 1200
-
 /** With an enemy in front of them they form up for so long, and then all of them go for him */
 #define TICKS_TO_FORM 500
 
@@ -352,7 +349,7 @@ static int has_breached(void)
 /** On both sides of a wall it is dangerous to wait */
 static int is_time_to_go_on(const ai_side *own)
 {
-    if (war.battle.ticks < TICKS_IN_CAMP) {
+    if (war_is_truce()) {
         return 0;
     }
     int patience = war.siege.ai_is_assault ? TICKS_TO_WAIT_IN_ASSAULT : TICKS_TO_WAIT_FOR_OTHERS;
@@ -487,8 +484,8 @@ static void attack(ai_side *own, const ai_side *enemies)
     }
     int is_waiting = is_regrouping(own, enemies);
     // all of them against the same one: that is how a battle is won
-    const ai_legion *focus = is_waiting || is_stuck(own) ? 0 : find_closest(enemies, war.battle.ai_advance_x,
-        war.battle.ai_advance_y, FOCUS_DISTANCE, 1);
+    const ai_legion *focus = is_waiting || war_is_truce() || is_stuck(own) ? 0 :
+        find_closest(enemies, war.battle.ai_advance_x, war.battle.ai_advance_y, FOCUS_DISTANCE, 1);
     if (focus) {
         war.battle.ai_advance_ticks += TICKS_BETWEEN_DECISIONS;
         war.siege.ai_is_charging |= war.battle.ai_advance_ticks >= TICKS_TO_FORM || is_group_together(own);
@@ -505,7 +502,8 @@ static void attack(ai_side *own, const ai_side *enemies)
             if (!legion->can_act || is_ranged(legion->m) != ranged) {
                 continue;
             }
-            const ai_legion *enemy = find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, 1);
+            const ai_legion *enemy = war_is_truce() ? 0 :
+                find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, 1);
             if (!enemy && war.siege.ai_is_charging) {
                 enemy = focus;
             }
@@ -669,7 +667,7 @@ static void defend(ai_side *own, const ai_side *enemies)
         doctrine = SIM_DOCTRINE_HOLD_CENTER; // outside they would only die
     }
     // a few who only annoy are driven away, also by those who have a place of their own
-    int is_far_stronger = war.battle.ticks >= TICKS_IN_CAMP &&
+    int is_far_stronger = !war_is_truce() &&
         own->strength * 100 >= (enemies->strength + enemies->rallying_strength) * STRENGTH_TO_SALLY;
     if (is_far_stronger) {
         doctrine = SIM_DOCTRINE_AGGRESSIVE_SALLY;
@@ -698,9 +696,9 @@ static void defend(ai_side *own, const ai_side *enemies)
         // on the way to its place it only stops for whoever stops it: outside of the walls it would be alone
         int is_on_its_way = !legion->m->recent_fight &&
             calc_maximum_distance(legion->x, legion->y, post.x, post.y) > GATE_ENGAGE_DISTANCE;
-        const ai_legion *enemy = find_closest(enemies, legion->x, legion->y,
+        const ai_legion *enemy = war_is_truce() ? 0 : find_closest(enemies, legion->x, legion->y,
             is_on_its_way ? MARCH_DEFENSE_DISTANCE : SELF_DEFENSE_DISTANCE, stays_inside);
-        if (!enemy) {
+        if (!enemy && !war_is_truce()) {
             enemy = closest_to_center ? closest_to_center :
                 find_closest(enemies, post.x, post.y, is_far_stronger ? GRID_SIZE : post.distance, stays_inside);
         }

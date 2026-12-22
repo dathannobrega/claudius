@@ -58,6 +58,9 @@ int war_find_target(const figure *f, int max_distance);
 /** @return 0 if one of the two is running away, and the other cannot stop him */
 int war_can_catch(const figure *f, const figure *opponent);
 
+/** @return 1 in the first minute of a siege: they arrive and get their orders, and nobody can fight yet */
+int war_is_truce(void);
+
 /** @return Speed of a soldier, both in hundredths of the slowest one */
 int war_march_speed(const figure *f, int speed);
 
@@ -117,6 +120,7 @@ typedef struct {
     int rout_ticks_needed;      /**< ...and when it is lost because of that */
     int wall_x;                 /**< What the attackers are bringing down, 0 if nothing */
     int wall_y;
+    int truce_ticks_left;       /**< Until then nobody can fight */
 } war_battle_info;
 
 /** @return 0 if there is no battle */

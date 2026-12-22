@@ -36,6 +36,20 @@ shot battle-defence-1
 fake hurry 1500
 wait 10000
 shot battle-defence-2
+# they come in while the legion waits in its fort
+fake hurry 2500
+wait 15000
+shot battle-defence-3
+size 1920 1080
+fake hurry 1500
+wait 12000
+shot battle-defence-4-wide
+fake hurry 1500
+wait 12000
+shot battle-defence-5-wide
+size 1024 768
+wait 500
+shot battle-defence-5
 fake end lost
 wait_window report 20000
 wait 700

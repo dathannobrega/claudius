@@ -91,6 +91,7 @@ pub struct BattleInfo {
     pub rout_ticks_needed: i32,
     pub wall_x: i32,
     pub wall_y: i32,
+    pub truce_ticks_left: i32,
 }
 
 /// Mirror of `war_legion_info` in `src/online/war.h`.

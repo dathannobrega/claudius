@@ -164,8 +164,9 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 ### In the engine
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
-`war_ai.c` the computer as commander. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated
-as a whole.
+`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, and `war_path.c` the way in
+through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
+state goes at its end, because an older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
@@ -177,8 +178,18 @@ as a whole.
 - **The city during a siege.** From `BEGIN` to `FINISH` the calendar stops: no months, taxes, food, production, houses,
   risks, gods nor scenario events. Figures go on walking, fires burn, prefects put them out, and towers shoot. See
   `advance_tick_of_siege()`. The siege costs the city what is destroyed and taken, not the months that it lasts.
-- **How it ends.** The invaders win when nobody has been defending the city for 30 seconds (10 when all are dead), or by
-  holding the senate for one minute with four soldiers and no defender in 6 tiles. Without a senate it is the forum, the
+- **The rules of the fights** (`war_rules.c`) are for sieges only: single player, scenario invasions and the wolves of an online city
+  in peace have those of upstream. Soldiers march at half of their speed and a blow takes about a fifth, a little more from
+  those of the city, who have all the advantages of the place. Nobody but the cavalry stops a legion that runs. Walls, gates and
+  towers fall in minutes under heavy infantry, and in twice that under the others. A bolt of a tower hurts but does not kill at once, so
+  towers without soldiers only win time. All these numbers are constants with a comment. Measure with `battles` after touching one.
+- **The truce.** In the first minute no soldier nor tower fights (`war_is_truce()`): a camp may be beside a fort, and whoever has just
+  been told of the siege needs time to look and to give orders. Everybody can march, and the attackers can dig.
+- **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes back
+  to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost battle.
+- **The stage** (`war_stage`: approach, walls, streets, heart) and the wall that the attackers dig are only for the screens.
+- **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can come
+  back), or by holding the senate for two minutes with four soldiers and no defender in 6 tiles. Without a senate it is the forum, the
   house of the governor, or the building in the middle of the city. Only places that the invaders can reach count, so
   destroying the bridge to the senate saves nobody; a city that cuts itself off completely falls to whoever holds its road.
   The city wins when no invader is left, dead or gone, when the time is over, and also when everybody dies at once.
@@ -187,10 +198,11 @@ as a whole.
 - **Loot** is a percentage of what the warehouses and granaries store and of the treasury, only if the invaders won. What
   the event tells is exactly what was taken.
 - **The computer** decides every 50 ticks for each side with the same orders that a player has, and `BATTLE_CONTROL` can
-  give or take it the command at any tick. To attack, it advances together, breaks what is in the way if there is no way
-  around, fights the legions that come close and goes for the senate. It retreats when a quarter of its army is left against
-  a stronger one. To defend, it goes to the rally points, or where the doctrine says, and does not go out through its own
-  walls unless told to.
+  give or take it the command at any tick. To attack, it stays in its camp for the first minute, advances together, looks for the
+  way in that costs least counting walls, towers and defenders, gathers in front of it, and goes for one enemy legion at a time and
+  then for the senate. It waits for its broken legions twice, and retreats when a quarter of its army is left against a stronger
+  one. To defend, it goes to the rally points, or where the doctrine says, and waits behind the wall that is being dug. The legions
+  help each other, and do not go out through their own walls unless told to, or unless they are half as many again as those outside.
 - **Cost.** What cannot be reached is known without looking for a way (`may_be_connected()` in `map/routing.c`), and whoever
   found no way waits before trying again.
 
@@ -323,8 +335,11 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
-- `online/target/release/examples/battles` prints who wins between armies of several sizes, with and without walls, and the time of
-  each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
+- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands, without walls and with
+  0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save` and `--against` compare two
+  engines, `--trace` tells one battle. What to expect of equal armies: ten minutes, the attacker wins half of the times without
+  walls and one of five or six against eight towers. A battle is over in other places after a change of the rules, so
+  `claudius-world replay` only repeats those of the same version. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle

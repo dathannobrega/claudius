@@ -227,6 +227,8 @@ int war_is_wall(int grid_offset);
 /* war_rules.c */
 void war_rules_end_tick(void);
 
+int war_get_truce_ticks_left(void);
+
 /* war_ai.c */
 void war_ai_update(void);
 

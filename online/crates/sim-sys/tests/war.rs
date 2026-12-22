@@ -1083,6 +1083,30 @@ fn a_siege_goes_through_its_stages() {
     assert!(inside - start(BREACH) > 600, "a wall holds for more than half a minute: {closed:?}");
 }
 
+/// A fort may be beside the camp. Its legion fights when the siege begins to be fought, not before anybody knows of it.
+#[test]
+fn nobody_can_fight_in_the_first_minute() {
+    with_city(|sim| {
+        garrison(sim, 1, 16);
+        begin(sim, LONG, 30, HUMAN, HUMAN, &army(4));
+        let victim = legions_of(sim, FACTION_CITY).into_iter().find(|l| l.alive > 0).expect("legion");
+        let closest =
+            legions_of(sim, FACTION_ATTACKER).iter().map(|l| (l.x - victim.x).abs().max((l.y - victim.y).abs())).min();
+        assert!(closest < Some(8), "the fort of this city is beside the camp: {closest:?}");
+        assert_eq!(info(sim).truce_ticks_left, 1_200);
+        for l in legions_of(sim, FACTION_ATTACKER) {
+            let _ = attacker(sim, LAYOUT, &[l.formation_id, MOP_UP]);
+        }
+        run(sim, 1_199);
+        assert_eq!((info(sim).truce_ticks_left, info(sim).stage), (1, 0));
+        let is_intact = |sim: &mut Sim| sim.legions().iter().filter(|l| l.alive > 0).all(|l| l.alive == 16);
+        assert!(is_intact(sim), "{:?}", sim.legions());
+        run(sim, 1_200);
+        assert_eq!(info(sim).truce_ticks_left, 0);
+        assert!(!is_intact(sim), "now they do: {:?}", sim.legions());
+    });
+}
+
 /// The first minute belongs to the players: time to look at the city and to give the first orders.
 #[test]
 fn the_computer_does_not_attack_in_the_first_minute() {

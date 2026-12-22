@@ -390,8 +390,8 @@ async fn begin_late(is_fast: bool) {
     let mut scene = Scene::new().await;
     let (roma, _, battle) = siege(&mut scene, &[16], None).await;
     let looks = "select looks::bigint from battles";
-    // fifteen minutes of battle, and as much for each look
-    scene.after(80 * MINUTE).await;
+    // twenty minutes of battle, and fifteen for each look
+    scene.after(85 * MINUTE).await;
     assert_eq!(scene.number(looks).await, 4);
     let sql = "insert into snapshots (kind, stage, tick, sim_build, data) values (1, $1, 1000, 'test', '')";
     scene.client.execute(sql, &[&battle]).await.unwrap();
