@@ -1,7 +1,7 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, MarchStateCode, FACTION_ATTACKER,
+    CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode, FACTION_ATTACKER,
     FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::text::{shorten, to_c};
@@ -52,6 +52,7 @@ pub struct World {
     marches: Table<MarchId, March, CnMarch>,
     battles: Table<BattleId, Battle, CnBattle>,
     rome: Table<Resource, RomeQuota, CnRomeQuota>,
+    tributes: Table<TributeId, Tribute, CnTribute>,
 }
 
 fn side(side: Side) -> i32 {
@@ -73,6 +74,7 @@ impl World {
             marches: Table::new(MAX_MOVING),
             battles: Table::new(MAX_MOVING),
             rome: Table::new(MAX_RESOURCES),
+            tributes: Table::new(MAX_MOVING),
         }
     }
 
@@ -114,6 +116,8 @@ impl World {
                 }
             }
             WorldUpdate::SyncDone => {}
+            WorldUpdate::Tribute(tribute) => self.tributes.put(tribute.id, tribute),
+            WorldUpdate::TributeGone(id) => self.tributes.remove(&id),
         }
     }
 
@@ -191,6 +195,15 @@ impl World {
     pub fn rome(&mut self) -> &[CnRomeQuota] {
         self.rome.list(|quotas| quotas.values().map(c_quota).collect())
     }
+
+    /// The first to end goes first.
+    pub fn tributes(&mut self) -> &[CnTribute] {
+        self.tributes.list(|tributes| {
+            let mut sorted: Vec<&Tribute> = tributes.values().collect();
+            sorted.sort_by_key(|tribute| (tribute.until, tribute.id));
+            sorted.into_iter().map(c_tribute).collect()
+        })
+    }
 }
 
 fn c_slot(slot: &Slot) -> CnSlot {
@@ -265,6 +278,18 @@ fn c_march(march: &March, account: AccountId) -> CnMarch {
         battle,
         departed: march.departed,
         arrives: march.arrives,
+        demand: march.demand.unwrap_or(0).into(),
+    }
+}
+
+fn c_tribute(tribute: &Tribute) -> CnTribute {
+    CnTribute {
+        id: tribute.id,
+        from: tribute.from,
+        to: tribute.to,
+        resource: tribute.resource.into(),
+        percent: tribute.percent,
+        until: tribute.until,
     }
 }
 
@@ -406,6 +431,21 @@ mod tests {
         assert_eq!((last.id, last.is_over, last.loot[0], last.loot[5]), (3, 1, 100, 7));
         assert_eq!(world.siege_of(10), Some(2));
         assert_eq!(world.siege_of(11), None);
+    }
+
+    #[test]
+    fn tributes_come_and_go() {
+        let mut world = World::new(7);
+        let tribute = |id, until| Tribute { id, from: 10, to: 11, resource: 10, percent: 20, until };
+        for (id, until) in [(1, 500), (2, 300), (3, 400)] {
+            world.apply(WorldUpdate::Tribute(tribute(id, until)));
+        }
+        let ids: Vec<_> = world.tributes().iter().map(|tribute| tribute.id).collect();
+        assert_eq!(ids, [2, 3, 1]);
+        world.apply(WorldUpdate::TributeGone(2));
+        world.apply(WorldUpdate::Tribute(tribute(3, 900)));
+        let expected = CnTribute { id: 1, from: 10, to: 11, resource: 10, percent: 20, until: 500 };
+        assert_eq!((world.tributes().len(), world.tributes()[0]), (2, expected));
     }
 
     #[test]

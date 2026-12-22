@@ -69,8 +69,9 @@ typedef enum {
     SIM_SYS_TREASURY_DEBIT,            /**< ref_lo, ref_hi, amount -> SIM_EVT_TREASURY_DEBITED */
     SIM_SYS_EXPORT,                    /**< ref_lo, ref_hi, resource, amount, by_sea -> SIM_EVT_EXPORTED */
     SIM_SYS_IMPORT,                    /**< ref_lo, ref_hi, resource, amount, by_sea -> SIM_EVT_IMPORTED */
-    SIM_SYS_TRIBUTE,                   /**< resource, percent: from now on this part of what the land gives leaves the city at its source, to whoever
-                                            beat it in a war. 0 ends it, SIM_MAX_TRIBUTE_PERCENT is the most -> SIM_EVT_TRIBUTE */
+    SIM_SYS_TRIBUTE,                   /**< tribute_lo, tribute_hi, resource, percent: from now on this part of what the land gives leaves the city at
+                                            its source, to whoever beat it in a war. It replaces the tribute that there was for the resource.
+                                            0 ends it, SIM_MAX_TRIBUTE_PERCENT is the most -> SIM_EVT_TRIBUTE */
 
     /* System: war */
     SIM_SYS_LEGION_DISPATCH = 0x8100,  /**< march_lo, march_hi, formation_id -> SIM_EVT_LEGION_DEPARTED */
@@ -93,8 +94,8 @@ typedef enum {
     SIM_EVT_TREASURY_DEBITED = 0x100,   /**< ref_lo, ref_hi, requested, taken (all or nothing) */
     SIM_EVT_EXPORTED,            /**< ref_lo, ref_hi, resource, requested, removed (may be partial) */
     SIM_EVT_IMPORTED,            /**< ref_lo, ref_hi, resource, requested, stored (may be partial) */
-    SIM_EVT_TRIBUTE,             /**< resource, amount, percent: taken since the last one. Every month with something to report, and when the percent
-                                      changes. Never during a battle: it waits until the city is at peace */
+    SIM_EVT_TRIBUTE,             /**< tribute_lo, tribute_hi, resource, amount: taken since the last one. Every month with something to report, and
+                                      when the tribute changes or ends. Never during a battle: it waits until the city is at peace */
 
     SIM_EVT_LEGION_DEPARTED = 0x200,    /**< march_lo, march_hi, formation_id, figure_type, alive, max, morale, has_military_training. alive = 0 if it could not leave */
     SIM_EVT_LEGION_HOME,         /**< march_lo, march_hi, formation_id, alive */

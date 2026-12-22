@@ -198,16 +198,23 @@ async fn requests_are_answered_once() {
     assert_eq!(guest.next().await, expected);
     guest.reply(request, Err(RequestError::NoGoods));
     assert_eq!(player.reply(request).await, (ReplyCode::NoGoods, 0));
-    let request = player.client.send_march(10, 11, &[4, 5]);
-    let expected = ClientMessage::SendMarch { request: request as u32, from: 10, to: 11, formations: vec![4, 5] };
-    assert_eq!(guest.next().await, expected);
+    let mut marches = Vec::new();
+    for (demand, expected) in [(0, None), (10, Some(10))] {
+        let march = player.client.send_march(10, 11, &[4, 5], demand);
+        let (request, formations) = (march as u32, vec![4, 5]);
+        let expected = ClientMessage::SendMarch { request, from: 10, to: 11, formations, demand: expected };
+        assert_eq!(guest.next().await, expected);
+        marches.push(march);
+    }
 
     for request in [
         player.client.place_order(10, 2, 7, 4, 50),
         player.client.place_order(10, 1, 300, 4, 50),
         player.client.trade_with_rome(10, 1, 0, 4),
-        player.client.send_march(10, 11, &[]),
-        player.client.send_march(10, 11, &[1; 21]),
+        player.client.send_march(10, 11, &[], 0),
+        player.client.send_march(10, 11, &[1; 21], 0),
+        player.client.send_march(10, 11, &[1], -1),
+        player.client.send_march(10, 11, &[1], 64),
         player.client.set_siege_window(10, 1440),
     ] {
         assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
@@ -216,9 +223,11 @@ async fn requests_are_answered_once() {
     player.client.send_chat(&"ñ".repeat(500));
     assert_eq!(guest.next().await, ClientMessage::Chat { text: "ñ".repeat(MAX_CHAT) });
 
-    // the march is not answered before the connection is lost
+    // the marches are not answered before the connection is lost
     guest.vanish().await;
-    assert_eq!(player.reply(request).await, (ReplyCode::Internal, 0));
+    for march in marches {
+        assert_eq!(player.reply(march).await, (ReplyCode::Internal, 0));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -163,7 +163,17 @@ typedef struct {
     int32_t soldiers;
     int64_t battle;
     int64_t departed, arrives;
+    int32_t demand;          /**< resource that the attacker wants a part of if he wins, or 0 */
 } cn_march;
+
+/** A part of what the land of a city that lost a war produces goes to the winner, for some time */
+typedef struct {
+    int64_t id;
+    int64_t from, to;
+    int32_t resource;
+    int32_t percent;
+    int64_t until;
+} cn_tribute;
 
 typedef struct {
     int64_t id;
@@ -244,13 +254,16 @@ int cn_battle_count(void);
 int cn_battle_get(int index, cn_battle *out);
 int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
+int cn_tribute_count(void);
+int cn_tribute_get(int index, cn_tribute *out);
 
 /* ---- requests ---- */
 int cn_found_city(int32_t slot, const char *name);
 int cn_place_order(int64_t city, int32_t side, int32_t resource, int32_t quantity, int32_t unit_price);
 int cn_cancel_order(int64_t order);
 int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity);
-int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count);
+/** @param demand What the war is for: a resource that the land of the other city produces, or 0 to want only the loot */
+int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand);
 int cn_recall_march(int64_t march);
 int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);

@@ -21,6 +21,16 @@ fn produced_this_year(resource: i32) -> i32 {
     unsafe { city_finance_trade_ledger_get_produced(resource, 0) }
 }
 
+/// More than 32 bits, to see that both halves arrive.
+fn id_of(resource: i32) -> i64 {
+    (7 << 32) + 0xffff_ff00 + i64::from(resource)
+}
+
+fn tribute(sim: &mut Sim, resource: i32, percent: i32) {
+    let id = id_of(resource);
+    set_tribute(sim, &[id as i32, (id >> 32) as i32, resource, percent]).unwrap();
+}
+
 fn set_tribute(sim: &mut Sim, args: &[i32]) -> Result<(), SimError> {
     let mut input = RawInput { kind: SYS_TRIBUTE, faction: FACTION_CITY, argc: args.len() as u8, ..Default::default() };
     input.args[..args.len()].copy_from_slice(args);
@@ -32,16 +42,17 @@ type Loads = BTreeMap<i32, i32>;
 
 struct Run {
     produced: Loads,
-    /// `(resource, percent)`
-    taken: BTreeMap<(i32, i32), i32>,
+    /// By tribute and resource.
+    taken: BTreeMap<(i64, i32), i32>,
     months_with_tribute: usize,
 }
 
 fn take_events(sim: &mut Sim, run: &mut Run) {
     while let Some(event) = sim.poll_event() {
         if event.kind == EVT_TRIBUTE {
-            assert!(event.argc == 3 && event.args[1] > 0, "{event:?}");
-            *run.taken.entry((event.args[0], event.args[2])).or_default() += event.args[1];
+            assert!(event.argc == 4 && event.args[3] > 0, "{event:?}");
+            let id = i64::from(event.args[1]) << 32 | i64::from(event.args[0] as u32);
+            *run.taken.entry((id, event.args[2])).or_default() += event.args[3];
             run.months_with_tribute += 1;
         }
     }
@@ -89,16 +100,17 @@ fn a_part_of_the_production_leaves_at_its_source() {
     let good = resources[0];
     for args in [
         &[][..],
-        &[good],
-        &[good, 51],
-        &[good, -1],
-        &[0, 20],
-        &[-1, 20],
-        &[i32::MIN, 20],
-        &[i32::MAX, 20],
-        &[WINE, 20],
-        &[DENARII, 20],
-        &[24, 20],
+        &[1, 0, good],
+        &[0, 0, good, 20],
+        &[1, 0, good, 51],
+        &[1, 0, good, -1],
+        &[1, 0, 0, 20],
+        &[1, 0, -1, 20],
+        &[1, 0, i32::MIN, 20],
+        &[1, 0, i32::MAX, 20],
+        &[1, 0, WINE, 20],
+        &[1, 0, DENARII, 20],
+        &[1, 0, 24, 20],
     ] {
         assert_eq!(set_tribute(&mut sim, args), Err(SimError::BadArgs), "{args:?}");
     }
@@ -108,16 +120,16 @@ fn a_part_of_the_production_leaves_at_its_source() {
     for percent in [33, 50] {
         sim.load(&start).unwrap();
         for &resource in &resources {
-            set_tribute(&mut sim, &[resource, percent]).unwrap();
+            tribute(&mut sim, resource, percent);
         }
         let mut run = play(&mut sim, 8, &resources);
         for &resource in &resources {
-            set_tribute(&mut sim, &[resource, 0]).unwrap();
+            tribute(&mut sim, resource, 0);
         }
         take_events(&mut sim, &mut run);
         assert!(run.taken.values().sum::<i32>() > 0);
         for resource in &resources {
-            let taken = run.taken.get(&(*resource, percent)).copied().unwrap_or(0);
+            let taken = run.taken.get(&(id_of(*resource), *resource)).copied().unwrap_or(0);
             assert_eq!(taken, run.produced[resource] * percent / 100, "{percent}% of resource {resource}");
         }
         println!("{percent}%: produced {:?}, taken {:?}, {} reports", run.produced, run.taken, run.months_with_tribute);
@@ -125,12 +137,26 @@ fn a_part_of_the_production_leaves_at_its_source() {
         assert!(play(&mut sim, 1, &resources).taken.is_empty());
     }
 
+    // another winner takes the place of the first one, and each load goes to whom it belongs
+    sim.load(&start).unwrap();
+    set_tribute(&mut sim, &[1, 0, good, 50]).unwrap();
+    let mut first = play(&mut sim, 4, &resources);
+    set_tribute(&mut sim, &[2, 0, good, 50]).unwrap();
+    take_events(&mut sim, &mut first);
+    assert_eq!(first.taken, BTreeMap::from([((1, good), first.produced[&good] / 2)]));
+    // the end of the first one arrives late
+    set_tribute(&mut sim, &[1, 0, good, 0]).unwrap();
+    let mut second = play(&mut sim, 4, &resources);
+    set_tribute(&mut sim, &[2, 0, good, 0]).unwrap();
+    take_events(&mut sim, &mut second);
+    assert_eq!(second.taken, BTreeMap::from([((2, good), second.produced[&good] / 2)]));
+
     // it is part of the city: a reload in the middle changes nothing, and the hash sees it
     let mut ends = Vec::new();
     for reload in [false, true] {
         sim.load(&start).unwrap();
         for &resource in &resources {
-            set_tribute(&mut sim, &[resource, 33]).unwrap();
+            tribute(&mut sim, resource, 33);
         }
         assert_ne!(sim.hash(), hash);
         let mut taken = Vec::new();

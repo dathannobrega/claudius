@@ -107,7 +107,7 @@ static int check_null_arguments(void)
     cn_send_input(0);
     cn_get_stats(0);
     cn_send_chat(0);
-    CHECK(cn_send_march(1, 2, 0, 3) >= 0);
+    CHECK(cn_send_march(1, 2, 0, 3, 0) >= 0);
     CHECK(cn_found_city(1, 0) >= 0);
     return 0;
 }
