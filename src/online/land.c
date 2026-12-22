@@ -1213,6 +1213,8 @@ static void write_to_map(void)
         int grid_offset = map_grid_offset(p.x, p.y);
         map_terrain_set(grid_offset, terrain_of(land.tiles[i]));
         map_elevation_set(grid_offset, land.height[i]);
+        // as in every map: the engine never marks the tiles of the flags beside the road, which would be black
+        map_property_mark_draw_tile(grid_offset);
     }
     map_property_init_alternate_terrain();
     // the rest of the images are updated when a scenario starts
