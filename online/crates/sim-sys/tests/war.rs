@@ -563,14 +563,14 @@ fn everybody_commands_only_their_own() {
         }
         attacker(sim, RETREAT_ALL, &[]).expect("retreat");
         fight(sim);
-        assert_eq!(attacker(sim, MOVE, &[theirs.formation_id, x, y]).is_err(), true, "it is over");
+        assert!(attacker(sim, MOVE, &[theirs.formation_id, x, y]).is_err(), "it is over");
         finish(sim, 0, 0);
     });
 }
 
 /// What a person would do: all together against the closest legion of the city, and then to the senate.
 fn human_attack(sim: &mut Sim, tick: u32) {
-    if tick % 40 != 0 {
+    if !tick.is_multiple_of(40) {
         return;
     }
     let battle = info(sim);
