@@ -336,9 +336,9 @@ Why to go on after the first hour: what Rome asks for, rankings, and seasons wit
 buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migrations/0008_goals.sql`, its numbers in `[goals]` of
 `online/config/world.toml`, and the screen in `src/window/online/goals.c`.
 
-- It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a month of a city, a trade, a siege with a
-  winner) in the unit where it happened, so it counts once like the event itself. No city is asked for anything. If the counting
-  fails, its part of the unit is undone and logged, and the trade or the siege goes on.
+- It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a founding, a month of a city, the trades of
+  an order, a siege with a winner) in the unit where it happened, so it counts once like the event itself. No city is asked for
+  anything. If the counting fails, its part of the unit is undone and logged, and the trade or the siege goes on.
 - **Requests.** Every city has three open ones. A new city begins with six first steps, in order; one that existed before skips
   those it has already done, which its next monthly report and the ledger tell. The others are chosen in `choice.rs`, a pure
   function of what the city is: goods that its land gives or lacks, a bit more people, culture or prosperity than ever, some
@@ -418,7 +418,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
 - **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database. `online/deploy/debian`
   is the other way, without Docker: `package.sh` builds and packs the server for Debian 13 on Intel/AMD, and `install.sh` in the
-  package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night.
+  package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night. It keeps
+  the settings of the server and shows where they differ from those of the new version.
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
   regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
   the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.
@@ -450,7 +451,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle
   of the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
   home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED`
-  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel.
+  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel,
+  and the governors make peace and end it whatever their armies are doing.
   What a blockade does to a full market is in `src/economy/tests/everything.rs`. `tests/world/war.rs` does the same with the whole
   server and fake cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that
   dies three times. They need the programs of `economy.rs`. If a soldier is missing, `tests/world/war.rs` tells the history of
@@ -467,6 +469,15 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `cargo test -p claudius-world --lib goals` is about requests, rankings and seasons with a clock that is set. With `--nocapture`,
   `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers. `speed_with_a_thousand_cities`
   is a measurement: 15 to 25 ms for a month of a city, 6 to 13 ms for all the rankings, in a debug build.
+- What takes long in one unit makes everybody wait, and nearly all of it are trips to the database. So whatever happens to many
+  cities at once asks for all of them together: the deals of one order (`Deed::Trades`), the glory of everybody when a season
+  ends. `Empire::questions` counts what a unit asks in the tests, which is the same on every computer.
+- `src/rules/tests.rs` takes a database of version 6 with two cities, orders, goods on the road and a tribute through its first
+  ten minutes with all the timers of the server, which crash now and then, and then through a week and two months without a
+  server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
+  orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
+  second for the end of a season. It also says which tables were read without an index.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
@@ -476,7 +487,7 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
 - `cargo test --release -p claudius-world --lib economy::tests::speed -- --ignored --nocapture` measures a market of 9000 orders. On
   2026-12-22, with the database in Docker on a busy Mac (0.4 ms for each trip to it), placing an order took 3.4 ms, a trade 5 ms,
-  a trade with 100 orders at once 39 ms, and the timer with nothing to do 1.7 ms (medians).
+  and the timer with nothing to do 1.7 ms (medians). A trade with 100 orders at once takes 51 ms.
 - `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
   server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown

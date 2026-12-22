@@ -7,12 +7,12 @@
 use super::scene::{Governor, Scene, NOON};
 use crate::empire::{Outgoing, Unit};
 use crate::testing;
-use crate::{economy, war};
+use crate::{economy, goals, society, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, Blockade, BlockadeId, CityId, ClientMessage,
-    March, MarchId, MarchState, Millis, Mission, Notice, Resource, Side, SimEvent, SimInput, StreamKey, TributeId,
-    WorldUpdate, MIN_ARMY_SOLDIERS,
+    March, MarchId, MarchState, Millis, Mission, Notice, Resource, Side, SimEvent, SimInput, SocietyNotice,
+    SocietyRequest, StreamKey, TributeId, WorldUpdate, MIN_ARMY_SOLDIERS,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -449,6 +449,11 @@ struct Count {
     /// Times that a fleet stopped goods, and the loads that all of them took.
     held: u32,
     captured: i64,
+    /// Pacts and alliances that somebody entered, and armies that went home because of it.
+    peaces: u32,
+    called_off: i64,
+    /// Denarii that Rome paid for its requests.
+    rewards: i64,
 }
 
 /// What everybody hears about a city: its shield, its hours and the truce of its port.
@@ -483,6 +488,8 @@ struct World {
     /// Payer and collector, as everybody hears.
     tributes: BTreeMap<TributeId, (CityId, CityId)>,
     goods_at_first: BTreeMap<Resource, i64>,
+    /// Sieges and blockades that have just begun: who against whom.
+    begun: Vec<(AccountId, AccountId)>,
     count: Count,
 }
 
@@ -577,6 +584,7 @@ impl World {
             attackers: BTreeSet::new(),
             tributes: BTreeMap::new(),
             goods_at_first,
+            begun: Vec::new(),
             count: Count::default(),
         };
         world.protections = world.protections_now().await;
@@ -751,6 +759,7 @@ impl World {
         assert!(view.blockades.values().all(|other| other.port != blockade.port), "two at once: {blockade:?}");
         assert!(self.ports.contains(&blockade.port) && self.ports.contains(&blockade.from), "{blockade:?}");
         assert_ne!(owner, self.owner_of(blockade.port));
+        self.begun.push((owner, self.owner_of(blockade.port)));
         Some(blockade.from)
     }
 
@@ -804,7 +813,9 @@ impl World {
         assert!(self.detected.contains(&march.id), "nobody told the governor: {battle:?}");
         assert_eq!(battle.defender, self.owner_of(battle.city));
         assert_ne!(battle.attacker, battle.defender);
-        Some(march.from)
+        let from = march.from;
+        self.begun.push((battle.attacker, battle.defender));
+        Some(from)
     }
 
     async fn request(&mut self) {
@@ -1229,6 +1240,71 @@ impl World {
         }
     }
 
+    /// Governors who make peace, end it, or enter and leave alliances, whatever their armies are doing.
+    async fn talk(&mut self) {
+        let (one, other) = (self.any_city(), self.any_city());
+        let (one, other) = (self.cities[one].owner, self.cities[other].owner);
+        if one == other {
+            return;
+        }
+        let requests = match self.random.random_range(0..10) {
+            0..3 => {
+                vec![(one, SocietyRequest::OfferPact { to: other }), (other, SocietyRequest::OfferPact { to: one })]
+            }
+            3 => {
+                let name = format!("Pax {one}");
+                vec![(one, SocietyRequest::FoundAlliance { name }), (one, SocietyRequest::Invite { to: other })]
+            }
+            // peace is short, otherwise nobody would fight
+            _ => {
+                let pacts =
+                    self.scene.client.query("select one, other from pacts where ends is null", &[]).await.unwrap();
+                let ends = pacts.iter().map(|row| (row.get(0), SocietyRequest::EndPact { with: row.get(1) }));
+                let members = self.scene.client.query("select account from alliance_members", &[]).await.unwrap();
+                ends.chain(members.iter().map(|row| (row.get(0), SocietyRequest::LeaveAlliance))).collect()
+            }
+        };
+        for (account, request) in requests {
+            self.ask(account, request).await;
+        }
+        let sql = "select id from proposals where receiver = $1 and alliance is not null and not closed limit 1";
+        let invitation = self.scene.client.query_opt(sql, &[&other]).await.unwrap();
+        if let Some(row) = invitation {
+            self.ask(other, SocietyRequest::Answer { proposal: row.get(0), accept: true }).await;
+        }
+    }
+
+    async fn ask(&mut self, account: AccountId, request: SocietyRequest) {
+        let on_the_way = "select count(*) from marches where state in (0, 1, 2, 6)";
+        let before = self.scene.number(on_the_way).await;
+        let end = self.fate();
+        let mut unit = self.scene.unit().await;
+        let is_done = society::handle_request(&mut unit, account, &request).await.unwrap().is_ok();
+        if !is_done || end == End::Crash {
+            drop(unit);
+            return;
+        }
+        unit.commit().await.unwrap();
+        for (_, notice) in self.listen() {
+            if let Notice::Society(SocietyNotice::PactMade { .. } | SocietyNotice::MemberJoined { .. }) = notice {
+                self.count.peaces += 1;
+            }
+        }
+        self.count.called_off += before - self.scene.number(on_the_way).await;
+        self.check_armies().await;
+    }
+
+    /// Nobody is on the way against somebody with whom there is peace.
+    async fn check_armies(&self) {
+        let sql = "select distinct m.owner, c.owner from marches m join cities c on c.id = m.target
+                   where m.state in (0, 1, 2, 6) and m.mission in (0, 1)";
+        let unit = self.scene.unit().await;
+        for row in unit.db().query(sql, &[]).await.unwrap() {
+            let (owner, target) = (row.get(0), row.get(1));
+            assert!(!society::are_at_peace(&unit, owner, target).await.unwrap(), "{owner} marches against {target}");
+        }
+    }
+
     /// One unit of each timer.
     async fn timer(&mut self) {
         let end = self.fate();
@@ -1238,7 +1314,16 @@ impl World {
         self.listen();
         self.bury().await;
         assert_eq!(self.tributes, tributes, "a battle that is given up frees nobody");
+        for (attacker, defender) in std::mem::take(&mut self.begun) {
+            let unit = self.scene.unit().await;
+            assert!(!society::are_at_peace(&unit, attacker, defender).await.unwrap(), "{attacker} breaks the peace");
+        }
         self.unit(End::Commit, economy::on_timer).await;
+        self.listen();
+        let end = self.fate();
+        self.unit(end, society::on_timer).await;
+        let end = self.fate();
+        self.unit(end, goals::on_timer).await;
         self.listen();
     }
 
@@ -1331,9 +1416,21 @@ impl World {
                 self.scene.client.execute(sql, &[&city.id, &failure]).await.unwrap();
             }
             _ => {
-                let population: i32 = self.random.random_range(200..3000);
-                let sql = "update cities set population = $2 where id = $1";
-                self.scene.client.execute(sql, &[&city.id, &population]).await.unwrap();
+                let id = city.id;
+                let report = goals::Report {
+                    population: self.random.random_range(200..3000),
+                    culture: self.random.random_range(0..=100),
+                    prosperity: self.random.random_range(0..=100),
+                    food_months: 3,
+                    legions: 0,
+                };
+                let end = self.fate();
+                self.unit(end, async |unit: &mut Unit| {
+                    let sql = "update cities set population = $2 where id = $1";
+                    unit.db().execute(sql, &[&id, &report.population]).await?;
+                    goals::on_deed(unit, goals::Deed::Month { city: id, report }).await
+                })
+                .await;
             }
         }
     }
@@ -1366,7 +1463,7 @@ impl World {
 
     async fn step(&mut self) {
         let index = self.any_city();
-        match self.random.random_range(0..105) {
+        match self.random.random_range(0..107) {
             0..25 => self.request().await,
             25..35 => self.simulate(index).await,
             35..45 => {
@@ -1384,10 +1481,12 @@ impl World {
             }
             94..99 => self.govern().await,
             99 if self.random.random_ratio(1, 3) => self.stop().await,
-            100.. => self.convoy().await,
+            100..105 => self.convoy().await,
+            105.. => self.talk().await,
             _ => {}
         }
         self.listen();
+        assert_eq!(self.begun, [], "only the timer begins something");
     }
 
     /// A player who connects now sees the same as those who have been here since the beginning, and nobody is stuck.
@@ -1409,6 +1508,7 @@ impl World {
                            and amount = (select count(*) from legions where march = m.id)
                                * case mission when 1 then 250 else 100 end)";
         assert_eq!(self.scene.number(sql).await, 0, "fleets that did not pay");
+        self.check_armies().await;
         let unit = self.scene.unit().await;
         for (&account, view) in &self.views {
             let mut fresh = View::default();
@@ -1497,6 +1597,7 @@ impl World {
         *goods.entry(0).or_default() += self.scene.number(sql).await;
         assert_eq!(goods, self.goods_at_first);
         self.count.captured = self.scene.number("select coalesce(sum(captured), 0)::bigint from blockades").await;
+        self.count.rewards = self.scene.number("select coalesce(sum(paid), 0)::bigint from goal_requests").await;
         // the books of the empire tell of each legion what really happened, also if it heard it too late
         let sql = "select ref, departed, home from legions where departed > 0 order by ref";
         let rows = self.scene.client.query(sql, &[]).await.unwrap();
@@ -1513,7 +1614,7 @@ impl World {
 async fn run(default_seed: u64) {
     let number = |name: &str| std::env::var(name).ok().map(|text| text.parse::<u64>().expect("a number"));
     let seed = number("CLAUDIUS_FUZZ_SEED").unwrap_or(default_seed);
-    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(6000);
+    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(7000);
     println!("seed {seed}, {steps} steps");
     let started = std::time::Instant::now();
     let mut world = World::new(seed).await;
@@ -1534,6 +1635,7 @@ async fn run(default_seed: u64) {
         assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
         assert!(count.small > 10 && count.freed > 0, "nobody was weak, or nobody became free");
         assert!(count.blockades > 3 && count.sea_battles > 0 && count.unpaid > 5, "not much happened at sea");
+        assert!(count.peaces > 20 && count.called_off > 2 && count.rewards > 0, "nobody talks to anybody");
         assert!(count.held > 2 && count.captured > 0 && count.ends.len() > 2, "no fleet stopped anything");
         assert!(
             count.crashes > 100

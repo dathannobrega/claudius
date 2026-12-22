@@ -1,6 +1,6 @@
 use crate::economy;
 use crate::empire::{Empire, Outgoing, Unit};
-use crate::goals::{self, Deed, Report};
+use crate::goals::{self, Deed, Report, Trade};
 use crate::testing::{self, TestDatabase};
 use claudius_protocol::kinds::*;
 use claudius_protocol::*;
@@ -108,7 +108,7 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
-    async fn deed(&self, deed: Deed) {
+    pub async fn deed(&self, deed: Deed<'_>) {
         let mut unit = self.unit().await;
         goals::on_deed(&mut unit, deed).await.unwrap();
         unit.commit().await.unwrap();
@@ -132,7 +132,7 @@ impl Scene {
         quantity: i32,
         unit_price: i32,
     ) {
-        self.deed(Deed::Trade { seller, buyer, resource, quantity, unit_price }).await;
+        self.deed(Deed::Trades(&[Trade { seller, buyer, resource, quantity, unit_price }])).await;
     }
 
     pub async fn siege(&self, attacker: CityId, defender: CityId, attacker_won: bool) {

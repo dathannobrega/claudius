@@ -4,14 +4,14 @@
 //! `confirmed_tick` are committed together. After a crash the simulation produces the same events again; those that are
 //! already there are skipped.
 
-use super::journal::{lock_stage, StageId};
+use super::journal::{lock_stage, StageId, LOCK_STAGE};
 use super::snapshot::Snapshot;
 use crate::empire::{stage_key, Unit};
 use crate::goals::{self, Deed};
 use crate::world::World;
 use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
-use claudius_protocol::{kinds, BattleId, SimEvent, StreamKey};
+use claudius_protocol::{kinds, BattleId, SimEvent, StreamKey, WorldUpdate};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
@@ -214,7 +214,8 @@ impl Work {
     ) -> Result<(), Failure> {
         let mut unit = self.world.empire.begin().await?;
         let (kind, id) = stage_key(self.stage.key);
-        let Some(confirmed) = lock_stage(unit.db(), &self.stage).await? else { return Err(Failure::Fenced) };
+        let lock = unit.prepare(LOCK_STAGE).await?;
+        let Some(confirmed) = lock_stage(unit.db(), &lock, &self.stage).await? else { return Err(Failure::Fenced) };
 
         let new: Vec<_> = events.iter().filter(|event| event.tick > confirmed).collect();
         let ticks: Vec<i64> = new.iter().map(|event| event.tick.into()).collect();
@@ -264,11 +265,18 @@ impl Work {
                     return Err(anyhow!("short report"));
                 };
                 let sql = "update cities set population = $2, treasury = $3 where id = $1 and neighbour = 0";
-                if unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await? == 0 {
+                let statement = unit.prepare(sql).await?;
+                let shared: &Unit = unit;
+                // they leave together and in this order: everybody else waits, and this happens more than anything else
+                let (changed, seen) = tokio::try_join!(
+                    async { Ok(shared.db().execute(&statement, &[&city, &population, &treasury]).await?) },
+                    shared.city(city),
+                )?;
+                if changed == 0 {
                     // the server governs it, and only lends it a town for the battle
                     return Ok(());
                 }
-                unit.publish_city(city).await?;
+                unit.publish(WorldUpdate::City(seen.with_context(|| format!("city {city} does not exist"))?));
                 economy::on_month(unit, city).await?;
                 let report = goals::Report { population, culture, prosperity, food_months, legions };
                 goals::on_deed(unit, Deed::Month { city, report }).await
@@ -339,7 +347,7 @@ impl Work {
         let tick = i64::from(snapshot.tick);
         let mut client = self.world.pool.get().await?;
         let tx = client.transaction().await?;
-        if lock_stage(tx.client(), &self.stage).await?.is_none() {
+        if lock_stage(tx.client(), LOCK_STAGE, &self.stage).await?.is_none() {
             return Ok(false);
         }
         tx.execute(
@@ -441,5 +449,109 @@ impl Work {
         }
         db.execute("delete from stages where kind = 1 and id = $1", &[&battle]).await?;
         Ok(())
+    }
+}
+
+/// `cargo test --release -p claudius-world --lib stage::effects -- --ignored --nocapture`
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::rules::EmpireRules;
+    use crate::testing::TestDatabase;
+    use std::time::Duration;
+    use tokio::sync::Semaphore;
+
+    const CITIES: i64 = 1000;
+
+    /// An empire as large as it can be, where every city has its requests.
+    async fn full_empire(database: &TestDatabase) -> Arc<World> {
+        let empire = database.empire().await;
+        let sql = "insert into accounts (public_key, name, name_key)
+                       select sha256(n::text::bytea), 'P' || n, 'p' || n from generate_series(1, 1000) n;
+                   insert into slots (id, name, x, y, map, seed, produces, coastal)
+                       select n, 'S' || n, n % 1000, n % 997, 'test.map', 1, '{1, 2, 6}', true
+                       from generate_series(1, 1000) n;
+                   insert into cities (slot, owner, name, population)
+                       select n, (select id from accounts where name = 'P' || n), 'C' || n, 800
+                       from generate_series(1, 1000) n;
+                   insert into stages (kind, id, city, epoch) select 0, id, id, 1 from cities;
+                   analyze";
+        database.client().await.batch_execute(sql).await.unwrap();
+        let world = World {
+            config: Config::default(),
+            empire,
+            pool: db::pool(&database.url(), 4).unwrap(),
+            rules: Box::new(EmpireRules),
+            sim_build: String::new(),
+            starts: Semaphore::new(1),
+        };
+        for _ in 0..CITIES / 20 {
+            let mut unit = world.empire.begin().await.unwrap();
+            goals::on_timer(&mut unit).await.unwrap();
+            unit.commit().await.unwrap();
+        }
+        Arc::new(world)
+    }
+
+    /// What a city says every 40 seconds.
+    async fn month(world: &Arc<World>, city: i64, number: i32) {
+        let (reports, _) = mpsc::unbounded_channel();
+        let (confirmed, _) = watch::channel(0);
+        let stage = StageId { key: StreamKey::City(city), city, epoch: 1 };
+        let work = Work { world: world.clone(), stage, reports, confirmed };
+        let (people, culture) = (800 + number * 3, 10 + number / 6);
+        let args = vec![number, 0, people, 5000, culture, 20, 50, 50, 5, 6, 30, 2, 0, 0, 0, 0];
+        let tick = number as u32 * 800;
+        let event = SimEvent { tick, seq: 0, kind: kinds::EVT_CITY_REPORT, args };
+        assert!(work.apply(&[event], tick, None).await);
+    }
+
+    /// The most frequent thing in the empire: with 1000 cities 25 of them in each second, one after another.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_month_asks_for_little() {
+        let database = TestDatabase::create().await;
+        let world = full_empire(&database).await;
+        // the first one ends the steps that the city has done before
+        for number in 1..=2 {
+            month(&world, 7, number).await;
+        }
+        let before = world.empire.questions();
+        month(&world, 7, 3).await;
+        let questions = world.empire.questions() - before;
+        println!("{questions} questions");
+        let sql = "select population from goal_cities where city = 7";
+        let people: i32 = database.client().await.query_one(sql, &[]).await.unwrap().get(0);
+        assert_eq!(people, 809);
+        // those that need no answer travel together
+        assert!(questions <= 14, "{questions}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "a measurement, it needs a computer that does nothing else"]
+    async fn speed_of_a_month() {
+        let database = TestDatabase::create().await;
+        let world = full_empire(&database).await;
+        let client = database.client().await;
+        let statement = client.prepare("select 1").await.unwrap();
+        let mut times: [Vec<Duration>; 2] = Default::default();
+        for number in 1..=3 {
+            for city in 1..=CITIES {
+                let started = Instant::now();
+                month(&world, city, number).await;
+                let done = Instant::now();
+                client.query(&statement, &[]).await.unwrap();
+                if number > 1 {
+                    times[0].push(done - started);
+                    times[1].push(done.elapsed());
+                }
+            }
+        }
+        for (what, times) in ["a month of a city", "a trip to the database"].iter().zip(&mut times) {
+            times.sort();
+            let at = |part: usize| times[(times.len() - 1) * part / 100];
+            let mean = times.iter().sum::<Duration>() / times.len() as u32;
+            println!("{what}: mean {mean:.2?}, median {:.2?}, p99 {:.2?}", at(50), at(99));
+        }
     }
 }
