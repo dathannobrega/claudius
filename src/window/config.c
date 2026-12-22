@@ -24,6 +24,9 @@
 #include "graphics/text.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/session.h"
+#endif
 #include "online/sim.h"
 #include "sound/city.h"
 #include "sound/device.h"
@@ -1431,6 +1434,17 @@ static void button_change_user_directory(const generic_button *button)
 }
 
 // Category list boxes
+/** The rules of an online city are those of its server: there is nothing to choose in the other pages */
+static unsigned int num_pages(void)
+{
+#ifdef CLAUDIUS_ONLINE
+    if (online_session_is_open()) {
+        return CONFIG_PAGE_UI_CHANGES + 1;
+    }
+#endif
+    return CONFIG_PAGES;
+}
+
 static int page_is_category(unsigned int page)
 {
     return (page < CONFIG_PAGES) ? page_is_category_helper[page] : 0;
@@ -1960,9 +1974,9 @@ static void draw_background(void)
 
     int page_x_offset = 30;
     int open_w = text_get_width(translation_for(page_names[data.page]), FONT_NORMAL_BLACK) + 6;
-    int max_closed_w = (600 - page_x_offset * CONFIG_PAGES - open_w) / (CONFIG_PAGES - 1);
+    int max_closed_w = (600 - page_x_offset * (int) num_pages() - open_w) / ((int) num_pages() - 1);
 
-    for (unsigned int i = 0; i < CONFIG_PAGES; ++i) {
+    for (unsigned int i = 0; i < num_pages(); ++i) {
         page_x_offset += 15;
         int w = 0;
         if (data.page == i) {
@@ -2008,7 +2022,7 @@ static void draw_foreground(void)
     graphics_in_dialog();
 
     //  tab tops & borders
-    for (unsigned int i = 0; i < CONFIG_PAGES; ++i) {
+    for (unsigned int i = 0; i < num_pages(); ++i) {
         button_border_draw(page_buttons[i].x, page_buttons[i].y, page_buttons[i].width, page_buttons[i].height,
                            data.page_focus_button == i + 1);
         if (data.page == i) {
@@ -2213,7 +2227,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
     //  bottom and page buttons
 
     handled |= generic_buttons_handle_mouse(md, 0, 0, bottom_buttons, data.has_changes ? NUM_BOTTOM_BUTTONS : NUM_BOTTOM_BUTTONS - 1, &data.bottom_focus_button);
-    handled |= generic_buttons_handle_mouse(md, 0, 0, page_buttons, CONFIG_PAGES, &data.page_focus_button);
+    handled |= generic_buttons_handle_mouse(md, 0, 0, page_buttons, num_pages(), &data.page_focus_button);
 
     if (!handled && (m->right.went_up || h->close_pressed)) {
         window_go_back();
@@ -2274,6 +2288,30 @@ static void disable_widget_globally(int type, int subtype)
 
 }
 
+#ifdef CLAUDIUS_ONLINE
+/** What means nothing in a city that never stops and is saved by its server */
+static void choose_widgets_for_online(void)
+{
+    static const struct {
+        int type;
+        int subtype;
+    } offline_only[] = {
+        { TYPE_NUMERICAL_DESC, RANGE_GAME_SPEED }, { TYPE_NUMERICAL_RANGE, RANGE_GAME_SPEED },
+        { TYPE_NUMERICAL_DESC, RANGE_DEFAULT_GAME_SPEED }, { TYPE_NUMERICAL_RANGE, RANGE_DEFAULT_GAME_SPEED },
+        { TYPE_NUMERICAL_DESC, RANGE_MAX_AUTOSAVE_SLOTS }, { TYPE_NUMERICAL_RANGE, RANGE_MAX_AUTOSAVE_SLOTS },
+        { TYPE_CHECKBOX, CONFIG_GP_CH_YEARLY_AUTOSAVE }
+    };
+    int is_offline = !online_session_is_open();
+    for (int i = 0; page_general[i].type != TYPE_NONE; i++) {
+        for (size_t j = 0; j < sizeof(offline_only) / sizeof(offline_only[0]); j++) {
+            if (page_general[i].type == offline_only[j].type && page_general[i].subtype == offline_only[j].subtype) {
+                page_general[i].enabled = is_offline;
+            }
+        }
+    }
+}
+#endif
+
 static void set_page(unsigned int page)
 {
     data.page = page;
@@ -2287,6 +2325,9 @@ static void set_page(unsigned int page)
 static void init(unsigned int page, unsigned int category, int show_background_image)
 {
     memset(&data, 0, sizeof(data));
+#ifdef CLAUDIUS_ONLINE
+    choose_widgets_for_online();
+#endif
     data.page = page;
     if (page == CONFIG_PAGE_UI_CHANGES) {
         if (category >= CATEGORY_UI_COUNT) {
