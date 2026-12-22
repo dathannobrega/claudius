@@ -54,3 +54,14 @@ online/target/release/examples/citygen res/maps/Tripontium.map town.clsn --seed 
 python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/screens.txt --screens shots \
     CLAUDIUS_FAKE_OWN_CITY=1 CLAUDIUS_FAKE_CITY=$PWD/town.clsn
 ```
+
+## A siege between two games
+
+`server-siege.sh <build> <directory with the original game> <server> <work directory>` plays both sides at the same time, each
+in a game of its own, and fails if one of them loses the synchrony. It needs the real network library, and an empire where
+
+- Lucius governs Panormus and Livia governs Caralis, each founded in a visit with the homes `<work directory>/attacker` and
+  `<work directory>/defender`: they hold the keys of the accounts;
+- both cities have soldiers: `online/scripts/populate.py --garrison 5` with the server stopped, right before;
+- wars are fast: `[war]` with `siege_window_minutes = 1440`, `shortest_march = 12`, `warning = 8`, `battle_duration = 600`, and in
+  `[war.shield]` everything 0 but `defeat`.

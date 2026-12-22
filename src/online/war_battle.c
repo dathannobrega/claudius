@@ -182,8 +182,10 @@ static void get_center_of_population(int *x_center, int *y_center)
     *y_center = people ? (int) (y / people) : map_grid_height() / 2;
 }
 
+/** Only of those that the attackers can reach: a city without its bridge would be safe for ever */
 static const building *get_central_building(building_type type)
 {
+    const map_tile *entry = city_map_entry_point();
     int x, y;
     get_center_of_population(&x, &y);
     const building *best = 0;
@@ -194,7 +196,7 @@ static const building *get_central_building(building_type type)
             continue;
         }
         int distance = calc_maximum_distance(x, y, b->x, b->y);
-        if (distance < best_distance) {
+        if (distance < best_distance && map_routing_invader_may_reach(entry->x, entry->y, b->x, b->y)) {
             best_distance = distance;
             best = b;
         }
@@ -217,7 +219,7 @@ static void choose_objective(void)
         war.battle.objective_y = b->y;
         war.battle.objective_size = calc_bound(b->size, 1, 10);
     } else {
-        // nothing was built yet
+        // nothing was built yet, or the city cut itself off. Then whoever holds its road wins
         const map_tile *entry = city_map_entry_point();
         war.battle.objective_x = entry->x;
         war.battle.objective_y = entry->y;

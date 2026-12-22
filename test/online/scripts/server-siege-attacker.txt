@@ -1,0 +1,108 @@
+# Lucius, of Panormus, attacks Caralis with five legions. For test/online/server-siege.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Lucius
+press address
+erase 40
+text @SERVER@
+press connect
+wait_window empire 20000
+wait 1500
+press enter
+wait_window city 20000
+wait_file @DIR@/defender-ready 60000
+wait 2000
+stats before
+key_until menu Escape
+press empire
+wait_window empire
+wait 400
+click 195 272
+wait 400
+shot a1-target
+press send army
+wait_window army
+wait 300
+press legion 1
+press legion 2
+press legion 3
+press legion 4
+move 480 300
+wheel -1
+wait 200
+wheel -1
+wait 200
+press legion 5
+press demand 10
+wait 300
+shot a2-army
+press send it
+wait 1500
+press tab movements
+wait 500
+shot a3-march
+wait_window siege 120000
+wait 300
+shot a4-siege
+press command battle
+wait_window battle 20000
+wait 4000
+press legion 1
+wait 300
+shot a5-battle
+press legion 1
+wait 200
+press objective
+wait 400
+click 431 440
+wait 400
+press legion 2
+wait 200
+press objective
+wait 400
+click 520 400
+wait 400
+press legion 3
+wait 200
+press objective
+wait 400
+click 340 400
+wait 400
+press legion 4
+wait 200
+press objective
+wait 400
+click 431 350
+wait 400
+press legion 5
+wait 200
+press objective
+wait 400
+click 470 480
+wait 400
+shot a5-orders
+wait 60000
+press objective
+wait 500
+shot a6-battle-later
+wait 25000
+shot a6-battle-end
+stats in battle
+wait_window report 400000
+wait 700
+shot a7-report
+expect_stat desyncs = 0
+press close
+wait 1500
+shot a8-after
+press tab tributes
+wait 400
+shot a9-tributes
+stats end

@@ -2513,6 +2513,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_CHOSEN_LEGIONS, "Legiões escolhidas: %1 de no máximo %2. Soldados: %3" },
     { TR_ONLINE_FEW_SOLDIERS, "Soldados: %1. Um exército precisa de ao menos %2." },
     { TR_ONLINE_ARMY_TOO_SMALL, "O exército contra %1 deu meia-volta: só %2 soldados, e precisa de ao menos %3." },
+    { TR_ONLINE_ARMY_COULD_NOT_LEAVE, "Nenhum soldado conseguiu sair para atacar %1. A legião precisa de um caminho a pé do forte até a estrada de saída do mapa: procure um rio sem ponte ou construções em volta de todo o forte." },
     { TR_ONLINE_ARMY_SENT, "O exército contra %1 está se preparando." },
     { TR_ONLINE_ARMY_APPROACHES, "Um exército se aproxima de %1! Chega em %2." },
     { TR_ONLINE_ARMY_OF, "Exército de %1, soldados: %2" },
