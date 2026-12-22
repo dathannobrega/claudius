@@ -1,7 +1,8 @@
 //! Starting a stage, and starting it again after its worker died: snapshot, then journal.
 //!
 //! A crash is tried again, slower every time. From the second attempt on the journal is applied input by input, so that a
-//! crash has a culprit: an input that kills the worker again and again goes into quarantine, as if it had never existed.
+//! crash has a culprit: an input that kills the worker again and again goes into quarantine, as if it had never existed. If
+//! the worker dies in the tick after several inputs, they are left out one at a time until it does not.
 
 use super::effects::Effects;
 use super::journal::{self, Entry, Journal, StageId};
@@ -28,34 +29,50 @@ const FORGIVEN_AFTER: f64 = 10.0;
 #[derive(Debug)]
 pub struct Crash {
     reason: String,
-    /// `(tick, index)` of the input that was being applied.
-    culprit: Option<(u32, u32)>,
+    blame: Blame,
+    /// The replay simulated up to this tick.
+    reached: u32,
     /// The snapshot that was being loaded.
     snapshot: Option<u32>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Blame {
+    Nobody,
+    /// It was being applied.
+    Input(InputId),
+    /// One of the inputs of a tick, which could not be simulated after them.
+    OneOf(Vec<InputId>),
+}
+
+/// `(tick, index)`
+type InputId = (u32, u32);
+
 impl Crash {
     pub fn new(reason: impl Into<String>) -> Crash {
-        Crash { reason: reason.into(), culprit: None, snapshot: None }
+        Crash { reason: reason.into(), blame: Blame::Nobody, reached: 0, snapshot: None }
     }
 
     fn of(error: WorkerError) -> Crash {
         Crash::new(error.to_string())
     }
 
-    /// Blames an input, unless somebody killed the process.
-    fn during(error: WorkerError, tick: u32, index: u32) -> Crash {
+    /// Blames some input, unless somebody killed the process.
+    fn during(error: WorkerError, blame: Blame) -> Crash {
         let killed = matches!(error, WorkerError::Died(Ending { killed: true, .. }));
-        Crash { culprit: (!killed).then_some((tick, index)), ..Crash::of(error) }
+        Crash { blame: if killed { Blame::Nobody } else { blame }, ..Crash::of(error) }
     }
 }
 
-/// What went wrong since the last time that the stage was fine.
+/// Memory of what went wrong lately.
 #[derive(Default)]
 pub struct Failures {
     in_a_row: u32,
     at: u32,
-    culprits: HashMap<(u32, u32), u32>,
+    culprits: HashMap<InputId, u32>,
+    ticks: HashMap<u32, u32>,
+    /// Left out of the next replay, to see if it was the one that broke its tick.
+    suspect: Option<InputId>,
     snapshots: HashMap<u32, u32>,
 }
 
@@ -67,21 +84,51 @@ impl Failures {
     }
 
     /// Returns the input to put in quarantine, if any.
-    fn record(&mut self, crash: &Crash, tick: u32, config: &SimulationConfig) -> Option<(u32, u32)> {
-        self.in_a_row += 1;
+    fn record(&mut self, crash: &Crash, tick: u32, config: &SimulationConfig) -> Option<InputId> {
         self.at = tick;
+        if let Some(suspect) = self.suspect.filter(|suspect| crash.reached >= suspect.0) {
+            // without it the tick went well. Whatever happened later is another story
+            self.suspect = None;
+            return Some(suspect);
+        }
         if let Some(snapshot) = crash.snapshot {
             *self.snapshots.entry(snapshot).or_default() += 1;
         }
-        let culprit = crash.culprit?;
-        let count = self.culprits.entry(culprit).or_default();
-        *count += 1;
         // the first crash had no culprit, because the inputs were not applied one by one
-        if *count + 1 < config.poison_crashes {
-            return None;
+        let is_enough = |count: u32| count + 1 >= config.poison_crashes;
+        match &crash.blame {
+            Blame::Nobody => {}
+            Blame::Input(culprit) => {
+                let count = self.culprits.entry(*culprit).or_default();
+                *count += 1;
+                if is_enough(*count) {
+                    self.in_a_row = 0;
+                    return Some(*culprit);
+                }
+            }
+            Blame::OneOf(inputs) => {
+                let tick = inputs[0].0;
+                match self.suspect {
+                    Some(innocent) => {
+                        self.suspect = inputs.iter().filter(|&&input| input < innocent).max().copied();
+                        if self.suspect.is_some() {
+                            // not a new failure: there is an end to this
+                            return None;
+                        }
+                    }
+                    None => {
+                        let count = self.ticks.entry(tick).or_default();
+                        *count += 1;
+                        // only once: if it is not the work of a single input, the stage will be given up
+                        if *count == config.poison_crashes.max(2) - 1 {
+                            self.suspect = inputs.last().copied();
+                        }
+                    }
+                }
+            }
         }
-        self.in_a_row = 0;
-        Some(culprit)
+        self.in_a_row += 1;
+        None
     }
 
     fn delay(&self) -> Duration {
@@ -89,6 +136,10 @@ impl Failures {
             0 | 1 => Duration::ZERO,
             n => Duration::from_millis(100 << (n - 2).min(7)).min(Duration::from_secs(10)),
         }
+    }
+
+    fn is_careful(&self) -> bool {
+        self.in_a_row > 0 || self.suspect.is_some()
     }
 
     fn is_unloadable(&self, snapshot: u32) -> bool {
@@ -137,11 +188,9 @@ async fn revive_insisting(
     loop {
         if let Some(crash) = crash.take() {
             world.metrics().worker_deaths_total.inc();
-            tracing::warn!(stage = ?id.key, reason = crash.reason, culprit = ?crash.culprit, "the worker is gone");
-            if let Some((tick, index)) = failures.record(&crash, at_least, config) {
-                tracing::error!(stage = ?id.key, tick, index, "this input kills the simulation, it goes into quarantine");
-                world.metrics().inputs_quarantined_total.inc();
-                insist(id, || async move { Journal { world, stage: id }.quarantine(tick, index).await }).await?;
+            tracing::warn!(stage = ?id.key, reason = crash.reason, blame = ?crash.blame, "the worker is gone");
+            if let Some(culprit) = failures.record(&crash, at_least, config) {
+                quarantine(world, id, culprit).await?;
             }
             if failures.in_a_row > config.max_failures {
                 return Err(Trouble::Failed(format!("{} failures in a row: {}", failures.in_a_row, crash.reason)));
@@ -149,11 +198,22 @@ async fn revive_insisting(
             tokio::time::sleep(failures.delay()).await;
         }
         match revive(world, id, at_least, failures).await {
-            Ok(revived) => return Ok(revived),
+            Ok(revived) => {
+                if let Some(culprit) = failures.suspect.take() {
+                    quarantine(world, id, culprit).await?;
+                }
+                return Ok(revived);
+            }
             Err(Trouble::Crash(again)) => crash = Some(again),
             Err(trouble) => return Err(trouble),
         }
     }
+}
+
+async fn quarantine(world: &World, id: &StageId, (tick, index): InputId) -> Result<(), Trouble> {
+    tracing::error!(stage = ?id.key, tick, index, "this input kills the simulation, it goes into quarantine");
+    world.metrics().inputs_quarantined_total.inc();
+    insist(id, || async move { Journal { world, stage: id }.quarantine(tick, index).await }).await
 }
 
 async fn revive(world: &World, id: &StageId, at_least: u32, failures: &Failures) -> Result<Revived, Trouble> {
@@ -167,8 +227,9 @@ async fn revive(world: &World, id: &StageId, at_least: u32, failures: &Failures)
         if build != world.sim_build {
             return Err(Trouble::Failed("the program of the workers changed, the server must be restarted".into()));
         }
-        let entries = insist(id, || journal.entries_after(tick)).await?;
+        let mut entries = insist(id, || journal.entries_after(tick)).await?;
         let target = entries.last().map_or(at_least, |last| at_least.max(last.tick)).max(tick);
+        entries.retain(|entry| failures.suspect != Some((entry.tick, entry.index)));
         if snapshot.sim_build != build && target > tick {
             tracing::warn!(stage = ?id.key, from = snapshot.sim_build, to = build, ticks = target - tick,
                 inputs = entries.len(), "THE SIMULATION CHANGED WITH A JOURNAL PENDING: what happened since the last \
@@ -176,7 +237,10 @@ async fn revive(world: &World, id: &StageId, at_least: u32, failures: &Failures)
                 before an update avoids this");
         }
         let mut replay = Replay { worker, timeout: world.config.simulation.worker_timeout, tick, events: Vec::new() };
-        let results = replay.run(&entries, target, failures.in_a_row > 0).await.map_err(Trouble::Crash)?;
+        let results = match replay.run(&entries, target, failures.is_careful()).await {
+            Ok(results) => results,
+            Err(crash) => return Err(Trouble::Crash(Crash { reached: replay.tick, ..crash })),
+        };
         world.metrics().recovery_seconds.observe(started.elapsed());
         tracing::info!(stage = ?id.key, from = tick, to = target, inputs = entries.len(),
             ms = started.elapsed().as_millis() as u64, "the worker is ready");
@@ -240,12 +304,12 @@ impl Replay {
                 match self.worker.call(&Request::Apply { input: input.clone() }, self.timeout).await {
                     Ok(Response::Applied { result }) => results.push(result),
                     Ok(_) => return Err(Crash::of(WorkerError::Unexpected)),
-                    Err(error) => return Err(Crash::during(error, tick, *index)),
+                    Err(error) => return Err(Crash::during(error, Blame::Input((tick, *index)))),
                 }
             }
-            // whatever breaks the first tick after them is probably their work
-            let last = entries.last().expect("not empty").index;
-            self.advance(tick, &[]).await.map_err(|error| Crash::during(error, tick, last))?;
+            // whatever breaks the first tick after them is probably the work of one of them
+            let blame = || Blame::OneOf(entries.iter().map(|entry| (tick, entry.index)).collect());
+            self.advance(tick, &[]).await.map_err(|error| Crash::during(error, blame()))?;
         }
         self.quiet_until(target).await?;
         Ok(results)
@@ -449,5 +513,49 @@ impl Stage {
             self.save(false, false);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn crash(blame: Blame, reached: u32) -> Crash {
+        Crash { blame, reached, ..Crash::new("test") }
+    }
+
+    #[test]
+    fn finds_the_culprit_of_a_broken_tick() {
+        let config = SimulationConfig { poison_crashes: 3, ..Default::default() };
+        let mut failures = Failures::default();
+        let others = |left_out: Option<u32>| {
+            let inputs = (0..4).filter(|&index| Some(index) != left_out).map(|index| (50, index));
+            crash(Blame::OneOf(inputs.collect()), 49)
+        };
+        assert_eq!(failures.record(&crash(Blame::Nobody, 0), 60, &config), None);
+        assert_eq!(failures.record(&others(None), 60, &config), None);
+        assert_eq!(failures.suspect, None);
+        assert_eq!(failures.record(&others(None), 60, &config), None);
+        assert_eq!(failures.suspect, Some((50, 3)));
+        assert_eq!(failures.record(&others(Some(3)), 60, &config), None);
+        assert_eq!(failures.suspect, Some((50, 2)));
+        // somebody kills the worker meanwhile: nothing was learned
+        assert_eq!(failures.record(&crash(Blame::Nobody, 20), 60, &config), None);
+        assert_eq!(failures.suspect, Some((50, 2)));
+        // the tick goes well without it, and something else fails later
+        assert_eq!(failures.record(&crash(Blame::Nobody, 55), 60, &config), Some((50, 2)));
+        assert_eq!(failures.suspect, None);
+    }
+
+    #[test]
+    fn gives_up_when_nobody_is_guilty() {
+        let config = SimulationConfig { poison_crashes: 3, max_failures: 8, ..Default::default() };
+        let mut failures = Failures::default();
+        let mut crashes = 0;
+        while failures.in_a_row <= config.max_failures {
+            assert_eq!(failures.record(&crash(Blame::OneOf((0..5).map(|i| (50, i)).collect()), 49), 60, &config), None);
+            crashes += 1;
+            assert!(crashes < 30, "never gives up");
+        }
     }
 }
