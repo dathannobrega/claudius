@@ -203,7 +203,9 @@ impl FakeCity {
             SYS_TRIBUTE => OK,
             SYS_BATTLE_BEGIN if self.battle.is_none() && args.len() >= 6 => {
                 for legion in &mut self.legions {
-                    legion.initial = if legion.away { 0 } else { legion.alive };
+                    // whoever is on the way to his fort will be there before the end, and may fall
+                    let is_entering = self.entering.iter().any(|(.., formation)| *formation == legion.id);
+                    legion.initial = if legion.away && !is_entering { 0 } else { legion.alive };
                 }
                 self.battle = Some(FakeBattle {
                     id: reference,
@@ -545,6 +547,50 @@ mod tests {
             answers,
             [(1, 0, EVT_TREASURY_DEBITED, vec![1, 0, 1000, 0]), (1, 1, EVT_IMPORTED, vec![2, 0, 1, 100, 44])]
         );
+    }
+
+    /// Also those of a legion that was going through the gates when the siege began.
+    #[test]
+    fn whoever_falls_in_a_siege_is_in_the_books_once() {
+        let mut fell_at_home = 0;
+        for ticks_before in 0..=2 * TICKS_TO_WALK + 5 {
+            let mut city = city();
+            let mut books = 48;
+            let mut keep_books = |city: &mut FakeCity| {
+                let events = events(city);
+                for SimEvent { kind, args, .. } in &events {
+                    match *kind {
+                        EVT_LEGION_DEPARTED => books -= args[4],
+                        EVT_LEGION_HOME => books += args[3],
+                        EVT_BATTLE_LEGION if args[2] == i32::from(FACTION_CITY) => books -= args[5] - args[6],
+                        _ => {}
+                    }
+                }
+                (books, events.iter().any(|event| event.kind == EVT_BATTLE_ENDED))
+            };
+            assert_eq!(city.apply(&SimInput::new(SYS_LEGION_DISPATCH, FACTION_CITY, [5, 0, 2])), OK);
+            for tick in 0..ticks_before {
+                if tick == TICKS_TO_WALK {
+                    assert_eq!(city.apply(&SimInput::new(SYS_LEGION_RETURN, FACTION_CITY, [5, 0, 2, 16, 80])), OK);
+                }
+                city.step();
+            }
+            let was_entering = !city.entering.is_empty();
+            assert_eq!(city.apply(&SimInput::new(SYS_BATTLE_BEGIN, FACTION_CITY, [9, 0, 18000, 50, 1, 1])), OK);
+            for slot in 0..3 {
+                let args = [9, 0, slot, 11, 16, 16, 80, 1];
+                assert_eq!(city.apply(&SimInput::new(SYS_BATTLE_ADD_LEGION, FACTION_ATTACKER, args)), OK);
+            }
+            let expected = loop {
+                city.step();
+                if let (books, true) = keep_books(&mut city) {
+                    break books;
+                }
+            };
+            assert_eq!(city.soldiers(), expected, "the siege began {ticks_before} ticks after the dispatch");
+            fell_at_home += if was_entering { 16 - city.legions[1].alive } else { 0 };
+        }
+        assert!(fell_at_home > 0, "the legion that came home never fought");
     }
 
     #[test]

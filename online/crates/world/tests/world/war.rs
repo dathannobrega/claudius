@@ -1,10 +1,10 @@
 //! Wars between fake cities with the rules of the empire, from the button of one player to the last legion in its fort.
 
-use crate::{kill, Game, PLACES};
+use crate::{decode, kill, Game, PLACES, UNSAVED};
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{
     BattleId, BattleOutcome, CityId, ClientMessage, CloseReason, MarchId, MarchState, Notice, ReplyValue, RequestError,
-    SocietyRequest, StreamKey, WorldUpdate,
+    SimInput, SocietyRequest, StreamKey, WorldUpdate,
 };
 use claudius_world::config::Config;
 use claudius_world::testing::{fake_places, Player, TestClient};
@@ -90,7 +90,7 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     // a city without its governor sleeps as soon as it has nothing to do, but not before
     let game = game(|config| config.simulation.errand_grace = Duration::from_millis(1)).await;
     let (_, mut defender, city) = game.settle("Lucius", 1).await?;
-    let (_, mut attacker, home) = game.settle("Brennus", 2).await?;
+    let (winner, mut attacker, home) = game.settle("Brennus", 2).await?;
     let mut stranger = game.join(&Player::new("Marcus")).await;
     attacker.send(&ClientMessage::LeaveCity);
 
@@ -128,7 +128,7 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     assert!(attacker.other_updates.iter().any(has_tribute));
 
     game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
-    game.eventually("select count(*) from shipments", 0).await?;
+    collect(&game, &[(winner, home)]).await?;
     check_books(&game).await?;
     assert_eq!(game.count("select max(tries)::bigint from legions").await, 0, "a city slept before it had finished");
     game.stop().await;
@@ -142,6 +142,60 @@ async fn a_war_from_beginning_to_end() -> Result<()> {
     Ok(())
 }
 
+/// Goods and money wait for a city that sleeps until its governor goes there, and he may have to wait for a place.
+async fn collect(game: &Game, governors: &[(Player, CityId)]) -> Result<()> {
+    let visits = async {
+        loop {
+            let mut waiting = game.count("select count(*) from shipments").await;
+            for (player, city) in governors {
+                let inputs = game.count(&format!("select count(*) from inbox where kind = 0 and stage = {city}")).await;
+                if inputs > 0 {
+                    let mut client = game.join(player).await;
+                    let _ = client.request(|request| ClientMessage::EnterCity { request, city: *city }).await?;
+                }
+                waiting += inputs;
+            }
+            if waiting == 0 {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), visits).await.context("there are goods that no city takes")?
+}
+
+/// The legions that a city sent and the battles that it was in, for whoever has to find out where its soldiers are.
+async fn history(game: &Game, city: CityId) -> Result<String> {
+    let saved = game.saved(StreamKey::City(city)).await?;
+    let mut lines = format!("\nThe city {city}: {saved:?}");
+    let sql = "select tick, idx, input from journal j where kind = 0 and stage = $1
+               and tick > (select max(tick) from snapshots s where s.kind = 0 and s.stage = $1) order by tick, idx";
+    for row in game.db.query(sql, &[&city]).await? {
+        let input: SimInput = postcard::from_bytes(row.get(2))?;
+        lines += &format!("\n  and then, in tick {}: {input:?}", row.get::<_, i64>(0));
+    }
+    lines += "\nIts legions:";
+    let sql =
+        "select format('march %s, legion %s: formation %s, departed %s, alive %s, home %s, %s tries', m.id, l.ref,
+                   l.formation, l.departed, l.alive, l.home, l.tries)
+               from legions l join marches m on m.id = l.march where m.origin = $1 order by l.ref";
+    for row in game.db.query(sql, &[&city]).await? {
+        lines += &format!("\n  {}", row.get::<_, &str>(0));
+    }
+    let sql = "select format('battle %s: %s fell, looks %s, ticks %s to %s, legions (formation, before, after) %s', b.id,
+                   b.defender_losses, b.looks, r.base_tick, r.final_tick,
+                   array(select (slot, initial, alive) from battle_legions where battle = b.id and faction = 1 order by slot)),
+                   r.base
+               from battles b left join battle_replays r on r.battle = b.id where b.city = $1 order by b.id";
+    for row in game.db.query(sql, &[&city]).await? {
+        lines += &format!("\n{}", row.get::<_, &str>(0));
+        if let Some(base) = row.get::<_, Option<&[u8]>>(1) {
+            lines += &format!("\n  it began with {:?}", decode(base)?);
+        }
+    }
+    Ok(lines)
+}
+
 /// Eight cities attack each other while the server and the workers die.
 #[tokio::test(flavor = "multi_thread")]
 async fn wars_survive_crashes() -> Result<()> {
@@ -152,11 +206,11 @@ async fn wars_survive_crashes() -> Result<()> {
         config.server.cities_per_account = 1;
     })
     .await;
-    let mut cities = Vec::new();
-    let mut clients = Vec::new();
+    let (mut cities, mut governors, mut clients) = (Vec::new(), Vec::new(), Vec::new());
     for slot in 1..=PLACES {
-        let (_, client, city) = game.settle(&format!("Player {slot}"), slot).await?;
+        let (player, client, city) = game.settle(&format!("Player {slot}"), slot).await?;
         cities.push((client.account, city));
+        governors.push((player, city));
         clients.push(client);
     }
     // half of them help each other against the others
@@ -222,8 +276,9 @@ async fn wars_survive_crashes() -> Result<()> {
         }
     }
     game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
-    game.eventually("select count(*) from shipments", 0).await?;
-    game.eventually("select count(*) from inbox", 0).await?;
+    collect(&game, &governors).await?;
+    // the last server may stop before every city had a place, and then the snapshot is not the last that happened to it
+    game.eventually(UNSAVED, 0).await?;
     check_books(&game).await?;
     let (battles, marches) = (game.count(over).await, game.count("select count(*) from marches").await);
     let sql = "select count(*) from marches where mission = 3 and exists (select 1 from legions where march = marches.id and departed > 0)";
@@ -241,7 +296,8 @@ async fn wars_survive_crashes() -> Result<()> {
                     where m.origin = {city})"
         );
         let expected = game.count(&sql).await;
-        assert_eq!(i64::from(game.saved(StreamKey::City(city)).await?.soldiers()), expected, "soldiers of {city}");
+        let soldiers = i64::from(game.saved(StreamKey::City(city)).await?.soldiers());
+        ensure!(soldiers == expected, "{soldiers} soldiers instead of {expected}.{}", history(&game, city).await?);
     }
     assert!(battles >= 5 && helped > 0, "not much of a war");
     Ok(())

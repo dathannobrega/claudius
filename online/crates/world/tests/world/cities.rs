@@ -1,4 +1,5 @@
-use crate::Game;
+use crate::crashes::verify;
+use crate::{Game, UNSAVED};
 use anyhow::Result;
 use claudius_ipc::Engine;
 use claudius_protocol::kinds::*;
@@ -273,9 +274,7 @@ async fn a_clean_stop_leaves_nothing_pending() -> Result<()> {
     }
     assert!(game.workers().is_empty());
     assert_eq!(game.count(ASLEEP).await, 0);
-    let pending = "select count(*) from journal j where tick >
-                   (select max(tick) from snapshots n where n.kind = j.kind and n.stage = j.stage)";
-    assert_eq!(game.count(pending).await, 0);
+    assert_eq!(game.count(UNSAVED).await, 0);
 
     // the city goes on exactly where it was
     let saved = game.saved(StreamKey::City(first)).await?;
@@ -290,6 +289,47 @@ async fn a_clean_stop_leaves_nothing_pending() -> Result<()> {
         while expected.poll_event().is_some() {}
     }
     assert_eq!(expected.hash(), client.mirror.fake().clone().hash());
+    Ok(())
+}
+
+/// After a crash the last state of the cities is in their journals. If the next server stops before all of them had a
+/// place, the others wait for the one after it, and nothing is lost nor happens twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_city_that_had_no_place_after_a_crash_comes_back_later() -> Result<()> {
+    let mut game = Game::start(|config| {
+        config.simulation.snapshot_interval = Duration::from_secs(600);
+        config.simulation.idle_grace = Duration::from_millis(300);
+    })
+    .await;
+    let (_, lucius, first) = game.settle("Lucius", 1).await?;
+    let (_, marcus, second) = game.settle("Marcus", 2).await?;
+    let unit = game.world().await.empire.begin().await?;
+    for city in [first, second] {
+        RecordingRules::push(&unit, city, SYS_EXPORT, 1, 5).await?;
+    }
+    unit.commit().await?;
+    game.eventually("select count(*) from test_events", 2).await?;
+    game.crash().await;
+    drop((lucius, marcus));
+    assert_eq!(game.count(UNSAVED).await, 2);
+
+    // the first one that starts keeps the only place
+    let before = game.config.clone();
+    game.config.simulation.idle_grace = Duration::from_secs(600);
+    game.config.simulation.max_active_cities = 1;
+    game.start_again().await;
+    let world = game.world().await;
+    while (world.metrics().cities_active.get(), world.metrics().stages_waiting.get()) != (1, 1) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    game.stop().await;
+    assert_eq!(game.count(UNSAVED).await, 1);
+
+    game.config = before;
+    game.start_again().await;
+    game.eventually(UNSAVED, 0).await?;
+    game.stop().await;
+    assert_eq!(verify(&game, &[(first, 1), (second, 2)]).await?, 2);
     Ok(())
 }
 

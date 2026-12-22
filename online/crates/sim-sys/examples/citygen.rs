@@ -2,7 +2,8 @@
 //!
 //! citygen <map or land> <out.clsn> [--seed N] [--months N] [--rules FILE] [--garrison LEGIONS]
 //!
-//! With a garrison, so many legions are complete and trained, and the other forts empty.
+//! With a garrison, so many legions are complete and trained, and the other forts empty. The natives are at peace with it for
+//! 228 days: they kill soldiers who walk to their forts, and the tests of wars count these.
 
 use claudius_sim_sys::{map_path, Sim};
 
@@ -21,6 +22,7 @@ fn main() {
     println!("{stats:?}");
     if let Some(legions) = option("--garrison") {
         sim.set_garrison(legions.parse().expect("legions"), 16, true, 100);
+        sim.pacify_natives();
     }
     std::fs::write(&args[2], sim.save().expect("save")).expect("write");
     let _ = std::fs::remove_dir_all(work_dir);

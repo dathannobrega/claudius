@@ -93,6 +93,11 @@ impl War {
         let row = game.db.query_one(sql, &[]).await?;
         let [departed, alive, home, tries] = [0, 1, 2, 3].map(|column| row.get::<_, i64>(column) as i32);
         println!("{departed} left, {alive} survived, {home} came home, asked again {tries} times");
+        for row in game.db.query("select formation, departed, alive, home from legions order by formation", &[]).await?
+        {
+            let [formation, departed, alive, home] = [0, 1, 2, 3].map(|column| row.get::<_, Option<i32>>(column));
+            println!("legion {formation:?}: {departed:?} left, {alive:?} survived, {home:?} came home");
+        }
         assert_eq!((departed, departed - alive), (SOLDIERS, outcome.attacker_losses));
         assert_eq!(home, alive, "somebody died on the way to the fort");
         let sql = "select data from snapshots where kind = 0 and stage = $1 order by tick desc limit 1";
@@ -111,7 +116,7 @@ impl War {
             let rows = game.db.query(sql, &[&town.city]).await?;
             books.push(rows.iter().map(|row| (row.get(0), row.get(1))).collect::<BTreeMap<i16, i64>>());
         }
-        assert_eq!(books[0].get(&0).copied().unwrap_or(0), replay.denarii);
+        assert_eq!(books[0].get(&0).copied().unwrap_or(0), replay.denarii + replay.waiting);
         // both also got what Rome pays for the first steps of a city, and the war has nothing to do with that
         for (books, town) in books.iter_mut().zip([&strong, &weak]) {
             let sql = "select coalesce(sum(paid), 0)::bigint from goal_requests where city = $1 and state = 1";
