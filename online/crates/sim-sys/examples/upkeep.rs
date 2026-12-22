@@ -198,38 +198,34 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
 /// at the beginning is a large one later, for better or worse, so only all the cities together tell something.
 fn seeds() {
     const YEARS: u32 = 14;
-    println!("seed Neptune  marble   people houses  level treasury happiness");
-    for seed in 1..=8 {
-        for has_neptune in [true, false] {
-            for is_neglected in [false, true] {
-                with_city(move |sim| {
-                    let rules = format!("upkeep_grace_years=0\nmonument_upkeep={}", if is_neglected { 25 } else { 0 });
-                    sim.new_populated_city(&map(SMALL), &rules, seed, 8).expect("city");
-                    for tick in 0..YEARS * YEAR {
-                        if tick % 10 == 0 {
-                            sim.set_stock(id("RESOURCE_MARBLE"), 0);
-                            for name in MONUMENTS.iter().filter(|name| has_neptune || !name.ends_with("NEPTUNE")) {
-                                sim.give_monument(id(name), 1);
-                            }
-                        }
-                        sim.step();
-                        poll(sim);
+    println!("seed  marble   people houses  level treasury happiness");
+    for seed in 1..=12 {
+        for is_neglected in [false, true] {
+            with_city(move |sim| {
+                let rules = format!("upkeep_grace_years=0\nmonument_upkeep={}", if is_neglected { 25 } else { 0 });
+                sim.new_populated_city(&map(SMALL), &rules, seed, 8).expect("city");
+                for tick in 0..YEARS * YEAR {
+                    if tick % 10 == 0 {
+                        sim.set_stock(id("RESOURCE_MARBLE"), 0);
+                        MONUMENTS.iter().for_each(|name| {
+                            sim.give_monument(id(name), 1);
+                        });
                     }
-                    let look = sim.upkeep();
-                    let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
-                    let level =
-                        houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
-                    println!(
-                        "{seed:4} {:>7} {:>7} {:8} {:6} {level:6.2} {:8} {:9}",
-                        if has_neptune { "yes" } else { "no" },
-                        if is_neglected { "never" } else { "enough" },
-                        look.population,
-                        houses.len(),
-                        look.treasury,
-                        sim.value("happiness")
-                    );
-                });
-            }
+                    sim.step();
+                    poll(sim);
+                }
+                let look = sim.upkeep();
+                let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
+                let level = houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
+                println!(
+                    "{seed:4} {:>7} {:8} {:6} {level:6.2} {:8} {:9}",
+                    if is_neglected { "never" } else { "enough" },
+                    look.population,
+                    houses.len(),
+                    look.treasury,
+                    sim.value("happiness")
+                );
+            });
         }
     }
 }

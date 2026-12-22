@@ -238,8 +238,8 @@ fn bad_orders_in_a_snapshot_are_refused() {
         let from = square_of_rock(sim, 3);
         sim.apply(&clear(from, (from.0 + 1, from.1), 0)).expect("ordered");
         let good = sim.save().expect("snapshot");
-        // the last section: its size, how many, and two times the tile and the days
-        let at = good.len() - 24;
+        // the section after the one of the absence: its size, how many, and two times the tile and the days
+        let at = sections(&good)[4];
         assert_eq!(good[at..at + 8], [24, 0, 0, 0, 2, 0, 0, 0]);
         for (position, value) in [(4, 3), (4, -1), (4, 201), (8, -1), (8, 162 * 162), (8, 0), (12, 0), (12, 10001)] {
             let mut bad = good.clone();

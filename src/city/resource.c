@@ -25,7 +25,6 @@
 #include "game/resource.h"
 #include "game/tutorial.h"
 #include "map/road_access.h"
-#include "online/upkeep.h"
 #include "scenario/allowed_building.h"
 #include "scenario/event/controller.h"
 #include "scenario/event/data.h"
@@ -548,8 +547,7 @@ static int house_consume_food(void)
             int num_types = model_get_house(b->subtype.house_level)->food_types;
             int amount_per_type;
             if (ceres_module && b->data.house.temple_ceres) {
-                amount_per_type = calc_adjust_with_percentage(b->house_population,
-                    50 - upkeep_saving(BUILDING_GRAND_TEMPLE_CERES, 10));
+                amount_per_type = calc_adjust_with_percentage(b->house_population, 40);
             } else {
                 amount_per_type = calc_adjust_with_percentage(b->house_population, 50);
             }

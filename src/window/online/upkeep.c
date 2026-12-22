@@ -91,7 +91,6 @@ static const uint8_t *get_loss_text(const building *b)
     switch (b->type) {
         case BUILDING_GRAND_TEMPLE_CERES:
             loss = TR_ONLINE_UPKEEP_LOSS_CARTS;
-            loss_of_module = module == 1 ? TR_ONLINE_UPKEEP_LOSS_FOOD : 0;
             break;
         case BUILDING_GRAND_TEMPLE_NEPTUNE:
             loss = TR_ONLINE_UPKEEP_LOSS_FOUNTAINS;
