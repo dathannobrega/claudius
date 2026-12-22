@@ -5,6 +5,7 @@
 #include "city/warning.h"
 #include "figure/formation_legion.h"
 #include "online/command.h"
+#include "online/war.h"
 
 #include <string.h>
 
@@ -278,7 +279,7 @@ void city_command_legion_return_home_all(void)
 {
     for (int i = 1; i < formation_count(); i++) {
         const formation *m = formation_get(i);
-        if (m->in_use && m->is_legion && !m->is_at_fort && !m->in_distant_battle) {
+        if (m->in_use && m->is_legion && !m->is_at_fort && !m->in_distant_battle && war_is_legion_of_player(i)) {
             city_command_legion_return_home(m);
         }
     }

@@ -90,8 +90,8 @@ int testkit_build_walls(int distance, int towers, int has_gates);
 /** The governor removes the fort of a legion. It is gone in the next day of the game */
 int testkit_delete_fort(int formation_id);
 
-/** @return Figures and formations of an invading player */
-int testkit_count_invaders(void);
+/** @return Figures and formations of other players, invaders or allies */
+int testkit_count_foreigners(void);
 
 /** @return Soldiers of the legion that rest in its fort */
 int testkit_count_resting(int formation_id);

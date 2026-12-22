@@ -24,6 +24,11 @@ typedef char assert_only_numbers_of_32_bits[sizeof(war_state) % sizeof(int32_t) 
 // of the interface: not saved, and the simulation never looks at it
 static int player_faction = SIM_FACTION_CITY;
 
+int war_side(int faction)
+{
+    return faction == SIM_FACTION_ALLY ? SIM_FACTION_CITY : faction;
+}
+
 formation *war_get_legion(int formation_id)
 {
     if (formation_id <= 0 || formation_id >= formation_count()) {
@@ -123,6 +128,11 @@ int war_order_move(formation *m, int x, int y)
     } else if (formation_legion_at_building(tile.grid_offset) == (int) m->id) {
         formation_legion_return_home(m);
         return SIM_OK;
+    } else if (x != m->x_home || y != m->y_home) {
+        map_routing_calculate_distances(m->x_home, m->y_home);
+        if (map_routing_distance(tile.grid_offset) <= 0) {
+            return SIM_ERR_REJECTED;
+        }
     }
     formation_legion_move_to(m, &tile);
     return SIM_OK;
@@ -151,6 +161,11 @@ int war_order_return(formation *m)
     }
     if (is_broken_in_battle(m)) {
         return SIM_ERR_REJECTED;
+    }
+    if (formation_is_ally(m)) {
+        // no walls around its camp: there it stands ready to fight
+        formation_legion_restore_layout(m);
+        return war_order_move(m, m->x, m->y);
     }
     formation_legion_return_home(m);
     return SIM_OK;
@@ -202,7 +217,7 @@ static int apply_order(const sim_input *input)
     if (!m) {
         return SIM_ERR_BAD_ARGS;
     }
-    if (m->faction_id != input->faction) {
+    if (war_side(m->faction_id) != input->faction) {
         return SIM_ERR_NOT_ALLOWED;
     }
     if (sim_is_online()) {
@@ -216,7 +231,7 @@ static int apply_order(const sim_input *input)
         case SIM_CMD_LEGION_RETURN:
             return war_order_return(m);
         default:
-            return formation_is_invader(m) ? SIM_ERR_NOT_ALLOWED : set_rally_point(m, args[1], args[2], args[3]);
+            return formation_is_city_legion(m) ? set_rally_point(m, args[1], args[2], args[3]) : SIM_ERR_NOT_ALLOWED;
     }
 }
 
@@ -373,7 +388,7 @@ static int is_valid_march(const war_march *march)
 
 static int is_valid_participant(const war_participant *participant)
 {
-    if (participant->faction != SIM_FACTION_CITY && participant->faction != SIM_FACTION_ATTACKER) {
+    if (!is_between(participant->faction, SIM_FACTION_CITY, SIM_FACTION_ALLY)) {
         return 0;
     }
     if (participant->formation_id) {

@@ -7,6 +7,8 @@ pub const MAX_ARGS: usize = 16;
 
 pub const FACTION_CITY: u8 = 1;
 pub const FACTION_ATTACKER: u8 = 2;
+/// Of a legion that somebody sent to help the city. Its governor commands it.
+pub const FACTION_ALLY: u8 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
