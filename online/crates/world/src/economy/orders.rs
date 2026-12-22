@@ -90,17 +90,14 @@ pub async fn place(
     Ok(Ok(ReplyValue::OrderPlaced(id)))
 }
 
-/// Also during a siege: it asks nothing of the city, and what comes back waits at its gates.
+/// Not during a siege, or what is in the market would escape from [`plunder`].
 pub async fn cancel(unit: &mut Unit, account: AccountId, id: OrderId) -> Result<Result<ReplyValue, RequestError>> {
-    let sql = format!(
-        "select {COLUMNS}, is_open, (select owner from cities c where c.id = o.city) from orders o
-         where id = $1 and not is_cancelled"
-    );
+    let sql = format!("select {COLUMNS}, is_open from orders where id = $1 and not is_cancelled");
     let Some(row) = unit.db().query_opt(&unit.prepare(&sql).await?, &[&id]).await? else {
         return Ok(Err(RequestError::NotFound));
     };
-    if row.get::<_, AccountId>(7) != account {
-        return Ok(Err(RequestError::NotYours));
+    if let Err(refusal) = governed(unit, account, row.get(1)).await? {
+        return Ok(Err(refusal));
     }
     if row.get(6) {
         close(unit, &[order(&row)?]).await?;
@@ -154,6 +151,93 @@ async fn close(unit: &mut Unit, orders: &[Order]) -> Result<()> {
     ledger::post(unit, &postings).await?;
     pay(unit, &returned).await?;
     show_escrow(unit, returned.keys().copied().collect(), &places).await?;
+    shipments::depart(unit, &departures, &places).await
+}
+
+/// `from` lost a siege against `to`, that takes a share of what it has in the market: of its goods for sale, and of the
+/// denarii of its buy orders, that ask for less from then on. The oldest orders lose first. The rounding is on the total of
+/// each good, so that many small orders do not save anything.
+pub async fn plunder(
+    unit: &mut Unit,
+    from: CityId,
+    to: CityId,
+    goods_percent: i32,
+    denarii_percent: i32,
+) -> Result<()> {
+    let places = places(unit, &[from, to]).await?;
+    if from == to || !places.contains_key(&to) {
+        return Ok(());
+    }
+    let sql = format!("select {COLUMNS} from orders where city = $1 and is_open order by id for update");
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&from]).await?;
+    let mut orders = rows.iter().map(order).collect::<Result<Vec<_>>>()?;
+    let share = |total: i64, percent: i32| total * i64::from(percent.clamp(0, 100)) / 100;
+    // what is still to be taken of each thing
+    let mut left: BTreeMap<Resource, i64> = BTreeMap::new();
+    for order in &orders {
+        match order.side {
+            Side::Sell => *left.entry(order.resource).or_default() += i64::from(order.remaining),
+            Side::Buy => *left.entry(DENARII).or_default() += worth(order),
+        }
+    }
+    for (commodity, amount) in &mut left {
+        *amount = share(*amount, if *commodity == DENARII { denarii_percent } else { goods_percent });
+    }
+
+    let mut posting = Posting::new(format!("plunder {}", unit.next_ref().await?));
+    let mut goods: BTreeMap<Resource, i32> = BTreeMap::new();
+    let mut denarii = 0;
+    let (mut changed, mut quantities, mut gone) = (Vec::new(), Vec::new(), Vec::new());
+    for order in &mut orders {
+        let (commodity, each) = match order.side {
+            Side::Sell => (order.resource, 1),
+            Side::Buy => (DENARII, i64::from(order.unit_price)),
+        };
+        let budget = left.get_mut(&commodity).expect("counted above");
+        let taken = i64::from(order.remaining).min(*budget / each) as i32;
+        if taken == 0 {
+            continue;
+        }
+        let amount = i64::from(taken) * each;
+        *budget -= amount;
+        order.remaining -= taken;
+        match order.side {
+            Side::Sell => {
+                posting.transfer(commodity, amount, Account::Market(from), Account::Transit(to));
+                *goods.entry(commodity).or_default() += taken;
+            }
+            Side::Buy => {
+                posting.transfer(DENARII, amount, Account::Escrow(from), Account::City(to));
+                denarii += amount;
+            }
+        }
+        if order.remaining == 0 {
+            gone.push(order.id);
+            unit.publish(WorldUpdate::OrderGone(order.id));
+        } else {
+            changed.push(order.id);
+            quantities.push(order.remaining);
+            unit.publish(WorldUpdate::Order(order.clone()));
+        }
+    }
+    if changed.is_empty() && gone.is_empty() {
+        return Ok(());
+    }
+    let sql = "update orders o set remaining = u.q from unnest($1::bigint[], $2::int[]) as u (id, q) where o.id = u.id";
+    unit.db().execute(&unit.prepare(sql).await?, &[&changed, &quantities]).await?;
+    unit.db().execute(&unit.prepare("delete from orders where id = any($1)").await?, &[&gone]).await?;
+    ledger::post(unit, &[posting]).await?;
+    if denarii > 0 {
+        pay(unit, &BTreeMap::from([(to, denarii)])).await?;
+        show_escrow(unit, vec![from], &places).await?;
+    }
+    let departure = |(&resource, &quantity): (&Resource, &i32)| Departure {
+        origin: Some(from),
+        destination: to,
+        resource,
+        quantity,
+    };
+    let departures: Vec<Departure> = goods.iter().map(departure).collect();
     shipments::depart(unit, &departures, &places).await
 }
 

@@ -4,6 +4,7 @@ use claudius_world::config::Config;
 use claudius_world::replay::replay;
 use claudius_world::rules::EmpireRules;
 use claudius_world::server::{identify, Server};
+use claudius_world::{db, economy};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,6 +16,7 @@ const USAGE: &str = "usage: claudius-world [--config FILE] COMMAND
 
   run              runs the empire until SIGTERM or Ctrl-C
   check-config     reads the configuration and the atlas, founds a city as a test, and shows the result
+  audit            checks the books of the market, also while the empire is open
   replay BATTLE    simulates a finished battle again and compares how it ends
 
 CLAUDIUS_DATABASE_URL replaces database.url. RUST_LOG chooses what is logged (default: info).
@@ -23,6 +25,7 @@ Logs are JSON unless they go to a terminal.";
 enum Command {
     Run,
     CheckConfig,
+    Audit,
     Replay(i64),
 }
 
@@ -35,6 +38,7 @@ fn arguments() -> Option<(Option<PathBuf>, Command)> {
     let command = match args.next()?.as_str() {
         "run" => Command::Run,
         "check-config" => Command::CheckConfig,
+        "audit" => Command::Audit,
         "replay" => Command::Replay(args.next()?.parse().ok()?),
         _ => return None,
     };
@@ -58,6 +62,7 @@ async fn main() -> ExitCode {
         Ok(config) => match command {
             Command::Run => run(config).await,
             Command::CheckConfig => check_config(config).await,
+            Command::Audit => audit(&config).await,
             Command::Replay(battle) => show_replay(&config, battle).await,
         },
         Err(error) => Err(error),
@@ -135,6 +140,18 @@ fn without_password(url: &str) -> String {
         _ if url.contains("password") => "***".into(),
         _ => url.into(),
     }
+}
+
+async fn audit(config: &Config) -> Result<ExitCode> {
+    let audit = economy::audit(&mut db::connect(&config.database.url).await?).await?;
+    println!("held by the market and the roads (0: denarii): {:?}", audit.held);
+    println!("brought by Rome, minus what it took: {:?}", audit.from_rome);
+    println!("{} questions wait for a city, the oldest since {:?}", audit.waiting, audit.oldest);
+    for problem in &audit.problems {
+        println!("PROBLEM: {problem}");
+    }
+    println!("{}", if audit.problems.is_empty() { "the books are right" } else { "THE BOOKS ARE WRONG" });
+    Ok(if audit.problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 async fn show_replay(config: &Config, battle: i64) -> Result<ExitCode> {
