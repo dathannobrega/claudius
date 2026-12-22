@@ -13,6 +13,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 
 static void find_minimum_road_tile(int x, int y, int size, int *min_value, int *min_grid_offset)
 {
@@ -72,6 +73,12 @@ void map_update_granary_internal_roads(const building *b)
     map_tiles_update_area_roads(b->x, b->y, 5);
 }
 
+/** The window of an online building asks the same as the simulation does, but it may not change where the figures go */
+static int may_store_access(void)
+{
+    return !sim_is_online() || sim_is_running();
+}
+
 int map_has_road_access_warehouse(int x, int y, map_point *road)
 {
     building *warehouse = building_main(building_get(map_building_at(map_grid_offset(x, y))));
@@ -107,8 +114,10 @@ int map_has_road_access_warehouse(int x, int y, map_point *road)
     }
 
     if (has_road) {
-        warehouse->road_access_x = rx;
-        warehouse->road_access_y = ry;
+        if (may_store_access()) {
+            warehouse->road_access_x = rx;
+            warehouse->road_access_y = ry;
+        }
         if (road) {
             map_point_store_result(rx, ry, road);
         }
@@ -195,7 +204,7 @@ int map_has_road_access_granary(int x, int y, map_point *road)
     }
     if (rx >= 0 && ry >= 0) {
         building *b = building_get(map_building_at(map_grid_offset(x, y)));
-        if (b) {
+        if (b && may_store_access()) {
             b->road_access_x = rx;
             b->road_access_y = ry;
         }
