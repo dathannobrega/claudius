@@ -5,11 +5,11 @@
 
 use super::config::millis;
 use super::marches::{self, State};
-use super::{cities, config, sieges};
+use super::{cities, config, sea, sieges};
 use crate::db;
 use crate::empire::Unit;
 use anyhow::Result;
-use claudius_protocol::Millis;
+use claudius_protocol::{BlockadeEnd, Millis, Mission};
 
 /// Of one unit. The beginning of a siege is some fifteen trips to the database, and everybody else waits meanwhile.
 const MAX_TASKS: i64 = 10;
@@ -85,8 +85,12 @@ impl Task {
                 let is_due = |at: Option<Millis>| at.is_some_and(|at| at <= unit.now());
                 match (self, army.state) {
                     (Task::Detect, _) if is_due(army.detect_at) => army.be_detected(unit).await,
-                    (Task::March, State::Marching | State::Waiting) if is_due(army.due) => {
-                        sieges::arrive(unit, &mut army).await
+                    (Task::March, State::Marching | State::Waiting) if is_due(army.due) => match army.mission {
+                        Mission::Siege => sieges::arrive(unit, &mut army).await,
+                        Mission::Blockade | Mission::Escort => sea::arrive(unit, &mut army).await,
+                    },
+                    (Task::March, State::Stationed) if is_due(army.due) => {
+                        sea::withdraw(unit, &mut army, BlockadeEnd::TimeOver).await
                     }
                     (Task::March, State::Returning) if is_due(army.due) => army.enter(unit).await,
                     _ => Ok(()),

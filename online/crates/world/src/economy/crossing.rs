@@ -4,7 +4,7 @@ use super::MAX_AMOUNT;
 use crate::empire::{Delivery, Unit};
 use anyhow::{anyhow, bail, Result};
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ref_args, CityId, OrderId, Resource, SimInput, StreamKey};
+use claudius_protocol::{ref_args, CityId, MarchId, OrderId, Resource, SimInput, StreamKey};
 use futures_util::future::try_join_all;
 
 /// Who waits for the answer of a city.
@@ -14,6 +14,8 @@ pub enum Purpose {
     /// `rome_trades.id`
     Rome(i64),
     Gates,
+    /// The ships of a march.
+    Fleet(MarchId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +81,7 @@ pub async fn send(unit: &Unit, crossings: &[Crossing], delivery: Delivery) -> Re
             Purpose::Order(order) => (0, order),
             Purpose::Rome(trade) => (1, trade),
             Purpose::Gates => (2, 0),
+            Purpose::Fleet(march) => (3, march),
         };
         waiting.push(*reference);
         cities.push(crossing.city);
@@ -126,6 +129,7 @@ pub async fn answered(unit: &Unit, city: CityId, reference: i64) -> Result<Optio
         (0, order) => Purpose::Order(order),
         (1, trade) => Purpose::Rome(trade),
         (2, _) => Purpose::Gates,
+        (3, march) => Purpose::Fleet(march),
         (other, _) => bail!("unknown purpose {other} of the crossing {reference}"),
     };
     let resource = Resource::try_from(row.get::<_, i16>(2)).map_err(|_| anyhow!("resource of {reference}"))?;

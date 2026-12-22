@@ -65,8 +65,17 @@ typedef enum {
     CN_EVENT_SERVER_RESTART,   /**< time */
     CN_EVENT_TRADE_FAILED,     /**< an order or a trade with Rome that was accepted, but the city did not have the denarii or the goods.
                                     city, value: cn_reply_code, id: quantity, resource, side */
-    CN_EVENT_ARMY_TOO_SMALL    /**< the own army left with fewer than CN_MIN_ARMY_SOLDIERS and turned back at once.
-                                    id: march, city: where it was sent to, value: soldiers, maybe 0 */
+    CN_EVENT_ARMY_TOO_SMALL,   /**< the own army left with too few soldiers and turned back at once.
+                                    id: march, city: where it was sent to, value: soldiers, maybe 0, extra: those it needs */
+    CN_EVENT_FLEET_APPROACHING, /**< somebody comes to close a port. id: march, city, time: arrival, value: soldiers */
+    CN_EVENT_FLEET_UNPAID,     /**< the city did not have the denarii, and the own fleet turned back.
+                                    id: march, city: where it was sent to, value: denarii */
+    CN_EVENT_BLOCKADE_STARTED, /**< id: blockade, city: the closed port, time: its end, value: soldiers */
+    CN_EVENT_BLOCKADE_OVER,    /**< id: blockade, city: the port, value: cn_blockade_end, extra: loads that the fleet took */
+    CN_EVENT_CARGO_HELD,       /**< a blockade stopped goods of the player. city: the closed port, resource,
+                                    value: loads that wait, extra: loads that the fleet took, time: the end at the latest */
+    CN_EVENT_SEA_BATTLE        /**< an escort and a blockade met. city: the port, value: 1 if the side of the player won,
+                                    extra: its fallen soldiers, id: those of the other side */
 } cn_event_type;
 
 typedef enum {
@@ -86,7 +95,9 @@ typedef enum {
     CN_REPLY_COOLDOWN,
     CN_REPLY_NOT_IN_CITY,
     CN_REPLY_REFUSED,
-    CN_REPLY_INTERNAL
+    CN_REPLY_INTERNAL,
+    CN_REPLY_NO_COAST,
+    CN_REPLY_TRUCE
 } cn_reply_code;
 
 typedef enum {
@@ -102,6 +113,7 @@ typedef struct {
     int32_t value;
     int32_t resource;
     int32_t side;            /**< 0 = buy, 1 = sell */
+    int32_t extra;
     int64_t id;
     int64_t city;
     int64_t time;
@@ -129,6 +141,8 @@ typedef struct {
     int64_t shield_until;    /**< 0 if none */
     int32_t siege_window_start, siege_window_minutes;
     int64_t escrow;          /**< only for own cities */
+    int64_t truce_until;     /**< nobody can close its port until then, 0 if somebody can */
+    int32_t blockade_soldiers; /**< that a fleet needs to close its port */
     char name[CN_NAME_SIZE];
     char owner[CN_NAME_SIZE];
 } cn_city;
@@ -150,6 +164,8 @@ typedef struct {
     int32_t quantity;
     int32_t by_sea;
     int64_t departed, arrives;
+    int64_t held_until;      /**< 0 if no blockade holds it. Otherwise the end at the latest: it waits in front of the port of
+                                  `to` if it arrives at that moment, and in the port of `from` if it arrives later */
 } cn_shipment;
 
 typedef enum {
@@ -157,8 +173,15 @@ typedef enum {
     CN_MARCH_MARCHING,
     CN_MARCH_WAITING,
     CN_MARCH_FIGHTING,
-    CN_MARCH_RETURNING
+    CN_MARCH_RETURNING,
+    CN_MARCH_STATIONED       /**< a fleet in the port where it was sent to */
 } cn_march_state;
+
+typedef enum {
+    CN_MISSION_SIEGE = 0,
+    CN_MISSION_BLOCKADE,     /**< a fleet that closes the port of somebody else */
+    CN_MISSION_ESCORT        /**< a fleet that keeps a port open, the own one or that of a friend */
+} cn_mission;
 
 typedef struct {
     int64_t id;
@@ -169,7 +192,25 @@ typedef struct {
     int64_t battle;
     int64_t departed, arrives;
     int32_t demand;          /**< resource that the attacker wants a part of if he wins, or 0 */
+    int32_t mission;         /**< cn_mission */
+    int64_t until;           /**< when a fleet leaves the port, 0 if it is not there */
 } cn_march;
+
+/** A closed port. Until the end its city trades by sea only with Rome */
+typedef struct {
+    int64_t id;
+    int64_t port, from;      /**< cities */
+    int32_t soldiers;
+    int64_t started, ends;
+} cn_blockade;
+
+typedef enum {
+    CN_BLOCKADE_TIME_OVER = 0,
+    CN_BLOCKADE_RECALLED,
+    CN_BLOCKADE_BROKEN,      /**< by an escort */
+    CN_BLOCKADE_DEFEATED,    /**< whoever closed the port lost a siege against its owner */
+    CN_BLOCKADE_SHIELDED     /**< the city got a shield */
+} cn_blockade_end;
 
 /** A part of what the land of a city that lost a war produces goes to the winner, for some time */
 typedef struct {
@@ -261,6 +302,10 @@ int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
 int cn_tribute_count(void);
 int cn_tribute_get(int index, cn_tribute *out);
+int cn_blockade_count(void);
+int cn_blockade_get(int index, cn_blockade *out);
+/** @return denarii for each legion of a fleet with this cn_mission */
+int32_t cn_fleet_cost(int32_t mission);
 
 /* ---- requests ---- */
 int cn_found_city(int32_t slot, const char *name);
@@ -269,6 +314,9 @@ int cn_cancel_order(int64_t order);
 int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity);
 /** @param demand What the war is for: a resource that the land of the other city produces, or 0 to want only the loot */
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand);
+/** Between two cities with a coast. @param mission CN_MISSION_BLOCKADE or CN_MISSION_ESCORT */
+int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t mission);
+/** Also for a fleet: it leaves the port where it is */
 int cn_recall_march(int64_t march);
 int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);

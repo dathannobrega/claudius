@@ -13,6 +13,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0002_economy", include_str!("../migrations/0002_economy.sql")),
     ("0003_war", include_str!("../migrations/0003_war.sql")),
     ("0004_world", include_str!("../migrations/0004_world.sql")),
+    ("0005_sea", include_str!("../migrations/0005_sea.sql")),
 ];
 
 /// Nothing that the server does takes this long. Something is wrong and it is better to know.

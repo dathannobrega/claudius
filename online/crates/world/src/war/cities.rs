@@ -1,7 +1,7 @@
 //! When a city can be besieged: its daily hours and its shield.
 
 use super::config::millis;
-use super::{config, marches};
+use super::{config, marches, sea};
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, BattleId, CityId, Millis, ReplyValue, RequestError, Resource};
@@ -23,12 +23,14 @@ pub struct City {
     pub shield_until: Option<Millis>,
     window_start: u16,
     pub battle: Option<BattleId>,
+    /// Nobody can close its port until then.
+    pub truce_until: Option<Millis>,
 }
 
 /// `None` if it does not exist (any more).
 pub async fn find(unit: &Unit, id: CityId) -> Result<Option<City>> {
     let sql = "select c.owner, s.x, s.y, s.coastal, s.produces, c.population, c.has_attacked,
-                   (extract(epoch from c.shield_until) * 1000)::bigint, c.siege_window_start, c.battle
+                   (extract(epoch from c.shield_until) * 1000)::bigint, c.siege_window_start, c.battle, c.sea_truce_until
                from cities c join slots s on s.id = c.slot where c.id = $1";
     let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&id]).await?;
     Ok(row.map(|row| City {
@@ -41,6 +43,7 @@ pub async fn find(unit: &Unit, id: CityId) -> Result<Option<City>> {
         shield_until: row.get(7),
         window_start: row.get::<_, i16>(8) as u16,
         battle: row.get(9),
+        truce_until: row.get(10),
     }))
 }
 
@@ -56,7 +59,7 @@ impl City {
         self.is_shielded(now) || (is_small && !self.has_attacked)
     }
 
-    /// The first moment, from now on, when a siege may begin, if nothing changes.
+    /// The first moment, from now on, when a siege or a blockade may begin, if nothing changes.
     pub fn next_opening(&self, now: Millis) -> Millis {
         let from = self.shield_until.map_or(now, |until| until.max(now));
         next_opening(self.window_start, config().siege_window_minutes, from)
@@ -128,10 +131,11 @@ pub async fn apply_window(unit: &mut Unit, city: CityId) -> Result<()> {
     unit.publish_city(city).await
 }
 
-/// Nobody can attack the city for so long.
+/// Nobody can attack the city for so long, and whoever is in front of its port leaves.
 pub async fn protect(unit: &mut Unit, city: CityId, time: Duration) -> Result<()> {
     if raise_shield(unit, city, time).await? {
         unit.publish_city(city).await?;
+        sea::on_shield(unit, city).await?;
     }
     Ok(())
 }

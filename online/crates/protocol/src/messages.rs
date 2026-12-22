@@ -11,6 +11,7 @@ pub type ShipmentId = i64;
 pub type MarchId = i64;
 pub type BattleId = i64;
 pub type TributeId = i64;
+pub type BlockadeId = i64;
 /// Milliseconds since the Unix epoch, on the server's clock.
 pub type Millis = i64;
 
@@ -100,7 +101,7 @@ pub enum ClientMessage {
         /// time. It must be something that the land gives. `None` to be content with the loot.
         demand: Option<Resource>,
     },
-    /// Turns the march around while it is still on the road.
+    /// Turns the march around while it is still on the road. A fleet leaves the port where it is.
     RecallMarch {
         request: u32,
         march: MarchId,
@@ -123,6 +124,24 @@ pub enum ClientMessage {
     Ping {
         nonce: u32,
     },
+    /// Legions on ships, to a port. The mission is not a siege. The answer is `MarchSent`: a fleet is a march by sea.
+    SendFleet {
+        request: u32,
+        from: CityId,
+        to: CityId,
+        formations: Vec<i32>,
+        mission: Mission,
+    },
+}
+
+/// What an army is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Mission {
+    Siege,
+    /// A fleet that closes the port of somebody else.
+    Blockade,
+    /// A fleet that keeps a port open, the own one or that of a friend.
+    Escort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -281,6 +300,10 @@ pub enum RequestError {
     Refused,
     #[error("server error, try again")]
     Internal,
+    #[error("only between cities with a coast")]
+    NoCoast,
+    #[error("the port was closed not long ago, nobody can close it again yet")]
+    Truce,
 }
 
 // ---------------------------------------------------------------- shared state of the empire
@@ -308,6 +331,14 @@ pub enum WorldUpdate {
     /// Everybody knows who pays whom.
     Tribute(Tribute),
     TributeGone(TributeId),
+    /// Everybody knows which ports are closed.
+    Blockade(Blockade),
+    BlockadeGone(BlockadeId),
+    /// Denarii for each legion of a fleet, by its mission. They never change while the server runs.
+    FleetCosts {
+        blockade: i32,
+        escort: i32,
+    },
 }
 
 /// A place in the empire where a city can be founded.
@@ -337,6 +368,10 @@ pub struct City {
     /// Start of the daily siege window, in minutes after midnight UTC.
     pub siege_window_start: u16,
     pub siege_window_minutes: u16,
+    /// Nobody can close its port until then.
+    pub truce_until: Option<Millis>,
+    /// Soldiers that a fleet needs to close its port. More people, more ships to stop.
+    pub blockade_soldiers: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,6 +395,9 @@ pub struct Shipment {
     pub by_sea: bool,
     pub departed: Millis,
     pub arrives: Millis,
+    /// A blockade holds it until then at the latest: in the port of `to` if it is also the moment in which it arrives, and
+    /// otherwise in that of `from`, with the whole way still to go.
+    pub held_until: Option<Millis>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +412,34 @@ pub struct March {
     pub arrives: Millis,
     /// See [`ClientMessage::SendMarch`].
     pub demand: Option<Resource>,
+    pub mission: Mission,
+}
+
+/// A fleet in front of a port. Until it is gone the city trades with nobody by sea except Rome.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blockade {
+    pub id: BlockadeId,
+    /// The city whose port is closed.
+    pub port: CityId,
+    /// Where the fleet comes from.
+    pub from: CityId,
+    pub soldiers: i32,
+    pub started: Millis,
+    /// At the latest.
+    pub ends: Millis,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockadeEnd {
+    /// The fleet went home when its time was over.
+    TimeOver,
+    Recalled,
+    /// By an escort.
+    Broken,
+    /// Whoever closed the port lost a siege against its owner.
+    Defeated,
+    /// The city got a shield.
+    Shielded,
 }
 
 /// A part of what the land of a city that lost a war produces goes to the winner, for some time.
@@ -396,6 +462,10 @@ pub enum MarchState {
     Waiting,
     Fighting(BattleId),
     Returning,
+    /// A fleet in the port where it was sent to.
+    Stationed {
+        until: Millis,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -435,12 +505,13 @@ pub struct RomeQuota {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Notice {
-    /// Scouts saw an army coming.
+    /// Scouts saw an army coming, or a fleet.
     ArmyApproaching {
         march: MarchId,
         city: CityId,
         arrives: Millis,
         soldiers: i32,
+        mission: Mission,
     },
     SiegeStarted {
         battle: BattleId,
@@ -476,12 +547,51 @@ pub enum Notice {
         quantity: i32,
         reason: RequestError,
     },
-    /// Of the legions that were called fewer than [`MIN_ARMY_SOLDIERS`] left the city, or nobody. They go home at once, and
-    /// the other city does not hear about it. `city` is the one that they were sent to.
+    /// Of the legions that were called fewer than `needed` left the city, or nobody. They go home at once, and the other
+    /// city does not hear about it. `city` is the one that they were sent to. An army needs [`MIN_ARMY_SOLDIERS`], a
+    /// blockade maybe more.
     ArmyTooSmall {
         march: MarchId,
         city: CityId,
         soldiers: i32,
+        needed: i32,
+    },
+    /// The city did not have the denarii for the ships: the legions go home. `city` is the one that they were sent to.
+    FleetUnpaid {
+        march: MarchId,
+        city: CityId,
+        denarii: i32,
+    },
+    /// For the owner of the port and that of the fleet.
+    BlockadeStarted {
+        blockade: BlockadeId,
+        port: CityId,
+        ends: Millis,
+        soldiers: i32,
+    },
+    /// For the same ones, and for whoever had goods that were held. `captured` is what the fleet took meanwhile.
+    BlockadeOver {
+        blockade: BlockadeId,
+        port: CityId,
+        reason: BlockadeEnd,
+        captured: i32,
+    },
+    /// Goods of the player were stopped by a blockade. The fleet took `captured` loads, and the others wait until it is
+    /// over, at the latest at `until`.
+    CargoHeld {
+        port: CityId,
+        resource: Resource,
+        held: i32,
+        captured: i32,
+        until: Millis,
+    },
+    /// An escort and a blockade met in a port. For the owners of the fleets and that of the port, which is on the side of
+    /// the escort.
+    SeaBattle {
+        port: CityId,
+        won: bool,
+        losses: i32,
+        enemy_losses: i32,
     },
 }
 
@@ -503,7 +613,9 @@ impl Validate for ClientMessage {
             }
             ClientMessage::FoundCity { name, .. } => limits.at_most(name.len(), MAX_NAME * 4),
             ClientMessage::Command { input, .. } => limits.at_most(input.args.len(), crate::MAX_ARGS),
-            ClientMessage::SendMarch { formations, .. } => limits.at_most(formations.len(), 20),
+            ClientMessage::SendMarch { formations, .. } | ClientMessage::SendFleet { formations, .. } => {
+                limits.at_most(formations.len(), 20)
+            }
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
             _ => {}
         }

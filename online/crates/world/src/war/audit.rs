@@ -1,4 +1,4 @@
-//! Whether every army and every siege has a way to its end. Nothing here changes anything.
+//! Whether every army, every siege and every blockade has a way to its end. Nothing here changes anything.
 
 use anyhow::Result;
 use tokio_postgres::{Client, IsolationLevel};
@@ -29,7 +29,7 @@ const CHECKS: &[(&str, &str)] = &[
     (
         "an army that nobody will ever move",
         "select format('march %s in the state %s', m.id, m.state) from marches m
-         where m.due is null and (m.state in (1, 2) or (m.state in (0, 4)
+         where m.due is null and (m.state in (1, 2, 6) or (m.state in (0, 4)
              and not exists (select 1 from legions l where l.march = m.id and l.state in (0, 2))))",
     ),
     (
@@ -45,6 +45,32 @@ const CHECKS: &[(&str, &str)] = &[
         "select format('formation %s of the city %s: %s times', l.formation, m.origin, count(*))
          from legions l join marches m on m.id = l.march where l.state in (1, 2)
          group by l.formation, m.origin having count(*) > 1",
+    ),
+    (
+        "a port is closed without a fleet, or a fleet closes nothing",
+        "select format('blockade %s of the port %s, march %s to %s', b.id, b.port, m.id, m.target)
+         from (select * from blockades where finished is null) b
+         full join (select * from marches where state = 6 and mission = 1) m
+             on m.id = b.march and m.target = b.port and m.origin = b.origin and m.owner = b.owner
+         where b.id is null or m.id is null",
+    ),
+    (
+        "a closed port that is not a port, or whose own governor closed it",
+        "select format('blockade %s of the port %s', b.id, b.port)
+         from blockades b join cities c on c.id = b.port join slots s on s.id = c.slot
+         where b.finished is null and (not s.coastal or c.owner = b.owner)",
+    ),
+    (
+        "an escort and a blockade are in the same port",
+        "select format('march %s and blockade %s in the port %s', m.id, b.id, b.port)
+         from blockades b join marches m on m.target = b.port and m.state = 6 and m.mission = 2
+         where b.finished is null",
+    ),
+    (
+        "two blockades of a port at the same time",
+        "select format('blockades %s and %s of the port %s', a.id, b.id, a.port)
+         from blockades a join blockades b on b.port = a.port and b.id > a.id
+         where b.started < coalesce(a.finished, a.ends)",
     ),
     (
         "the losses of a battle are not those of its legions",

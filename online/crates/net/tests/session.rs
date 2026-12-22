@@ -2,7 +2,7 @@
 
 mod script;
 
-use claudius_net::abi::{CloseCode, ErrorCode, EventType, ReplyCode, State};
+use claudius_net::abi::{BlockadeEndCode, CloseCode, ErrorCode, EventType, MissionCode, ReplyCode, State};
 use claudius_net::Client;
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, Incoming, Limits};
@@ -154,10 +154,14 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     guest.send(ServerMessage::Chat { from: "Gaius".into(), text: "ave".into(), at: 5 });
     let chat = player.until(EventType::Chat).await;
     assert_eq!((chat.name.as_str(), chat.text.as_str(), chat.time), ("Gaius", "ave", 5));
-    let notice = Notice::ArmyApproaching { march: 1, city: 10, arrives: 77, soldiers: 32 };
-    guest.send(ServerMessage::Notice(notice));
-    let event = player.until(EventType::ArmyApproaching).await;
-    assert_eq!((event.id, event.city, event.time, event.value), (1, 10, 77, 32));
+    for (mission, kind) in
+        [(Mission::Siege, EventType::ArmyApproaching), (Mission::Blockade, EventType::FleetApproaching)]
+    {
+        let notice = Notice::ArmyApproaching { march: 1, city: 10, arrives: 77, soldiers: 32, mission };
+        guest.send(ServerMessage::Notice(notice));
+        let event = player.until(kind).await;
+        assert_eq!((event.id, event.city, event.time, event.value), (1, 10, 77, 32));
+    }
     let notice = Notice::TradeDone { city: 10, side: Side::Sell, resource: 7, quantity: 3, unit_price: 20 };
     guest.send(ServerMessage::Notice(notice));
     let event = player.until(EventType::TradeDone).await;
@@ -173,9 +177,27 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     let event = player.until(EventType::TradeFailed).await;
     let expected = (10, 0, 7, ReplyCode::NoMoney as i32, 3);
     assert_eq!((event.city, event.side, event.resource, event.value, event.id), expected);
-    guest.send(ServerMessage::Notice(Notice::ArmyTooSmall { march: 4, city: 10, soldiers: 9 }));
+    guest.send(ServerMessage::Notice(Notice::ArmyTooSmall { march: 4, city: 10, soldiers: 9, needed: 40 }));
     let event = player.until(EventType::ArmyTooSmall).await;
-    assert_eq!((event.id, event.city, event.value), (4, 10, 9));
+    assert_eq!((event.id, event.city, event.value, event.extra), (4, 10, 9, 40));
+
+    // at sea
+    guest.send(ServerMessage::Notice(Notice::FleetUnpaid { march: 4, city: 10, denarii: 500 }));
+    let event = player.until(EventType::FleetUnpaid).await;
+    assert_eq!((event.id, event.city, event.value), (4, 10, 500));
+    guest.send(ServerMessage::Notice(Notice::BlockadeStarted { blockade: 3, port: 10, ends: 99, soldiers: 32 }));
+    let event = player.until(EventType::BlockadeStarted).await;
+    assert_eq!((event.id, event.city, event.time, event.value), (3, 10, 99, 32));
+    let reason = BlockadeEnd::Broken;
+    guest.send(ServerMessage::Notice(Notice::BlockadeOver { blockade: 3, port: 10, reason, captured: 12 }));
+    let event = player.until(EventType::BlockadeOver).await;
+    assert_eq!((event.id, event.city, event.value, event.extra), (3, 10, BlockadeEndCode::Broken as i32, 12));
+    guest.send(ServerMessage::Notice(Notice::CargoHeld { port: 10, resource: 7, held: 8, captured: 2, until: 99 }));
+    let event = player.until(EventType::CargoHeld).await;
+    assert_eq!((event.city, event.resource, event.value, event.extra, event.time), (10, 7, 8, 2, 99));
+    guest.send(ServerMessage::Notice(Notice::SeaBattle { port: 10, won: true, losses: 5, enemy_losses: 24 }));
+    let event = player.until(EventType::SeaBattle).await;
+    assert_eq!((event.city, event.value, event.extra, event.id), (10, 1, 5, 24));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -221,7 +243,16 @@ async fn requests_are_answered_once() {
         marches.push(march);
     }
 
+    let fleet = player.client.send_fleet(10, 11, &[4, 5], MissionCode::Escort as i32);
+    let (request, formations, mission) = (fleet as u32, vec![4, 5], Mission::Escort);
+    assert_eq!(guest.next().await, ClientMessage::SendFleet { request, from: 10, to: 11, formations, mission });
+    guest.reply(fleet, Err(RequestError::Truce));
+    assert_eq!(player.reply(fleet).await, (ReplyCode::Truce, 0));
+
     for request in [
+        player.client.send_fleet(10, 11, &[], MissionCode::Escort as i32),
+        player.client.send_fleet(10, 11, &[1], MissionCode::Siege as i32),
+        player.client.send_fleet(10, 11, &[1], 3),
         player.client.place_order(10, 2, 7, 4, 50),
         player.client.place_order(10, 1, 300, 4, 50),
         player.client.trade_with_rome(10, 1, 0, 4),

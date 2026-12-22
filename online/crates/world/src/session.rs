@@ -428,6 +428,7 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::CancelOrder { request, .. }
         | ClientMessage::TradeWithRome { request, .. }
         | ClientMessage::SendMarch { request, .. }
+        | ClientMessage::SendFleet { request, .. }
         | ClientMessage::RecallMarch { request, .. }
         | ClientMessage::EnterBattle { request, .. }
         | ClientMessage::SetSiegeWindow { request, .. } => Some(*request),

@@ -1,5 +1,6 @@
 //! The rules one by one. What they do all together is in `everything.rs`.
 
+mod blockades;
 mod books;
 mod everything;
 mod market;

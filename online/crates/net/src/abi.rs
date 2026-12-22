@@ -1,6 +1,6 @@
 //! The types of `net.h` and `sim_types.h`, field by field. `tests/abi.rs` compares them with the headers.
 
-use claudius_protocol::{CloseReason, GoodbyeReason, RequestError};
+use claudius_protocol::{BlockadeEnd, CloseReason, GoodbyeReason, Mission, RequestError};
 use std::ffi::c_char;
 
 pub const NAME_SIZE: usize = 132;
@@ -69,6 +69,12 @@ pub enum EventType {
     ServerRestart,
     TradeFailed,
     ArmyTooSmall,
+    FleetApproaching,
+    FleetUnpaid,
+    BlockadeStarted,
+    BlockadeOver,
+    CargoHeld,
+    SeaBattle,
 }
 
 #[repr(i32)]
@@ -91,6 +97,8 @@ pub enum ReplyCode {
     NotInCity,
     Refused,
     Internal,
+    NoCoast,
+    Truce,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -112,6 +120,8 @@ impl From<RequestError> for ReplyCode {
             RequestError::NotInCity => ReplyCode::NotInCity,
             RequestError::Refused => ReplyCode::Refused,
             RequestError::Internal => ReplyCode::Internal,
+            RequestError::NoCoast => ReplyCode::NoCoast,
+            RequestError::Truce => ReplyCode::Truce,
         }
     }
 }
@@ -144,6 +154,47 @@ pub enum MarchStateCode {
     Waiting,
     Fighting,
     Returning,
+    Stationed,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissionCode {
+    Siege = 0,
+    Blockade,
+    Escort,
+}
+
+impl From<Mission> for MissionCode {
+    fn from(mission: Mission) -> Self {
+        match mission {
+            Mission::Siege => MissionCode::Siege,
+            Mission::Blockade => MissionCode::Blockade,
+            Mission::Escort => MissionCode::Escort,
+        }
+    }
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockadeEndCode {
+    TimeOver = 0,
+    Recalled,
+    Broken,
+    Defeated,
+    Shielded,
+}
+
+impl From<BlockadeEnd> for BlockadeEndCode {
+    fn from(reason: BlockadeEnd) -> Self {
+        match reason {
+            BlockadeEnd::TimeOver => BlockadeEndCode::TimeOver,
+            BlockadeEnd::Recalled => BlockadeEndCode::Recalled,
+            BlockadeEnd::Broken => BlockadeEndCode::Broken,
+            BlockadeEnd::Defeated => BlockadeEndCode::Defeated,
+            BlockadeEnd::Shielded => BlockadeEndCode::Shielded,
+        }
+    }
 }
 
 pub const SIDE_BUY: i32 = 0;
@@ -161,6 +212,7 @@ pub struct CnEvent {
     pub value: i32,
     pub resource: i32,
     pub side: i32,
+    pub extra: i32,
     pub id: i64,
     pub city: i64,
     pub time: i64,
@@ -194,6 +246,8 @@ pub struct CnCity {
     pub siege_window_start: i32,
     pub siege_window_minutes: i32,
     pub escrow: i64,
+    pub truce_until: i64,
+    pub blockade_soldiers: i32,
     pub name: Name,
     pub owner: Name,
 }
@@ -221,6 +275,7 @@ pub struct CnShipment {
     pub by_sea: i32,
     pub departed: i64,
     pub arrives: i64,
+    pub held_until: i64,
 }
 
 #[repr(C)]
@@ -236,6 +291,19 @@ pub struct CnMarch {
     pub departed: i64,
     pub arrives: i64,
     pub demand: i32,
+    pub mission: i32,
+    pub until: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnBlockade {
+    pub id: i64,
+    pub port: i64,
+    pub from: i64,
+    pub soldiers: i32,
+    pub started: i64,
+    pub ends: i64,
 }
 
 #[repr(C)]

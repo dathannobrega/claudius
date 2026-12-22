@@ -231,4 +231,5 @@ fn show_wars(reports: &[Report]) {
         sum(|w| w.won),
         sum(|w| w.played)
     );
+    println!("{} notices of closed ports, {} of battles at sea", sum(|w| w.blockades), sum(|w| w.sea_battles));
 }

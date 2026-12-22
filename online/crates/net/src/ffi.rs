@@ -184,6 +184,7 @@ fn c_event(event: &Event, data: &[u8]) -> CnEvent {
         value: event.value,
         resource: event.resource,
         side: event.side,
+        extra: event.extra,
         id: event.id,
         city: event.city,
         time: event.time,
@@ -282,6 +283,7 @@ list!(cn_march_count, cn_march_get, CnMarch, marches);
 list!(cn_battle_count, cn_battle_get, CnBattle, battles);
 list!(cn_rome_count, cn_rome_get, CnRomeQuota, rome);
 list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
+list!(cn_blockade_count, cn_blockade_get, CnBlockade, blockades);
 
 // ---------------------------------------------------------------- requests
 
@@ -308,14 +310,33 @@ pub extern "C" fn cn_trade_with_rome(city: i64, side: i32, resource: i32, quanti
 }
 
 /// # Safety
+/// `formations` must be NULL or point to `count` numbers, which nobody changes while the result is used.
+unsafe fn numbers<'a>(formations: *const i32, count: i32) -> &'a [i32] {
+    match usize::try_from(count) {
+        Ok(count) if !formations.is_null() => unsafe { std::slice::from_raw_parts(formations, count) },
+        _ => &[],
+    }
+}
+
+/// # Safety
 /// `formations` must be NULL or point to `count` numbers.
 #[no_mangle]
 pub unsafe extern "C" fn cn_send_march(from: i64, to: i64, formations: *const i32, count: i32, demand: i32) -> c_int {
-    let formations = match usize::try_from(count) {
-        Ok(count) if !formations.is_null() => unsafe { std::slice::from_raw_parts(formations, count) },
-        _ => &[],
-    };
+    let formations = unsafe { numbers(formations, count) };
     with(0, |library| library.client.send_march(from, to, formations, demand))
+}
+
+/// # Safety
+/// `formations` must be NULL or point to `count` numbers.
+#[no_mangle]
+pub unsafe extern "C" fn cn_send_fleet(from: i64, to: i64, formations: *const i32, count: i32, mission: i32) -> c_int {
+    let formations = unsafe { numbers(formations, count) };
+    with(0, |library| library.client.send_fleet(from, to, formations, mission))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_fleet_cost(mission: i32) -> i32 {
+    with(0, |library| library.client.fleet_cost(mission))
 }
 
 #[no_mangle]

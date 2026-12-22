@@ -3,8 +3,8 @@ use crate::testing::{self, TestDatabase};
 use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, ref_from_args, AccountId, Battle, BattleId, CityId, ClientMessage, March, MarchId, Millis, Notice,
-    ReplyValue, RequestError, Resource, SimEvent, SimInput, StreamKey, WorldUpdate,
+    ref_args, ref_from_args, AccountId, Battle, BattleId, Blockade, CityId, ClientMessage, March, MarchId, Millis,
+    Mission, Notice, ReplyValue, RequestError, Resource, SimEvent, SimInput, StreamKey, WorldUpdate,
 };
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -60,6 +60,13 @@ impl Scene {
         (self.city("Roma", (200, 500)).await, self.city("Capua", (700, 500)).await)
     }
 
+    /// The same, with a coast: they are half an hour away from each other.
+    pub async fn two_ports(&self) -> (Governor, Governor) {
+        let cities = self.two_cities().await;
+        self.execute("update slots set coastal = true").await;
+        cities
+    }
+
     pub async fn execute(&self, sql: &str) {
         self.client.batch_execute(sql).await.unwrap();
     }
@@ -80,7 +87,11 @@ impl Scene {
         self.tick += 1;
         let event = SimEvent { tick: self.tick, seq: 0, kind, args: args.into() };
         let mut unit = self.unit().await;
-        war::on_event(&mut unit, stage, &event).await.unwrap();
+        match stage {
+            StreamKey::City(city) if (0x100..0x200).contains(&kind) => economy::on_event(&mut unit, city, &event).await,
+            _ => war::on_event(&mut unit, stage, &event).await,
+        }
+        .unwrap();
         unit.commit().await.unwrap();
     }
 
@@ -107,6 +118,49 @@ impl Scene {
             ReplyValue::MarchSent(march) => Ok(march),
             other => panic!("{other:?}"),
         }
+    }
+
+    pub async fn send_fleet(
+        &self,
+        (account, from): Governor,
+        to: CityId,
+        formations: &[i32],
+        mission: Mission,
+    ) -> Result<MarchId, RequestError> {
+        let request = ClientMessage::SendFleet { request: 1, from, to, formations: formations.into(), mission };
+        match self.request(account, request).await? {
+            ReplyValue::MarchSent(march) => Ok(march),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A city with this treasury hears that it has to pay a fleet, and then its legions leave.
+    pub async fn sail(&mut self, city: CityId, treasury: i32, soldiers: &[i32]) {
+        let mut called = self.inbox(StreamKey::City(city)).await;
+        called.retain(|input| matches!(input.kind, SYS_LEGION_DISPATCH | SYS_TREASURY_DEBIT));
+        let bill = called.remove(0);
+        let [low, high, denarii] = bill.args[..] else { panic!("{bill:?}") };
+        assert_eq!((bill.kind, called.len()), (SYS_TREASURY_DEBIT, soldiers.len()));
+        let paid = if treasury >= denarii { denarii } else { 0 };
+        self.event(StreamKey::City(city), EVT_TREASURY_DEBITED, &[low, high, denarii, paid]).await;
+        for (input, alive) in called.iter().zip(soldiers) {
+            self.departed(city, input, *alive).await;
+        }
+    }
+
+    /// A fleet with these soldiers is on its way. The formations of a second one begin after `first`.
+    pub async fn fleet(
+        &mut self,
+        from: Governor,
+        to: CityId,
+        mission: Mission,
+        first: i32,
+        soldiers: &[i32],
+    ) -> MarchId {
+        let formations: Vec<i32> = (first..).take(soldiers.len()).collect();
+        let march = self.send_fleet(from, to, &formations, mission).await.unwrap();
+        self.sail(from.1, i32::MAX, soldiers).await;
+        march
     }
 
     pub async fn recall(&self, account: AccountId, march: MarchId) -> Result<ReplyValue, RequestError> {
@@ -233,6 +287,15 @@ impl Scene {
         self.snapshot(0).await.into_iter().filter_map(battle).collect()
     }
 
+    /// The closed ports, as anybody sees them.
+    pub async fn blockades(&self) -> Vec<Blockade> {
+        let blockade = |update| match update {
+            WorldUpdate::Blockade(blockade) => Some(blockade),
+            _ => None,
+        };
+        self.snapshot(0).await.into_iter().filter_map(blockade).collect()
+    }
+
     /// The only battle that goes on.
     pub async fn battle(&self) -> BattleId {
         let mut battles = self.battles().await;
@@ -269,7 +332,7 @@ impl Scene {
     /// The same, and nobody is on the road.
     pub async fn check_peace(&self) {
         self.audit().await;
-        assert_eq!(self.number("select count(*) from marches where state < 5").await, 0, "armies on the road");
+        assert_eq!(self.number("select count(*) from marches where state <> 5").await, 0, "armies on the road");
         assert_eq!(self.number("select count(*) from legions where state < 3").await, 0, "legions on the road");
         assert_eq!(self.number("select count(*) from cities where battle is not null").await, 0, "cities at war");
     }

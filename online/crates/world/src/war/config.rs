@@ -1,6 +1,6 @@
 use crate::config::seconds;
 use anyhow::{ensure, Result};
-use claudius_protocol::{Millis, TICKS_PER_SECOND};
+use claudius_protocol::{Millis, MIN_ARMY_SOLDIERS, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -49,6 +49,7 @@ pub struct WarConfig {
     pub battle_patience: Duration,
     pub shield: ShieldConfig,
     pub loot: LootConfig,
+    pub sea: SeaConfig,
 }
 
 /// `[war.shield]`: when a city cannot be attacked. Whoever sends an army loses it.
@@ -88,6 +89,33 @@ pub struct LootConfig {
     pub weakest_percent: i32,
 }
 
+/// `[war.sea]`: fleets that close the port of a city, and those that keep one open.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SeaConfig {
+    /// Denarii for each legion, for the ships. Rome gets them, and gives nothing back.
+    pub blockade_cost: i32,
+    pub escort_cost: i32,
+    /// A port is closed for so long at the most...
+    #[serde(with = "seconds")]
+    pub blockade_duration: Duration,
+    /// ...and then nobody can close it for this percentage of the time that it was closed.
+    pub truce_percent: i32,
+    /// An escort stays for so long.
+    #[serde(with = "seconds")]
+    pub escort_duration: Duration,
+    /// To close a port a fleet needs a soldier for so many people of the city...
+    pub people_per_soldier: i32,
+    /// ...but never more than this, nor fewer than any army.
+    pub most_soldiers: i32,
+    /// Of the goods that arrive in the port, for the fleet. The others wait until the blockade is over.
+    pub capture_percent: i32,
+    /// Against a city with fewer people that part is reduced in the same proportion, but never to less than this.
+    pub weakest_percent: i32,
+    /// Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is.
+    pub defeat_percent: i32,
+}
+
 const DAY: u64 = 24 * 3600;
 
 impl Default for WarConfig {
@@ -111,6 +139,25 @@ impl Default for WarConfig {
             battle_patience: seconds(900),
             shield: ShieldConfig::default(),
             loot: LootConfig::default(),
+            sea: SeaConfig::default(),
+        }
+    }
+}
+
+impl Default for SeaConfig {
+    fn default() -> Self {
+        SeaConfig {
+            blockade_cost: 250,
+            escort_cost: 100,
+            blockade_duration: Duration::from_secs(6 * 3600),
+            // closed for a fourth of the time at the most
+            truce_percent: 300,
+            escort_duration: Duration::from_secs(6 * 3600),
+            people_per_soldier: 150,
+            most_soldiers: 48,
+            capture_percent: 20,
+            weakest_percent: 25,
+            defeat_percent: 50,
         }
     }
 }
@@ -149,6 +196,8 @@ pub fn millis(duration: Duration) -> Millis {
 const MAX_TICKS: f64 = 1_000_000.0;
 /// Of one army, see `WAR_MAX_ATTACKERS` in `src/online/war_internal.h`: the engine takes twice as many.
 pub const MAX_LEGIONS: usize = 6;
+/// Of a legion, `MAX_FORMATION_FIGURES` in `src/figure/formation.h`.
+const MAX_SOLDIERS: i32 = 16;
 /// Legions of one city that can be out, `WAR_MAX_MARCHES` in `src/online/war_internal.h`.
 const MAX_LEGIONS_OUT: u32 = 32;
 
@@ -193,6 +242,37 @@ impl WarConfig {
         {
             ensure!((0..=50).contains(&percent), "{name}: the most is 50");
         }
+        self.sea.check()
+    }
+}
+
+impl SeaConfig {
+    /// More people, more ships to stop.
+    pub fn soldiers_to_close(&self, population: i32) -> i32 {
+        (population / self.people_per_soldier).clamp(MIN_ARMY_SOLDIERS, self.most_soldiers)
+    }
+
+    fn check(&self) -> Result<()> {
+        let costs = [("war.sea.blockade_cost", self.blockade_cost), ("war.sea.escort_cost", self.escort_cost)];
+        for (name, cost) in costs {
+            ensure!((0..=100_000).contains(&cost), "{name} must be from 0 to 100000");
+        }
+        let minute = Duration::from_secs(60);
+        ensure!(self.blockade_duration >= minute, "war.sea.blockade_duration must be at least a minute");
+        ensure!(self.escort_duration >= minute, "war.sea.escort_duration must be at least a minute");
+        ensure!(
+            (100..=10_000).contains(&self.truce_percent),
+            "war.sea.truce_percent: with less than 100 a port could be closed for more than half of the time"
+        );
+        ensure!(self.people_per_soldier > 0, "war.sea.people_per_soldier must be at least 1");
+        let largest = MAX_LEGIONS as i32 * MAX_SOLDIERS;
+        ensure!(
+            (MIN_ARMY_SOLDIERS..=largest).contains(&self.most_soldiers),
+            "war.sea.most_soldiers: an army has from {MIN_ARMY_SOLDIERS} to {largest} soldiers"
+        );
+        ensure!((0..=50).contains(&self.capture_percent), "war.sea.capture_percent: the most is 50");
+        ensure!((0..=100).contains(&self.weakest_percent), "war.sea.weakest_percent is not a percentage");
+        ensure!((0..=100).contains(&self.defeat_percent), "war.sea.defeat_percent is not a percentage");
         Ok(())
     }
 }
@@ -216,6 +296,10 @@ mod tests {
         assert!(refuses(|config| config.battle_duration = Duration::from_secs(60_000)).contains("too long"));
         assert!(refuses(|config| config.loot.goods_percent = 51).contains("the most is 50"));
         assert!(refuses(|config| config.loot.weakest_percent = -1).contains("weakest"));
+        assert!(refuses(|config| config.sea.truce_percent = 99).contains("half of the time"));
+        assert!(refuses(|config| config.sea.most_soldiers = 97).contains("from 10 to 96"));
+        assert!(refuses(|config| config.sea.capture_percent = 51).contains("the most is 50"));
+        assert!(refuses(|config| config.sea.blockade_duration = Duration::ZERO).contains("a minute"));
         // a demonstration: always open, marches of seconds
         let fast = WarConfig {
             siege_window_minutes: 1440,

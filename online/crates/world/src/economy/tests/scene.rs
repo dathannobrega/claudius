@@ -3,9 +3,10 @@ use crate::empire::{Empire, Outgoing, Unit};
 use crate::testing::{self, TestDatabase};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    AccountId, CityId, ClientMessage, Millis, Notice, OrderId, ReplyValue, RequestError, Resource, Side, SimEvent,
-    SimInput, StreamKey,
+    AccountId, BlockadeId, CityId, ClientMessage, Millis, Notice, OrderId, ReplyValue, RequestError, Resource, Side,
+    SimEvent, SimInput, StreamKey,
 };
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -128,6 +129,25 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
+    /// A fleet of `by` closes a port for so long at the most, as `src/war/sea.rs` does.
+    pub async fn close(&self, port: CityId, by: (AccountId, CityId), percent: i32, seconds: i64) -> BlockadeId {
+        let sql = "with fleet as (
+                       insert into marches (owner, origin, target, state, journey, departed, arrives, due, mission)
+                       values ($1, $2, $3, 6, 0, $5, $5, $6, 1) returning id)
+                   insert into blockades (march, port, origin, owner, percent, started, ends)
+                   select id, $3, $2, $1, $4, $5, $6 from fleet returning id";
+        let ends = self.now + seconds * 1000;
+        self.client.query_one(sql, &[&by.0, &by.1, &port, &percent, &self.now, &ends]).await.unwrap().get(0)
+    }
+
+    /// The fleet leaves. Returns whose goods it held.
+    pub async fn open(&self, port: CityId) -> BTreeSet<AccountId> {
+        let mut unit = self.unit().await;
+        let owners = open(&mut unit, port).await.unwrap();
+        unit.commit().await.unwrap();
+        owners
+    }
+
     /// What left for the players since the last time.
     pub fn outgoing(&mut self) -> Vec<Outgoing> {
         std::iter::from_fn(|| self.updates.try_recv().ok()).flat_map(|batch| batch.to_vec()).collect()
@@ -159,6 +179,15 @@ impl Scene {
         let rows = self.client.query(sql, &[]).await.unwrap();
         rows.iter().map(|row| (row.get(0), row.get(1), row.get(2), row.get(3))).collect()
     }
+}
+
+pub async fn open(unit: &mut Unit, port: CityId) -> anyhow::Result<BTreeSet<AccountId>> {
+    let sql = "with over as (update blockades set finished = $2, reason = 1
+                             where port = $1 and finished is null returning id, march),
+                   home as (update marches set state = 5, due = null where id = (select march from over))
+               select id from over";
+    let blockade = unit.db().query_one(sql, &[&port, &unit.now()]).await?.get(0);
+    economy::reopen_port(unit, blockade, port).await
 }
 
 /// Kind of the input, resource and amount.
