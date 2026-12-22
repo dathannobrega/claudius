@@ -3,7 +3,7 @@
 //! Pure logic. What must be sent and told is left in [`Playback::requests`] and [`Playback::news`].
 
 use crate::abi::CloseCode;
-use claudius_protocol::{CloseReason, SimInput, StreamKey, Turn};
+use claudius_protocol::{CloseReason, SimInput, StreamKey, Turn, HASH_INTERVAL_TICKS};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -307,9 +307,12 @@ impl Playback {
         while self.inputs.front().is_some_and(|&(at, _)| at <= tick) {
             self.inputs.pop_front();
         }
-        // The hash of the server may come after we simulated its tick. They have a rhythm, so ours will be ready.
-        let is_expected =
-            self.hash_rhythm.is_some_and(|(last, step)| tick > last && (tick - last).is_multiple_of(step));
+        // The hash of the server may come after we simulated its tick. They have a rhythm, so ours will be ready. Until it
+        // is known, every tick that may have one: a bad snapshot shows itself in the first of them.
+        let is_expected = match self.hash_rhythm {
+            Some((last, step)) if step != u32::MAX => tick > last && (tick - last).is_multiple_of(step),
+            _ => tick.is_multiple_of(HASH_INTERVAL_TICKS),
+        };
         self.resync == Resync::No && (self.server_hashes.contains_key(&tick) || is_expected)
     }
 
@@ -534,6 +537,23 @@ mod tests {
         playback.turn(hashed(111, 112, 108, 0xe), now);
         assert_eq!(sent(&mut playback), [Hash { tick: 108, hash: 0xd }, Request::Resync]);
         assert_eq!(playback.desyncs, 1);
+    }
+
+    #[test]
+    fn the_first_hash_after_a_snapshot_is_compared() {
+        let now = Instant::now();
+        let mut playback = playing(now);
+        let first = 2 * HASH_INTERVAL_TICKS;
+        playback.turn(turn(101, first + 1, &[]), now);
+        for tick in 101..first {
+            assert!(!playback.tick_done(tick), "{tick}");
+        }
+        // nobody said yet that the server has one here
+        assert!(playback.tick_done(first));
+        playback.report_hash(first, 0xa, now);
+        playback.turn(hashed(first + 2, first + 4, first, 0xb), now);
+        assert_eq!(sent(&mut playback), [Hash { tick: first, hash: 0xa }, Request::Resync]);
+        assert_eq!((playback.compared, playback.desyncs), (1, 1));
     }
 
     #[test]
