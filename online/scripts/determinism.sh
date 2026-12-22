@@ -143,10 +143,10 @@ if [ -n "$DOCKER" ]; then
 fi
 
 if [ -n "$C3_DATA" ]; then
-    echo "== the desktop game: original graphics, drawing, turning the camera"
+    echo "== the desktop game: original graphics, drawing, opening windows, turning the camera"
     if "$root/online/scripts/build-simrun.sh" "$out/client" client; then
         run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --graphics "$C3_DATA" \
-            --rotate-every 130 --draw-every 97
+            --rotate-every 130 --draw-every 97 --open-windows
         compare "client" "$run/short" "$run/client"
     else
         fail "building the client"
