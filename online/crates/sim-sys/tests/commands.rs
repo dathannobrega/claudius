@@ -51,7 +51,7 @@ fn run_script(sim: &mut Sim, rules: &str, ticks: u32, mut each_tick: impl FnMut(
     let mut hashes = Vec::new();
     while sim.tick() < ticks {
         each_tick(sim);
-        let is_retry = sim.tick() % 10 == 0;
+        let is_retry = sim.tick().is_multiple_of(10);
         let mut now = if is_retry { std::mem::take(&mut waiting) } else { Vec::new() };
         now.extend(std::iter::from_fn(|| commands.next_if(|(tick, _)| *tick <= sim.tick() + 1)));
         for (tick, input) in now {
@@ -62,7 +62,7 @@ fn run_script(sim: &mut Sim, rules: &str, ticks: u32, mut each_tick: impl FnMut(
             }
         }
         step(sim);
-        if sim.tick() % MONTH == 0 {
+        if sim.tick().is_multiple_of(MONTH) {
             hashes.push(sim.hash());
         }
     }
@@ -555,7 +555,7 @@ fn send_anything(sim: &mut Sim, ids: &Symbols, city: &[u8], seed: u64, count: us
     let mut slowest = (Duration::ZERO, command(0, &[]));
     let mut accepted = BTreeMap::new();
     for number in 0..count {
-        if number % 1000 == 0 {
+        if number.is_multiple_of(1000) {
             hash = hash.rotate_left(1) ^ sim.hash();
             sim.load(snapshot).expect("load");
             keep_depots_busy(sim, ids);
@@ -585,10 +585,10 @@ fn send_anything(sim: &mut Sim, ids: &Symbols, city: &[u8], seed: u64, count: us
         for (resource, (after, before)) in sim.goods().iter().zip(goods).enumerate() {
             assert!(*after <= before, "{} made {} of resource {resource}", about(), after - before);
         }
-        if number % 4 == 0 {
+        if number.is_multiple_of(4) {
             step(sim);
         }
-        if number % 64 == 0 {
+        if number.is_multiple_of(64) {
             city = Knowledge::new(sim, ids);
         }
     }
