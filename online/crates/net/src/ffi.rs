@@ -348,6 +348,14 @@ pub extern "C" fn cn_fleet_cost(mission: i32) -> i32 {
     with(0, |library| library.client.fleet_cost(mission))
 }
 
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_garrison_get(strength: i32, out: *mut CnGarrison) -> c_int {
+    let garrison = with(None, |library| library.client.garrison(strength));
+    unsafe { write(out, garrison) }
+}
+
 #[no_mangle]
 pub extern "C" fn cn_recall_march(march: i64) -> c_int {
     with(0, |library| library.client.recall_march(march))

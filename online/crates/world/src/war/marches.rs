@@ -56,11 +56,14 @@ pub struct Army {
     pub battle: Option<BattleId>,
     /// `None` if the target does not exist any more, or if it is of the same player: his own port.
     defender: Option<AccountId>,
+    /// The server governs the target.
+    is_against_neighbour: bool,
 }
 
 const COLUMNS: &str = "m.id, m.owner, m.origin, m.target, m.demand, m.state, m.journey, m.departed, m.arrives, m.due,
     m.detect_at, m.waiting_since, soldiers_of(m), (select b.id from battles b where b.march = m.id),
-    (select c.owner from cities c where c.id = m.target and c.owner <> m.owner), m.mission, m.needed";
+    (select c.owner from cities c where c.id = m.target and c.owner <> m.owner), m.mission, m.needed,
+    exists (select 1 from cities c where c.id = m.target and c.neighbour > 0)";
 
 fn army(row: &Row) -> Result<Army> {
     let state = match row.get::<_, i16>(5) {
@@ -98,6 +101,7 @@ fn army(row: &Row) -> Result<Army> {
         soldiers: row.get(12),
         battle: row.get(13),
         defender: row.get(14),
+        is_against_neighbour: row.get(17),
     })
 }
 
@@ -271,6 +275,10 @@ impl Army {
         }
         self.detect_at = Some((self.arrives - millis(config().warning)).max(now + self.journey / 2));
         self.save(unit, false).await?;
+        if self.is_against_neighbour {
+            // no player has a reason to answer
+            return Ok(());
+        }
         cities::unprotect(unit, self.origin).await
     }
 
@@ -325,7 +333,10 @@ pub async fn send(
         Ok(ends) => ends,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let is_fair = demand.is_none_or(|resource| target.makes(resource) && economy::can_be_tribute(resource));
+    if target.is_neighbour && demand.is_some() {
+        return Ok(Err(RequestError::Neighbour));
+    }
+    let is_fair = demand.is_none_or(|resource| target.makes(resource) && economy::is_from_land(resource));
     if target.owner == account || !is_army(formations) || !is_fair {
         return Ok(Err(RequestError::Invalid));
     }
@@ -356,6 +367,10 @@ pub async fn send_fleet(
         Ok(ends) => ends,
         Err(refusal) => return Ok(Err(refusal)),
     };
+    if target.is_neighbour {
+        // it closes no ports, and nobody closes its own
+        return Ok(Err(RequestError::Neighbour));
+    }
     let sea = &config().sea;
     let legions = formations.len() as i32;
     let (needed, cost) = match mission {

@@ -9,7 +9,8 @@ Two options of CMake, for tests only:
 
 ```sh
 cmake -B build-fake -DONLINE_FAKE_NET=ON -DONLINE_UI_SCRIPT=ON && cmake --build build-fake
-python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/city.txt --screens shots
+python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/city.txt --screens shots \
+    CLAUDIUS_FAKE_OWN_CITY=1
 ```
 
 `play.py` opens no window, and works on a copy of the original game with a home of its own.
@@ -49,8 +50,9 @@ A command per line, `#` starts a comment. A command that waits for something fai
 ## Seeing every screen
 
 `screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-goals.txt` (requests of Rome, rankings
-and titles, also at other sizes) and `screens-society.txt` (other governors) go through all of them at 1024x768, and
-`screens-society-city.txt` through the last ones from inside of the city, at 1920x1080. They need a city with soldiers:
+and titles, also at other sizes), `screens-society.txt` (other governors) and `screens-neighbours.txt` (cities that the server
+governs) go through all of them at 1024x768, and `screens-society-city.txt` through the last ones from inside of the city, at
+1920x1080. They need a city with soldiers:
 
 ```sh
 (cd online && cargo build --release -p claudius-sim-sys --examples)

@@ -15,6 +15,24 @@ pub struct Good {
     pub from_land: bool,
 }
 
+impl Good {
+    /// Never 0.
+    pub fn at(&self, percent: i32) -> i32 {
+        part(self.price, percent)
+    }
+}
+
+pub fn part(price: i32, percent: i32) -> i32 {
+    (i64::from(price) * i64::from(percent) / 100).clamp(1, i32::MAX.into()) as i32
+}
+
+/// Loads of these goods that are worth so many denarii together, each of them the same.
+pub fn worth(goods: &[Resource], denarii: i32) -> Vec<(Resource, i32)> {
+    let goods: Vec<&Good> = goods.iter().filter_map(|&id| find(id)).collect();
+    let each = denarii / goods.len().max(1) as i32;
+    goods.iter().map(|good| (good.id, each / good.price)).collect()
+}
+
 const fn good(id: Resource, name: &'static str, price: i32, price_paid: i32, from_land: bool) -> Good {
     Good { id, name, price, price_paid, from_land }
 }

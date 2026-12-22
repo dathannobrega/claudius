@@ -458,7 +458,7 @@ async fn scan(world: &World, only: Option<CityId>) -> Result<Found> {
         let rows = client.query("select id, city from stages where kind = 1 order by id", &[]).await?;
         found.battles = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
         // those that a governor left a moment ago first
-        let sql = "select id from cities where battle is null and $1::float8 > 0
+        let sql = "select id from cities where battle is null and neighbour = 0 and $1::float8 > 0
                    and (governor_present or governor_left > now() - make_interval(secs => $1))
                    order by governor_present desc, governor_left desc, id";
         let absence_time = world.config.simulation.absence_time.as_secs_f64();

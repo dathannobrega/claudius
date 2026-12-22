@@ -6,6 +6,7 @@ use super::{cities, config, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed};
+use crate::neighbours;
 use crate::society;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
@@ -167,6 +168,9 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
     for account in [siege.defender, siege.attacker] {
         unit.notify(account, Notice::SiegeStarted { battle: id, city: siege.city });
     }
+    if city.is_neighbour {
+        return Ok(());
+    }
     // it may have won another shield while its army was on the road
     cities::unprotect(unit, army.origin).await
 }
@@ -216,14 +220,22 @@ pub async fn on_ended(unit: &mut Unit, battle: BattleId, winner: i32, reason: i3
         let sql = "select m.demand is not null,
                        coalesce((select population from cities where id = $2), 0),
                        coalesce((select population from cities where id = $3), 0),
-                       (select count(*) from battles where attacker = $4 and city = $3 and attacker_won and finished > $5)
+                       (select count(*) from battles where attacker = $4 and city = $3 and attacker_won and finished > $5),
+                       exists (select 1 from cities where id = $3 and neighbour > 0)
                    from marches m where m.id = $1";
         let recently = unit.now() - millis(config().loot.repeated_within);
         let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
             [&siege.march, &siege.origin, &siege.city, &siege.attacker, &recently];
         let row = unit.db().query_one(&unit.prepare(sql).await?, &args).await?;
-        let (goods, denarii) = loot_percent(&config().loot, row.get(0), row.get(1), row.get(2), row.get(3));
-        (siege.goods_percent, siege.denarii_percent) = (goods, denarii);
+        if row.get(4) {
+            // its town was made for this battle, so what the simulation has in it says nothing
+            for (resource, amount) in neighbours::loot(unit, siege.city, row.get(3)).await? {
+                on_loot(unit, battle, resource.into(), amount).await?;
+            }
+        } else {
+            let (goods, denarii) = loot_percent(&config().loot, row.get(0), row.get(1), row.get(2), row.get(3));
+            (siege.goods_percent, siege.denarii_percent) = (goods, denarii);
+        }
     }
     let sql = "update battles set state = $8, attacker_won = $2, reason = $3, buildings_destroyed = $4,
                    goods_percent = $5, denarii_percent = $6, look_at = $7, looks = 0 where id = $1";
@@ -277,11 +289,19 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     close(unit, &mut siege).await?;
 
     let Siege { city, origin, .. } = siege;
+    let is_neighbour = cities::find(unit, city).await?.is_some_and(|city| city.is_neighbour);
     if siege.outcome.attacker_won {
         let is_money = |entry: &&(Resource, i32)| entry.0 == 0;
         let denarii = siege.outcome.loot.iter().find(is_money).map_or(0, |entry| entry.1);
         let goods: Vec<_> = siege.outcome.loot.iter().filter(|entry| !is_money(entry)).copied().collect();
         economy::deliver_loot(unit, city, origin, &goods, denarii).await?;
+    }
+    if is_neighbour {
+        if siege.outcome.attacker_won {
+            cities::protect(unit, city, neighbours::config().shield).await?;
+        }
+        // and if it won, it is there for the next one. It has no other business with anybody
+    } else if siege.outcome.attacker_won {
         economy::plunder(unit, city, origin, siege.goods_percent, siege.denarii_percent).await?;
         if cities::find(unit, origin).await?.is_some() {
             // the winner is free from the loser before the loser begins to pay

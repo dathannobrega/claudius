@@ -92,7 +92,7 @@ first_retry = 30
 longest_retry = 300
 
 # Rome buys cheap, sells dear and never much. It is the last resort, so that cities need each other. It is also the only place
-# where denarii come from or go to, besides the cities themselves.
+# where denarii come from or go to, besides the cities themselves and those of the server.
 [economy.rome]
 period = 3600                # the quotas begin again
 buys_at_percent = 50
@@ -100,6 +100,12 @@ sells_at_percent = 200
 # The quota of the empire is that of one city, below, for this percentage of the cities and at least for so many
 cities_percent = 25
 min_cities = 4
+# While there are few cities of players Rome helps more: with a single one these percentages are the prices, and its quotas are
+# this percentage of those below. Every new city brings them a step closer to the normal ones, which begin with so many cities
+small_buys_at_percent = 80
+small_sells_at_percent = 150
+small_quota_percent = 200
+grown_at_cities = 10
 # Thousandths of the map
 x = 437
 y = 438
@@ -202,6 +208,83 @@ capture_percent = 20
 weakest_percent = 25
 # Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
 defeat_percent = 50
+
+# Cities that the server governs. For the players they are cities like the others: they trade in the market, and can be besieged.
+# They have no simulation, except during a battle, so they cost nothing.
+[neighbours]
+# They come until there are so many, one per second, but not when so few places are free for players. A lower number does not
+# take away those that exist
+count = 20
+min_free_places = 40
+# Before a new one trades and can be attacked. If a player was founding a city in the same place, it goes to another one
+settling = 300
+# The strength of each one, in the order in which they come, again and again. See the end of this section
+strengths = [1, 1, 2, 1, 2, 3]
+# How often they offer everything again
+period = 3600
+# Percentages of the prices of the traders of the original game. Between both prices a deal between two players is better for
+# both of them, and what Rome asks and pays is always worse
+sells_at_percent = 125
+buys_at_percent = 90
+# So many of them buy each good. It is sold by all those whose land gives it
+buyers = 4
+# After losing a siege. Then it is whole again
+shield = 28800               # 8 hours
+
+# Loads of all of them together in each period, however many they are. With few players a city can live from this, and with many
+# it is only a complement.
+[neighbours.goods]
+# What is worth a war
+iron = { buys = 40, sells = 20 }
+marble = { buys = 12, sells = 10 }
+gold = { buys = 8, sells = 6 }
+weapons = { buys = 10, sells = 0 }
+# Workshops. They buy these from the players and sell none
+pottery = { buys = 80, sells = 0 }
+furniture = { buys = 80, sells = 0 }
+oil = { buys = 80, sells = 0 }
+wine = { buys = 80, sells = 0 }
+bricks = { buys = 80, sells = 0 }
+# Raw materials
+clay = { buys = 160, sells = 240 }
+timber = { buys = 160, sells = 240 }
+olives = { buys = 160, sells = 240 }
+vines = { buys = 160, sells = 240 }
+sand = { buys = 160, sells = 240 }
+stone = { buys = 160, sells = 240 }
+# Food
+wheat = { buys = 200, sells = 300 }
+vegetables = { buys = 200, sells = 300 }
+fruit = { buys = 200, sells = 300 }
+meat = { buys = 200, sells = 300 }
+fish = { buys = 200, sells = 300 }
+
+# What defends a city of each strength, from 1 on, and what whoever beats it takes: denarii, and goods of its land that are worth
+# so many. For the next victories of the same player `war.loot.repeated_percent` applies. A legion has 16 soldiers at the most.
+[[neighbours.strength]]      # 1: for one good legion of a beginner
+population = 300
+legions = 1
+soldiers = 10
+walls = false
+towers = 0
+loot_denarii = 2000
+loot_goods = 2000
+[[neighbours.strength]]      # 2: for two or three
+population = 500
+legions = 2
+soldiers = 14
+walls = true
+towers = 2
+loot_denarii = 5000
+loot_goods = 5000
+[[neighbours.strength]]      # 3: for four or five
+population = 800
+legions = 4
+soldiers = 16
+walls = true
+towers = 6
+loot_denarii = 12000
+loot_goods = 12000
 
 # Why to go on: what Rome asks for, the rankings and the seasons. Nothing here punishes anybody.
 [goals]

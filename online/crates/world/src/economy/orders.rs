@@ -22,7 +22,7 @@ use tokio_postgres::Row;
 /// Of one unit.
 const MAX_EXPIRED: i64 = 50;
 
-const COLUMNS: &str = "id, city, is_sell, resource, remaining, unit_price";
+pub const COLUMNS: &str = "id, city, is_sell, resource, remaining, unit_price";
 
 pub fn side_of(is_sell: bool) -> Side {
     if is_sell {
@@ -32,7 +32,7 @@ pub fn side_of(is_sell: bool) -> Side {
     }
 }
 
-fn order(row: &Row) -> Result<Order> {
+pub fn order(row: &Row) -> Result<Order> {
     Ok(Order {
         id: row.get(0),
         city: row.get(1),
@@ -124,7 +124,7 @@ pub async fn expire(unit: &mut Unit) -> Result<()> {
 }
 
 /// Returns everything that the market holds for them.
-async fn close(unit: &mut Unit, orders: &[Order]) -> Result<()> {
+pub async fn close(unit: &mut Unit, orders: &[Order]) -> Result<()> {
     if orders.is_empty() {
         return Ok(());
     }
@@ -336,7 +336,7 @@ fn fill(wanted: i32, waiting: &[Order]) -> Vec<i32> {
 
 /// Trades with whoever is waiting, and waits with the rest. `posting` already has what the city gave. Without `is_new` the
 /// order was already in the market, and everybody knows it.
-async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_new: bool) -> Result<()> {
+pub async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_new: bool) -> Result<()> {
     let Order { id, city, side, resource, unit_price, .. } = incoming;
     // each one of them has at least one load, so there is no need to look at more
     let (others, sorting) = match side {

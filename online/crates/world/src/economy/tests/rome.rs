@@ -31,15 +31,16 @@ async fn buying_and_selling() {
     let mut scene = Scene::new().await;
     let city = scene.city("Neapolis", (450, 460), true).await;
     scene.after(0).await;
+    // all the help that there is for an empire with a single city
     let all = quota(&scene.outgoing(), IRON);
-    assert_eq!((all.buys_at, all.sells_at, all.buys_left, all.sells_left), (20, 120, 16, 16));
+    assert_eq!((all.buys_at, all.sells_at, all.buys_left, all.sells_left), (32, 90, 32, 32));
 
     assert_eq!(trade(&scene, city, Buy, IRON, 3).await, Ok(ReplyValue::Done));
-    assert_eq!(quota(&scene.outgoing(), IRON).sells_left, 13);
+    assert_eq!(quota(&scene.outgoing(), IRON).sells_left, 29);
     let inputs = scene.inbox(city.1).await;
-    assert_eq!(brief(&inputs), [(SYS_TREASURY_DEBIT, 0, 360)]);
-    scene.answer(city.1, &inputs[0], 360).await;
-    let done = Notice::TradeDone { city: city.1, side: Buy, resource: IRON, quantity: 3, unit_price: 120 };
+    assert_eq!(brief(&inputs), [(SYS_TREASURY_DEBIT, 0, 270)]);
+    scene.answer(city.1, &inputs[0], 270).await;
+    let done = Notice::TradeDone { city: city.1, side: Buy, resource: IRON, quantity: 3, unit_price: 90 };
     assert_eq!(scene.notices(), [(city.0, done)]);
     scene.after(60).await;
     let inputs = scene.inbox(city.1).await;
@@ -48,17 +49,17 @@ async fn buying_and_selling() {
 
     // it wanted to sell 50 and had 20: the rest of the quota is free again
     assert_eq!(trade(&scene, city, Sell, WHEAT, 50).await, Ok(ReplyValue::Done));
-    assert_eq!(quota(&scene.outgoing(), WHEAT).buys_left, 190);
+    assert_eq!(quota(&scene.outgoing(), WHEAT).buys_left, 430);
     let inputs = scene.inbox(city.1).await;
     scene.answer(city.1, &inputs[0], 20).await;
-    assert_eq!(quota(&scene.outgoing(), WHEAT).buys_left, 220);
-    assert_eq!(brief(&scene.inbox(city.1).await), [(SYS_TREASURY_CREDIT, 0, 220)]);
-    assert_eq!(trade(&scene, city, Sell, WHEAT, 41).await, Err(RequestError::QuotaExceeded));
-    assert_eq!(trade(&scene, city, Sell, WHEAT, 40).await, Ok(ReplyValue::Done));
+    assert_eq!(quota(&scene.outgoing(), WHEAT).buys_left, 460);
+    assert_eq!(brief(&scene.inbox(city.1).await), [(SYS_TREASURY_CREDIT, 0, 340)]);
+    assert_eq!(trade(&scene, city, Sell, WHEAT, 101).await, Err(RequestError::QuotaExceeded));
+    assert_eq!(trade(&scene, city, Sell, WHEAT, 100).await, Ok(ReplyValue::Done));
 
     let audit = scene.audit().await;
     assert_eq!(audit.problems, [""; 0]);
-    assert_eq!((audit.from_rome[&0], audit.from_rome[&IRON], audit.from_rome[&WHEAT]), (220 - 360, 3, -20));
+    assert_eq!((audit.from_rome[&0], audit.from_rome[&IRON], audit.from_rome[&WHEAT]), (340 - 270, 3, -20));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -68,9 +69,9 @@ async fn quotas_are_of_the_city_and_of_the_empire() {
     for index in 0..5 {
         cities.push(scene.city(&format!("City {index}"), (100 * index + 100, 400), false).await);
     }
-    assert_eq!(trade(&scene, cities[0], Buy, IRON, 5).await, Err(RequestError::QuotaExceeded));
+    assert_eq!(trade(&scene, cities[0], Buy, IRON, 7).await, Err(RequestError::QuotaExceeded));
     for city in &cities[..4] {
-        assert_eq!(trade(&scene, *city, Buy, IRON, 4).await, Ok(ReplyValue::Done));
+        assert_eq!(trade(&scene, *city, Buy, IRON, 6).await, Ok(ReplyValue::Done));
         assert_eq!(trade(&scene, *city, Buy, IRON, 1).await, Err(RequestError::QuotaExceeded));
     }
     // it has not bought anything, but the others were faster
@@ -83,15 +84,15 @@ async fn quotas_are_of_the_city_and_of_the_empire() {
         city: cities[0].1,
         side: Buy,
         resource: IRON,
-        quantity: 4,
+        quantity: 6,
         reason: RequestError::NoMoney,
     };
     assert_eq!(scene.notices(), [(cities[0].0, failed)]);
-    assert_eq!(trade(&scene, cities[4], Buy, IRON, 4).await, Ok(ReplyValue::Done));
+    assert_eq!(trade(&scene, cities[4], Buy, IRON, 6).await, Ok(ReplyValue::Done));
 
     // in the next period everything begins again, and what fails now does not count for it
     scene.after(3600).await;
-    assert_eq!(quota(&scene.outgoing(), IRON).sells_left, 16);
+    assert_eq!(quota(&scene.outgoing(), IRON).sells_left, 24);
     assert_eq!(trade(&scene, cities[1], Buy, IRON, 1).await, Ok(ReplyValue::Done));
     let late = scene.inbox(cities[1].1).await;
     scene.answer(cities[1].1, &late[0], 0).await;

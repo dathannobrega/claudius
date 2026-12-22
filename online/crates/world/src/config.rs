@@ -271,6 +271,7 @@ impl Config {
         }
         self.economy.check()?;
         self.war.check()?;
+        self.neighbours.check()?;
         self.goals.check()?;
         self.society.check()?;
         for name in self.rules.keys() {

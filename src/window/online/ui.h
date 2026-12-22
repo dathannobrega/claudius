@@ -25,6 +25,7 @@
 /** With FONT_NORMAL_PLAIN over dark panels, where the red and the green fonts can not be read */
 #define UI_COLOR_DIM 0xffece0bc
 #define UI_COLOR_ALERT 0xffffa080
+#define UI_COLOR_NEIGHBOUR 0xffb8f0a0
 
 typedef enum {
     UI_NORMAL = 0,

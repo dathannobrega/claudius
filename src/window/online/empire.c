@@ -74,6 +74,9 @@ typedef enum {
     FLAG_MAX
 } flag_color;
 
+/* Makes a green flag of a yellow one, for the cities that the server governs */
+#define NEIGHBOUR_FLAG_MASK 0xff40d040
+
 static struct {
     int is_ready;
     float zoom;
@@ -100,6 +103,8 @@ static struct {
     int city_small;
     int city_medium;
     int city_large;
+    int village;
+    int town;
     int rome;
     int flags[FLAG_MAX][FLAG_FRAMES];
     int shield;
@@ -128,6 +133,8 @@ static void load_images(void)
     images.city_small = assets_get_image_id("UI", "Empire_Icon_Roman_01");
     images.city_medium = assets_get_image_id("UI", "Empire_Icon_Roman_05");
     images.city_large = assets_get_image_id("UI", "Empire_Icon_Roman_07");
+    images.village = assets_get_image_id("UI", "Empire_Icon_Distant_02");
+    images.town = assets_get_image_id("UI", "Empire_Icon_Distant_01");
     images.rome = assets_get_image_id("UI", "Empire_Icon_Roman_06");
     images.shield = assets_get_image_id("UI", "GoldShield");
     images.land = assets_get_image_id("UI", "Empire_Icon_Trade_02");
@@ -296,23 +303,41 @@ static flag_color flag_of(const online_city *city)
 
 static int city_image(const online_city *city)
 {
+    if (city->net.neighbour) {
+        return city->net.neighbour > 1 ? images.town : images.village;
+    }
     if (city->net.population >= 5000) {
         return images.city_large;
     }
     return city->net.population >= 1500 ? images.city_medium : images.city_small;
 }
 
+/** As many red squares as it is strong */
+static void draw_strength(int strength, int x, int y, color_t color)
+{
+    for (int i = 0; i < strength; i++) {
+        graphics_fill_rect(x + 7 * i, y, 6, 6, COLOR_BLACK & color);
+        graphics_fill_rect(x + 7 * i + 1, y + 1, 4, 4, 0xffff5030 & color);
+    }
+}
+
 static void draw_city(const online_city *city, int x, int y, int is_producer)
 {
     color_t color = data.resource && !is_producer && !city->net.mine ? 0x70ffffff : COLOR_MASK_NONE;
     int image_id = city_image(city);
-    int flag_x = image_id == images.city_small ? 17 : 16;
+    int flag_x = city->net.neighbour ? 11 : image_id == images.city_small ? 17 : 16;
     const image *img = image_get(image_id);
     int left = x - img->original.width / 2;
     int top = y - img->original.height * 2 / 3;
     image_draw(image_id, left, top, color, SCALE_NONE);
     int frame = (int) ((time_get_millis() / MILLIS_PER_FRAME + city->net.id) % FLAG_FRAMES);
-    image_draw(images.flags[flag_of(city)][frame], left + flag_x, top + 6, color, SCALE_NONE);
+    if (city->net.neighbour) {
+        image_draw(images.flags[city->battle ? FLAG_RED : FLAG_YELLOW][frame], left + flag_x, top + 5,
+            city->battle ? color : color & NEIGHBOUR_FLAG_MASK, SCALE_NONE);
+        draw_strength(city->net.neighbour, left + img->original.width + 1, top + img->original.height - 7, color);
+    } else {
+        image_draw(images.flags[flag_of(city)][frame], left + flag_x, top + 6, color, SCALE_NONE);
+    }
     if (city->net.shield_until > cn_server_time()) {
         // three times its size
         image_draw(images.shield, (left - 8) / 3, (y - 4) / 3, color, 1 / 3.0f);
@@ -383,7 +408,7 @@ static void draw_names(void)
             }
             int height = image_get(city_image(city))->original.height;
             draw_name(city->name, screen_x(slot->map_x), screen_y(slot->map_y) - height * 2 / 3 + height + 1,
-                city->net.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
+                city->net.mine ? COLOR_FONT_YELLOW : city->net.neighbour ? UI_COLOR_NEIGHBOUR : COLOR_WHITE);
             if (city->title.place) {
                 draw_name(online_goals_title(city->title.ranking, city->title.place), screen_x(slot->map_x),
                     screen_y(slot->map_y) - height * 2 / 3 + height + 15, 0xffe8c040);
@@ -774,21 +799,41 @@ static int layout_dealings(const cn_governor *governor, int64_t city, int y)
     }
 }
 
+/** Everybody may know what waits behind the walls of a city that the server governs */
+static int garrison_rows(const online_city *city, int y)
+{
+    y = row(TR_ONLINE_NEIGHBOUR_STRENGTH, online_text_number(city->net.neighbour), y);
+    cn_garrison garrison;
+    if (!cn_garrison_get(city->net.neighbour, &garrison)) {
+        return y;
+    }
+    y = row(TR_ONLINE_LEGIONS, online_text(TR_ONLINE_LEGIONS_SOLDIERS,
+        online_text_number(garrison.legions), online_text_number(garrison.soldiers), 0), y);
+    y = row(TR_ONLINE_NEIGHBOUR_WALLS, garrison.has_walls ? online_text(TR_ONLINE_NEIGHBOUR_TOWERS,
+        online_text_number(garrison.towers), 0, 0) : translation_for(TR_ONLINE_NEIGHBOUR_NO_WALLS), y);
+    return row(TR_ONLINE_NEIGHBOUR_LOOT, online_text(TR_ONLINE_NEIGHBOUR_LOOT_WORTH,
+        online_text_number(garrison.loot), 0, 0), y);
+}
+
 static void layout_foreign_city(const online_city *city, const online_slot *slot, int y)
 {
     cn_governor governor;
-    int is_known = cn_governor_of_city(city->net.id, &governor);
+    int is_known = !city->net.neighbour && cn_governor_of_city(city->net.id, &governor);
     int has_peace = is_known && governor.peace != CN_PEACE_NONE;
-    y = row(TR_ONLINE_GOVERNOR, city->owner, y);
-    y = title_row(city, y);
-    y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
-    if (is_known && governor.alliance) {
-        y = row(TR_ONLINE_ALLIANCE, online_text_from_utf8(governor.alliance_name), y);
+    if (city->net.neighbour) {
+        y = garrison_rows(city, y);
+    } else {
+        y = row(TR_ONLINE_GOVERNOR, city->owner, y);
+        y = title_row(city, y);
+        y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
+        if (is_known && governor.alliance) {
+            y = row(TR_ONLINE_ALLIANCE, online_text_from_utf8(governor.alliance_name), y);
+        }
+        if (has_peace) {
+            y = row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(&governor), y);
+        }
+        y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     }
-    if (has_peace) {
-        y = row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(&governor), y);
-    }
-    y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
     y = port_state(city, y);
     y = products(slot, y + 6);
@@ -818,7 +863,7 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
         return;
     }
     y += 31;
-    if (slot->net.coastal) {
+    if (slot->net.coastal && !city->net.neighbour) {
         cn_blockade blockade;
         int is_mine = online_empire_find_blockade(city->net.id, &blockade) && is_own_city(blockade.from);
         int can_close = !is_safe && !is_mine && online_empire_first_own_port() &&
@@ -840,6 +885,8 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
         paragraph(translation_for(TR_ONLINE_SHIELD_EXPLANATION), y, FONT_NORMAL_BLACK);
     } else if (!has_city) {
         paragraph(translation_for(TR_ONLINE_NEEDS_CITY), y, FONT_NORMAL_BLACK);
+    } else if (city->net.neighbour) {
+        paragraph(translation_for(TR_ONLINE_NEIGHBOUR_HELP), y, FONT_NORMAL_BLACK);
     } else if (slot->net.coastal && !online_empire_first_own_port()) {
         paragraph(translation_for(TR_ONLINE_NEEDS_COAST), y, FONT_NORMAL_BLACK);
     }
@@ -889,7 +936,9 @@ static void layout_place_tab(int y)
     ui_text_fit(city ? city->name : slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
     y += 26;
     if (city) {
-        ui_text_fit(slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+        // a city that the server governs has the name of its place
+        ui_text_fit(city->net.neighbour ? translation_for(TR_ONLINE_NEIGHBOUR) : slot->name, panel_x(), y,
+            PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
         y += ROW_HEIGHT;
     }
     y += 4;
@@ -1256,6 +1305,8 @@ static void layout_tooltip(void)
         text = online_text(TR_ONLINE_TOOLTIP_FREE, slot->name, 0, 0);
     } else if (city->net.mine) {
         text = online_text(TR_ONLINE_TOOLTIP_OWN, city->name, online_text_number(city->net.population), 0);
+    } else if (city->net.neighbour) {
+        text = online_text(TR_ONLINE_NEIGHBOUR_TOOLTIP, city->name, online_text_number(city->net.neighbour), 0);
     } else {
         const uint8_t *owner = city->title.place ? online_text(TR_ONLINE_GOALS_GOVERNOR_TITLE, city->owner,
             online_goals_title(city->title.ranking, city->title.place), 0) : city->owner;

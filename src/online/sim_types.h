@@ -12,9 +12,12 @@
  * Mirrored in online/crates/sim-sys/src/types.rs. A change here must bump SIM_ABI_VERSION.
  */
 
-#define SIM_ABI_VERSION 2
+#define SIM_ABI_VERSION 3
 #define SIM_MAX_ARGS 16
 #define SIM_MAX_TRIBUTE_PERCENT 50
+#define SIM_MAX_TOWN_POPULATION 2000
+#define SIM_MAX_TOWN_LEGIONS 6
+#define SIM_MAX_TOWN_TOWERS 12
 
 /** Everything that changes a city from the outside enters as a sim_input, applied at a tick boundary. */
 typedef struct {
@@ -83,7 +86,10 @@ typedef enum {
     SIM_SYS_SET_SHIELD,                /**< shield_active: only informs the city, protection is enforced by the server */
 
     /* System: the governor */
-    SIM_SYS_SET_ABSENCE = 0x8200       /**< is_away: until he is back nothing gets worse by itself, see online/absence.h */
+    SIM_SYS_SET_ABSENCE = 0x8200,      /**< is_away: until he is back nothing gets worse by itself, see online/absence.h */
+
+    /* System: the cities that the server governs */
+    SIM_SYS_RAISE_TOWN = 0x8300        /**< population, legions, soldiers of each, has_walls, towers: only before the first tick, see online/town.h */
 } sim_input_type;
 
 enum { SIM_CONTROL_HUMAN = 0, SIM_CONTROL_AI = 1 };

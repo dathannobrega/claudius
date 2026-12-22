@@ -253,6 +253,22 @@ static void take_offer(const cn_order *order)
     data.quantity = order->remaining > MAX_QUANTITY ? MAX_QUANTITY : order->remaining;
 }
 
+/** Cities that the server governs sell what their land gives, and buy the rest but concrete, which has no price */
+static int is_traded_by_neighbours(int resource, int side)
+{
+    if (resource == RESOURCE_CONCRETE) {
+        return 0;
+    }
+    for (int i = 0; i < online_empire_city_count(); i++) {
+        const online_city *city = online_empire_city(i);
+        const online_slot *slot = online_empire_slot(city->slot_index);
+        if (city->net.neighbour && slot && online_empire_slot_produces(slot, resource) == (side == SIDE_SELL)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void layout_offers_side(int side, ui_list *list, int x, int y, int width, int height)
 {
     ui_text_fit(translation_for(side == SIDE_SELL ? TR_ONLINE_OFFERS_SELL : TR_ONLINE_OFFERS_BUY), x, y, width,
@@ -262,7 +278,9 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
     ui_inner_panel(x, y, width / 16, height / 16);
     int count = find_orders(side);
     if (!count) {
-        ui_text_lines(translation_for(TR_ONLINE_NO_OFFERS), x + 10, y + 12, width - 24, FONT_NORMAL_PLAIN,
+        translation_key key = is_traded_by_neighbours(data.resource, side) ? TR_ONLINE_NEIGHBOUR_NO_OFFERS :
+            TR_ONLINE_NO_OFFERS;
+        ui_text_lines(translation_for(key), x + 10, y + 12, width - 24, FONT_NORMAL_PLAIN,
             UI_COLOR_DIM);
         return;
     }
@@ -277,15 +295,18 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
         if (ui_is_drawing() && (state & UI_HOVERED) && !sorted[i].mine) {
             ui_frame(x + 6, row_y, row_width, ROW_HEIGHT, COLOR_WHITE);
         }
+        const online_city *trader = online_empire_find_city(sorted[i].city);
+        int is_neighbour = trader && trader->net.neighbour;
         font_t font = sorted[i].mine ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE;
         color_t color = sorted[i].mine ? UI_COLOR_DIM : 0;
         ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, color);
         ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5,
             48,
             font, color);
-        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102, font, color);
+        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102,
+            is_neighbour ? FONT_NORMAL_PLAIN : font, is_neighbour ? UI_COLOR_NEIGHBOUR : color);
         ui_tooltip(x + 6, row_y, row_width, ROW_HEIGHT, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
-            TR_ONLINE_TAKE_OFFER));
+            is_neighbour ? TR_ONLINE_NEIGHBOUR_OFFER : TR_ONLINE_TAKE_OFFER));
         if (state & UI_CLICKED) {
             take_offer(&sorted[i]);
         }

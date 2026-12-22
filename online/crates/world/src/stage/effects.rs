@@ -11,7 +11,7 @@ use crate::goals::{self, Deed};
 use crate::world::World;
 use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
-use claudius_protocol::{kinds, SimEvent, StreamKey};
+use claudius_protocol::{kinds, BattleId, SimEvent, StreamKey};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
@@ -263,8 +263,11 @@ impl Work {
                 else {
                     return Err(anyhow!("short report"));
                 };
-                let sql = "update cities set population = $2, treasury = $3 where id = $1";
-                unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await?;
+                let sql = "update cities set population = $2, treasury = $3 where id = $1 and neighbour = 0";
+                if unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await? == 0 {
+                    // the server governs it, and only lends it a town for the battle
+                    return Ok(());
+                }
                 unit.publish_city(city).await?;
                 economy::on_month(unit, city).await?;
                 let report = goals::Report { population, culture, prosperity, food_months, legions };
@@ -403,6 +406,12 @@ impl Work {
         )
         .await?;
 
+        let sql =
+            "delete from stages s using cities c where s.kind = 0 and s.id = $1 and c.id = $1 and c.neighbour > 0";
+        if db.execute(sql, &[&city]).await? > 0 {
+            // it comes back whole, when somebody attacks it again
+            return self.end_battle(unit, battle).await;
+        }
         for old in ["snapshots where true", "journal where not quarantined", "seen_events where true"] {
             db.execute(&format!("delete from {old} and kind = 0 and stage = $1"), &[&city]).await?;
         }
@@ -418,6 +427,11 @@ impl Work {
         )
         .await
         .context("handing the city back")?;
+        self.end_battle(unit, battle).await
+    }
+
+    async fn end_battle(&self, unit: &Unit, battle: BattleId) -> Result<()> {
+        let (db, city) = (unit.db(), self.stage.city);
         let freed =
             db.execute("update cities set battle = null where id = $1 and battle = $2", &[&city, &battle]).await?;
         anyhow::ensure!(freed == 1, "city {city} was not in battle {battle}");

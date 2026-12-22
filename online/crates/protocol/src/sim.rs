@@ -68,6 +68,7 @@ pub mod kinds {
     pub const SYS_BATTLE_FINISH: u16 = 0x8105;
     pub const SYS_SET_SHIELD: u16 = 0x8106;
     pub const SYS_SET_ABSENCE: u16 = 0x8200;
+    pub const SYS_RAISE_TOWN: u16 = 0x8300;
 
     pub const EVT_CITY_REPORT: u16 = 1;
     pub const EVT_CITY_LOST: u16 = 2;
@@ -87,6 +88,9 @@ pub mod kinds {
     pub const CONTROL_HUMAN: i32 = 0;
     pub const CONTROL_AI: i32 = 1;
     pub const MAX_TRIBUTE_PERCENT: i32 = 50;
+    pub const MAX_TOWN_POPULATION: i32 = 2000;
+    pub const MAX_TOWN_LEGIONS: i32 = 6;
+    pub const MAX_TOWN_TOWERS: i32 = 12;
 }
 
 #[cfg(test)]

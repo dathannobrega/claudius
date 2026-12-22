@@ -253,7 +253,8 @@ async fn knock(unit: &mut Unit, gates: &[(CityId, Resource)]) -> Result<()> {
     ask(unit).await
 }
 
-/// Asks the cities to take what waits at their gates, where it is time to do it.
+/// Asks the cities to take what waits at their gates, where it is time to do it. Those of the server have room for
+/// everything.
 pub async fn ask(unit: &mut Unit) -> Result<()> {
     let sql = "with due as (
                    select city, resource from gates where next_try <= $1 order by next_try, city, resource limit $2)
@@ -263,13 +264,20 @@ pub async fn ask(unit: &mut Unit) -> Result<()> {
                    (select least(sum(s.quantity), $3) from shipments s
                     where s.destination = g.city and s.resource = g.resource and s.at_gates)::int,
                    (select bool_and(s.by_sea) from shipments s
-                    where s.destination = g.city and s.resource = g.resource and s.at_gates)";
+                    where s.destination = g.city and s.resource = g.resource and s.at_gates),
+                   exists (select 1 from cities c where c.id = g.city and c.neighbour > 0)";
     let statement = unit.prepare(sql).await?;
     let rows = unit.db().query(&statement, &[&unit.now(), &MAX_IMPORTS, &MAX_IMPORT]).await?;
     let mut imports = Vec::new();
     for row in &rows {
-        let what = Move::Import(Purpose::Gates, resource_of(row, 1)?, row.get(3));
-        imports.push(Crossing { city: row.get(0), what, amount: row.get(2) });
+        let (city, resource, amount) = (row.get(0), resource_of(row, 1)?, row.get(2));
+        if row.get(4) {
+            let reference = unit.next_ref().await?;
+            // boxed, because it comes back here if there is more
+            Box::pin(on_answer(unit, reference, city, resource, amount, amount)).await?;
+            continue;
+        }
+        imports.push(Crossing { city, what: Move::Import(Purpose::Gates, resource, row.get(3)), amount });
     }
     // they wait at the gates of a city that sleeps or is besieged
     crossing::send(unit, &imports, Delivery::WhenAwake).await

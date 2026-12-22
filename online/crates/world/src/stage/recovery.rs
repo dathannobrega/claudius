@@ -12,8 +12,10 @@ use super::turns::{Control, Past};
 use super::{Backoff, Clock, Outcome, Stage, StageMessage, StartReason, Status, Stop, Trouble, Watcher};
 use crate::config::SimulationConfig;
 use crate::db;
+use crate::neighbours;
 use crate::worker::{Ending, Worker, WorkerError};
 use crate::world::World;
+use anyhow::Context;
 use claudius_ipc::{Request, Response};
 use claudius_protocol::{RequestError, SimEvent, StreamKey};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -368,7 +370,13 @@ impl Stage {
         let for_battle = if let StartReason::Freeze(battle) = reason { Some(battle) } else { None };
         let mut backoff = Backoff::default();
         let (id, confirmed) = loop {
-            match journal::open(&world, key, for_battle).await {
+            let opened = async {
+                if let StreamKey::Battle(battle) = key {
+                    neighbours::raise_town(&world, battle).await.context("the town of a neighbour")?;
+                }
+                journal::open(&world, key, for_battle).await
+            };
+            match opened.await {
                 Ok(Ok(opened)) => break opened,
                 Ok(Err(denied)) => return Err((Outcome::Denied(denied), None)),
                 Err(error) if db::is_transient(&error) => {

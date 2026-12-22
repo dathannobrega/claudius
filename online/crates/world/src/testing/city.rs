@@ -70,6 +70,13 @@ struct FakeLegion {
     away: bool,
 }
 
+impl FakeLegion {
+    fn new(id: i32, alive: i32) -> FakeLegion {
+        let (figure_type, training) = (11 + id % 3, id % 2);
+        FakeLegion { id, figure_type, initial: 0, alive, max: 16, morale: 80, training, away: false }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct FakeBattle {
     id: i64,
@@ -255,6 +262,11 @@ impl FakeCity {
                 self.is_away = arg(0) == 1;
                 OK
             }
+            SYS_RAISE_TOWN if self.tick > 0 || args.len() < 5 => NOT_ALLOWED,
+            SYS_RAISE_TOWN => {
+                self.legions = (1..=arg(1)).map(|id| FakeLegion::new(id, arg(2))).collect();
+                OK
+            }
             CMD_BATTLE_RETREAT_ALL => {
                 if input.faction != FACTION_ATTACKER || self.battle.is_none() {
                     return NOT_ALLOWED;
@@ -347,22 +359,12 @@ impl Engine for FakeCity {
             let line = rules.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix('='))?;
             line.parse().ok()
         };
-        let legion = |id| FakeLegion {
-            id,
-            figure_type: 11 + id % 3,
-            initial: 0,
-            alive: 16,
-            max: 16,
-            morale: 80,
-            training: id % 2,
-            away: false,
-        };
         *self = FakeCity {
             random: u64::from(seed),
             treasury: rule("starting_treasury").unwrap_or(5000),
             goods: (0..RESOURCES as i32).map(|resource| if resource % 2 == 1 { 20 } else { 0 }).collect(),
             produces: vec![1 + (seed % 5) as u8, 6 + (seed % 8) as u8],
-            legions: (1..=3).map(legion).collect(),
+            legions: (1..=3).map(|id| FakeLegion::new(id, 16)).collect(),
             ..Default::default()
         };
         Ok(())

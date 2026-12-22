@@ -66,14 +66,26 @@ impl Crossing {
     }
 }
 
-/// Sends everything at once to the cities, and remembers what has to be answered.
+/// Sends everything at once to the cities, and remembers what has to be answered. A city of the server has no treasury to put
+/// denarii in, and whoever wants to ask it for something answers for it: see `shipments::ask`.
 pub async fn send(unit: &Unit, crossings: &[Crossing], delivery: Delivery) -> Result<()> {
     if crossings.is_empty() {
         return Ok(());
     }
-    let statement = unit.prepare("select nextval('refs') from generate_series(1, $1)").await?;
-    let rows = unit.db().query(&statement, &[&(crossings.len() as i32)]).await?;
-    let refs: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
+    let sql = "select nextval('refs'), exists (select 1 from cities c where c.id = u.city and c.neighbour > 0)
+               from unnest($1::bigint[]) with ordinality as u (city, n) order by n";
+    let cities: Vec<CityId> = crossings.iter().map(|crossing| crossing.city).collect();
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
+    let (mut refs, mut sent): (Vec<i64>, Vec<Crossing>) = (Vec::new(), Vec::new());
+    for (crossing, row) in crossings.iter().zip(&rows) {
+        if !row.get::<_, bool>(1) {
+            refs.push(row.get(0));
+            sent.push(*crossing);
+        } else if crossing.purpose().is_some() {
+            bail!("nobody in the city {} can answer {crossing:?}", crossing.city);
+        }
+    }
+    let crossings = &sent[..];
 
     let (mut waiting, mut cities, mut purposes, mut subjects) = (vec![], vec![], vec![], vec![]);
     let (mut resources, mut amounts) = (vec![], vec![]);

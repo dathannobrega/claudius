@@ -176,6 +176,20 @@ static int layout_demand(const online_slot *slot, int x, int y)
     return y + ui_text_lines(explanation, x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
 }
 
+/** Against a city that the server governs there is nothing to choose */
+static void layout_neighbour(const online_city *city, int x, int y)
+{
+    cn_garrison garrison;
+    if (cn_garrison_get(city->net.neighbour, &garrison)) {
+        y += ui_text_lines(online_text(garrison.has_walls ? TR_ONLINE_NEIGHBOUR_DEFENDED : TR_ONLINE_NEIGHBOUR_OPEN,
+            online_text_number(garrison.soldiers), online_text_number(garrison.towers), 0), x, y, TEXT_WIDTH,
+            FONT_NORMAL_BLACK, 0) + 10;
+        y += ui_text_lines(online_text(TR_ONLINE_NEIGHBOUR_REWARD, online_text_number(garrison.loot), 0, 0), x, y,
+            TEXT_WIDTH, FONT_NORMAL_BLACK, 0) + 10;
+    }
+    ui_text_lines(translation_for(TR_ONLINE_NEIGHBOUR_NO_WAR), x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+}
+
 static void layout_fleet(int x, int y)
 {
     translation_key key = data.mission == CN_MISSION_BLOCKADE ? TR_ONLINE_CLOSE_PORT_EXPLANATION :
@@ -250,7 +264,10 @@ static void layout(void)
     drop_missing_legions(legions, count);
     layout_legions(legions, count, x, y);
     y += LIST_BLOCKS * 16 + 10;
-    if (data.mission == CN_MISSION_SIEGE) {
+    const online_city *target = online_empire_find_city(data.to);
+    if (target && target->net.neighbour) {
+        layout_neighbour(target, x, y);
+    } else if (data.mission == CN_MISSION_SIEGE) {
         layout_demand(online_empire_slot_of_city(data.to), x, y);
     } else {
         layout_fleet(x, y);
