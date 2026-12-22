@@ -132,11 +132,22 @@ pub async fn on_siege(unit: &Unit, winner: &Side, loser: &Side, is_conquest: boo
 }
 
 pub async fn glory(unit: &Unit, account: AccountId) -> Result<WorldUpdate> {
-    let sql = "select coalesce((select value from standings where account = $1 and ranking = $2), 0),
+    let (_, glory) = glories(unit, &[account]).await?.pop().context("one for each account")?;
+    Ok(glory)
+}
+
+/// Of the season and of always, of each of these governors.
+pub async fn glories(unit: &Unit, accounts: &[AccountId]) -> Result<Vec<(AccountId, WorldUpdate)>> {
+    let sql = "select a.id, coalesce((select value from standings where account = a.id and ranking = $2), 0),
                    (select coalesce(sum(r.glory), 0)::bigint from cities c join goal_requests r on r.city = c.id
-                    where c.owner = $1 and r.state = 1)";
-    let row = unit.db().query_one(&unit.prepare(sql).await?, &[&account, &(Ranking::Glory as i16)]).await?;
-    Ok(WorldUpdate::Goals(GoalUpdate::Glory { season: row.get(0), total: row.get(1) }))
+                    where c.owner = a.id and r.state = 1)
+               from unnest($1::bigint[]) as a (id)";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&accounts, &(Ranking::Glory as i16)]).await?;
+    let glory = |row: &Row| {
+        let glory = GoalUpdate::Glory { season: row.get(1), total: row.get(2) };
+        (row.get(0), WorldUpdate::Goals(glory))
+    };
+    Ok(rows.iter().map(glory).collect())
 }
 
 /// Every ranking, as this governor sees it.

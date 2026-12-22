@@ -309,21 +309,24 @@ async fn settle(unit: &mut Unit, cases: Vec<Case>) -> Result<()> {
         }
     }
     let shared: &Unit = unit;
-    try_join_all(quiet.iter().map(|case| case.save(shared))).await?;
-    quiet.retain(Case::has_progress);
-    if quiet.is_empty() {
-        return Ok(());
-    }
-    let cities: Vec<CityId> = quiet.iter().map(|case| case.record.city).collect();
-    let sql = "select city, sum(paid)::int from goal_requests
-               where city = any($1) and state = 1 and closed > $2 group by city";
-    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities, &(now - WEEK)]).await?;
-    let paid: BTreeMap<CityId, i32> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-    for case in &quiet {
+    let told: Vec<CityId> = quiet.iter().filter(|case| case.has_progress()).map(|case| case.record.city).collect();
+    let (_, paid) = tokio::try_join!(try_join_all(quiet.iter().map(|case| case.save(shared))), paid(shared, &told))?;
+    for case in quiet.iter().filter(|case| case.has_progress()) {
         let paid = paid.get(&case.record.city).copied().unwrap_or(0);
         unit.publish_to(case.record.owner, update(case, paid));
     }
     Ok(())
+}
+
+/// The denarii that these cities got from Rome in the last days.
+async fn paid(unit: &Unit, cities: &[CityId]) -> Result<BTreeMap<CityId, i32>> {
+    if cities.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let sql = "select city, sum(paid)::int from goal_requests
+               where city = any($1) and state = 1 and closed > $2 group by city";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities, &(unit.now() - WEEK)]).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
 }
 
 /// Pays what is done, gives what is missing, and keeps everything. `exchanged` is what one of them was, and then the new one

@@ -548,6 +548,14 @@ async fn a_thousand_cities() {
     let (mut scene, cities) = a_large_empire().await;
     scene.month(cities[0].0, [30, 10, 10, 0, 0]).await;
     assert!(scene.places(cities[500].1).await[&Ranking::People].0 > 10);
+    // the end of a season is one unit for all of them
+    scene.outgoing();
+    let before = scene.empire.questions();
+    scene.after(28 * DAY).await;
+    let questions = scene.empire.questions() - before;
+    assert!(questions < 100, "{questions} questions");
+    let over = |(_, notice): &(AccountId, Notice)| matches!(notice, Notice::Goals(GoalNotice::SeasonOver { .. }));
+    assert_eq!(scene.notices().iter().filter(|notice| over(notice)).count(), 1000);
 }
 
 /// A month of a city is what happens the most: a thousand of them say it every 40 seconds.
