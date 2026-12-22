@@ -57,6 +57,9 @@ python3 test/online/play.py build-fake <directory with the original game> test/o
     CLAUDIUS_FAKE_OWN_CITY=1 CLAUDIUS_FAKE_CITY=$PWD/town.clsn
 ```
 
+`land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
+land of `src/online/land.h`.
+
 ## A siege between two games
 
 `server-siege.sh <build> <directory with the original game> <server> <work directory>` plays both sides at the same time, each

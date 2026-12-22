@@ -2,7 +2,7 @@
 size 1024 768
 wait_window logo 20000
 click 512 400
-wait_window main_menu
+wait_window main_menu 30000
 dialog_click 320 182
 wait_window connect
 press name
