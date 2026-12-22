@@ -82,7 +82,7 @@ impl Game {
 
     pub async fn join(&self, player: &Player) -> TestClient {
         let connection = self.connect().await.expect("running");
-        let copy = Copy::Fake(Box::new(FakeCity::default()));
+        let copy = Copy::Fake(Box::default());
         player.connect(connection, copy).await.unwrap_or_else(|reason| panic!("refused: {reason:?}"))
     }
 

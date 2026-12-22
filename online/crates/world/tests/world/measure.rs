@@ -39,7 +39,7 @@ async fn a_hundred_cities() -> Result<()> {
     let mut places = atlas::read(&repository().join("online/config/atlas.toml"), &maps)?;
     places.truncate(CITIES);
     let game = Game::start_with(&real_worker(), places, |config| {
-        let fast = std::mem::replace(config, Default::default());
+        let fast = std::mem::take(config);
         config.simulation.worker = fast.simulation.worker;
         config.simulation.maps = maps;
         config.database.url = fast.database.url;
@@ -95,7 +95,12 @@ async fn a_hundred_cities() -> Result<()> {
         tasks.push(task);
     }
     times.sort();
-    println!("all entered at once in {:.1?}: median {:.0?}, longest {:.0?}", started.elapsed(), times[CITIES / 2], times[CITIES - 1]);
+    println!(
+        "all entered at once in {:.1?}: median {:.0?}, longest {:.0?}",
+        started.elapsed(),
+        times[CITIES / 2],
+        times[CITIES - 1]
+    );
 
     tokio::time::sleep(Duration::from_secs(5)).await;
     let world = game.world().await;
@@ -117,13 +122,22 @@ async fn a_hundred_cities() -> Result<()> {
     let seconds = started.elapsed().as_secs_f64();
     let after = (used_by(&workers)?, used_by(&server)?);
 
-    println!("{seconds:.0} s, {:.1} ticks/s per city", (metrics.ticks_total.get() - ticks) as f64 / seconds / CITIES as f64);
+    println!(
+        "{seconds:.0} s, {:.1} ticks/s per city",
+        (metrics.ticks_total.get() - ticks) as f64 / seconds / CITIES as f64
+    );
     for (name, (before, after)) in [("workers", (before.0, after.0)), ("server and players", (before.1, after.1))] {
         println!("{name}: {:.2} cores, {:.0} MB", (after.0 - before.0) / seconds, after.1 / 1048576.0);
     }
     for (name, histogram) in histograms {
         let at = |q| histogram.quantile(q).unwrap_or_default();
-        println!("{name}: {} times, p50 <= {:?}, p99 <= {:?}, all <= {:?}", histogram.count(), at(0.5), at(0.99), at(1.0));
+        println!(
+            "{name}: {} times, p50 <= {:?}, p99 <= {:?}, all <= {:?}",
+            histogram.count(),
+            at(0.5),
+            at(0.99),
+            at(1.0)
+        );
     }
     println!("ticks dropped {}, workers dead {}", metrics.ticks_dropped_total.get(), metrics.worker_deaths_total.get());
     let _ = std::process::Command::new("uptime").status();
@@ -152,7 +166,9 @@ async fn replace_snapshots(game: &Game, state: Vec<u8>) -> Result<()> {
     };
     let snapshot = Snapshot::compress(tick, sim_build.clone(), state).await?;
     let sql = "update snapshots set data = $1, tick = $2, sim_build = $3";
-    game.db.execute("delete from snapshots n where tick < (select max(tick) from snapshots where stage = n.stage)", &[]).await?;
+    game.db
+        .execute("delete from snapshots n where tick < (select max(tick) from snapshots where stage = n.stage)", &[])
+        .await?;
     game.db.execute(sql, &[&&snapshot.data[..], &i64::from(tick), &sim_build]).await?;
     game.db.execute("update stages set confirmed_tick = $1", &[&i64::from(tick)]).await?;
     Ok(())

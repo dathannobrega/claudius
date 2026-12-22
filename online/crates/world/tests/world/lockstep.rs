@@ -37,8 +37,13 @@ async fn copies_stay_the_same_for_thousands_of_ticks() -> Result<()> {
     // every order came back once, in the same order, and both sides agree about which ones were refused
     let seen: Vec<u32> = client.mirror.own.iter().map(|(seq, _)| *seq).collect();
     assert_eq!(seen, sent);
-    let refused: Vec<_> =
-        client.mirror.own.iter().filter(|(_, result)| *result != 0).map(|(seq, _)| (*seq, RequestError::Refused)).collect();
+    let refused: Vec<_> = client
+        .mirror
+        .own
+        .iter()
+        .filter(|(_, result)| *result != 0)
+        .map(|(seq, _)| (*seq, RequestError::Refused))
+        .collect();
     assert!(!refused.is_empty() && refused.len() < sent.len() / 2);
     assert_eq!(client.refused, refused);
     let world = game.world().await;

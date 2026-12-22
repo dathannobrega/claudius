@@ -107,12 +107,29 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Recovery of a stage: load its last snapshot, run the journal, and go on at least until `confirmed_tick`, dropping the events
   that are already in `seen_events`. A snapshot at tick T is only stored after the effects of all events up to T were
   committed; then the journal and the events up to T can be deleted.
+- A stage has one owner: whoever opens it raises `stages.epoch`, and every later write checks it. A server that was left
+  behind, or a second one, cannot change anything.
+- A worker that dies is replaced and simulates the journal again. If it dies again, the inputs are applied one by one to
+  find the one that kills it, which goes into quarantine (`journal.quarantined`): it never happened, and whoever sent it is
+  told. A stage that cannot go on anyway is given up (`stages.failure`) and tried again later. An event whose rules fail five
+  times is put aside in `failed_events` and the city goes on. All of this needs somebody to look: see the metrics
+  `stages_failed_total`, `inputs_quarantined_total` and `events_failed_total`.
+- A city without its governor sleeps: snapshot, no worker, and its time stops. An input pushed with `Delivery::WakeUp` wakes
+  it up for a moment, any other waits.
+- **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
+  only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
+  does it, with a warning. Snapshots of older versions can always be loaded.
+- `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
+- The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
 
 ## Testing
 
 - `online/target/release/examples/simtool <map or .clsn> <ticks> [--reload-at N] [--out FILE] [--report]` runs a city.
+- `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
+  connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
+- `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.

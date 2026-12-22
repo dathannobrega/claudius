@@ -1,4 +1,4 @@
-use super::{Copy, FakeCity, Player, TestClient, TestDatabase};
+use super::{Copy, Player, TestClient, TestDatabase};
 use crate::atlas::Place;
 use crate::config::{Config, Rate};
 use crate::rules::Rules;
@@ -98,7 +98,7 @@ impl TestServer {
     }
 
     pub async fn join(&self, player: &Player) -> Result<TestClient, Option<GoodbyeReason>> {
-        player.connect(self.connect(), Copy::Fake(Box::new(FakeCity::default()))).await
+        player.connect(self.connect(), Copy::Fake(Box::default())).await
     }
 
     /// Everything stops in the middle of whatever it was doing, and the workers are killed.

@@ -2,9 +2,7 @@ use crate::crashes::verify;
 use crate::{kill, Game};
 use anyhow::{ensure, Result};
 use claudius_protocol::kinds::*;
-use claudius_protocol::{
-    AccountId, BattleId, CityId, ClientMessage, CloseReason, ReplyValue, RequestError, StreamKey,
-};
+use claudius_protocol::{AccountId, BattleId, CityId, ClientMessage, CloseReason, ReplyValue, RequestError, StreamKey};
 use claudius_world::replay::replay;
 use claudius_world::testing::{Player, RecordingRules, TestClient};
 use rand::random_range;
@@ -30,7 +28,9 @@ async fn check_end(game: &Game, battle: BattleId, city: CityId) -> Result<()> {
         let sql = format!("select count(*) from {table} where kind = 1 and stage = {battle}");
         assert_eq!(game.count(&sql).await, 0, "{table}");
     }
-    let once = |event: u16| format!("select count(*) from test_events where stage_kind = 1 and stage = {battle} and event = {event}");
+    let once = |event: u16| {
+        format!("select count(*) from test_events where stage_kind = 1 and stage = {battle} and event = {event}")
+    };
     assert_eq!(game.count(&once(EVT_BATTLE_ENDED)).await, 1);
     assert_eq!(game.count(&once(EVT_BATTLE_FINISHED)).await, 1);
     let replay = replay(&game.config, battle).await?;

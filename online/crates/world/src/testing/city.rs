@@ -265,7 +265,7 @@ impl FakeCity {
             return;
         }
         let ends = battle.ends;
-        if self.tick % 10 == 0 {
+        if self.tick.is_multiple_of(10) {
             let victim = self.random(1000);
             let battle = self.battle.as_mut().expect("checked");
             // soldiers of a human fight better, so that the control matters for the outcome
@@ -400,7 +400,7 @@ impl Engine for FakeCity {
             self.emit(true, EVT_LEGION_DEPARTED, report);
         }
         self.step_battle();
-        if self.tick % TICKS_PER_MONTH == 0 {
+        if self.tick.is_multiple_of(TICKS_PER_MONTH) {
             let month = (self.tick / TICKS_PER_MONTH) as i32;
             let population = 100 + self.random(50);
             let legions = self.legions.len() as i32;

@@ -1,12 +1,12 @@
 use crate::Game;
 use anyhow::Result;
 use claudius_protocol::{ClientMessage, GoodbyeReason, RequestError, StreamKey};
-use claudius_world::testing::{Copy, FakeCity, Player, TestClient};
+use claudius_world::testing::{Copy, Player, TestClient};
 use std::time::Duration;
 
 async fn refusal(game: &Game, player: &Player) -> GoodbyeReason {
     let connection = game.connect().await.unwrap();
-    let copy = Copy::Fake(Box::new(FakeCity::default()));
+    let copy = Copy::Fake(Box::default());
     match player.connect(connection, copy).await {
         Ok(_) => panic!("{} got in", player.name),
         Err(reason) => reason.expect("a goodbye"),

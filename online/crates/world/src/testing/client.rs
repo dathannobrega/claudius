@@ -46,7 +46,7 @@ impl Copy {
 
     async fn run(&mut self, until: u32, inputs: Vec<(u32, SimInput)>) -> Result<(Vec<i32>, Option<u64>)> {
         // like the server, never at other ticks: only the ticks of the hashes are the same for everybody
-        let want_hash = until % HASH_INTERVAL_TICKS == 0;
+        let want_hash = until.is_multiple_of(HASH_INTERVAL_TICKS);
         match self {
             Copy::Fake(city) => {
                 let mut results = Vec::new();
@@ -60,12 +60,10 @@ impl Copy {
                 }
                 Ok((results, want_hash.then(|| city.hash())))
             }
-            Copy::Process(worker) => {
-                match worker.call(&Request::Run { until, inputs, want_hash }, PATIENCE).await? {
-                    Response::Ran { results, hash, .. } => Ok((results, hash)),
-                    other => bail!("unexpected {other:?}"),
-                }
-            }
+            Copy::Process(worker) => match worker.call(&Request::Run { until, inputs, want_hash }, PATIENCE).await? {
+                Response::Ran { results, hash, .. } => Ok((results, hash)),
+                other => bail!("unexpected {other:?}"),
+            },
             Copy::Nothing => Ok((Vec::new(), None)),
         }
     }

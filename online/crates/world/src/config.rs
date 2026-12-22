@@ -164,7 +164,7 @@ impl Default for SimulationConfig {
         SimulationConfig {
             worker: PathBuf::new(),
             maps: "res/maps".into(),
-            atlas: "config/atlas.toml".into(),
+            atlas: "online/config/atlas.toml".into(),
             ticks_per_second: claudius_protocol::TICKS_PER_SECOND.into(),
             turn: seconds(0.1),
             catch_up_speed: 3.0,
@@ -324,6 +324,19 @@ mod tests {
         assert!(toml::from_str::<Config>("[simulation]\nturn = -1").is_err());
         let config: Config = toml::from_str("[rules]\n\"x=1\\ny\" = 2").unwrap();
         assert!(config.check().is_err());
+    }
+
+    #[test]
+    fn the_example_is_good() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/world.toml");
+        let text = std::fs::read_to_string(path).unwrap();
+        let config: Config = toml::from_str(&text).unwrap();
+        config.check().unwrap();
+        assert_eq!(config, Config { rules: config.rules.clone(), ..Config::default() }, "it shows the default values");
+        // the lines that are commented out are good too
+        let everything: String =
+            text.lines().map(|line| line.strip_prefix("#: ").unwrap_or(line).to_owned() + "\n").collect();
+        toml::from_str::<Config>(&everything).unwrap().check().unwrap();
     }
 
     #[test]

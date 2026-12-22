@@ -1,5 +1,6 @@
 //! The places of the empire, and the cities that are founded there.
 
+use crate::config::Config;
 use crate::stage::snapshot::Snapshot;
 use crate::worker::{Worker, WorkerError};
 use crate::world::World;
@@ -17,6 +18,8 @@ use tokio_postgres::error::SqlState;
 
 /// Loading a map the first time may be slow on a busy machine.
 const FOUNDING_TIMEOUT: Duration = Duration::from_secs(60);
+
+const CHANGED: &str = "the program of the workers changed, the server must be restarted";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +121,9 @@ async fn survey(world: &Arc<World>, places: &[Place]) -> Result<HashMap<(String,
     missing.sort();
     missing.dedup();
     if missing.is_empty() {
+        if let Some(place) = places.first() {
+            try_founding(&world.config, place).await?;
+        }
         return Ok(lands);
     }
 
@@ -140,11 +146,19 @@ async fn survey(world: &Arc<World>, places: &[Place]) -> Result<HashMap<(String,
     Ok(lands)
 }
 
+/// Whether the simulation accepts the map and the rules of the configuration. Nothing is kept.
+pub async fn try_founding(config: &Config, place: &Place) -> Result<()> {
+    let mut worker = Worker::spawn(&config.simulation, "test")?;
+    found_with(config, &mut worker, &place.map, place.seed).await.context("founding a city as a test")?;
+    Ok(())
+}
+
 async fn look_at(world: Arc<World>, lands: Vec<(String, i32)>) -> Result<Vec<((String, i32), Land)>> {
     let mut worker = Worker::spawn(&world.config.simulation, "atlas")?;
     let mut found = Vec::new();
     for (map, seed) in lands {
-        found_with(&world, &mut worker, &map, seed).await.with_context(|| format!("map {map}"))?;
+        let build = found_with(&world.config, &mut worker, &map, seed).await.with_context(|| format!("map {map}"))?;
+        ensure!(build == world.sim_build, CHANGED);
         let summary = summary(&mut worker).await?;
         let produces = summary.produces.iter().map(|&resource| resource.into()).collect();
         found.push(((map, seed), Land { produces, coastal: summary.is_coastal }));
@@ -152,15 +166,13 @@ async fn look_at(world: Arc<World>, lands: Vec<(String, i32)>) -> Result<Vec<((S
     Ok(found)
 }
 
-async fn found_with(world: &World, worker: &mut Worker, map: &str, seed: i32) -> Result<()> {
-    let path = std::path::absolute(world.config.simulation.maps.join(map))?;
+/// Returns the version of the simulation.
+async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i32) -> Result<String> {
+    let path = std::path::absolute(config.simulation.maps.join(map))?;
     let map_path = path.to_str().context("the path of the maps is not UTF-8")?.to_owned();
-    let request = Request::New { map_path, rules: world.config.rules_text(), seed: seed as u32 };
+    let request = Request::New { map_path, rules: config.rules_text(), seed: seed as u32 };
     match worker.call(&request, FOUNDING_TIMEOUT).await? {
-        Response::Ready { sim_build, .. } => {
-            ensure!(sim_build == world.sim_build, "the program of the workers changed, restart the server");
-            Ok(())
-        }
+        Response::Ready { sim_build, .. } => Ok(sim_build),
         _ => bail!(WorkerError::Unexpected),
     }
 }
@@ -231,7 +243,8 @@ pub async fn found_city(
         let _start = world.starts.acquire().await.expect("never closed");
         let mut worker = Worker::spawn(&world.config.simulation, "founding")?;
         world.metrics().worker_starts_total.inc();
-        found_with(world, &mut worker, &map, seed).await?;
+        let build = found_with(&world.config, &mut worker, &map, seed).await?;
+        ensure!(build == world.sim_build, CHANGED);
         let summary = summary(&mut worker).await?;
         match worker.call(&Request::Save, FOUNDING_TIMEOUT).await? {
             Response::Saved { tick, snapshot } => {

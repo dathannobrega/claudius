@@ -48,13 +48,7 @@ impl RecordingRules {
     }
 
     /// Fails if the city is already besieged.
-    pub async fn besiege(
-        unit: &Unit,
-        attacker: AccountId,
-        city: CityId,
-        legions: i32,
-        ticks: i32,
-    ) -> Result<BattleId> {
+    pub async fn besiege(unit: &Unit, attacker: AccountId, city: CityId, legions: i32, ticks: i32) -> Result<BattleId> {
         let battle = unit.next_ref().await?;
         unit.open_battle(battle, city).await?;
         unit.db().execute("insert into test_sieges values ($1, $2, $3)", &[&battle, &city, &attacker]).await?;

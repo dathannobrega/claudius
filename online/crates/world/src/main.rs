@@ -14,7 +14,7 @@ mod listener;
 const USAGE: &str = "usage: claudius-world [--config FILE] COMMAND
 
   run              runs the empire until SIGTERM or Ctrl-C
-  check-config     reads the configuration and the atlas, asks the worker who it is, and shows the result
+  check-config     reads the configuration and the atlas, founds a city as a test, and shows the result
   replay BATTLE    simulates a finished battle again and compares how it ends
 
 CLAUDIUS_DATABASE_URL replaces database.url. RUST_LOG chooses what is logged (default: info).
@@ -116,12 +116,25 @@ async fn stop_signal() -> Result<&'static str> {
 async fn check_config(mut config: Config) -> Result<ExitCode> {
     let places = atlas::read(&config.simulation.atlas, &config.simulation.maps)?;
     let sim_build = identify(&config).await?;
-    if std::env::var_os(claudius_world::config::DATABASE_URL_VARIABLE).is_some() {
-        config.database.url = "(from the environment)".into();
+    if let Some(place) = places.first() {
+        atlas::try_founding(&config, place).await?;
     }
+    config.database.url = without_password(&config.database.url);
     println!("{}", toml::to_string(&config).context("showing the configuration")?);
     println!("# {} places in the atlas, simulation {sim_build}", places.len());
     Ok(ExitCode::SUCCESS)
+}
+
+fn without_password(url: &str) -> String {
+    match (url.split_once("://"), url.rsplit_once('@')) {
+        (Some((scheme, rest)), Some((credentials, place))) if credentials.len() > scheme.len() + 3 => {
+            let user = rest.split([':', '@']).next().unwrap_or_default();
+            format!("{scheme}://{user}:***@{place}")
+        }
+        // the other syntax, `host=... password=...`
+        _ if url.contains("password") => "***".into(),
+        _ => url.into(),
+    }
 }
 
 async fn show_replay(config: &Config, battle: i64) -> Result<ExitCode> {
@@ -138,4 +151,16 @@ async fn show_replay(config: &Config, battle: i64) -> Result<ExitCode> {
         println!("the simulations are different versions, so this proves nothing");
     }
     Ok(ExitCode::FAILURE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_password;
+
+    #[test]
+    fn passwords_are_not_shown() {
+        assert_eq!(without_password("postgres://me:se@cret@db:5432/x"), "postgres://me:***@db:5432/x");
+        assert_eq!(without_password("host=db user=me password=secret"), "***");
+        assert_eq!(without_password("postgres://localhost/x"), "postgres://localhost/x");
+    }
 }

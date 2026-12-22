@@ -59,13 +59,19 @@ pub async fn verify(game: &Game, cities: &[(CityId, i32)]) -> Result<usize> {
 }
 
 /// Plays until told to stop, connecting again whenever the connection ends.
-async fn insist_on_playing(game: &Game, player: &Player, city: CityId, stop: &AtomicBool, matched: &AtomicU32) -> Result<()> {
+async fn insist_on_playing(
+    game: &Game,
+    player: &Player,
+    city: CityId,
+    stop: &AtomicBool,
+    matched: &AtomicU32,
+) -> Result<()> {
     while !stop.load(Ordering::Relaxed) {
         let Some(connection) = game.connect().await else {
             tokio::time::sleep(Duration::from_millis(20)).await;
             continue;
         };
-        let Ok(mut client) = player.connect(connection, Copy::Fake(Box::new(FakeCity::default()))).await else {
+        let Ok(mut client) = player.connect(connection, Copy::Fake(Box::default())).await else {
             tokio::time::sleep(Duration::from_millis(20)).await;
             continue;
         };
@@ -179,7 +185,9 @@ async fn survive(chaos: Chaos) -> Result<()> {
     let pushed = verify(&game, &cities).await?;
     let [servers, databases, workers] = counts;
     let matched = matched.into_inner();
-    println!("{servers} servers, {databases} databases and {workers} workers killed: {pushed} inputs, {matched} hashes");
+    println!(
+        "{servers} servers, {databases} databases and {workers} workers killed: {pushed} inputs, {matched} hashes"
+    );
     ensure!(pushed > 100 && matched > 20, "too little happened");
     Ok(())
 }
