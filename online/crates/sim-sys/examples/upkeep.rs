@@ -70,7 +70,7 @@ fn measure_city(land: &'static str, houses: i32) -> (i32, i32, i32, i32) {
             poll(sim);
         }
         let look = sim.upkeep();
-        (look.population, look.taxes, look.wages, look.other_expenses)
+        (look.population, look.taxes, look.wages, look.levies)
     })
 }
 
@@ -144,7 +144,7 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
         "\n{rules}, {}",
         if is_helped { "the city gets all that it needs otherwise" } else { "nobody helps the city" }
     );
-    println!("year people houses  level treasury happiness  morale  worn bad  neglected  messages");
+    println!("year people houses  level treasury  taxes exports  wages imports levies others happiness  morale  worn bad  neglected  messages");
     with_city(move |sim| {
         sim.new_populated_city(&map(SMALL), &format!("upkeep_grace_years=0\n{rules}"), 1, 8).expect("city");
         let legions = sim.set_garrison(5, 16, true, 80);
@@ -155,11 +155,17 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
                 let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
                 let level = houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
                 println!(
-                    "{:4} {:6} {:6} {level:6.2} {:8} {:9} {:3}-{:<3} {:4} {:3} {:10} {:9}",
+                    "{:4} {:6} {:6} {level:6.2} {:8} {:6} {:7} {:6} {:7} {:6} {:6} {:9} {:3}-{:<3} {:4} {:3} {:10} {:9}",
                     day / (YEAR / TICKS_PER_DAY),
                     look.population,
                     houses.len(),
                     look.treasury,
+                    look.taxes,
+                    look.exports,
+                    look.wages,
+                    look.imports,
+                    look.levies,
+                    look.other_expenses,
                     sim.value("happiness"),
                     look.lowest_morale,
                     look.highest_morale,

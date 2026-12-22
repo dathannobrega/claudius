@@ -4,7 +4,6 @@
 #include "building/construction_building.h"
 #include "building/house_service.h"
 #include "building/monument.h"
-#include "building/properties.h"
 #include "building/rotation.h"
 #include "building/warehouse.h"
 #include "city/data_private.h"
@@ -35,6 +34,8 @@ typedef struct {
     int32_t taxes;
     int32_t exports;
     int32_t wages;
+    int32_t imports;
+    int32_t levies;
     int32_t other_expenses;
 } testkit_upkeep_look;
 
@@ -112,25 +113,23 @@ void testkit_close_workplaces(void)
     }
 }
 
-/** @return The entertainment of a house of some level that has a theater, and an amphitheater if it is so said */
-int testkit_measure_entertainment(int level, int has_amphitheater)
+/**
+ * A house with a theater and a temple of Venus.
+ * @param extra Set to what it needs besides what its next level asks for
+ * @return Its entertainment
+ */
+int testkit_measure_entertainment(int32_t *extra)
 {
-    building *b = building_create(BUILDING_HOUSE_SMALL_TENT + level, scenario_map_entry().x, scenario_map_entry().y);
+    building *b = building_create(BUILDING_HOUSE_SMALL_CASA, scenario_map_entry().x, scenario_map_entry().y);
     b->state = BUILDING_STATE_IN_USE;
     b->house_size = 1;
     b->data.house.theater = 1;
-    b->data.house.amphitheater_actor = has_amphitheater;
     b->data.house.temple_venus = 1;
     house_service_calculate_culture_aggregates();
     int entertainment = b->data.house.entertainment;
+    *extra = upkeep_extra_entertainment(b);
     b->state = BUILDING_STATE_DELETED_BY_GAME;
     return entertainment;
-}
-
-/** What a house of some level needs of entertainment */
-int testkit_needed_entertainment(int level)
-{
-    return model_get_house(level)->entertainment;
 }
 
 /** A monument that is finished, with a module if it has them. It stands nowhere: only its effects are there */
@@ -181,5 +180,8 @@ void testkit_look_at_upkeep(testkit_upkeep_look *look)
     look->taxes = year->income.taxes;
     look->exports = year->income.exports;
     look->wages = year->expenses.wages;
-    look->other_expenses = year->expenses.total - year->expenses.wages - year->expenses.construction;
+    look->imports = year->expenses.imports;
+    look->levies = year->expenses.levies;
+    look->other_expenses = year->expenses.total - year->expenses.wages - year->expenses.construction - look->imports -
+        look->levies;
 }

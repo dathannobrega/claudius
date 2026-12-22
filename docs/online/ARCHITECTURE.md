@@ -134,7 +134,7 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   iron, every 4 years (32 minutes), and a grand temple, the pantheon, the colosseum or the hippodrome one of marble. The goods
   leave the warehouses by themselves; what the governor ordered to keep is not taken. Without them a legion loses up to 20 of
   its best morale in two years, which is how `war_battle.c` hears of it, and a monument gives less after a year: a list of
-  effects that ask `upkeep_is_neglected()`. Houses enjoy less, but not so little that one loses its level. Both end when the
+  effects that ask `upkeep_is_neglected()`. None of them touches the mood of a house, which brings thieves, nor its level. Both end when the
   goods arrive. Nothing is used in the first 3 years of a city, while its governor is away, nor during a siege. `legion_upkeep`,
   `monument_upkeep` and `upkeep_grace_years` in `[rules]`; a city of before these rules has their defaults. `examples/upkeep`
   measures all this: `costs`, `battles`, `neglect` and `seeds`, and `snapshots` makes cities for the scripts of the screens.

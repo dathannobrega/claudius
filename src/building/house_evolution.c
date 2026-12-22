@@ -80,7 +80,7 @@ static int has_required_goods_and_services(building *house, int for_upgrade, int
     }
 
     // entertainment
-    int entertainment = model->entertainment;
+    int entertainment = model->entertainment + (for_upgrade ? upkeep_extra_entertainment(house) : 0);
     if (house->data.house.entertainment < entertainment) {
         if (house->data.house.entertainment) {
             ++demands->missing.more_entertainment;
@@ -828,7 +828,7 @@ void building_house_determine_evolve_text(building *house, int worst_desirabilit
 
     // entertainment
     entertainment = model->entertainment;
-    if (house->data.house.entertainment < entertainment) {
+    if (house->data.house.entertainment < entertainment + upkeep_extra_entertainment(house)) {
         if (!house->data.house.entertainment) {
             house->data.house.evolve_text_id = 33;
         } else if (entertainment < 10) {

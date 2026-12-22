@@ -2763,7 +2763,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_UPKEEP_LOSS_FORT_COSTS, "os fortes custam mais" },
     { TR_ONLINE_UPKEEP_LOSS_STOCKS, "as casas guardam menos mercadorias" },
     { TR_ONLINE_UPKEEP_LOSS_TEMPLE_COSTS, "os templos custam mais" },
-    { TR_ONLINE_UPKEEP_LOSS_FUN, "as casas se divertem um pouco menos" },
+    { TR_ONLINE_UPKEEP_LOSS_FUN, "as casas precisam de mais diversão para melhorar" },
 };
 
 void translation_portuguese(const translation_string **strings, int *num_strings)

@@ -130,33 +130,28 @@ fn a_monument_without_marble_gives_less_until_it_arrives() {
     });
 }
 
+/// With less of it the house could lose several levels, and thieves would come out of it.
 #[test]
-fn neglected_monuments_take_no_level_from_a_house() {
+fn neglected_monuments_take_no_entertainment_from_a_house() {
     with_city(|sim| {
-        camp(sim, FAST, 0);
-        let venues = [("COLOSSEUM", 0), ("HIPPODROME", 0), ("GRAND_TEMPLE_VENUS", 2)];
-        let look = |sim: &mut Sim| {
-            venues.iter().for_each(|&(name, module)| {
+        for (name, module) in [("COLOSSEUM", 0), ("HIPPODROME", 0), ("GRAND_TEMPLE_VENUS", 2)] {
+            camp(sim, FAST, 0);
+            sim.give_monument(id(name), module);
+            let (supplied, extra) = sim.entertainment();
+            assert_eq!(extra, 0, "{name}");
+            for _ in 0..30 {
+                run(sim, TICKS_PER_MONTH - 5);
                 sim.give_monument(id(name), module);
-            });
-            (0..20)
-                .flat_map(|level| [sim.entertainment(level, false), sim.entertainment(level, true)])
-                .collect::<Vec<_>>()
-        };
-        let supplied = look(sim);
-        for _ in 0..30 {
-            run(sim, TICKS_PER_MONTH - 5);
-            look(sim);
-            run(sim, 5);
+                run(sim, 5);
+            }
+            sim.give_monument(id(name), module);
+            assert_eq!(sim.upkeep().neglected_monuments, 1);
+            assert_eq!(sim.entertainment(), (supplied, 5), "{name} only delays the next level");
+            store(sim, [0, 0, 5]);
+            run(sim, TICKS_PER_DAY);
+            sim.give_monument(id(name), module);
+            assert_eq!(sim.entertainment(), (supplied, 0));
         }
-        assert_eq!(sim.upkeep().neglected_monuments, 3);
-        let neglected = look(sim);
-        for (&(before, needed), &(after, _)) in supplied.iter().zip(&neglected) {
-            assert!(before - after <= 5, "{before} {after}");
-            assert!(before < needed || after >= needed, "{before} {after}, needed {needed}");
-        }
-        assert!(supplied.iter().zip(&neglected).any(|(a, b)| a.0 - b.0 == 5), "but they are missed");
-        assert!(supplied.iter().any(|&(points, needed)| points == needed), "a house at the limit was tried");
     });
 }
 
@@ -341,6 +336,7 @@ fn a_city_that_never_pays_goes_on() {
         assert!(bad.houses >= good.houses * 95 / 100, "{good:?} {bad:?}");
         assert!(bad.population >= good.population * 95 / 100, "{good:?} {bad:?}");
         assert_eq!(good.monuments, bad.monuments, "nothing fell down");
-        assert!(with.treasury - without.treasury < with.treasury / 20, "{with:?} {without:?}");
+        // temples cost more again, for four years
+        assert!(with.treasury - without.treasury < 4000, "{with:?} {without:?}");
     });
 }

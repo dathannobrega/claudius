@@ -36,6 +36,9 @@
 /** The penalty never takes the best morale below this, whatever else is wrong. Legions run away at 20 */
 #define LOWEST_BEST_MORALE 40
 
+/** What the finished colosseum or hippodrome gives to every house */
+#define EXTRA_ENTERTAINMENT 5
+
 /** Of iron, for a load of weapons */
 #define IRON_PER_EQUIPMENT 2
 
@@ -232,10 +235,15 @@ static int get_most_legion_wear(void)
     return WEAR_PER_LOAD + MONTHS_UNTIL_WORST * MAX_FORMATION_FIGURES * sim_rules_legion_upkeep();
 }
 
-static int get_legion_use(const legion_wear *legion)
+static int count_soldiers_of(int formation_id)
 {
-    const formation *m = get_city_legion(legion->formation_id);
-    return m && !m->in_distant_battle ? legion->soldiers * sim_rules_legion_upkeep() : 0;
+    return calc_bound(formation_legion_count_alive_soldiers(formation_id), 0, MAX_FORMATION_FIGURES);
+}
+
+static int get_legion_use(int formation_id)
+{
+    const formation *m = get_city_legion(formation_id);
+    return m && !m->in_distant_battle ? count_soldiers_of(formation_id) * sim_rules_legion_upkeep() : 0;
 }
 
 static void count_soldiers(void)
@@ -247,7 +255,7 @@ static void count_soldiers(void)
         if (!m || m->in_distant_battle) {
             continue; // those who march are counted when they are back
         }
-        int soldiers = calc_bound(formation_legion_count_alive_soldiers(m->id), 0, MAX_FORMATION_FIGURES);
+        int soldiers = count_soldiers_of(m->id);
         int fallen = legion->soldiers - soldiers;
         legion->soldiers = soldiers;
         if (fallen > 0 && legion->wear < WEAR_PER_LOAD && is_active()) {
@@ -330,15 +338,28 @@ int upkeep_saving(building_type type, int percentage)
     return upkeep_is_neglected(type) ? percentage / 2 : percentage;
 }
 
+int upkeep_extra_entertainment(const building *house)
+{
+    static const building_type VENUES[] = { BUILDING_COLOSSEUM, BUILDING_HIPPODROME };
+    for (int i = 0; i < 2; i++) {
+        if (upkeep_is_neglected(VENUES[i]) && building_monument_working(VENUES[i])) {
+            return EXTRA_ENTERTAINMENT;
+        }
+    }
+    return upkeep_is_neglected(BUILDING_GRAND_TEMPLE_VENUS) && house->data.house.temple_venus &&
+        building_monument_gt_module_is_active(VENUS_MODULE_2_DESIRABILITY_ENTERTAINMENT) ? EXTRA_ENTERTAINMENT : 0;
+}
+
 /* Supplies */
 
 static consumers get_legions(void)
 {
     consumers all = { 0 };
-    for (int i = 0; i < MAX_UPKEEP_LEGIONS; i++) {
-        int use = get_legion_use(&data.legions[i]);
+    for (int id = 1; id < formation_count() && all.count < MAX_UPKEEP_LEGIONS; id++) {
+        int use = get_legion_use(id);
         if (use > 0) {
-            all.wear[all.count] = data.legions[i].wear;
+            const legion_wear *legion = find_legion(id);
+            all.wear[all.count] = legion ? legion->wear : 0;
             all.use[all.count++] = use;
         }
     }
@@ -438,8 +459,8 @@ int upkeep_months_until_neglected(building_type type)
 
 void upkeep_advance_day(void)
 {
-    if (!sim_is_online() || war_in_battle()) {
-        return;
+    if (!sim_is_online() || war_in_battle() || get_grace_months()) {
+        return; // a new city has nothing to remember, and its snapshots are as those of before
     }
     if (sim_rules_legion_upkeep()) {
         count_soldiers();
@@ -476,7 +497,7 @@ void upkeep_advance_month(void)
     }
     for (int i = 0; i < MAX_UPKEEP_LEGIONS && sim_rules_legion_upkeep(); i++) {
         legion_wear *legion = &data.legions[i];
-        legion->wear = add_wear(legion->wear, get_legion_use(legion), get_most_legion_wear());
+        legion->wear = add_wear(legion->wear, get_legion_use(legion->formation_id), get_most_legion_wear());
     }
     for (unsigned int i = 0; i < NUM_MONUMENTS && sim_rules_monument_upkeep(); i++) {
         if (!is_finished(MONUMENTS[i])) {

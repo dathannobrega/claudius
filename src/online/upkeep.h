@@ -1,6 +1,7 @@
 #ifndef ONLINE_UPKEEP_H
 #define ONLINE_UPKEEP_H
 
+#include "building/building.h"
 #include "building/type.h"
 #include "core/buffer.h"
 #include "figure/formation.h"
@@ -39,8 +40,11 @@ int upkeep_best_morale(const formation *m, int best_morale);
 /** @return 1 if the monument has been without marble for so long that it gives less than it could */
 int upkeep_is_neglected(building_type type);
 
-/** Points that a house misses, however many monuments are neglected. It does not grow, but it keeps its level */
-#define UPKEEP_MISSING_ENTERTAINMENT 5
+/**
+ * Entertainment that a house needs for its next level besides what that level asks for, while monuments that entertain
+ * are neglected. Its level and its mood stay as they are: a worse mood brings thieves, and those are never the price.
+ */
+int upkeep_extra_entertainment(const building *house);
 
 /** @return The percentage that a monument saves: half as much while it is neglected */
 int upkeep_saving(building_type type, int percentage);
