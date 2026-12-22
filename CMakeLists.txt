@@ -631,6 +631,7 @@ if(ONLINE)
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
+        src/window/online/away.c
         src/window/online/siege.c
         src/window/online/siege_window.c
         src/window/online/ui.c

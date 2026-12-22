@@ -2,10 +2,12 @@ use crate::Game;
 use anyhow::Result;
 use claudius_ipc::Engine;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ClientMessage, Notice, RequestError, SimInput, StreamKey};
+use claudius_protocol::{ClientMessage, Missed, MissedKind, Notice, RequestError, Side, SimInput, StreamKey};
 use claudius_world::empire::Delivery;
 use claudius_world::testing::{Player, RecordingRules};
 use std::time::Duration;
+
+const IRON: u8 = 10;
 
 const ASLEEP: &str = "select count(*) from stages s where kind = 0 and not exists
                       (select 1 from snapshots n where n.kind = 0 and n.stage = s.id and n.tick >= s.confirmed_tick)";
@@ -156,6 +158,66 @@ async fn cities_without_governor_go_on_after_a_crash() -> Result<()> {
     let before = game.count(tick).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(game.count(tick).await > before + 40);
+    Ok(())
+}
+
+/// Things that a player is told about, some of them more than once.
+async fn news(game: &Game, account: i64, city: i64) -> Result<()> {
+    let world = game.world().await;
+    let mut unit = world.empire.begin().await?;
+    let trade = |quantity| Notice::TradeDone { city, side: Side::Sell, resource: IRON, quantity, unit_price: 100 };
+    unit.notify(account, trade(3));
+    unit.notify(account, trade(4));
+    unit.notify(account, Notice::WarehousesFull { city, resource: IRON, waiting: 9 });
+    unit.notify(account, Notice::WarehousesFull { city, resource: IRON, waiting: 2 });
+    unit.notify(account, Notice::ArmyApproaching { march: 1, city, arrives: 1, soldiers: 1 });
+    let mark = unit.mark().await?;
+    unit.notify(account, trade(1000));
+    unit.undo_to(mark).await?;
+    unit.commit().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_comes_back_hears_what_he_missed() -> Result<()> {
+    let game = Game::start(|config| {
+        config.simulation.idle_grace = Duration::from_millis(300);
+        config.simulation.absence_time = Duration::from_secs(600);
+    })
+    .await;
+    let (lucius, mut client, city) = game.settle("Lucius", 1).await?;
+    client.follow(300).await?;
+    let account = client.account;
+    // he is there, and hears everything at once
+    assert_eq!(client.away, []);
+    news(&game, account, city).await?;
+    client.until("the notices", |client| client.notices.len() == 5).await?;
+    assert_eq!(game.count("select count(*) from missed").await, 0);
+    client.close();
+    client.end().await?;
+    let left_at = client.mirror.tick;
+    game.eventually(RESTING, 1).await?;
+    news(&game, account, city).await?;
+    news(&game, account, city).await?;
+
+    let mut client = game.join(&lucius).await;
+    // looking at the empire is not entering the city
+    assert_eq!(client.away, []);
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(200).await?;
+    let [away] = &client.away[..] else { anyhow::bail!("{:?}", client.away) };
+    let missed =
+        |kind, times, quantity, denarii| Missed { kind, city, resource: IRON, battle: 0, times, quantity, denarii };
+    let sold = missed(MissedKind::Sold, 4, 14, 1400);
+    assert_eq!(away.missed, [sold, missed(MissedKind::WarehousesFull, 4, 2, 0)]);
+    assert!(away.city == city && away.since.is_some() && away.tick >= left_at, "{away:?}");
+
+    // only once
+    client.away.clear();
+    leave(&mut client).await?;
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(200).await?;
+    assert_eq!(client.away, []);
+    assert_eq!(game.count("select count(*) from missed").await, 0);
     Ok(())
 }
 

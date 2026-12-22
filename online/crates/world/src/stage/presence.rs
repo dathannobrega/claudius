@@ -65,9 +65,7 @@ impl Stage {
     /// Something to tell to the city about its governor.
     pub(super) fn news_of_governor(&self, now: Instant) -> Option<bool> {
         match self.id.key {
-            StreamKey::City(_) => {
-                self.presence.news(self.is_watched(), self.world.config.simulation.idle_grace, now)
-            }
+            StreamKey::City(_) => self.presence.news(self.is_watched(), self.world.config.simulation.idle_grace, now),
             StreamKey::Battle(_) => None,
         }
     }

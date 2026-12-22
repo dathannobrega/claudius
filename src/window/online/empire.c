@@ -901,9 +901,9 @@ static void layout_tributes_tab(int y)
             ui_text_fit(online_text(TR_ONLINE_ROUTE, online_empire_city_name(tribute.from),
                 online_empire_city_name(tribute.to), 0), panel_x() + 36, row_y + 22, PANEL_TEXT_WIDTH - 70,
                 FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-            ui_text_fit(online_text(TR_ONLINE_TRIBUTE_YEARS, online_text_number((tribute.months + 11) / 12),
-                online_empire_city_name(tribute.from), 0), panel_x() + 36,
-                row_y + 38, PANEL_TEXT_WIDTH - 70, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+            ui_text_fit(online_text(TR_ONLINE_TRIBUTE_YEARS, online_text_number((tribute.months + 11) / 12), 0, 0),
+                panel_x() + 36, row_y + 38, PANEL_TEXT_WIDTH - 70, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+            ui_tooltip(panel_x(), row_y, PANEL_TEXT_WIDTH - 34, row_height, translation_for(TR_ONLINE_TRIBUTE_TERM));
         }
     }
 }

@@ -25,6 +25,7 @@
 #include "sound/music.h"
 #include "widget/minimap.h"
 #include "window/city.h"
+#include "window/online/away.h"
 #include "window/online/battle.h"
 #include "window/online/connect.h"
 #include "window/online/empire.h"
@@ -68,6 +69,7 @@ static struct {
     int next_camera;
     int64_t siege_to_announce;
     int64_t report_to_show;
+    int64_t away_from;            /**< City that waits to tell how it was without him */
     uint8_t governor_name[CN_NAME_SIZE];
 } data;
 
@@ -194,6 +196,7 @@ static int is_online_window_over_city(void)
         case WINDOW_ONLINE_MARKET:
         case WINDOW_ONLINE_SIEGE:
         case WINDOW_ONLINE_REPORT:
+        case WINDOW_ONLINE_AWAY:
             return 1;
         default:
             return 0;
@@ -403,6 +406,9 @@ static void handle_event(const cn_event *event)
                 online_text_number(event->value), online_text_number(CN_MIN_ARMY_SOLDIERS)) :
                 online_text(TR_ONLINE_ARMY_COULD_NOT_LEAVE, city, 0, 0));
             break;
+        case CN_EVENT_AWAY:
+            data.away_from = event->city;
+            break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),
                 0, 0));
@@ -424,6 +430,10 @@ static void show_dialogs(void)
         int64_t battle = data.report_to_show;
         data.report_to_show = 0;
         window_online_report_show(battle);
+    }
+    if (data.away_from && data.is_open && data.place == ONLINE_PLACE_CITY && data.place_id == data.away_from) {
+        data.away_from = 0;
+        window_online_away_show();
     }
 }
 
@@ -474,6 +484,7 @@ void online_session_connect(const char *address, const char *name)
     window_online_empire_forget();
     data.siege_to_announce = 0;
     data.report_to_show = 0;
+    data.away_from = 0;
     data.was_online = 0;
     data.is_active = 1;
     memset(data.awaited, 0, sizeof(data.awaited));

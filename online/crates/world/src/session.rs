@@ -9,7 +9,7 @@ use crate::limits::Bucket;
 use crate::server::Server;
 use crate::stage::{ConnectionId, StageMessage, Watcher};
 use crate::supervisor::Seat;
-use crate::{atlas, empire};
+use crate::{atlas, empire, missed};
 use anyhow::Result;
 use claudius_protocol::{
     auth_transcript, decode, encode, kinds, AccountId, CityId, ClientMessage, GoodbyeReason, Hello, ReplyValue,
@@ -501,6 +501,10 @@ impl Clerk {
                     None => Ok(Some(Err(RequestError::NotFound))),
                     Some(row) if row.get::<_, AccountId>(0) != self.account => Ok(Some(Err(RequestError::NotYours))),
                     Some(_) => {
+                        // entering is what makes him present
+                        if let Some(away) = missed::report(world, self.account, *city).await? {
+                            let _ = send(&self.sender, &ServerMessage::Away(away));
+                        }
                         self.enter(StreamKey::City(*city), kinds::FACTION_CITY, *request);
                         Ok(None)
                     }

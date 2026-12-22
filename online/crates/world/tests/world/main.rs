@@ -16,7 +16,8 @@ mod sieges;
 mod war;
 
 use anyhow::{ensure, Context, Result};
-use claudius_protocol::{CityId, SlotId, StreamKey};
+use claudius_protocol::kinds::SYS_SET_ABSENCE;
+use claudius_protocol::{CityId, SimInput, SlotId, StreamKey};
 use claudius_world::atlas::Place;
 use claudius_world::config::Config;
 use claudius_world::empire::stage_key;
@@ -131,6 +132,13 @@ impl Game {
     /// The number in the first column of the first row.
     pub async fn count(&self, sql: &str) -> i64 {
         self.db.query_one(sql, &[]).await.unwrap().get(0)
+    }
+
+    /// What the journals have, without what the server says to the cities about their governors.
+    pub async fn journal(&self) -> Result<Vec<SimInput>> {
+        let rows = self.db.query("select input from journal order by kind, stage, tick, idx", &[]).await?;
+        let inputs: Result<Vec<SimInput>, _> = rows.iter().map(|row| postcard::from_bytes(row.get(0))).collect();
+        Ok(inputs?.into_iter().filter(|input| input.kind != SYS_SET_ABSENCE).collect())
     }
 
     /// Asks the database until the number is the expected one.

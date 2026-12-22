@@ -44,7 +44,11 @@ fn look(sim: &mut Sim) -> Look {
     let stats = sim.stats();
     let all = sim.buildings();
     Look {
-        buildings: all.iter().filter(|b| !HOUSES.contains(&b.kind) && b.kind != 0).map(|b| (b.kind, b.x, b.y)).collect(),
+        buildings: all
+            .iter()
+            .filter(|b| !HOUSES.contains(&b.kind) && b.kind != 0)
+            .map(|b| (b.kind, b.x, b.y))
+            .collect(),
         population: stats.population,
         ruins_on_fire: stats.ruins_on_fire,
         best_house: all.iter().map(|b| b.kind).filter(|kind| HOUSES.contains(kind)).max().unwrap_or(0),

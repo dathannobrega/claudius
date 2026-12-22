@@ -12,7 +12,7 @@ pub use messages::*;
 pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
 
 /// Bumped on any change of the messages. Client and server must match exactly.
-pub const PROTOCOL_VERSION: u16 = 3;
+pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Default port, for both QUIC (UDP) and the TLS fallback (TCP).
 pub const DEFAULT_PORT: u16 = 29073;

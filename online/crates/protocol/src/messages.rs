@@ -169,6 +169,8 @@ pub enum ServerMessage {
 
     World(Vec<WorldUpdate>),
     Notice(Notice),
+    /// Comes before the city that the player enters, if he was away.
+    Away(Away),
     Chat {
         from: String,
         text: String,
@@ -486,6 +488,70 @@ pub enum Notice {
         city: CityId,
         soldiers: i32,
     },
+}
+
+/// What a player finds when he comes back to a city.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Away {
+    pub city: CityId,
+    /// When the city noticed that he had left. `None` if it did not, and then the rest says nothing about that moment.
+    pub since: Option<Millis>,
+    pub tick: u32,
+    pub population: i32,
+    pub treasury: i32,
+    /// Notices that he would have got if he had been connected, added up.
+    pub missed: Vec<Missed>,
+}
+
+/// Everything of one kind that happened with a resource, or one battle. What is not said below is 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Missed {
+    pub kind: MissedKind,
+    pub city: CityId,
+    pub resource: Resource,
+    pub battle: BattleId,
+    pub times: i32,
+    pub quantity: i64,
+    pub denarii: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MissedKind {
+    /// Loads and denarii.
+    Bought,
+    Sold,
+    /// Loads that were not bought because there were no denarii, or not sold because they were not there.
+    NoMoney,
+    NoGoods,
+    /// Loads that waited at the gates the last time.
+    WarehousesFull,
+    /// Loads that left for the city that collects it, or that are coming.
+    TributePaid,
+    TributeReceived,
+    /// Of his own legions. `city` is the other side, as in the next ones. Soldiers that fell, and denarii of the loot.
+    AttackWon,
+    AttackLost,
+    DefenceWon,
+    DefenceLost,
+    /// The army turned back. Soldiers.
+    ArmyTooSmall,
+}
+
+impl MissedKind {
+    pub const ALL: [MissedKind; 12] = [
+        MissedKind::Bought,
+        MissedKind::Sold,
+        MissedKind::NoMoney,
+        MissedKind::NoGoods,
+        MissedKind::WarehousesFull,
+        MissedKind::TributePaid,
+        MissedKind::TributeReceived,
+        MissedKind::AttackWon,
+        MissedKind::AttackLost,
+        MissedKind::DefenceWon,
+        MissedKind::DefenceLost,
+        MissedKind::ArmyTooSmall,
+    ];
 }
 
 /// Bytes signed by the client: bound to this server and to this connection's challenge.

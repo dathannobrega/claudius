@@ -7,8 +7,9 @@
 //! Tests: see [`crate::testing`] for a temporary database with accounts and cities, and [`Unit::set_now`] for the time.
 
 use crate::metrics::Metrics;
+use crate::missed;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Notice, SimInput, StreamKey, WorldUpdate};
+use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Missed, Notice, SimInput, StreamKey, WorldUpdate};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -114,6 +115,7 @@ impl Empire {
             connection: Some(connection),
             empire: self.clone(),
             outgoing: Vec::new(),
+            missed: Vec::new(),
             now: now(),
             started: Instant::now(),
         };
@@ -127,6 +129,8 @@ pub struct Unit {
     connection: Option<OwnedMutexGuard<Connection>>,
     empire: Empire,
     outgoing: Vec<Outgoing>,
+    /// For those who are not connected when it ends.
+    missed: Vec<(AccountId, Missed)>,
     now: Millis,
     started: Instant,
 }
@@ -135,6 +139,7 @@ pub struct Unit {
 #[must_use]
 pub struct Mark {
     outgoing: usize,
+    missed: usize,
 }
 
 impl Unit {
@@ -176,8 +181,17 @@ impl Unit {
         self.outgoing.push(Outgoing::Private(account, update));
     }
 
+    /// If the player is not connected he hears a summary of it when he comes back.
     pub fn notify(&mut self, account: AccountId, notice: Notice) {
+        if let Some(missed) = missed::of(&notice) {
+            self.remember(account, missed);
+        }
         self.outgoing.push(Outgoing::Notice(account, notice));
+    }
+
+    /// Something that only matters to a player who is not connected.
+    pub fn remember(&mut self, account: AccountId, missed: Missed) {
+        self.missed.push((account, missed));
     }
 
     /// Unique number for whatever crosses between a city and the empire.
@@ -258,13 +272,14 @@ impl Unit {
     /// From here on the unit can be undone in parts: something that fails does not take with it what is already done.
     pub async fn mark(&self) -> Result<Mark> {
         self.db().batch_execute("savepoint mark").await?;
-        Ok(Mark { outgoing: self.outgoing.len() })
+        Ok(Mark { outgoing: self.outgoing.len(), missed: self.missed.len() })
     }
 
     /// Undoes everything since the mark, also after an error of the database.
     pub async fn undo_to(&mut self, mark: Mark) -> Result<()> {
         self.db().batch_execute("rollback to savepoint mark; release savepoint mark").await?;
         self.outgoing.truncate(mark.outgoing);
+        self.missed.truncate(mark.missed);
         Ok(())
     }
 
@@ -280,6 +295,11 @@ impl Unit {
     }
 
     async fn finish(mut self) -> Result<()> {
+        for (account, missed) in std::mem::take(&mut self.missed) {
+            if !self.empire.online.contains(account) {
+                missed::store(&self, account, &missed).await.context("what a player missed")?;
+            }
+        }
         if let Err(error) = self.db().batch_execute("commit").await {
             if error.code().is_none() && !self.outgoing.is_empty() {
                 let _ = self.empire.outgoing.send(Arc::new(vec![Outgoing::Unknown]));

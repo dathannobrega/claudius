@@ -282,6 +282,15 @@ list!(cn_march_count, cn_march_get, CnMarch, marches);
 list!(cn_battle_count, cn_battle_get, CnBattle, battles);
 list!(cn_rome_count, cn_rome_get, CnRomeQuota, rome);
 list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
+list!(cn_missed_count, cn_missed_get, CnMissed, missed);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_away_get(out: *mut CnAway) -> c_int {
+    let away = with(None, |library| library.client.away());
+    unsafe { write(out, away) }
+}
 
 // ---------------------------------------------------------------- requests
 

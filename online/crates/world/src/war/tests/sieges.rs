@@ -4,8 +4,8 @@ use crate::empire::Outgoing;
 use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, BattleId, BattleOutcome, ClientMessage, March, MarchState, Notice, RequestError, Resource, Side,
-    SimEvent, StreamKey, WorldUpdate,
+    ref_args, BattleId, BattleOutcome, ClientMessage, March, MarchState, MissedKind, Notice, RequestError, Resource,
+    Side, SimEvent, StreamKey, WorldUpdate,
 };
 
 const WHEAT: u8 = 1;
@@ -93,6 +93,13 @@ async fn the_winner_takes_the_loot_and_a_tribute() {
     for account in [roma.0, capua.0] {
         assert!(outgoing.contains(&Outgoing::Notice(account, over.clone())));
     }
+    // nobody was connected: each one will hear it from his side. (kind, account, city, soldiers, denarii)
+    let sql = "select kind, account, city, quantity, denarii from missed where battle = $1 order by kind";
+    let rows = scene.client.query(sql, &[&battle]).await.unwrap();
+    let missed: Vec<(i16, i64, i64, i64, i64)> =
+        rows.iter().map(|row| (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4))).collect();
+    let (won, lost) = (MissedKind::AttackWon as i16, MissedKind::DefenceLost as i16);
+    assert_eq!(missed, [(won, roma.0, capua.1, 22, 300), (lost, capua.0, roma.1, 7, 300)]);
     let tributes: Vec<_> = outgoing
         .iter()
         .filter_map(|outgoing| match outgoing {

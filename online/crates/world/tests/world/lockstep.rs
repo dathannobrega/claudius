@@ -49,8 +49,15 @@ async fn copies_stay_the_same_for_thousands_of_ticks() -> Result<()> {
     let world = game.world().await;
     assert_eq!(world.metrics().desyncs_total.get(), 0);
     assert!(world.metrics().hashes_matched_total.get() >= 80);
-    // the server chose the faction
-    assert!(client.mirror.inputs.iter().all(|(_, input)| input.faction == claudius_protocol::kinds::FACTION_CITY));
+    // the server chose the faction, and said nothing but that the governor is there
+    let (own, others): (Vec<_>, Vec<_>) = client
+        .mirror
+        .inputs
+        .iter()
+        .map(|(_, input)| input)
+        .partition(|input| input.faction == claudius_protocol::kinds::FACTION_CITY);
+    assert_eq!(own.len(), sent.len());
+    assert!(others.iter().all(|input| input.kind == claudius_protocol::kinds::SYS_SET_ABSENCE), "{others:?}");
     Ok(())
 }
 

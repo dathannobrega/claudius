@@ -1,0 +1,92 @@
+//! What happens to a player who is not connected, for the day that he comes back.
+//!
+//! Notices of the same kind are added up, so that a long absence is still a short list. See [`Unit::notify`].
+
+use crate::empire::Unit;
+use crate::world::World;
+use anyhow::{Context, Result};
+use claudius_protocol::{AccountId, Away, CityId, Missed, MissedKind, Notice, RequestError, Side};
+
+/// More would not fit in a window anyway.
+const MOST: i64 = 60;
+
+/// How the notice is remembered. `None` for what is of no use later, and for the end of a battle: only the rules of the
+/// war know which side the player was on.
+pub fn of(notice: &Notice) -> Option<Missed> {
+    let missed = |kind, city, resource, quantity: i32, denarii| {
+        let (times, quantity) = (1, quantity.into());
+        Some(Missed { kind, city, resource, battle: 0, times, quantity, denarii })
+    };
+    match *notice {
+        Notice::TradeDone { city, side, resource, quantity, unit_price } => {
+            let kind = if side == Side::Buy { MissedKind::Bought } else { MissedKind::Sold };
+            missed(kind, city, resource, quantity, i64::from(quantity) * i64::from(unit_price))
+        }
+        Notice::TradeFailed { city, resource, quantity, reason, .. } => {
+            let kind = if reason == RequestError::NoMoney { MissedKind::NoMoney } else { MissedKind::NoGoods };
+            missed(kind, city, resource, quantity, 0)
+        }
+        Notice::WarehousesFull { city, resource, waiting } => {
+            missed(MissedKind::WarehousesFull, city, resource, waiting, 0)
+        }
+        Notice::ArmyTooSmall { city, soldiers, .. } => missed(MissedKind::ArmyTooSmall, city, 0, soldiers, 0),
+        Notice::ArmyApproaching { .. }
+        | Notice::SiegeStarted { .. }
+        | Notice::BattleOver { .. }
+        | Notice::ServerRestart { .. } => None,
+    }
+}
+
+pub async fn store(unit: &Unit, account: AccountId, missed: &Missed) -> Result<()> {
+    let sql = "insert into missed (account, kind, city, resource, battle, times, quantity, denarii)
+               values ($1, $2, $3, $4, $5, $6, $7, $8)
+               on conflict (account, kind, city, resource, battle) do update set
+                   times = missed.times + excluded.times,
+                   quantity = excluded.quantity + case when missed.kind = $9 then 0 else missed.quantity end,
+                   denarii = missed.denarii + excluded.denarii";
+    let Missed { kind, city, resource, battle, times, quantity, denarii } = *missed;
+    let (kind, resource, last) = (kind as i16, i16::from(resource), MissedKind::WarehousesFull as i16);
+    let statement = unit.prepare(sql).await?;
+    unit.db()
+        .execute(&statement, &[&account, &kind, &city, &resource, &battle, &times, &quantity, &denarii, &last])
+        .await?;
+    Ok(())
+}
+
+/// For the owner of a city who is about to enter it. What it says is not said again.
+pub async fn report(world: &World, account: AccountId, city: CityId) -> Result<Option<Away>> {
+    let client = world.pool.get().await?;
+    let sql = "select case when not governor_present then (extract(epoch from governor_left) * 1000)::bigint end,
+                   left_tick, left_population, left_treasury from cities where id = $1";
+    let row = client.query_one(&client.prepare_cached(sql).await?, &[&city]).await?;
+    let since = row.get(0);
+    // of a war one remembers the other city
+    let sql = "with seen as (delete from missed m where account = $1 and (city = $2 or not exists
+                   (select 1 from cities c where c.id = m.city and c.owner = $1)) returning *)
+               select kind, city, resource, battle, times, quantity, denarii from seen
+               order by kind, quantity desc, city, resource, battle limit $3";
+    let rows = client.query(&client.prepare_cached(sql).await?, &[&account, &city, &MOST]).await?;
+    let missed = rows.iter().map(missed).collect::<Result<Vec<_>>>()?;
+    let away = Away {
+        city,
+        since,
+        tick: row.get::<_, i64>(1).try_into()?,
+        population: row.get(2),
+        treasury: row.get(3),
+        missed,
+    };
+    Ok((since.is_some() || !away.missed.is_empty()).then_some(away))
+}
+
+fn missed(row: &tokio_postgres::Row) -> Result<Missed> {
+    let kind: i16 = row.get(0);
+    Ok(Missed {
+        kind: *MissedKind::ALL.get(kind as usize).with_context(|| format!("missed kind {kind}"))?,
+        city: row.get(1),
+        resource: row.get::<_, i16>(2).try_into()?,
+        battle: row.get(3),
+        times: row.get(4),
+        quantity: row.get(5),
+        denarii: row.get(6),
+    })
+}

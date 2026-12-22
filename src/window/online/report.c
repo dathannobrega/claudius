@@ -10,7 +10,7 @@
 #include "window/online/ui.h"
 
 #define WIDTH_BLOCKS 30
-#define HEIGHT_BLOCKS 24
+#define HEIGHT_BLOCKS 27
 #define MARGIN 24
 #define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
 #define LOOT_COLUMNS 4
@@ -50,6 +50,28 @@ static void layout_loot(const cn_battle *battle, int is_attacker, int x, int y)
     }
 }
 
+/** What the war was for */
+static void layout_tribute(const cn_battle *battle, int is_attacker, int x, int y)
+{
+    cn_march march;
+    if (!battle->attacker_won || !online_empire_find_march(battle->march, &march) || !march.demand) {
+        return;
+    }
+    for (int i = 0; i < cn_tribute_count(); i++) {
+        cn_tribute tribute;
+        if (!cn_tribute_get(i, &tribute) || tribute.from != march.to || tribute.to != march.from ||
+            tribute.resource != march.demand) {
+            continue;
+        }
+        ui_resource_icon(tribute.resource, x, y);
+        const uint8_t *text = online_text(is_attacker ? TR_ONLINE_TRIBUTE_WON : TR_ONLINE_TRIBUTE_LOST,
+            online_text_number(tribute.percent), online_text_resource(tribute.resource),
+            online_text_number((tribute.months + 11) / 12));
+        ui_text_lines(text, x + 34, y, TEXT_WIDTH - 34, FONT_NORMAL_BROWN, 0);
+        return;
+    }
+}
+
 static void layout(void)
 {
     static const translation_key reasons[] = {
@@ -77,6 +99,7 @@ static void layout(void)
     y = row(is_attacker ? TR_ONLINE_ENEMY_LOSSES : TR_ONLINE_OWN_LOSSES, battle.defender_losses, x, y);
     y = row(TR_ONLINE_BUILDINGS_DESTROYED, battle.buildings_destroyed, x, y);
     layout_loot(&battle, is_attacker, x, y + 6);
+    layout_tribute(&battle, is_attacker, x, y + 6 + 20 + 7 * 16 + 10);
 
     const online_city *city = online_empire_find_city(battle.city);
     int can_enter = city && city->net.mine && online_session_place() == ONLINE_PLACE_NONE;

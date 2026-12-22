@@ -69,6 +69,7 @@ pub enum EventType {
     ServerRestart,
     TradeFailed,
     ArmyTooSmall,
+    Away,
 }
 
 #[repr(i32)]
@@ -250,11 +251,35 @@ pub struct CnTribute {
     pub until: i64,
 }
 
+/// `cn_missed_kind` is `MissedKind` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnMissed {
+    pub kind: i32,
+    pub resource: i32,
+    pub city: i64,
+    pub battle: i64,
+    pub times: i32,
+    pub quantity: i64,
+    pub denarii: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnAway {
+    pub city: i64,
+    pub since: i64,
+    pub tick: u32,
+    pub population: i32,
+    pub treasury: i32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CnBattle {
     pub id: i64,
     pub city: i64,
+    pub march: i64,
     pub my_faction: i32,
     pub is_over: i32,
     pub started: i64,

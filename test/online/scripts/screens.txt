@@ -66,8 +66,23 @@ wait 300
 shot market-shipments
 press close
 wait_window empire
+fake away
 press enter
-wait_window city 20000
+wait_window away 20000
+wait 700
+shot away
+move 500 430
+wheel -8
+wait 300
+shot away-end
+press close
+wait_window city
+fake away quiet
+wait_window away
+wait 300
+shot away-quiet
+key Escape
+wait_window city
 wait 1000
 shot city
 key_until menu Escape

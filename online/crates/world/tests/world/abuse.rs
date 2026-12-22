@@ -13,7 +13,7 @@ async fn only_the_server_gives_money() -> Result<()> {
     let gift = SimInput::new(SYS_TREASURY_CREDIT, FACTION_CITY, [1, 0, 1_000_000]);
     client.send(&ClientMessage::Command { seq: 1, input: gift });
     assert_eq!(client.end().await?, Some(GoodbyeReason::Misbehaving));
-    assert_eq!(game.count("select count(*) from journal").await, 0);
+    assert_eq!(game.journal().await?, []);
     Ok(())
 }
 

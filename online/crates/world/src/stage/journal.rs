@@ -184,13 +184,7 @@ impl Journal<'_> {
     }
 
     /// `false` if fenced.
-    async fn try_write(
-        &self,
-        entries: &[Entry],
-        taken: &[i64],
-        governor: Option<bool>,
-        unsure: bool,
-    ) -> Result<bool> {
+    async fn try_write(&self, entries: &[Entry], taken: &[i64], governor: Option<bool>, unsure: bool) -> Result<bool> {
         let (kind, id) = stage_key(self.stage.key);
         let ticks: Vec<i64> = entries.iter().map(|entry| entry.tick.into()).collect();
         let indexes: Vec<i32> = entries.iter().map(|entry| entry.index as i32).collect();
@@ -226,10 +220,10 @@ impl Journal<'_> {
                     tx.execute(sql, &[&self.stage.city]).await?;
                 }
                 Some(false) => {
-                    let sql = "update cities set governor_present = false, governor_left = now(),
+                    let sql = "update cities set governor_present = false, governor_left = now(), left_tick = $2,
                                    left_population = population, left_treasury = treasury
                                where id = $1 and governor_present";
-                    tx.execute(sql, &[&self.stage.city]).await?;
+                    tx.execute(sql, &[&self.stage.city, &i64::from(entries[0].tick)]).await?;
                 }
                 None => {}
             }
@@ -241,7 +235,8 @@ impl Journal<'_> {
     /// Whether the governor was there the last time that anybody looked, and otherwise the seconds since he left.
     pub async fn governor(&self) -> Result<(bool, Option<f64>)> {
         let client = self.world.pool.get().await?;
-        let sql = "select governor_present, extract(epoch from now() - governor_left)::float8 from cities where id = $1";
+        let sql =
+            "select governor_present, extract(epoch from now() - governor_left)::float8 from cities where id = $1";
         let row = client.query_one(sql, &[&self.stage.city]).await?;
         Ok((row.get(0), row.get(1)))
     }

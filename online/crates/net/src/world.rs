@@ -305,6 +305,7 @@ fn c_battle(battle: &Battle, account: AccountId) -> CnBattle {
     let mut result = CnBattle {
         id: battle.id,
         city: battle.city,
+        march: battle.march,
         my_faction,
         is_over: battle.outcome.is_some().into(),
         started: battle.started,

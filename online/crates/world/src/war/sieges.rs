@@ -8,8 +8,8 @@ use crate::empire::{Delivery, Unit};
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, AccountId, Battle, BattleId, BattleOutcome, CityId, MarchId, Millis, Notice, Resource, SimInput,
-    StreamKey, WorldUpdate,
+    ref_args, AccountId, Battle, BattleId, BattleOutcome, CityId, MarchId, Millis, Missed, MissedKind, Notice,
+    Resource, SimInput, StreamKey, WorldUpdate,
 };
 use futures_util::future::try_join_all;
 use tokio_postgres::Row;
@@ -322,6 +322,16 @@ async fn close(unit: &mut Unit, siege: &mut Siege) -> Result<()> {
     for account in [siege.attacker, siege.defender] {
         let (battle, city, outcome) = (siege.id, siege.city, siege.outcome.clone());
         unit.notify(account, Notice::BattleOver { battle, city, outcome });
+        let outcome = &siege.outcome;
+        let (kind, other, fallen) = match (account == siege.attacker, outcome.attacker_won) {
+            (true, true) => (MissedKind::AttackWon, siege.city, outcome.attacker_losses),
+            (true, false) => (MissedKind::AttackLost, siege.city, outcome.attacker_losses),
+            (false, false) => (MissedKind::DefenceWon, siege.origin, outcome.defender_losses),
+            (false, true) => (MissedKind::DefenceLost, siege.origin, outcome.defender_losses),
+        };
+        let denarii = outcome.loot.iter().find(|entry| entry.0 == 0).map_or(0, |entry| entry.1.into());
+        let (resource, times, quantity) = (0, 1, fallen.into());
+        unit.remember(account, Missed { kind, city: other, resource, battle, times, quantity, denarii });
     }
     // others may be waiting for their turn
     marches::look_again(unit, siege.city).await

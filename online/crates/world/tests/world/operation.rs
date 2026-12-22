@@ -86,6 +86,6 @@ async fn whoever_lost_the_stage_stops() -> Result<()> {
     game.db.execute("update stages set epoch = epoch + 1 where id = $1", &[&city]).await?;
     client.command(1, [1]);
     client.until("the end of the stream", |client| !client.closed.is_empty()).await?;
-    assert_eq!(game.count("select count(*) from journal").await, 0);
+    assert_eq!(game.journal().await?, []);
     Ok(())
 }

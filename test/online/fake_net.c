@@ -64,6 +64,9 @@ static struct {
     int num_battles;
     cn_tribute tributes[16];
     int num_tributes;
+    cn_away away;
+    cn_missed missed[16];
+    int num_missed;
     cn_rome_quota rome[RESOURCE_MAX];
 
     cn_event events[MAX_EVENTS];
@@ -304,9 +307,9 @@ static void invent_empire(void)
     }
     add_march(net.cities[2].id, net.cities[7].id, 0, CN_MARCH_MARCHING, 48, 300, 400)->demand = RESOURCE_WHEAT;
     add_march(net.cities[5].id, net.cities[9].id, 0, CN_MARCH_RETURNING, 31, 200, 900);
-    cn_battle battle = { ++net.next_id, net.cities[11].id, SIM_FACTION_NONE, 0, now - 60000, now + 900000 };
+    cn_battle battle = { ++net.next_id, net.cities[11].id, 0, SIM_FACTION_NONE, 0, now - 60000, now + 900000 };
     net.battles[net.num_battles++] = battle;
-    cn_tribute tribute = { ++net.next_id, net.cities[3].id, net.cities[8].id, RESOURCE_TIMBER, 20, now + 200000000ll };
+    cn_tribute tribute = { ++net.next_id, net.cities[3].id, net.cities[8].id, RESOURCE_TIMBER, 20, 700, now + 200000000ll };
     net.tributes[net.num_tributes++] = tribute;
 }
 
@@ -377,6 +380,11 @@ static void end_battle(cn_battle *battle, int attacker_won)
             net.marches[i].state = CN_MARCH_RETURNING;
             net.marches[i].departed = cn_server_time();
             net.marches[i].arrives = cn_server_time() + 40000;
+            if (attacker_won && net.marches[i].demand && net.num_tributes < 16) {
+                cn_tribute tribute = { ++net.next_id, net.marches[i].to, net.marches[i].from, net.marches[i].demand, 20,
+                    720, cn_server_time() + 1200000000ll };
+                net.tributes[net.num_tributes++] = tribute;
+            }
         }
     }
     if (net.place == 2 && net.place_id == battle->id) {
@@ -414,10 +422,15 @@ void fake_net_command(const char *command)
         cn_battle *battle = begin_battle(own->id, SIM_FACTION_CITY);
         cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_FIGHTING, 64, 20, 0);
         march->battle = battle->id;
+        march->demand = RESOURCE_IRON;
+        battle->march = march->id;
         close_stream(CN_CLOSE_BESIEGED, battle->id);
     } else if (strcmp(command, "attack") == 0 && own) {
         cn_battle *battle = begin_battle(foreign_city()->id, SIM_FACTION_ATTACKER);
-        add_march(own->id, foreign_city()->id, 1, CN_MARCH_FIGHTING, 48, 20, 0)->battle = battle->id;
+        cn_march *march = add_march(own->id, foreign_city()->id, 1, CN_MARCH_FIGHTING, 48, 20, 0);
+        march->battle = battle->id;
+        march->demand = RESOURCE_IRON;
+        battle->march = march->id;
     } else if (strncmp(command, "end ", 4) == 0) {
         for (int i = 0; i < net.num_battles; i++) {
             if (!net.battles[i].is_over && net.battles[i].my_faction != SIM_FACTION_NONE) {
@@ -427,10 +440,33 @@ void fake_net_command(const char *command)
         }
     } else if (strcmp(command, "tribute") == 0 && own) {
         int64_t now = cn_server_time();
-        cn_tribute pays = { ++net.next_id, own->id, foreign_city()->id, RESOURCE_TIMBER, 20, now + 180000000ll };
-        cn_tribute gets = { ++net.next_id, net.cities[9].id, own->id, RESOURCE_IRON, 20, now + 90000000ll };
+        cn_tribute pays = { ++net.next_id, own->id, foreign_city()->id, RESOURCE_TIMBER, 20, 650, now + 180000000ll };
+        cn_tribute gets = { ++net.next_id, net.cities[9].id, own->id, RESOURCE_IRON, 20, 31, now + 90000000ll };
         net.tributes[net.num_tributes++] = pays;
         net.tributes[net.num_tributes++] = gets;
+    } else if (strncmp(command, "away", 4) == 0 && own) {
+        // "away quiet": nothing happened meanwhile
+        cn_away away = { own->id, cn_server_time() - 30000000ll, 0, 40, 2100 };
+        net.away = away;
+        net.num_missed = 0;
+        const cn_missed missed[] = {
+            { CN_MISSED_BOUGHT, RESOURCE_IRON, own->id, 0, 3, 42, 5460 },
+            { CN_MISSED_SOLD, RESOURCE_WINE, own->id, 0, 7, 120, 21600 },
+            { CN_MISSED_NO_MONEY, RESOURCE_MARBLE, own->id, 0, 1, 40, 0 },
+            { CN_MISSED_NO_GOODS, RESOURCE_OIL, own->id, 0, 2, 16, 0 },
+            { CN_MISSED_WAREHOUSES_FULL, RESOURCE_WHEAT, own->id, 0, 9, 14, 0 },
+            { CN_MISSED_TRIBUTE_PAID, RESOURCE_TIMBER, own->id, 0, 4, 38, 0 },
+            { CN_MISSED_TRIBUTE_RECEIVED, RESOURCE_IRON, own->id, 0, 2, 17, 0 },
+            { CN_MISSED_ATTACK_WON, 0, net.cities[8].id, 901, 1, 12, 830 },
+            { CN_MISSED_DEFENCE_WON, 0, foreign_city()->id, 902, 1, 5, 0 },
+            { CN_MISSED_DEFENCE_LOST, 0, net.cities[9].id, 903, 1, 31, 1240 },
+            { CN_MISSED_ARMY_TOO_SMALL, 0, foreign_city()->id, 0, 1, 7, 0 }
+        };
+        if (strcmp(command, "away quiet") != 0) {
+            net.num_missed = sizeof(missed) / sizeof(missed[0]);
+            memcpy(net.missed, missed, sizeof(missed));
+        }
+        push_event(CN_EVENT_AWAY)->city = own->id;
     } else if (strcmp(command, "full") == 0 && own) {
         cn_event *event = push_event(CN_EVENT_WAREHOUSES_FULL);
         event->city = own->id;
@@ -812,6 +848,13 @@ LIST(march, cn_march, net.marches, net.num_marches)
 LIST(battle, cn_battle, net.battles, net.num_battles)
 LIST(rome, cn_rome_quota, (&net.rome[RESOURCE_MIN]), (RESOURCE_MAX - RESOURCE_MIN))
 LIST(tribute, cn_tribute, net.tributes, net.num_tributes)
+LIST(missed, cn_missed, net.missed, net.num_missed)
+
+int cn_away_get(cn_away *out)
+{
+    *out = net.away;
+    return net.away.city != 0;
+}
 
 /* ---- Requests ---- */
 

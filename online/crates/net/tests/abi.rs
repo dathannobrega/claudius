@@ -85,8 +85,10 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives });
     compare!(all, CnMarch = "cn_march" { id, from, to, mine, state, soldiers, battle, departed, arrives, demand });
     compare!(all, CnTribute = "cn_tribute" { id, from, to, resource, percent, months, until });
+    compare!(all, CnMissed = "cn_missed" { kind, resource, city, battle, times, quantity, denarii });
+    compare!(all, CnAway = "cn_away" { city, since, tick, population, treasury });
     compare!(all, CnBattle = "cn_battle" {
-        id, city, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
+        id, city, march, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
         buildings_destroyed, loot
     });
     compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
@@ -134,6 +136,19 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_SERVER_RESTART = EventType::ServerRestart,
         CN_EVENT_TRADE_FAILED = EventType::TradeFailed,
         CN_EVENT_ARMY_TOO_SMALL = EventType::ArmyTooSmall,
+        CN_EVENT_AWAY = EventType::Away,
+        CN_MISSED_BOUGHT = MissedKind::Bought,
+        CN_MISSED_SOLD = MissedKind::Sold,
+        CN_MISSED_NO_MONEY = MissedKind::NoMoney,
+        CN_MISSED_NO_GOODS = MissedKind::NoGoods,
+        CN_MISSED_WAREHOUSES_FULL = MissedKind::WarehousesFull,
+        CN_MISSED_TRIBUTE_PAID = MissedKind::TributePaid,
+        CN_MISSED_TRIBUTE_RECEIVED = MissedKind::TributeReceived,
+        CN_MISSED_ATTACK_WON = MissedKind::AttackWon,
+        CN_MISSED_ATTACK_LOST = MissedKind::AttackLost,
+        CN_MISSED_DEFENCE_WON = MissedKind::DefenceWon,
+        CN_MISSED_DEFENCE_LOST = MissedKind::DefenceLost,
+        CN_MISSED_ARMY_TOO_SMALL = MissedKind::ArmyTooSmall,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,

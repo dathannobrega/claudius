@@ -65,8 +65,9 @@ typedef enum {
     CN_EVENT_SERVER_RESTART,   /**< time */
     CN_EVENT_TRADE_FAILED,     /**< an order or a trade with Rome that was accepted, but the city did not have the denarii or the goods.
                                     city, value: cn_reply_code, id: quantity, resource, side */
-    CN_EVENT_ARMY_TOO_SMALL    /**< the own army left with fewer than CN_MIN_ARMY_SOLDIERS and turned back at once.
+    CN_EVENT_ARMY_TOO_SMALL,   /**< the own army left with fewer than CN_MIN_ARMY_SOLDIERS and turned back at once.
                                     id: march, city: where it was sent to, value: soldiers, maybe 0 */
+    CN_EVENT_AWAY              /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
 } cn_event_type;
 
 typedef enum {
@@ -181,9 +182,45 @@ typedef struct {
     int64_t until;           /**< it ends then in any case */
 } cn_tribute;
 
+typedef enum {
+    CN_MISSED_BOUGHT = 0,       /**< loads and denarii */
+    CN_MISSED_SOLD,
+    CN_MISSED_NO_MONEY,         /**< loads that were not bought, there were no denarii */
+    CN_MISSED_NO_GOODS,         /**< loads that were not sold, they were not there */
+    CN_MISSED_WAREHOUSES_FULL,  /**< loads that waited at the gates the last time */
+    CN_MISSED_TRIBUTE_PAID,     /**< loads */
+    CN_MISSED_TRIBUTE_RECEIVED,
+    CN_MISSED_ATTACK_WON,       /**< battle, city: the other side, quantity: own soldiers that fell, denarii: of the loot */
+    CN_MISSED_ATTACK_LOST,
+    CN_MISSED_DEFENCE_WON,
+    CN_MISSED_DEFENCE_LOST,
+    CN_MISSED_ARMY_TOO_SMALL    /**< city: where it was sent to, quantity: soldiers */
+} cn_missed_kind;
+
+/** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
+typedef struct {
+    int32_t kind;            /**< cn_missed_kind */
+    int32_t resource;
+    int64_t city;
+    int64_t battle;
+    int32_t times;
+    int64_t quantity;
+    int64_t denarii;
+} cn_missed;
+
+/** How a city was when its governor left */
+typedef struct {
+    int64_t city;
+    int64_t since;           /**< 0 if the city did not notice that he had left: then the rest means nothing */
+    uint32_t tick;
+    int32_t population;
+    int32_t treasury;
+} cn_away;
+
 typedef struct {
     int64_t id;
     int64_t city;
+    int64_t march;           /**< the army that attacks */
     int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved */
     int32_t is_over;
     int64_t started, ends;
@@ -262,6 +299,11 @@ int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
 int cn_tribute_count(void);
 int cn_tribute_get(int index, cn_tribute *out);
+
+/** Of the last CN_EVENT_AWAY. @return 0 if there was none */
+int cn_away_get(cn_away *out);
+int cn_missed_count(void);
+int cn_missed_get(int index, cn_missed *out);
 
 /* ---- requests ---- */
 int cn_found_city(int32_t slot, const char *name);

@@ -113,7 +113,8 @@ typedef enum {
     WINDOW_ONLINE_MARKET,
     WINDOW_ONLINE_MENU,
     WINDOW_ONLINE_SIEGE,
-    WINDOW_ONLINE_REPORT
+    WINDOW_ONLINE_REPORT,
+    WINDOW_ONLINE_AWAY
 } window_id;
 
 typedef struct {

@@ -11,7 +11,8 @@ use crate::empire::{Delivery, Unit};
 use anyhow::{bail, Result};
 use claudius_protocol::kinds::{FACTION_CITY, SYS_TRIBUTE};
 use claudius_protocol::{
-    ref_args, ref_from_args, CityId, Resource, SimEvent, SimInput, StreamKey, Tribute, TributeId, WorldUpdate,
+    ref_args, ref_from_args, CityId, Missed, MissedKind, Resource, SimEvent, SimInput, StreamKey, Tribute, TributeId,
+    WorldUpdate,
 };
 use tokio_postgres::Row;
 
@@ -179,6 +180,15 @@ pub async fn send_convoys(unit: &mut Unit) -> Result<()> {
         ends.extend([payer, destination]);
     }
     let places = places(unit, &ends).await?;
+    for Departure { origin, destination, resource, quantity } in &departures {
+        let ends = [(*origin, MissedKind::TributePaid), (Some(*destination), MissedKind::TributeReceived)];
+        for (city, kind) in ends {
+            let Some((city, place)) = city.and_then(|city| Some((city, places.get(&city)?))) else { continue };
+            let (resource, quantity) = (*resource, (*quantity).into());
+            let missed = Missed { kind, city, resource, battle: 0, times: 1, quantity, denarii: 0 };
+            unit.remember(place.owner, missed);
+        }
+    }
     shipments::depart(unit, &departures, &places).await
 }
 

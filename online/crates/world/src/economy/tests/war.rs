@@ -3,7 +3,7 @@ use super::Scene;
 use crate::economy::{self, config};
 use crate::empire::Outgoing;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ref_from_args, RequestError, Shipment, Side, SimInput, WorldUpdate};
+use claudius_protocol::{ref_from_args, MissedKind, RequestError, Shipment, Side, SimInput, WorldUpdate};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
@@ -146,6 +146,11 @@ async fn a_tribute_from_beginning_to_end() {
     scene.after(HOUR / 2).await;
     let convoy = shipments(&scene.outgoing());
     assert_eq!((convoy.len(), convoy[0].1.quantity, convoy[0].1.to), (2, 7, Some(first)));
+    let sql = "select kind, city, quantity from missed order by kind";
+    let rows = scene.client.query(sql, &[]).await.unwrap();
+    let missed: Vec<(i16, i64, i64)> = rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect();
+    let (paid, received) = (MissedKind::TributePaid as i16, MissedKind::TributeReceived as i16);
+    assert_eq!(missed, [(paid, payer, 7), (received, first, 7)]);
     // unless there are enough
     scene.event(payer, EVT_TRIBUTE, &report(old, 25)).await;
     assert_eq!(shipments(&scene.outgoing())[0].1.quantity, 25);

@@ -1,8 +1,8 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    CloseCode, CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats, CnTribute, ErrorCode,
-    EventType, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CloseCode, CnAway, CnBattle, CnCity, CnMarch, CnMissed, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats,
+    CnTribute, ErrorCode, EventType, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -133,6 +133,10 @@ pub struct Client {
     pending: BTreeMap<i32, Pending>,
     last_request: i32,
 
+    /// What the server told about the last absence.
+    away: Option<CnAway>,
+    missed: Vec<CnMissed>,
+
     events: VecDeque<Event>,
     world_changed: bool,
     frame: Option<(Instant, u32)>,
@@ -178,6 +182,8 @@ impl Client {
             playback: Playback::new(),
             pending: BTreeMap::new(),
             last_request: 0,
+            away: None,
+            missed: Vec::new(),
             events: VecDeque::new(),
             world_changed: false,
             frame: None,
@@ -394,6 +400,17 @@ impl Client {
                 }
                 self.events.push_back(notice_event(notice));
             }
+            ServerMessage::Away(away) => {
+                self.missed = away.missed.iter().map(c_missed).collect();
+                self.away = Some(CnAway {
+                    city: away.city,
+                    since: away.since.unwrap_or(0),
+                    tick: away.tick,
+                    population: away.population,
+                    treasury: away.treasury,
+                });
+                self.events.push_back(Event { city: away.city, ..Event::new(EventType::Away) });
+            }
             // of the login and of the clock, seen by the network thread
             ServerMessage::Challenge { .. }
             | ServerMessage::Welcome(_)
@@ -586,6 +603,14 @@ impl Client {
         self.world.tributes()
     }
 
+    pub fn away(&self) -> Option<CnAway> {
+        self.away
+    }
+
+    pub fn missed(&self) -> &[CnMissed] {
+        &self.missed
+    }
+
     // ---------------------------------------------------------------- requests
 
     pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
@@ -711,6 +736,18 @@ fn goods(side: i32, resource: i32) -> Option<(Side, Resource)> {
 
 fn resource(resource: i32) -> Option<Resource> {
     Resource::try_from(resource).ok().filter(|&r| r > 0 && usize::from(r) < MAX_RESOURCES)
+}
+
+fn c_missed(missed: &Missed) -> CnMissed {
+    CnMissed {
+        kind: missed.kind as i32,
+        resource: missed.resource.into(),
+        city: missed.city,
+        battle: missed.battle,
+        times: missed.times,
+        quantity: missed.quantity,
+        denarii: missed.denarii,
+    }
 }
 
 fn notice_event(notice: Notice) -> Event {

@@ -3,8 +3,8 @@ use crate::worker::Worker;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Engine, Request, Response};
 use claudius_protocol::{
-    auth_transcript, decode, encode, AccountId, City, CityId, ClientMessage, CloseReason, GoodbyeReason, Hello, Notice,
-    ReplyValue, RequestError, ServerMessage, SimInput, Slot, SlotId, StreamKey, Turn, Welcome, WorldUpdate,
+    auth_transcript, decode, encode, AccountId, Away, City, CityId, ClientMessage, CloseReason, GoodbyeReason, Hello,
+    Notice, ReplyValue, RequestError, ServerMessage, SimInput, Slot, SlotId, StreamKey, Turn, Welcome, WorldUpdate,
     HASH_INTERVAL_TICKS, PROTOCOL_VERSION,
 };
 use claudius_transport::{Connection, Incoming};
@@ -222,6 +222,7 @@ impl Player {
             refused: Vec::new(),
             closed: Vec::new(),
             notices: Vec::new(),
+            away: Vec::new(),
             chat: Vec::new(),
             pongs: Vec::new(),
             goodbye: None,
@@ -257,6 +258,7 @@ pub struct TestClient {
     pub refused: Vec<(u32, RequestError)>,
     pub closed: Vec<(StreamKey, CloseReason)>,
     pub notices: Vec<Notice>,
+    pub away: Vec<Away>,
     pub chat: Vec<(String, String)>,
     pub pongs: Vec<u32>,
     pub goodbye: Option<GoodbyeReason>,
@@ -333,6 +335,7 @@ impl TestClient {
                 }
             }
             ServerMessage::Notice(notice) => self.notices.push(notice),
+            ServerMessage::Away(away) => self.away.push(away),
             ServerMessage::Chat { from, text, .. } => self.chat.push((from, text)),
             ServerMessage::Pong { nonce, .. } => self.pongs.push(nonce),
             ServerMessage::Challenge { .. } | ServerMessage::Welcome(_) => {}

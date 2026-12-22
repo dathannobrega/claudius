@@ -65,8 +65,18 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 ## Time
 
 - A city runs at 20 ticks per second. A day has 50 ticks, a month 800, a year 9600 (8 real minutes).
-- A city without its governor online is hibernated after a grace period: a snapshot is stored and the worker ends. Its clock
-  stops. Shipments wait at its gates and are delivered when it wakes up.
+- A city whose governor left goes on (`simulation.idle_grace`, `absence_speed` and `absence_time`):
+  1. For a minute nothing changes: he may only have lost the connection.
+  2. Then the server tells the simulation with `SIM_SYS_SET_ABSENCE`, and nobody can be blamed for what he does not see:
+     nothing gets worse in the city. No fires, collapses, crimes, diseases, strikes, emigration, curses or debts, see
+     `src/online/absence.h`. Production, trade and growth go on. Time goes at a tenth of the speed for 24 hours. Legions
+     that leave or arrive have the normal speed. A siege is as always: absence does not protect from other players.
+  3. Then it is hibernated: a snapshot is stored and the worker ends. Its clock stops. Shipments wait at its gates and are
+     delivered when it wakes up.
+- Cities that were going on do so again after the server starts, and after a siege. If `max_active_cities` are running, those
+  without governor make room for a player or an errand, and go on when there is a free place.
+- `cities.governor_left` and the columns beside it are how the city was when he left, and the table `missed` adds up the notices
+  that he would have got. He gets both, once, in `ServerMessage::Away` before the city that he enters.
 - The empire (market, shipments, marches, sieges) runs on real time, always.
 
 ## Money and goods
@@ -92,7 +102,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
   cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
   sends them to the winner of the war as a shipment, once per hour or when there are enough. Loads always belong to whoever
-  collected that tribute, however late the city tells about them.
+  collected that tribute, however late the city tells about them. Its term is counted in months of the city that pays: a
+  sleeping city gives nothing and its term does not pass, so nobody gets rid of a tribute by staying away. `expires` is the
+  limit in real time.
 - Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
   stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
   denarii besides the cities' own economy.
@@ -120,7 +132,7 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
    `SIM_EVT_BATTLE_FINISHED`. **The city as it is after that
    becomes the defender's city.** Since it was frozen there is nothing to merge.
 6. If the attacker wins and had demanded a resource (`SendMarch.demand`), a part of what the city produces of it is his for some
-   days. There is one tribute for each city and resource, the last winner takes it over, and a city that defeats its collector
+   years of that city. There is one tribute for each city and resource, the last winner takes it over, and a city that defeats its collector
    is free, whether it won at the walls of the collector or at its own. This is what a war is for: to break a monopoly, not to
    take a city.
 7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
@@ -216,7 +228,7 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   told. The row stays in the journal to find out why. A stage that cannot go on anyway is given up (`stages.failure`) and tried again later. An event whose rules fail five
   times is put aside in `failed_events` and the city goes on. All of this needs somebody to look: see the metrics
   `stages_failed_total`, `inputs_quarantined_total` and `events_failed_total`.
-- A city without its governor sleeps: snapshot, no worker, and its time stops. An input pushed with `Delivery::WakeUp` wakes
+- A city without its governor sleeps after a time, see Time: snapshot, no worker. An input pushed with `Delivery::WakeUp` wakes
   it up for a moment, any other waits.
 - **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
   only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
