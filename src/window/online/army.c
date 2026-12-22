@@ -228,11 +228,16 @@ static void layout(void)
             soldiers += legions[i].sim.alive;
         }
     }
-    ui_text(online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
-        online_text_number(MAX_MARCHING), online_text_number(soldiers)), x, bottom - 22, FONT_NORMAL_BLACK, 0);
+    // the server counts them again when they leave, and too few turn back
+    int is_too_small = data.num_formations && soldiers < CN_MIN_ARMY_SOLDIERS;
+    const uint8_t *summary = is_too_small ?
+        online_text(TR_ONLINE_FEW_SOLDIERS, online_text_number(soldiers), online_text_number(CN_MIN_ARMY_SOLDIERS), 0) :
+        online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
+            online_text_number(MAX_MARCHING), online_text_number(soldiers));
+    ui_text(summary, x, bottom - 22, is_too_small ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
-    int cannot_send = data.is_waiting || !data.num_formations;
+    int cannot_send = data.is_waiting || !data.num_formations || is_too_small;
     if (ui_button("send it", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING :
         TR_ONLINE_SEND_ARMY), cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
         send_army();

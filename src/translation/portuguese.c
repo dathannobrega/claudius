@@ -2511,6 +2511,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_DEMAND_EXPLANATION, "Se vencer, %2 envia a você por alguns dias uma parte do que a terra dá de %1, e você leva um pequeno saque." },
     { TR_ONLINE_LOOT_EXPLANATION, "Se vencer, seus soldados trazem uma parte das mercadorias e do dinheiro de %1. Nada mais." },
     { TR_ONLINE_CHOSEN_LEGIONS, "Legiões escolhidas: %1 de no máximo %2. Soldados: %3" },
+    { TR_ONLINE_FEW_SOLDIERS, "Soldados: %1. Um exército precisa de ao menos %2." },
+    { TR_ONLINE_ARMY_TOO_SMALL, "O exército contra %1 deu meia-volta: só %2 soldados, e precisa de ao menos %3." },
     { TR_ONLINE_ARMY_SENT, "O exército contra %1 está se preparando." },
     { TR_ONLINE_ARMY_APPROACHES, "Um exército se aproxima de %1! Chega em %2." },
     { TR_ONLINE_ARMY_OF, "Exército de %1, soldados: %2" },

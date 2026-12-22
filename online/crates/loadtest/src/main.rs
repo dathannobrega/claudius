@@ -8,6 +8,7 @@ mod governor;
 mod merchant;
 mod player;
 mod simulation;
+mod warrior;
 
 use anyhow::{bail, ensure, Context, Result};
 use merchant::Trades;
@@ -18,6 +19,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use warrior::Wars;
 
 const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [options]
 
@@ -28,6 +30,7 @@ const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [opt
   --seconds N         how long they play once all are in their cities (default 60)
   --commands N        what each of them does to the city per second (default 0)
   --orders N          what each of them asks to the market or to Rome per second (default 0)
+  --marches N         armies that each of them sends per minute, against anybody (default 0)
   --ramp N            milliseconds between one player and the next (default 100)
   --data DIRECTORY    keys of the players; with the same directory the same players come back (default: bots)
   --name TEXT         beginning of their names (default: Bot)";
@@ -40,6 +43,7 @@ pub struct Options {
     pub time: Duration,
     pub commands: f64,
     pub orders: f64,
+    pub marches: f64,
     pub ramp: Duration,
     pub data: PathBuf,
     pub name: String,
@@ -54,6 +58,7 @@ fn options() -> Result<Options> {
         time: Duration::from_secs(60),
         commands: 0.0,
         orders: 0.0,
+        marches: 0.0,
         ramp: Duration::from_millis(100),
         data: "bots".into(),
         name: "Bot".into(),
@@ -69,6 +74,7 @@ fn options() -> Result<Options> {
             "--seconds" => options.time = Duration::from_secs(value.parse()?),
             "--commands" => options.commands = value.parse()?,
             "--orders" => options.orders = value.parse()?,
+            "--marches" => options.marches = value.parse()?,
             "--ramp" => options.ramp = Duration::from_millis(value.parse()?),
             "--data" => options.data = value.into(),
             "--name" => options.name = value,
@@ -166,6 +172,7 @@ fn show(reports: &[Report]) -> bool {
         sum(|r| r.refused)
     );
     show_trades(reports);
+    show_wars(reports);
     let is_compared = reports.iter().all(|r| !r.is_mirror || r.compared > 0);
     if !is_compared {
         println!("a mirror compared nothing: play for longer");
@@ -200,4 +207,28 @@ fn show_trades(reports: &[Report]) {
         sum(|t| t.accepted)
     );
     println!("{} notices of trades done, {} of trades that failed", sum(|t| t.done), sum(|t| t.failed));
+}
+
+fn show_wars(reports: &[Report]) {
+    let sum = |value: fn(&Wars) -> u64| reports.iter().map(|report| value(&report.wars)).sum::<u64>();
+    if sum(|w| w.asked + w.sieges + w.approaching) == 0 {
+        return;
+    }
+    let mut refused: BTreeMap<i32, u64> = BTreeMap::new();
+    for (reason, times) in reports.iter().flat_map(|report| &report.wars.refused) {
+        *refused.entry(*reason).or_default() += times;
+    }
+    println!(
+        "{} marches asked, {} sent, refused by ReplyCode {refused:?}, {} armies seen by scouts",
+        sum(|w| w.asked),
+        sum(|w| w.sent),
+        sum(|w| w.approaching)
+    );
+    println!(
+        "{} notices of sieges and {} of their ends, {} of victories, {} sieges played",
+        sum(|w| w.sieges),
+        sum(|w| w.over),
+        sum(|w| w.won),
+        sum(|w| w.played)
+    );
 }
