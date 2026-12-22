@@ -2,11 +2,17 @@ use bytes::Bytes;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore};
 
 /// Bytes that may wait to be sent before the peer is considered too slow. Bulk transfers have their own limit.
 pub const MAX_QUEUED_CONTROL: usize = 4 * 1024 * 1024;
 pub const MAX_QUEUED_BULK: usize = 4 * claudius_protocol::MAX_BULK_FRAME;
+
+/// Received bytes that may wait for the application. Beyond that the network is not read, so the peer has to wait.
+const MAX_WAITING_CONTROL: usize = 4 * claudius_protocol::MAX_FRAME;
+const MAX_WAITING_BULK: usize = claudius_protocol::MAX_BULK_FRAME;
+/// What a message costs at least, so that many empty ones are not free.
+const MIN_COST: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -33,6 +39,9 @@ pub enum SendError {
     /// The queue is full. The caller should close the connection.
     #[error("the peer is too slow")]
     TooSlow,
+    /// Larger than `MAX_FRAME`, or `MAX_BULK_FRAME` for bulk. The peer would refuse it.
+    #[error("the message is too large")]
+    TooLarge,
 }
 
 pub struct Connection {
@@ -53,19 +62,31 @@ pub struct Sender {
 
 /// `recv` returns `None` once the connection is closed, by either side or by an error.
 pub struct Receiver {
-    queue: mpsc::Receiver<Incoming>,
+    queue: mpsc::UnboundedReceiver<Waiting>,
     closed: watch::Receiver<bool>,
+}
+
+/// A received item and the part of the budget that it holds until the application takes it.
+struct Waiting {
+    item: Incoming,
+    _budget: OwnedSemaphorePermit,
 }
 
 impl Sender {
     pub fn send(&self, message: impl Into<Bytes>) -> Result<(), SendError> {
         let message = message.into();
+        if message.len() > claudius_protocol::MAX_FRAME {
+            return Err(SendError::TooLarge);
+        }
         self.enqueue(&self.queued_control, message.len(), MAX_QUEUED_CONTROL, Incoming::Control(message))
     }
 
     /// Queues a large transfer. Control messages overtake it.
     pub fn send_bulk(&self, id: u32, data: impl Into<Bytes>) -> Result<(), SendError> {
         let data = data.into();
+        if data.len() > claudius_protocol::MAX_BULK_FRAME {
+            return Err(SendError::TooLarge);
+        }
         self.enqueue(&self.queued_bulk, data.len(), MAX_QUEUED_BULK, Incoming::Bulk { id, data })
     }
 
@@ -98,34 +119,98 @@ impl Receiver {
     pub async fn recv(&mut self) -> Option<Incoming> {
         tokio::select! {
             biased;
-            item = self.queue.recv() => item,
+            waiting = self.queue.recv() => waiting,
             _ = self.closed.wait_for(|closed| *closed) => self.queue.try_recv().ok(),
         }
+        .map(|waiting| waiting.item)
     }
+}
+
+/// The application is gone: nobody will read what arrives.
+#[derive(Debug)]
+pub(crate) struct Gone;
+
+/// Where a transport leaves what it receives. Waits when the application is slow, which is what slows down the peer.
+#[derive(Clone)]
+pub(crate) struct Inbox {
+    queue: mpsc::UnboundedSender<Waiting>,
+    control: Arc<Semaphore>,
+    bulk: Arc<Semaphore>,
+}
+
+/// Room for a bulk transfer, taken before receiving it.
+pub(crate) struct Reservation(OwnedSemaphorePermit);
+
+impl Inbox {
+    pub async fn control(&self, message: Bytes) -> Result<(), Gone> {
+        let budget = take(&self.control, message.len(), MAX_WAITING_CONTROL).await;
+        self.queue.send(Waiting { item: Incoming::Control(message), _budget: budget }).map_err(|_| Gone)
+    }
+
+    pub async fn reserve_bulk(&self, size: usize) -> Reservation {
+        Reservation(take(&self.bulk, size, MAX_WAITING_BULK).await)
+    }
+
+    pub fn bulk(&self, id: u32, data: Bytes, room: Reservation) -> Result<(), Gone> {
+        self.queue.send(Waiting { item: Incoming::Bulk { id, data }, _budget: room.0 }).map_err(|_| Gone)
+    }
+
+    async fn put(&self, item: Incoming) -> Result<(), Gone> {
+        match item {
+            Incoming::Control(message) => self.control(message).await,
+            Incoming::Bulk { id, data } => {
+                let room = self.reserve_bulk(data.len()).await;
+                self.bulk(id, data, room)
+            }
+        }
+    }
+
+    /// Ends when the application dropped its [`Receiver`].
+    pub async fn gone(&self) {
+        self.queue.closed().await;
+    }
+}
+
+async fn take(budget: &Arc<Semaphore>, size: usize, max: usize) -> OwnedSemaphorePermit {
+    let cost = size.clamp(MIN_COST, max) as u32;
+    budget.clone().acquire_many_owned(cost).await.expect("the budget is never closed")
 }
 
 /// What a transport needs to move the bytes of one connection.
 pub(crate) struct Pump {
     pub outgoing: mpsc::UnboundedReceiver<Incoming>,
-    pub incoming: mpsc::Sender<Incoming>,
-    pub queued_control: Arc<AtomicUsize>,
-    pub queued_bulk: Arc<AtomicUsize>,
+    pub incoming: Inbox,
+    pub sent: Sent,
     pub closed: Arc<watch::Sender<bool>>,
 }
 
-impl Pump {
+#[derive(Clone)]
+pub(crate) struct Sent {
+    queued_control: Arc<AtomicUsize>,
+    queued_bulk: Arc<AtomicUsize>,
+}
+
+impl Sent {
     /// Must be called for every item taken from `outgoing`, once it was handed to the network.
-    pub fn sent(&self, item: &Incoming) {
+    pub fn control(&self, size: usize) {
+        self.queued_control.fetch_sub(size, Ordering::Relaxed);
+    }
+
+    pub fn bulk(&self, size: usize) {
+        self.queued_bulk.fetch_sub(size, Ordering::Relaxed);
+    }
+
+    fn item(&self, item: &Incoming) {
         match item {
-            Incoming::Control(message) => self.queued_control.fetch_sub(message.len(), Ordering::Relaxed),
-            Incoming::Bulk { data, .. } => self.queued_bulk.fetch_sub(data.len(), Ordering::Relaxed),
-        };
+            Incoming::Control(message) => self.control(message.len()),
+            Incoming::Bulk { data, .. } => self.bulk(data.len()),
+        }
     }
 }
 
 pub(crate) fn connection(kind: Kind, peer: SocketAddr) -> (Connection, Pump) {
     let (out_tx, out_rx) = mpsc::unbounded_channel();
-    let (in_tx, in_rx) = mpsc::channel(256);
+    let (in_tx, in_rx) = mpsc::unbounded_channel();
     let (closed, closed_rx) = watch::channel(false);
     let closed = Arc::new(closed);
     let queued_control = Arc::new(AtomicUsize::new(0));
@@ -137,7 +222,12 @@ pub(crate) fn connection(kind: Kind, peer: SocketAddr) -> (Connection, Pump) {
         closed: closed.clone(),
     };
     let receiver = Receiver { queue: in_rx, closed: closed_rx };
-    let pump = Pump { outgoing: out_rx, incoming: in_tx, queued_control, queued_bulk, closed };
+    let incoming = Inbox {
+        queue: in_tx,
+        control: Arc::new(Semaphore::new(MAX_WAITING_CONTROL)),
+        bulk: Arc::new(Semaphore::new(MAX_WAITING_BULK)),
+    };
+    let pump = Pump { outgoing: out_rx, incoming, sent: Sent { queued_control, queued_bulk }, closed };
     (Connection { kind, peer, sender, receiver }, pump)
 }
 
@@ -147,27 +237,28 @@ pub fn memory_pair() -> (Connection, Connection) {
     let (a, pump_a) = connection(Kind::Memory, peer);
     let (b, pump_b) = connection(Kind::Memory, peer);
     let (to_a, to_b) = (pump_a.incoming.clone(), pump_b.incoming.clone());
-    tokio::spawn(copy(pump_a, to_b, b.sender.clone()));
-    tokio::spawn(copy(pump_b, to_a, a.sender.clone()));
+    tokio::spawn(copy(pump_a, to_b, b.sender.closed.clone()));
+    tokio::spawn(copy(pump_b, to_a, a.sender.closed.clone()));
     (a, b)
 }
 
-async fn copy(mut pump: Pump, to: mpsc::Sender<Incoming>, other: Sender) {
+async fn copy(mut pump: Pump, to: Inbox, other: Arc<watch::Sender<bool>>) {
     let mut closed = pump.closed.subscribe();
     loop {
         let item = tokio::select! {
             biased;
             item = pump.outgoing.recv() => item,
             _ = closed.wait_for(|closed| *closed) => None,
+            () = to.gone() => None,
         };
         let Some(item) = item else { break };
-        pump.sent(&item);
-        if to.send(item).await.is_err() {
+        pump.sent.item(&item);
+        if to.put(item).await.is_err() {
             break;
         }
     }
     pump.closed.send_replace(true);
-    other.close();
+    other.send_replace(true);
 }
 
 #[cfg(test)]
