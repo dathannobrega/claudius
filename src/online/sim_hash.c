@@ -272,10 +272,10 @@ static void clear_interface_state(void)
 static void visit_city_data(void)
 {
     static struct city_data_t backup;
-    backup = city_data;
+    memcpy(&backup, &city_data, sizeof(backup));
     clear_interface_state();
     visit_bytes("city_data", (const uint8_t *) &city_data, sizeof(city_data));
-    city_data = backup;
+    memcpy(&city_data, &backup, sizeof(backup));
 }
 
 static void visit_section(const char *name, void (*save)(buffer *buf))

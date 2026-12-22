@@ -27,6 +27,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/effect.h"
 
@@ -365,8 +366,10 @@ void building_maintenance_check_rome_access(void)
         // parts of city disconnected
         city_warning_show(WARNING_CITY_BOXED_IN, NEW_WARNING_SLOT);
         city_warning_show(WARNING_CITY_BOXED_IN_PEOPLE_WILL_PERISH, NEW_WARNING_SLOT);
-        city_view_go_to_grid_offset(problem_grid_offset);
-        game_state_pause();
+        if (!sim_is_online()) { // the city does not stop, and this happens every day
+            city_view_go_to_grid_offset(problem_grid_offset);
+            game_state_pause();
+        }
     } else {
         data.obstruction_message_displayed = 0;
     }

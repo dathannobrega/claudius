@@ -5,6 +5,7 @@
 #include "core/array.h"
 #include "core/log.h"
 #include "figure/figure.h"
+#include "online/sim.h"
 
 #define VISITED_BUILDINGS_ARRAY_SIZE_STEP 100
 #define VISITED_BUILDINGS_BUFFER_SIZE (sizeof(int32_t) * 2)
@@ -28,9 +29,24 @@ void figure_visited_buildings_init(void)
     }
 }
 
+int figure_visited_buildings_count(void)
+{
+    return visited_buildings.size;
+}
+
+static int is_in_table(int index)
+{
+    return !sim_is_online() || (index > 0 && (unsigned int) index < visited_buildings.size);
+}
+
+int figure_visited_buildings_previous(int index)
+{
+    return array_item(visited_buildings, index)->prev_index;
+}
+
 int figure_visited_building_in_list(int index, int building_id)
 {
-    while (index) {
+    while (index && is_in_table(index)) {
         const visited_building *visited = array_item(visited_buildings, index);
         if (visited->building_id == building_id) {
             return 1;
@@ -54,7 +70,7 @@ int figure_visited_buildings_add(int index, int building_id)
 
 void figure_visited_buildings_remove_list(int index)
 {
-    while (index) {
+    while (index && is_in_table(index)) {
         visited_building *visited = array_item(visited_buildings, index);
         index = visited->prev_index;
         visited->prev_index = 0;

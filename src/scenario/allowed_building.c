@@ -118,7 +118,7 @@ void scenario_allowed_building_load_state(buffer *buf)
 
     size_t buildings = buffer_load_dynamic_array(buf);
 
-    for (size_t i = 0; i < buildings; i++) {
+    for (size_t i = 0; i < buildings && i < BUILDING_TYPE_MAX; i++) {
         allowed_buildings[i] = buffer_read_i8(buf);
     }
 }

@@ -970,7 +970,8 @@ void city_finance_ledger_load_state(buffer *buf, savegame_version_t version)
 
     array_clear(current_year_transactions);
     int count = buffer_read_i32(buf);
-    if (!array_init(current_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
+    if ((size_t) count > buf->size || // one byte each would not fit
+        !array_init(current_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
         !array_expand(current_year_transactions, count)) {
         log_error("Failed to allocate memory for current year transactions during load.", 0, 0);
         return;
@@ -988,7 +989,8 @@ void city_finance_ledger_load_state(buffer *buf, savegame_version_t version)
 
     array_clear(last_year_transactions);
     count = buffer_read_i32(buf);
-    if (!array_init(last_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
+    if ((size_t) count > buf->size ||
+        !array_init(last_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
         !array_expand(last_year_transactions, count)) {
         log_error("Failed to allocate memory for last year transactions during load.", 0, 0);
         return;

@@ -596,6 +596,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/sim.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
+    ${PROJECT_SOURCE_DIR}/src/online/state_check.c
     ${PROJECT_SOURCE_DIR}/src/online/war.c
 )
 # What only the game of the player has. The server worker does not compile it

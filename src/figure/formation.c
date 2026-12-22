@@ -211,6 +211,9 @@ int formation_create_enemy(figure_type type, int x, int y, int layout, int orien
 
 formation *formation_get(int formation_id)
 {
+    if ((unsigned int) formation_id >= formations.size && sim_is_online()) {
+        formation_id = 0;
+    }
     return array_item(formations, formation_id);
 }
 
@@ -265,11 +268,16 @@ int formation_is_charging(const formation *m)
     return m->is_charging;
 }
 
+int formation_num_listed_figures(const formation *m)
+{
+    return sim_is_online() && m->num_figures > MAX_FORMATION_FIGURES ? MAX_FORMATION_FIGURES : m->num_figures;
+}
+
 int formation_update_halted_state(formation *m)
 {
     int all_figures_idle = 1;
 
-    for (int i = 0; i < m->num_figures; i++) {
+    for (int i = 0; i < formation_num_listed_figures(m); i++) {
         int figure_id = m->figures[i];
         if (figure_id) {
             const figure *f = figure_get(figure_id);
@@ -695,7 +703,7 @@ int formation_legion_count_alive_soldiers(int formation_id)
 {
     formation *m = formation_get(formation_id);
     int alive_soldiers = 0;
-    for (int i = 0; i < m->num_figures; i++) {
+    for (int i = 0; i < formation_num_listed_figures(m); i++) {
         if (m->figures[i]) {
             figure *f = figure_get(m->figures[i]);
             if (!figure_is_dead(f)) {

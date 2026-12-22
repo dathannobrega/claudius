@@ -18,6 +18,7 @@
 #include "game/time.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 #include "scenario/data.h"
 #include "scenario/map.h"
 #include "scenario/property.h"
@@ -225,6 +226,9 @@ int scenario_invasion_new(void)
 
 const invasion_t *scenario_invasion_get(int id)
 {
+    if ((unsigned int) id >= data.invasions.size && sim_is_online()) {
+        id = 0;
+    }
     return array_item(data.invasions, id);
 }
 
