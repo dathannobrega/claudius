@@ -43,3 +43,14 @@ A command per line, `#` starts a comment. A command that waits for something fai
 - `CLAUDIUS_FAKE_OWN_CITY`: the player already has a city
 - `CLAUDIUS_FAKE_KNOWN`: the server was visited before
 - The addresses `nobody`, `changed`, `old`, `full` and `taken` fail in different ways
+
+## Seeing every screen
+
+`screens.txt` and `screens-attack.txt` go through all of them at 1024x768. They need a city with soldiers:
+
+```sh
+(cd online && cargo build --release -p claudius-sim-sys --examples)
+online/target/release/examples/citygen res/maps/Tripontium.map town.clsn --seed 7 --months 14
+python3 test/online/play.py build-fake <directory with the original game> test/online/scripts/screens.txt --screens shots \
+    CLAUDIUS_FAKE_OWN_CITY=1 CLAUDIUS_FAKE_CITY=$PWD/town.clsn
+```
