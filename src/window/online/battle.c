@@ -14,6 +14,7 @@
 #include "online/client/session.h"
 #include "online/client/text.h"
 #include "online/command.h"
+#include "online/war.h"
 #include "sound/speech.h"
 #include "window/online/hud.h"
 #include "window/online/menu.h"
@@ -23,7 +24,9 @@
 
 #include <string.h>
 
-#define STATUS_WIDTH 440
+#define STATUS_WIDTH 600
+#define STATUS_LABEL_WIDTH 150
+#define STATUS_VALUE_WIDTH 170
 #define ORDERS_HEIGHT 172
 #define BUTTON_HEIGHT 25
 
@@ -126,6 +129,56 @@ static void on_retreat_all_confirmed(int is_accepted, int is_checked)
 
 /* ---- What is seen ---- */
 
+/** The four of them, one after the other, with the one of now in front */
+static void layout_stages(int x, int y, int width)
+{
+    static const translation_key names[] = {
+        TR_ONLINE_STAGE_APPROACH, TR_ONLINE_STAGE_BREACH, TR_ONLINE_STAGE_STREETS, TR_ONLINE_STAGE_HEART
+    };
+    const int count = sizeof(names) / sizeof(names[0]);
+    int stage_width = (width - (count - 1) * 4) / count;
+    for (int i = 0; i < count; i++) {
+        int left = x + i * (stage_width + 4);
+        int is_now = data.info.is_fighting && i == data.info.stage;
+        ui_fill(left, y, stage_width, 18, is_now ? 0xff7a3018 : 0xff2c2114);
+        ui_frame(left, y, stage_width, 18, is_now ? COLOR_FONT_YELLOW : 0xff5a4a38);
+        ui_text_centered(translation_for(names[i]), left + 4, y + 4, stage_width - 8,
+            is_now ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN, is_now ? 0 : 0xff9a8f80);
+    }
+}
+
+/** What this player has to do now, in one line */
+static void layout_advice(int x, int y, int width)
+{
+    static const translation_key advices[][2] = {
+        { TR_ONLINE_DEFEND_APPROACH, TR_ONLINE_ATTACK_APPROACH },
+        { TR_ONLINE_DEFEND_BREACH, TR_ONLINE_ATTACK_BREACH },
+        { TR_ONLINE_DEFEND_STREETS, TR_ONLINE_ATTACK_STREETS },
+        { TR_ONLINE_DEFEND_HEART, TR_ONLINE_ATTACK_HEART }
+    };
+    if (data.info.has_ended) {
+        ui_text_fit(translation_for(TR_ONLINE_BATTLE_IS_OVER), x, y, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        return;
+    }
+    if (!data.info.is_fighting) {
+        return;
+    }
+    if (data.info.is_garrison_broken) {
+        ui_text_fit(online_text(is_attacker() ? TR_ONLINE_ATTACK_GARRISON_BROKEN : TR_ONLINE_DEFEND_GARRISON_BROKEN,
+            online_text_duration(data.info.garrison_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN,
+            is_attacker() ? UI_COLOR_DIM : UI_COLOR_ALERT);
+        return;
+    }
+    if (data.info.truce_millis_left) {
+        ui_text_fit(online_text(is_attacker() ? TR_ONLINE_ATTACK_TRUCE : TR_ONLINE_DEFEND_TRUCE,
+            online_text_duration(data.info.truce_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        return;
+    }
+    int is_urgent = !is_attacker() && data.info.stage == WAR_STAGE_HEART;
+    ui_text_fit(translation_for(advices[data.info.stage][is_attacker()]), x, y, width, FONT_NORMAL_PLAIN,
+        is_urgent ? UI_COLOR_ALERT : UI_COLOR_DIM);
+}
+
 static void layout_status(void)
 {
     int view_x, view_y, view_width, view_height;
@@ -152,24 +205,30 @@ static void layout_status(void)
     ui_text_right(online_text(data.info.is_enemy_human ? TR_ONLINE_ENEMY_IS_PLAYER : TR_ONLINE_ENEMY_IS_COMPUTER,
         online_text_number(num_enemies), 0, 0), x + 160, y + 8, width - 172, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
 
-    int label_width = 150;
-    int bar_width = width - label_width - 80;
-    ui_text_fit(translation_for(TR_ONLINE_OBJECTIVE_HELD), x + 12, y + 30, label_width - 8, FONT_NORMAL_WHITE, 0);
-    ui_bar(x + 12 + label_width, y + 30, bar_width, 12, data.info.capture_percent, 0xffc02a1a);
-    ui_text_right(online_text(TR_ONLINE_PERCENT, online_text_number(data.info.capture_percent), 0, 0),
-        x + width - 62, y + 30, 50, FONT_NORMAL_WHITE, 0);
+    layout_stages(x + 12, y + 28, width - 24);
+    layout_advice(x + 12, y + 54, width - 24);
 
-    ui_text_fit(translation_for(TR_ONLINE_DAMAGE), x + 12, y + 50, label_width - 8, FONT_NORMAL_WHITE, 0);
+    int bar_x = x + 12 + STATUS_LABEL_WIDTH;
+    int bar_width = width - 24 - STATUS_LABEL_WIDTH - STATUS_VALUE_WIDTH;
+    int value_x = bar_x + bar_width;
+    ui_text_fit(translation_for(TR_ONLINE_OBJECTIVE_HELD), x + 12, y + 78, STATUS_LABEL_WIDTH - 8, FONT_NORMAL_WHITE,
+        0);
+    ui_bar(bar_x, y + 78, bar_width, 12, data.info.capture_percent, 0xffc02a1a);
+    ui_text_right(online_text(TR_ONLINE_TIME_OF_TIME, online_text_duration(data.info.capture_millis),
+        online_text_duration(data.info.capture_millis_needed), 0), value_x, y + 78, STATUS_VALUE_WIDTH,
+        FONT_NORMAL_WHITE, 0);
+
+    ui_text_fit(translation_for(TR_ONLINE_DAMAGE), x + 12, y + 100, STATUS_LABEL_WIDTH - 8, FONT_NORMAL_WHITE, 0);
     int damage = data.info.damage_percent;
     int cap = data.info.damage_cap_percent;
-    ui_bar(x + 12 + label_width, y + 50, bar_width, 12, cap > 0 ? damage * 100 / cap : damage, 0xffd9a520);
-    ui_text_right(online_text(TR_ONLINE_PERCENT, online_text_number(damage), 0, 0), x + width - 62, y + 50, 50,
-        FONT_NORMAL_WHITE, 0);
+    ui_bar(bar_x, y + 100, bar_width, 12, cap > 0 ? damage * 100 / cap : damage, 0xffd9a520);
+    ui_text_right(online_text(TR_ONLINE_PERCENT, online_text_number(damage), 0, 0), value_x, y + 100,
+        STATUS_VALUE_WIDTH, FONT_NORMAL_WHITE, 0);
     if (data.info.has_objective) {
-        ui_tooltip(x, y + 24, width, 22, translation_for(TR_ONLINE_OBJECTIVE_TOOLTIP));
+        ui_tooltip(x, y + 72, width, 22, translation_for(TR_ONLINE_OBJECTIVE_TOOLTIP));
     }
     if (cap > 0) {
-        ui_tooltip(x, y + 46, width, 20, online_text(TR_ONLINE_DAMAGE_CAP, online_text_number(cap),
+        ui_tooltip(x, y + 96, width, 20, online_text(TR_ONLINE_DAMAGE_CAP, online_text_number(cap),
             online_text_number(data.info.buildings_destroyed), 0));
     }
     int is_objective_clicked = ui_area("objective", x, y, width, WAR_STATUS_HEIGHT) & UI_CLICKED;
@@ -186,7 +245,12 @@ static void layout_orders(int x, int y, int width)
         ui_text_lines(translation_for(TR_ONLINE_SELECT_LEGION), x, y + 6, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    int is_obeying = can_give_orders() && !legion->is_broken && !legion->is_retreating;
+    if (legion->is_broken && !data.info.has_ended) {
+        ui_text_lines(translation_for(legion->can_rally ? TR_ONLINE_LEGION_WILL_RALLY :
+            TR_ONLINE_LEGION_WILL_NOT_RALLY), x, y + 2, width, FONT_NORMAL_WHITE, 0);
+        return;
+    }
+    int is_obeying = can_give_orders() && !legion->is_retreating;
     int layout = war_view_layout_formations(legion, formation_get(data.selected)->layout, x, y, width);
     if (layout >= 0 && is_obeying) {
         city_command_legion_layout(formation_get(data.selected), layout);
@@ -216,13 +280,16 @@ static void layout_panel(void)
             select_legion(data.own[i].formation_id, 1);
         }
     }
-    layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
     if (data.info.has_ended) {
         if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
             UI_FILLED)) {
             online_session_leave();
         }
-    } else if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
+        ui_block_mouse(war_view_panel_x(), WAR_PANEL_CONTENT_Y - 4, WAR_PANEL_WIDTH, screen_height());
+        return;
+    }
+    layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
+    if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS),
         UI_FILLED | (can_give_orders() && has_legions_to_retreat() ? UI_IMPORTANT : UI_DISABLED))) {
         window_popup_dialog_show_confirmation(translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_QUESTION :
@@ -237,6 +304,9 @@ static void draw_over_map(void)
 {
     if (data.info.has_objective) {
         war_view_draw_area(data.info.objective_x, data.info.objective_y, data.info.objective_radius, COLOR_FONT_YELLOW);
+    }
+    if (data.info.breach_x) {
+        war_view_draw_label_below(data.info.breach_x, data.info.breach_y, translation_for(TR_ONLINE_BREACH), 0xffc02a1a);
     }
     war_view_draw_order_mark();
     for (int i = 0; i < data.num_enemies; i++) {

@@ -15,7 +15,7 @@
 
 #define WAR_PANEL_WIDTH 162
 /** What is written over the map at the top of a battle */
-#define WAR_STATUS_HEIGHT 74
+#define WAR_STATUS_HEIGHT 122
 #define WAR_PANEL_CONTENT_Y 178
 #define WAR_TOP_BAR_HEIGHT 24
 #define WAR_MAX_LEGIONS 40
@@ -48,6 +48,8 @@ void war_view_draw_banner(const online_battle_legion *legion, int is_enemy, int 
 void war_view_draw_area(int x, int y, int radius, color_t color);
 /** Some mark at a tile, with a short text */
 void war_view_draw_flag(int x, int y, const uint8_t *text, color_t color);
+/** For where legions stand: their banners would cover a flag */
+void war_view_draw_label_below(int x, int y, const uint8_t *text, color_t color);
 /** Where the last order was given, for a moment: the answer of the soldiers takes a bit */
 void war_view_mark_order(int x, int y);
 void war_view_draw_order_mark(void);

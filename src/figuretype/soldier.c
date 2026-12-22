@@ -190,7 +190,8 @@ static int find_mop_up_target(figure *f)
         target_id = 0;
     }
     if (target_id <= 0) {
-        target_id = figure_is_invader(f) ? figure_combat_get_target_for_invader(f->x, f->y, 20) :
+        target_id = war_is_fighting() ? war_find_target(f, 20) :
+            figure_is_invader(f) ? figure_combat_get_target_for_invader(f->x, f->y, 20) :
             figure_combat_get_target_for_soldier(f->x, f->y, 20);
         if (target_id) {
             figure *target = figure_get(target_id);
@@ -489,6 +490,28 @@ static void look_for_another_way(figure *f)
     }
 }
 
+/** Behind the lines of his own side, where the legion gathers again */
+static void run_to_refuge(figure *f, const formation *m, int speed_factor, int speed_factor_percentage)
+{
+    f->formation_at_rest = 0;
+    set_destination_at_standard(f, m);
+    if (f->x == f->destination_x && f->y == f->destination_y) {
+        figure_route_remove(f);
+        f->direction = DIR_8_NONE;
+        f->image_offset = 0;
+        map_figure_update(f);
+        return;
+    }
+    f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
+    figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+    if (f->direction == DIR_FIGURE_REROUTE) {
+        figure_route_remove(f);
+    } else if (f->direction == DIR_FIGURE_LOST) {
+        f->image_offset = 0;
+        wait_to_look_for_a_way(f, 2 * GAME_TIME_TICKS_PER_DAY);
+    }
+}
+
 void figure_soldier_action(figure *f)
 {
     formation *m = formation_get(f->formation_id);
@@ -530,6 +553,11 @@ void figure_soldier_action(figure *f)
     } else {
         speed_factor = 1;
     }
+    if (war_is_fighting()) {
+        int speed = war_march_speed(f, 100 * speed_factor + speed_factor_percentage);
+        speed_factor = speed / 100;
+        speed_factor_percentage = speed % 100;
+    }
     int layout = m->layout;
     if (f->formation_at_rest || f->action_state == FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT) {
         layout = FORMATION_AT_REST;
@@ -561,8 +589,13 @@ void figure_soldier_action(figure *f)
                 f->action_state = FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT;
             }
             break;
-        case FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT:
         case FIGURE_ACTION_148_FLEEING:
+            if (war_has_refuge(f->formation_id)) {
+                run_to_refuge(f, m, speed_factor, speed_factor_percentage);
+                break;
+            }
+            // fall through
+        case FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT:
             f->wait_ticks = 0;
             f->formation_at_rest = 1;
             f->destination_x = f->formation_position_x.soldier;

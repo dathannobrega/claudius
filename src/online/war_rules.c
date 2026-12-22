@@ -1,0 +1,180 @@
+#include "war.h"
+
+#include "building/building.h"
+#include "building/properties.h"
+#include "core/calc.h"
+#include "figure/movement.h"
+#include "figure/properties.h"
+#include "map/building.h"
+#include "map/routing_terrain.h"
+#include "online/war_internal.h"
+
+#include <limits.h>
+#include <stdlib.h>
+
+/**
+ * @file
+ * How the fights of a siege differ from all the other ones. The same soldiers with the same virtues, but there is time to
+ * see what happens and to give an order that still matters.
+ */
+
+/**
+ * In the first minute they arrive and get their orders. The camp of the invaders may be beside a fort: without this its
+ * legion would die before its commander, who has just been told that there is a siege, sees where it is
+ */
+#define TICKS_OF_TRUCE 1200
+
+/** Percentage of the speed in the other battles */
+#define MARCH_SPEED 55
+
+/**
+ * What a blow or a missile takes, in thousandths of what it is in the other battles. With them two equal armies fight for
+ * about ten minutes. Whoever defends waits in formation, close to where he recovers and with the courage of a mess hall
+ * behind him: if both sides got the same, of two equal armies the one that attacks would win one time of five
+ */
+#define DAMAGE_TO_ATTACKERS 160
+#define DAMAGE_TO_CITY 215
+
+/** The same for the bolts of the towers. In the other battles each one kills, and eight towers win without any soldier */
+#define DAMAGE_OF_BOLTS 30
+
+/** A soldier takes one point of what is in his way after so many turns, and a turn is these ticks */
+#define TICKS_BETWEEN_BLOWS_TO_WALLS 4
+#define TURNS_OF_HEAVY_INFANTRY 16
+#define TURNS_OF_OTHERS 32
+
+/** Points of a tower. In the other battles it falls after ten, much earlier than the wall beside it */
+#define TOWER_STRENGTH 150
+
+#define MAX_TILES_HIT 64
+
+/* Tiles that already lost strength in this tick. Empty between ticks, so there is nothing to save */
+static struct {
+    int tiles[MAX_TILES_HIT];
+    int count;
+} hits;
+
+void war_rules_end_tick(void)
+{
+    hits.count = 0;
+}
+
+static int is_in_siege(const figure *f)
+{
+    return war_is_fighting() && (figure_is_invader(f) || figure_is_legion(f));
+}
+
+static int is_running(const figure *f)
+{
+    return f->action_state == FIGURE_ACTION_148_FLEEING && (f->x != f->destination_x || f->y != f->destination_y);
+}
+
+int war_get_truce_ticks_left(void)
+{
+    return war_is_fighting() && war.battle.ticks < TICKS_OF_TRUCE ? TICKS_OF_TRUCE - war.battle.ticks : 0;
+}
+
+int war_is_truce(void)
+{
+    return war_get_truce_ticks_left() > 0;
+}
+
+int war_can_catch(const figure *f, const figure *opponent)
+{
+    if (war_is_truce() && is_in_siege(f) && is_in_siege(opponent)) {
+        return 0;
+    }
+    // only horses run after those who run
+    return !war_is_fighting() || (!is_running(f) && (!is_running(opponent) || f->type == FIGURE_FORT_MOUNTED));
+}
+
+int war_find_target(const figure *f, int max_distance)
+{
+    int is_invader = figure_is_invader(f);
+    int closest = 0;
+    int min_distance = INT_MAX;
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        figure *target = figure_get(i);
+        if (figure_is_dead(target) || target->is_ghost || map_routing_is_fort(target->grid_offset) ||
+            !(is_invader ? figure_is_legion(target) : figure_is_enemy(target))) {
+            continue;
+        }
+        int distance = calc_maximum_distance(f->x, f->y, target->x, target->y);
+        if (distance > max_distance || !war_can_catch(f, target)) {
+            continue;
+        }
+        if (target->targeted_by_figure_id) {
+            distance *= 2;
+        }
+        if (distance < min_distance) {
+            min_distance = distance;
+            closest = i;
+        }
+    }
+    return closest;
+}
+
+int war_march_speed(const figure *f, int speed)
+{
+    if (!is_in_siege(f) || (f->action_state != FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD &&
+        f->action_state != FIGURE_ACTION_86_SOLDIER_MOPPING_UP)) {
+        return speed;
+    }
+    return speed * MARCH_SPEED / 100;
+}
+
+/** The rest of the division is not lost: it is one point more in as many blows as it says */
+static int take_thousandths(const figure *target, int damage, int thousandths)
+{
+    return (damage * thousandths + (war.battle.ticks * 37 + (int) target->id * 611) % 1000) / 1000;
+}
+
+static int get_damage(const figure *target, int damage)
+{
+    return take_thousandths(target, damage, figure_is_invader(target) ? DAMAGE_TO_ATTACKERS : DAMAGE_TO_CITY);
+}
+
+int war_blow_damage(const figure *target, int damage)
+{
+    return is_in_siege(target) ? get_damage(target, damage) : damage;
+}
+
+int war_missile_damage(const figure *missile, const figure *target, int damage)
+{
+    if (!is_in_siege(target)) {
+        return damage;
+    }
+    return missile->type == FIGURE_BOLT ? take_thousandths(target, damage, DAMAGE_OF_BOLTS) :
+        get_damage(target, damage);
+}
+
+int war_first_image_of_blow(const figure *f, int offset)
+{
+    return is_in_siege(f) ? 0 : offset;
+}
+
+int war_does_breach(const figure *f, int grid_offset, int *strength)
+{
+    if (map_routing_get_destroyable(grid_offset) == DESTROYABLE_BUILDING &&
+        building_get(map_building_at(grid_offset))->type == BUILDING_TOWER) {
+        *strength = TOWER_STRENGTH;
+    }
+    int turn = war.battle.ticks / TICKS_BETWEEN_BLOWS_TO_WALLS + f->id;
+    int turns = f->type == FIGURE_FORT_LEGIONARY || f->type == FIGURE_FORT_INFANTRY ? TURNS_OF_HEAVY_INFANTRY :
+        TURNS_OF_OTHERS;
+    if (war.battle.ticks % TICKS_BETWEEN_BLOWS_TO_WALLS || turn % turns || hits.count >= MAX_TILES_HIT) {
+        return 0;
+    }
+    for (int i = 0; i < hits.count; i++) {
+        if (hits.tiles[i] == grid_offset) {
+            return 0;
+        }
+    }
+    hits.tiles[hits.count++] = grid_offset;
+    if (war_is_wall(grid_offset)) {
+        war.siege.wall_x = map_grid_offset_to_x(grid_offset);
+        war.siege.wall_y = map_grid_offset_to_y(grid_offset);
+        war.siege.wall_ticks = war.battle.ticks;
+    }
+    return 1;
+}

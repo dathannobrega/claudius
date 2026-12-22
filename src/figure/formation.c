@@ -574,9 +574,9 @@ void formation_update_monthly_morale_deployed(void)
             if (!f->is_at_fort && !f->in_distant_battle) {
                 if (f->morale <= 20 && !f->months_low_morale && !f->months_very_low_morale) {
                     if (formation_is_invader(f)) {
-                        change_all_morale(10, -5);
+                        change_all_morale(war_shared_morale(10), war_shared_morale(-5));
                     } else {
-                        change_all_morale(-5, 10);
+                        change_all_morale(war_shared_morale(-5), war_shared_morale(10));
                     }
                 }
                 if (f->morale <= 10) {

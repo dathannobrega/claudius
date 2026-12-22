@@ -1,6 +1,7 @@
 #include "battle_info.h"
 
 #include "city/view.h"
+#include "core/calc.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
@@ -12,6 +13,9 @@
 #include <string.h>
 
 #define MILLIS_PER_TICK 50
+
+/** In tiles, between a legion that fights and the soldiers that it fights against */
+#define DISTANCE_OF_FIGHT 8
 
 static struct {
     int64_t battle;
@@ -82,6 +86,14 @@ int online_battle_info_get(online_battle_info *info)
         info->objective_y = war.objective_y;
         info->objective_radius = war.objective_radius;
         info->capture_percent = war.capture_ticks_needed > 0 ? war.capture_ticks * 100 / war.capture_ticks_needed : 0;
+        info->capture_millis = (int64_t) war.capture_ticks * MILLIS_PER_TICK;
+        info->truce_millis_left = (int64_t) war.truce_ticks_left * MILLIS_PER_TICK;
+        info->capture_millis_needed = (int64_t) war.capture_ticks_needed * MILLIS_PER_TICK;
+        info->stage = war.stage;
+        info->is_garrison_broken = war.rout_ticks > 0;
+        info->garrison_millis_left = (int64_t) (war.rout_ticks_needed - war.rout_ticks) * MILLIS_PER_TICK;
+        info->breach_x = war.wall_x;
+        info->breach_y = war.wall_y;
         info->buildings_destroyed = war.buildings_destroyed;
         info->damage_cap_percent = war.damage_cap_percent;
         buildings_before = war.buildings_before;
@@ -93,6 +105,25 @@ int online_battle_info_get(online_battle_info *info)
     return 1;
 }
 
+/** Soldiers also fight against prefects and others who pass by: that is not a battle */
+static int has_enemy_soldiers_near(const online_battle_legion *legion, int faction)
+{
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use != 1 || !m->is_legion || m->faction_id == faction || m->in_distant_battle) {
+            continue;
+        }
+        for (int n = 0; n < MAX_FORMATION_FIGURES; n++) {
+            const figure *f = figure_get(m->figures[n]);
+            if (m->figures[n] && f->state == FIGURE_STATE_ALIVE &&
+                calc_maximum_distance(legion->x, legion->y, f->x, f->y) <= DISTANCE_OF_FIGHT) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void fill_legion(online_battle_legion *legion, const formation *m)
 {
     legion->formation_id = (int) m->id;
@@ -101,6 +132,8 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
     legion->alive = m->num_figures;
     legion->morale = m->morale;
     legion->is_broken = 0;
+    legion->can_rally = 0;
+    legion->is_under_fire = m->missile_attack_timeout > 0;
     legion->is_retreating = 0;
     legion->layout = m->layout;
     // where it is, not where it goes
@@ -114,6 +147,7 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
             break;
         }
     }
+    legion->is_fighting = m->recent_fight > 0 && has_enemy_soldiers_near(legion, m->faction_id);
     legion->image_id = m->legion_flag_id;
     legion->name_group = m->legion_name_group;
     legion->name_id = m->legion_name_id;
@@ -132,6 +166,7 @@ int online_battle_info_legions(int faction, online_battle_legion *legions, int m
             legions[i].alive = list[i].alive;
             legions[i].morale = list[i].morale;
             legions[i].is_broken = list[i].is_broken;
+            legions[i].can_rally = list[i].is_broken && list[i].can_rally;
             legions[i].is_retreating = list[i].is_retreating;
         }
         return count;

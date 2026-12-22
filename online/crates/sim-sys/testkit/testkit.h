@@ -77,6 +77,9 @@ void testkit_print_stats(void);
  */
 int testkit_set_garrison(int legions, int soldiers, int training, int morale);
 
+/** The same with soldiers of these types, one for each legion, whatever their forts were built for */
+int testkit_set_garrison_of(const int32_t *types, int legions, int soldiers, int training, int morale);
+
 /**
  * Surrounds the senate with a square of walls, and towers with their crew. What is in the way is demolished.
  * @param has_gates 0 = the roads end at the wall
@@ -117,6 +120,13 @@ void testkit_wars_before_tick(uint32_t tick);
  * @return The new size
  */
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
+
+/**
+ * Makes a snapshot like those of the versions in which a siege took two minutes: the war did not have the last part of its
+ * state, war_siege.
+ * @return The new size
+ */
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size);
 
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);

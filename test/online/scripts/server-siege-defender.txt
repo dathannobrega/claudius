@@ -27,7 +27,8 @@ press command battle
 wait_window battle 20000
 wait 4000
 shot d2-battle
-wait_window report 400000
+# a battle lasts up to 20 minutes
+wait_window report 1300000
 wait 700
 shot d3-report
 expect_stat desyncs = 0

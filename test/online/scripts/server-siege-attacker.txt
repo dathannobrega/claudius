@@ -95,7 +95,8 @@ shot a6-battle-later
 wait 25000
 shot a6-battle-end
 stats in battle
-wait_window report 400000
+# a battle lasts up to 20 minutes
+wait_window report 1300000
 wait 700
 shot a7-report
 expect_stat desyncs = 0

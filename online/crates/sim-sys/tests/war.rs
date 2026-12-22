@@ -7,6 +7,7 @@ mod common;
 use claudius_sim_sys::inspect::land_kinds;
 use claudius_sim_sys::{Legion, RawEvent, Sim, SimError, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// The longest that the server may have to wait for the answer to a dispatch or a return.
@@ -368,7 +369,7 @@ fn the_attacker_wins_by_defeating_the_garrison() {
         assert_eq!(result.legions.iter().filter(|l| l.0 == 2).map(|l| l.1).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
         // the fight stops
         let alive = |sim: &mut Sim| sim.legions().iter().map(|l| l.alive).sum::<i32>();
-        run(sim, 50);
+        run(sim, 200);
         let left = alive(sim);
         let events = run(sim, 1_000);
         assert!(events.is_empty(), "{events:?}");
@@ -386,6 +387,7 @@ fn the_attacker_wins_by_capturing_the_objective() {
         begin(sim, LONG, 30, AI, AI, &army(2));
         let result = fight(sim);
         assert_eq!((result.winner, result.reason), (2, CAPTURED));
+        assert!(result.ticks > 2_400, "the center has to be held for two minutes: {result:?}");
         assert_eq!(result.initial(FACTION_CITY), 0);
         assert!(result.alive(FACTION_ATTACKER) > 24, "there are only towers and watchmen: {result:?}");
         finish(sim, 10, 10);
@@ -1003,6 +1005,181 @@ fn cities_saved_before_there_were_wars_can_be_loaded() {
     });
 }
 
+/// A siege may be going on when the server gets the version with the longer ones. It ends with the rules of now.
+#[test]
+fn a_siege_saved_by_an_older_version_goes_on() {
+    for (map, towers, ticks) in [(SMALL, None, 0), (SMALL, None, 1_500), (BIG, Some(8), 2_500)] {
+        with_city_on(map, move |sim| {
+            garrison(sim, 3, 16);
+            if let Some(towers) = towers {
+                sim.build_walls(14, towers, true).expect("walls");
+            }
+            // nothing is lost in peace
+            let (hash, old) = (sim.hash(), sim.save_without_siege());
+            assert!(old.len() < sim.save().expect("save").len());
+            sim.load(&old).expect("an old snapshot");
+            assert_eq!(sim.hash(), hash, "in peace the new part of the state is empty");
+
+            begin(sim, 18_000, 30, AI, AI, &army(4));
+            run(sim, ticks);
+            let (before, legions, old) = (info(sim), sim.legions(), sim.save_without_siege());
+            let end = |sim: &mut Sim| {
+                sim.load(&old).expect("an old snapshot");
+                let after = info(sim);
+                assert_eq!((after.is_fighting, after.ticks_left), (1, before.ticks_left), "the same siege");
+                assert_eq!(sim.legions(), legions);
+                let result = fight(sim);
+                let events = finish(sim, 10, 10);
+                run(sim, 500);
+                (result, events, sim.hash())
+            };
+            let first = end(sim);
+            assert!(first == end(sim), "{map}: the same end every time");
+            // what is saved now is whole
+            let (hash, saved) = (sim.hash(), sim.save().expect("save"));
+            sim.load(&saved).expect("load");
+            assert_eq!(sim.hash(), hash);
+        });
+    }
+}
+
+/// What the players are told that the battle is about.
+#[test]
+fn a_siege_goes_through_its_stages() {
+    const APPROACH: i32 = 0;
+    const BREACH: i32 = 1;
+    const STREETS: i32 = 2;
+    const HEART: i32 = 3;
+    let stages = |towers: Option<i32>| {
+        with_city_on(BIG, move |sim| {
+            sim.set_garrison(0, 0, false, 0);
+            if let Some(towers) = towers {
+                sim.build_walls(14, towers, false).expect("walls");
+            }
+            begin(sim, LONG, 30, AI, AI, &army(4));
+            let mut first_ticks: Vec<(i32, u32)> = Vec::new();
+            let mut is_wall_known = false;
+            let result = fight_with(sim, |sim, tick| {
+                let battle = info(sim);
+                if battle.is_fighting != 0 && first_ticks.last().is_none_or(|last| last.0 != battle.stage) {
+                    first_ticks.push((battle.stage, tick));
+                }
+                is_wall_known |= battle.stage == BREACH && battle.wall_x > 0;
+            });
+            assert_eq!((result.winner, result.reason), (2, CAPTURED), "{first_ticks:?}");
+            finish(sim, 10, 10);
+            (first_ticks, is_wall_known)
+        })
+    };
+    let names = |list: &[(i32, u32)]| list.iter().map(|s| s.0).collect::<Vec<_>>();
+    let (open, _) = stages(None);
+    assert!(!names(&open).contains(&BREACH), "there are no walls: {open:?}");
+    assert_eq!((open[0].0, open.last().expect("a stage").0), (APPROACH, HEART), "{open:?}");
+    let (closed, is_wall_known) = stages(Some(4));
+    assert!(is_wall_known, "the map shows where they dig");
+    let start = |stage: i32| closed.iter().find(|s| s.0 == stage).unwrap_or_else(|| panic!("{stage}: {closed:?}")).1;
+    assert!(start(APPROACH) < start(BREACH) && start(BREACH) < start(HEART), "{closed:?}");
+    let inside = closed.iter().find(|s| s.0 == STREETS || s.0 == HEART).expect("inside").1;
+    assert!(inside - start(BREACH) > 600, "a wall holds for more than half a minute: {closed:?}");
+}
+
+/// A fort may be beside the camp. Its legion fights when the siege begins to be fought, not before anybody knows of it.
+#[test]
+fn nobody_can_fight_in_the_first_minute() {
+    with_city(|sim| {
+        garrison(sim, 1, 16);
+        begin(sim, LONG, 30, HUMAN, HUMAN, &army(4));
+        let victim = legions_of(sim, FACTION_CITY).into_iter().find(|l| l.alive > 0).expect("legion");
+        let closest =
+            legions_of(sim, FACTION_ATTACKER).iter().map(|l| (l.x - victim.x).abs().max((l.y - victim.y).abs())).min();
+        assert!(closest < Some(8), "the fort of this city is beside the camp: {closest:?}");
+        assert_eq!(info(sim).truce_ticks_left, 1_200);
+        for l in legions_of(sim, FACTION_ATTACKER) {
+            let _ = attacker(sim, LAYOUT, &[l.formation_id, MOP_UP]);
+        }
+        run(sim, 1_199);
+        assert_eq!((info(sim).truce_ticks_left, info(sim).stage), (1, 0));
+        let is_intact = |sim: &mut Sim| sim.legions().iter().filter(|l| l.alive > 0).all(|l| l.alive == 16);
+        assert!(is_intact(sim), "{:?}", sim.legions());
+        run(sim, 1_200);
+        assert_eq!(info(sim).truce_ticks_left, 0);
+        assert!(!is_intact(sim), "now they do: {:?}", sim.legions());
+    });
+}
+
+/// The first minute belongs to the players: time to look at the city and to give the first orders.
+#[test]
+fn the_computer_does_not_attack_in_the_first_minute() {
+    with_city(|sim| {
+        garrison(sim, 3, 16);
+        begin(sim, LONG, 30, HUMAN, AI, &army(3));
+        run(sim, 100);
+        let camp = legions_of(sim, FACTION_ATTACKER);
+        run(sim, 1_000);
+        for (before, after) in camp.iter().zip(legions_of(sim, FACTION_ATTACKER)) {
+            let distance = (before.x - after.x).abs().max((before.y - after.y).abs());
+            assert!(distance <= 8, "{before:?} {after:?}");
+        }
+        let result = fight(sim);
+        assert!(result.ticks > 3_000, "{result:?}");
+    });
+}
+
+/// A legion that breaks is not lost: it runs, nobody can command it, and it comes back while there is a siege.
+#[test]
+fn broken_legions_rally() {
+    with_city(|sim| {
+        garrison(sim, 3, 16);
+        begin(sim, LONG, 30, AI, AI, &army(4));
+        let mut broken_since: HashMap<i32, u32> = HashMap::new();
+        let (mut refused, mut rallied) = (0, 0);
+        let result = fight_with(sim, |sim, tick| {
+            if info(sim).is_fighting == 0 {
+                return;
+            }
+            for faction in [FACTION_CITY, FACTION_ATTACKER] {
+                for l in sim.battle_legions(faction).iter().filter(|l| l.alive > 0 && l.is_retreating == 0) {
+                    if l.is_broken != 0 {
+                        if let std::collections::hash_map::Entry::Vacant(entry) = broken_since.entry(l.formation_id) {
+                            entry.insert(tick);
+                            let at = legion(sim, l.formation_id);
+                            // whose turn it is to command does not matter for this
+                            let order = send(sim, faction, MOVE, &[l.formation_id, at.x, at.y]);
+                            assert!(order.is_err(), "{l:?}: {order:?}");
+                            refused += i32::from(order == Err(SimError::Rejected));
+                        }
+                    } else if let Some(since) = broken_since.remove(&l.formation_id) {
+                        assert!(l.alive >= 4, "too few to come back: {l:?}");
+                        assert!(tick - since >= 100, "not at once: {l:?}");
+                        rallied += 1;
+                    }
+                }
+            }
+        });
+        assert!(refused > 0 && rallied > 0, "{refused} {rallied} {result:?}");
+        finish(sim, 10, 10);
+    });
+}
+
+/// The numbers of the balance are measured by `examples/battles.rs`. This only says that a fair fight is not over at once.
+#[test]
+fn a_fair_fight_takes_minutes() {
+    const MINUTE: u32 = 1_200;
+    for (map, towers) in [(SMALL, None), (BIG, Some(8))] {
+        with_city_on(map, move |sim| {
+            garrison(sim, 3, 16);
+            if let Some(towers) = towers {
+                sim.build_walls(14, towers, true).expect("walls");
+            }
+            begin(sim, LONG, 30, AI, AI, &army(3));
+            let result = fight(sim);
+            assert!((4 * MINUTE..=20 * MINUTE).contains(&result.ticks), "{map}: {result:?}");
+            let winner = result.winner as u8;
+            assert!(result.alive(winner) * 4 >= result.initial(winner), "{map}: a victory is worth it: {result:?}");
+        });
+    }
+}
+
 /// The orders to defend the city are only in the state of the war, so this is what says if the hash covers it.
 #[test]
 fn the_hash_covers_the_war() {
@@ -1189,7 +1366,7 @@ fn doctrines_and_rally_points() {
                 }
             }
             system(sim, ADD_LEGION, &[BATTLE, 0, 0, LEGIONARY, 16, 16, 90, 1]).expect("add legion");
-            run(sim, 500);
+            run(sim, 1_100);
             let distance = |x: i32, y: i32, to: (i32, i32)| (x - to.0).abs().max((y - to.1).abs());
             let enemy = legions_of(sim, FACTION_ATTACKER)[0];
             let legions: Vec<Legion> = ids.iter().map(|&id| legion(sim, id)).collect();

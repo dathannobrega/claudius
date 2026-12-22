@@ -10,6 +10,13 @@ extern "C" {
     fn testkit_event(event: c_int, seed: u32);
     fn testkit_get_stats(stats: *mut Stats);
     fn testkit_set_garrison(legions: c_int, soldiers: c_int, training: c_int, morale: c_int) -> c_int;
+    fn testkit_set_garrison_of(
+        types: *const i32,
+        legions: c_int,
+        soldiers: c_int,
+        training: c_int,
+        morale: c_int,
+    ) -> c_int;
     fn testkit_build_walls(distance: c_int, towers: c_int, has_gates: c_int) -> c_int;
     fn testkit_delete_fort(formation_id: c_int) -> c_int;
     fn testkit_count_invaders() -> c_int;
@@ -27,6 +34,7 @@ extern "C" {
     fn war_get_player_faction() -> c_int;
     fn war_in_battle() -> c_int;
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn sim_set_online(online: c_int);
 }
 
@@ -77,6 +85,13 @@ pub struct BattleInfo {
     pub damage_cap_percent: i32,
     pub city_control: i32,
     pub attacker_control: i32,
+    /// `war_stage`: 0 approach, 1 breach, 2 streets, 3 heart.
+    pub stage: i32,
+    pub rout_ticks: i32,
+    pub rout_ticks_needed: i32,
+    pub wall_x: i32,
+    pub wall_y: i32,
+    pub truce_ticks_left: i32,
 }
 
 /// Mirror of `war_legion_info` in `src/online/war.h`.
@@ -90,6 +105,7 @@ pub struct BattleLegion {
     pub alive: i32,
     pub morale: i32,
     pub is_broken: i32,
+    pub can_rally: i32,
     pub is_retreating: i32,
 }
 
@@ -164,6 +180,12 @@ impl Sim {
         unsafe { testkit_set_garrison(legions, soldiers, training.into(), morale) }
     }
 
+    /// The same with soldiers of these types, whatever the forts of the city were built for.
+    pub fn set_garrison_of(&mut self, types: &[i32], soldiers: i32, training: bool, morale: i32) -> i32 {
+        // SAFETY: a city is loaded, and the engine reads one type for each legion
+        unsafe { testkit_set_garrison_of(types.as_ptr(), types.len() as c_int, soldiers, training.into(), morale) }
+    }
+
     /// Surrounds the senate with walls and manned towers. Returns the number of towers, or `None` if there was no space.
     pub fn build_walls(&mut self, distance: i32, towers: i32, gates: bool) -> Option<i32> {
         // SAFETY: a city is loaded
@@ -195,6 +217,15 @@ impl Sim {
         let mut snapshot = self.save().expect("snapshot");
         // SAFETY: it only makes the snapshot shorter
         let size = unsafe { testkit_remove_war_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
+    }
+
+    /// A snapshot as the versions wrote it in which a siege took two minutes.
+    pub fn save_without_siege(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_siege_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
         snapshot.truncate(size);
         snapshot
     }
