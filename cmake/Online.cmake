@@ -114,7 +114,7 @@ function(online_setup target)
     set(build_id "${directory}/sim_build_id.h")
 
     set(environment "")
-    if(APPLE)
+    if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
         list(APPEND environment "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
     endif()
     foreach(rust_target ${ONLINE_RUST_TARGETS})
