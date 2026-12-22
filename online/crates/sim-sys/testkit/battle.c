@@ -347,11 +347,23 @@ static void order_attack(const war_battle_info *battle)
     }
 }
 
+static uint32_t read_size(const uint8_t *bytes)
+{
+    return bytes[0] | bytes[1] << 8 | bytes[2] << 16 | (uint32_t) bytes[3] << 24;
+}
+
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
 {
-    size -= sizeof(war_state);
+    enum { RULES = 20, SECTIONS_BEFORE = 2 };
+    size_t start = RULES + sizeof(uint32_t) + read_size(snapshot + RULES);
+    start += sizeof(uint32_t) + read_size(snapshot + start); // the saved game
+    for (int i = 0; i < SECTIONS_BEFORE; i++) {
+        start += read_size(snapshot + start); // which includes itself
+    }
+    // and nothing of what came after the wars
     static const uint8_t EMPTY_SECTION[] = { sizeof(uint32_t), 0, 0, 0 }; // only its own size
-    memcpy(snapshot + size - sizeof(EMPTY_SECTION), EMPTY_SECTION, sizeof(EMPTY_SECTION));
+    memcpy(snapshot + start, EMPTY_SECTION, sizeof(EMPTY_SECTION));
+    size = start + sizeof(EMPTY_SECTION);
     sim_snapshot_write_checksum(snapshot, size);
     return size;
 }
