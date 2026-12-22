@@ -342,6 +342,15 @@ void load_augustus_messages(void)
         TR_CITY_MESSAGE_TEXT_QUARRY_COLLAPSED, 0, MESSAGE_TYPE_DISASTER);
     i += 1;
 
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_UPKEEP_LEGIONS_MESSAGE_TITLE,
+        TR_ONLINE_UPKEEP_LEGIONS_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
+
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TITLE,
+        TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
 }
 
 

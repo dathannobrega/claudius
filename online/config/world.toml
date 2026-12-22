@@ -65,6 +65,16 @@ scenario_invasions = false
 rock_clearing_cost = 60
 rock_clearing_days = 48
 rock_clearing_tiles = 4
+# What a city needs for as long as it stands, in hundredths of a load per year (8 minutes). It leaves the warehouses by itself.
+# A complete legion uses weapons, or twice as much iron: with 25 a city with 2 legions uses 3.75 weapons or 7.5 iron per hour,
+# what Rome alone sells to it, and one with 6 legions 11 weapons or 22 iron, a third of what a mine gives. Without them the
+# legions lose up to 20 of morale in two years, and get it back in some months. Nobody dies nor leaves.
+legion_upkeep = 25
+# A grand temple, but the one of Neptune, the pantheon, the colosseum or the hippodrome uses marble: 1.9 loads per hour each.
+# After a year without it a monument gives less, until there is marble again. It never falls down. With 0 nothing is used, here
+# and above.
+monument_upkeep = 25
+upkeep_grace_years = 3       # of a new city, without any of this
 
 # Trade between the cities. Percentages of prices are of those of the traders of the original game.
 [economy]

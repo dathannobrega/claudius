@@ -195,6 +195,8 @@ typedef enum {
     MESSAGE_MINE_COLLAPSED = 165,
     MESSAGE_PIT_COLLAPSED = 166,
     MESSAGE_QUARRY_COLLAPSED = 167,
+    MESSAGE_EQUIPMENT_RUNS_OUT = 168,
+    MESSAGE_MARBLE_RUNS_OUT = 169,
 } city_message_type;
 
 typedef struct {

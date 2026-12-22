@@ -17,8 +17,13 @@
  *   rock_clearing_cost  denarii for each tile of rock that is cleared, see online/rock_clearing.h
  *   rock_clearing_days  days of work until it is gone
  *   rock_clearing_tiles how many are worked on at the same time. With 0 rocks stay for ever
+ *   legion_upkeep     hundredths of a load of weapons that a complete legion uses per year, see online/upkeep.h. 0: nothing
+ *   monument_upkeep   hundredths of a load of marble that each great monument uses per year. 0: nothing
+ *   upkeep_grace_years how many years of a new city are free of both
  * Unknown keys are ignored with a warning, missing keys use the default.
  */
+
+#define SIM_RULES_MAX_UPKEEP 1200 // a load per month
 
 /** Replaces the current rules. NULL or empty selects the defaults. @return 1 if the text is valid */
 int sim_rules_set(const char *text);
@@ -32,5 +37,8 @@ int sim_rules_starting_treasury(void);
 int sim_rules_rock_clearing_cost(void);
 int sim_rules_rock_clearing_days(void);
 int sim_rules_rock_clearing_tiles(void);
+int sim_rules_legion_upkeep(void);
+int sim_rules_monument_upkeep(void);
+int sim_rules_upkeep_grace_years(void);
 
 #endif // ONLINE_SIM_RULES_H

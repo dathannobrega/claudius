@@ -18,6 +18,7 @@
 #include "game/cheats.h"
 #include "map/grid.h"
 #include "online/sim.h"
+#include "online/upkeep.h"
 #include "online/war.h"
 #include "sound/effect.h"
 #include "sound/speech.h"
@@ -471,7 +472,7 @@ int formation_get_max_legions(void)
     // Mars base bonus
     if (game_cheat_extra_legions()) {
         return MAX_LEGIONS + 14;
-    } else if (building_monument_working(BUILDING_GRAND_TEMPLE_MARS)) {
+    } else if (building_monument_working(BUILDING_GRAND_TEMPLE_MARS) && !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_MARS)) {
         return MAX_LEGIONS + 4;
     } else {
         return MAX_LEGIONS;
@@ -522,7 +523,8 @@ void formation_change_morale(formation *m, int amount)
         }
     }
 
-    m->morale = calc_bound(m->morale + amount, 0, max_morale + m->mess_hall_max_morale_modifier);
+    max_morale = upkeep_best_morale(m, max_morale + m->mess_hall_max_morale_modifier);
+    m->morale = calc_bound(m->morale + amount, 0, max_morale);
 }
 
 void formation_update_morale_after_death(formation *m)

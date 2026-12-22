@@ -8,6 +8,8 @@ pub mod script;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 mod types;
+#[cfg(feature = "testkit")]
+pub mod upkeep;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
