@@ -111,7 +111,7 @@ impl Town {
         summary(&mut worker).await
     }
 
-    async fn place(&mut self, side: Side, resource: Resource, quantity: i32, unit_price: i32) -> Result<OrderId> {
+    pub async fn place(&mut self, side: Side, resource: Resource, quantity: i32, unit_price: i32) -> Result<OrderId> {
         let city = self.city;
         let place = |request| ClientMessage::PlaceOrder { request, city, side, resource, quantity, unit_price };
         match self.client.request(place).await? {
@@ -139,7 +139,7 @@ impl Town {
     }
 
     /// Waits until everything of a shipment is in the warehouses.
-    async fn receive(&mut self, what: &str, is_it: impl Fn(&Shipment) -> bool) -> Result<()> {
+    pub async fn receive(&mut self, what: &str, is_it: impl Fn(&Shipment) -> bool) -> Result<()> {
         loop {
             if let Some(shipment) = self.arrived(&is_it) {
                 println!("{what}: {} loads of {}", shipment.quantity, shipment.resource);

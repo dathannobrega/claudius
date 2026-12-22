@@ -26,7 +26,7 @@ struct War {
 }
 
 /// Soldiers of the forts of a city.
-async fn soldiers(state: Vec<u8>) -> Result<BTreeMap<i32, i32>> {
+pub async fn soldiers(state: Vec<u8>) -> Result<BTreeMap<i32, i32>> {
     let (mut worker, ..) = load(state).await?;
     match worker.call(&Request::Legions, Duration::from_secs(60)).await? {
         Response::Legions(legions) => {
