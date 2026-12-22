@@ -165,3 +165,70 @@ pub fn event(notice: GoalNotice) -> Event {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use claudius_protocol::RequestKind;
+
+    fn request(id: i64) -> RomanRequest {
+        let kind = RequestKind::People;
+        RomanRequest { id, kind, resource: 0, target: 100, progress: 1, denarii: 1, glory: 1, step: 0 }
+    }
+
+    fn requests(city: CityId, count: i64) -> GoalUpdate {
+        let requests = (0..count).map(request).collect();
+        GoalUpdate::Requests { city, requests, next: Some(9), exchange: 0, paid: 0, most: 0 }
+    }
+
+    fn title(account: AccountId, ranking: Ranking, place: u8) -> Title {
+        Title { season: 1, ranking, place, account, name: "é".repeat(500), value: i64::MAX }
+    }
+
+    #[test]
+    fn a_server_that_says_too_much_does_not_fill_the_memory() {
+        let mut goals = Goals::new(7);
+        for city in 0..10_000 {
+            goals.apply(requests(city, 100));
+        }
+        assert_eq!((goals.cities.len(), goals.requests().len()), (MAX_CITIES, MAX_CITIES * MAX_REQUESTS));
+        // but the cities that it already has go on
+        goals.apply(requests(3, 1));
+        assert_eq!(goals.requests().len(), (MAX_CITIES - 1) * MAX_REQUESTS + 1);
+        goals.apply(GoalUpdate::Titles((0..5000).map(|account| title(account, Ranking::War, 1)).collect()));
+        goals.apply(GoalUpdate::HallOfFame((0..5000).map(|account| title(account, Ranking::War, 1)).collect()));
+        assert_eq!((goals.titles().len(), goals.hall().len()), (MAX_TITLES, MAX_HALL));
+        assert_eq!(goals.titles()[0].name[NAME_SIZE - 1], 0);
+        let top = (0..5000).map(|account| Standing { account, name: String::new(), value: 1 }).collect();
+        goals.apply(GoalUpdate::Ranking { ranking: Ranking::Trade, top, place: -4, value: 1 });
+        assert_eq!(goals.standings().len(), MAX_TOP);
+    }
+
+    #[test]
+    fn the_own_place_is_there_once() {
+        let mut goals = Goals::new(7);
+        let top = |accounts: &[AccountId]| -> Vec<Standing> {
+            accounts.iter().map(|&account| Standing { account, name: "Livia".into(), value: 5 }).collect()
+        };
+        let mine = |goals: &Goals| -> Vec<(i32, i32)> {
+            let own = goals.standings().iter().filter(|row| row.mine != 0);
+            own.map(|row| (row.ranking, row.place)).collect()
+        };
+        goals.apply(GoalUpdate::Ranking { ranking: Ranking::War, top: top(&[1, 7]), place: 2, value: 5 });
+        assert_eq!(mine(&goals), [(Ranking::War as i32, 2)]);
+        goals.apply(GoalUpdate::Ranking { ranking: Ranking::War, top: top(&[1, 2]), place: 30, value: 1 });
+        assert_eq!(mine(&goals), [(Ranking::War as i32, 30)]);
+        // without points there is no place
+        goals.apply(GoalUpdate::Ranking { ranking: Ranking::War, top: top(&[1, 2]), place: 0, value: 0 });
+        assert_eq!((mine(&goals).len(), goals.standings().len()), (0, 2));
+    }
+
+    #[test]
+    fn glory_may_come_before_the_season() {
+        let mut goals = Goals::new(7);
+        goals.apply(GoalUpdate::Glory { season: 4, total: 40 });
+        assert_eq!(goals.season(), None);
+        goals.apply(GoalUpdate::Season { number: 2, ends: 99 });
+        assert_eq!(goals.season(), Some(CnGoals { season: 2, ends: 99, season_glory: 4, total_glory: 40 }));
+    }
+}

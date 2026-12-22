@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const NOBODY_ON_THE_ROAD: &str = "select (select count(*) from marches where state <> 5)
     + (select count(*) from legions where state < 3) + (select count(*) from cities where battle is not null)";
 
-async fn game(change: impl FnOnce(&mut Config)) -> Game {
+pub async fn game(change: impl FnOnce(&mut Config)) -> Game {
     Game::start_as(true, env!("CARGO_BIN_EXE_claudius-fake-worker").as_ref(), fake_places(PLACES), change).await
 }
 
