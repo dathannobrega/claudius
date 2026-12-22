@@ -16,6 +16,7 @@
 #include "map/property.h"
 #include "map/random.h"
 #include "map/terrain.h"
+#include "online/war.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -281,11 +282,11 @@ static void position_minimap(int x_offset, int y_offset, int width, int height)
 static int has_figure_color(figure *f)
 {
     int type = f->type;
-    if (figure_is_legion(f)) {
+    if ((figure_is_legion(f) || figure_is_invader(f)) && war_is_legion_of_player(f->formation_id)) {
         return formation_get_selected() == f->formation_id ?
             FIGURE_COLOR_SELECTED_SOLDIER : FIGURE_COLOR_SOLDIER;
     }
-    if (figure_is_enemy(f)) {
+    if (figure_is_enemy(f) || (figure_is_legion(f) && war_is_fighting())) {
         return FIGURE_COLOR_ENEMY;
     }
     if (f->type == FIGURE_INDIGENOUS_NATIVE &&

@@ -7,10 +7,11 @@
 #   full    all the cities of res/maps, 100,000 ticks: about an hour
 # The environment can say:
 #   OUT          folder for builds, cities and results (default: online/target/determinism). Cities in it are used again
-#   CC           compiler (default cc). With COMPILERS="gcc clang ..." the others must give the same hashes
+#   CC           compiler (default cc). The others in COMPILERS, separated by commas, must give the same hashes: for example
+#                COMPILERS="gcc-14,clang -arch x86_64"
 #   C3_DATA      folder with the files of the original game and the `assets` of Augustus: also compares the client build, which
 #                draws the city with them. Better a folder of links, so that nothing can be written in the original
-#   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism
+#   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism-<pid>
 #   JOBS         processes at the same time (default 3)
 #
 # determinism.sh hashes <simrun> <folder of cities> <ticks> <output folder>
@@ -36,7 +37,8 @@ run_all() {
         basename "$city" .clsn
     done | xargs -P "$JOBS" -I NAME sh -c '
         name=$1 simrun=$2 cities=$3 to=$4; shift 4
-        cd "$to" && "$simrun" "$cities/$name.clsn" "$@" > "$name.txt" 2> "$name.log" || echo "stopped with $?" >> "$name.txt"
+        cd "$to" || exit 1
+        "$simrun" "$cities/$name.clsn" "$@" > "$name.txt" 2> "$name.log" || echo "stopped with $?" >> "$name.txt"
         [ -s "$name.log" ] || rm -f "$name.log"
         ' run NAME "$simrun" "$cities" "$to" --ticks "$ticks" --events "$@"
 }
@@ -57,16 +59,22 @@ compare() {
 
 if [ "$1" = hashes ]; then
     mkdir -p "$5"
-    run_all "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" "$(cd "$3" && pwd)" "$(cd "$5" && pwd)" "$4" --every 100
+    run_all "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" "$(cd "$3" && pwd)" "$(cd "$5" && pwd)" "$4" --every 100 --wars
     exit
+fi
+
+if [ -n "$C3_DATA" ] && [ ! -d "$C3_DATA/assets" ]; then
+    echo "$C3_DATA has no assets: the windows never finish drawing without them" >&2
+    exit 1
 fi
 
 case ${1:-quick} in
     quick)
-        maps="Tripontium.map Portus_Ostiensis.map Berenice.map"
-        months=5 long=5000 reloading=5000 other=3000 damaged=90 ;;
+        maps='^(Tripontium|Portus_Ostiensis|Berenice)[.]map$'
+        # to tick 10,000: past the new year, when much happens that does not in a month
+        months=5 long=6000 reloading=6000 other=6000 damaged=90 ;;
     full)
-        maps=$(cd "$root/res/maps" && ls ./*.map ./*.mapx ./*.svx | tr ' ' '?')
+        maps='[.](map|mapx|svx)$'
         months=8 long=100000 reloading=50000 other=20000 damaged=300 ;;
     *)
         sed -n '2,/^root/s/^# \{0,1\}//p' "$0"
@@ -82,12 +90,9 @@ echo "== building"
 "$root/online/scripts/build-simrun.sh" "$out/main" || exit 1
 
 echo "== cities, $months months"
-cd "$root/res/maps" || exit 1
-for map in $maps; do
-    for file in $map; do # the names have spaces
-        name=$(basename "$file" | sed 's/\.[a-z]*$//; s/[^A-Za-z0-9]//g')
-        [ -f "$out/cities/$name.clsn" ] || printf '%s\0%s\0' "$root/res/maps/$file" "$name"
-    done
+ls "$root/res/maps" | grep -E "$maps" | while IFS= read -r file; do
+    name=$(basename "$file" | sed 's/\.[a-z]*$//; s/[^A-Za-z0-9]//g')
+    [ -f "$out/cities/$name.clsn" ] || printf '%s\0%s\0' "$root/res/maps/$file" "$name"
 done | (cd "$out/cities" && xargs -0 -P "$JOBS" -n 2 sh -c '
     "$0/main/simrun" "$2" --rules "npc_trade=1 scenario_invasions=1" --seed 1 --build --grow "$1" --stats --out "$3.clsn" \
         > "$3.txt" 2> /dev/null && echo "$3: $(sed -n 2p "$3.txt")"' "$out" "$months")
@@ -95,9 +100,9 @@ done | (cd "$out/cities" && xargs -0 -P "$JOBS" -n 2 sh -c '
 
 run="$out/results"
 echo "== $long ticks in three processes"
-for i in 1 2 3; do
-    run_all "$out/main/simrun" "$out/cities" "$run/process$i" "$long" --every 1000
-done
+run_all "$out/main/simrun" "$out/cities" "$run/process1" "$long" --every 1000
+run_all "$out/main/simrun" "$out/cities" "$run/process2" "$long" --every 1000
+run_all "$out/main/simrun" "$out/cities" "$run/process3" "$long" --every 1000 --check
 compare "another process" "$run/process1" "$run/process2"
 compare "another process" "$run/process1" "$run/process3"
 
@@ -106,30 +111,33 @@ run_all "$out/main/simrun" "$out/cities" "$run/straight" "$reloading" --every 10
 run_all "$out/main/simrun" "$out/cities" "$run/reloading" "$reloading" --every 1000 --reload-every 777
 compare "saving and loading" "$run/straight" "$run/reloading"
 
-echo "== $other ticks, every load after another city, and with garbage in the new memory"
-run_all "$out/main/simrun" "$out/cities" "$run/short" "$other" --every 100
+echo "== $other ticks with sieges, every load after another city, and with garbage in the new memory"
+run_all "$out/main/simrun" "$out/cities" "$run/short" "$other" --every 100 --wars
 visit=$(ls "$out/cities"/*.clsn | tail -1)
-run_all "$out/main/simrun" "$out/cities" "$run/visiting" "$other" --every 100 --reload-every 333 --visit "$visit"
+run_all "$out/main/simrun" "$out/cities" "$run/visiting" "$other" --every 100 --wars --reload-every 333 --visit "$visit"
 compare "loading after another city" "$run/short" "$run/visiting"
 (
     export MallocScribble=1 MallocPreScribble=1 MALLOC_PERTURB_=165
-    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --reload-every 777
+    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --wars --check --reload-every 777
 )
 compare "garbage in the new memory" "$run/short" "$run/garbage"
 
-for compiler in $COMPILERS; do
+echo "$COMPILERS" | tr ',' '\n' > "$out/compilers"
+while IFS= read -r compiler; do
+    [ -n "$compiler" ] || continue
     echo "== compiler $compiler"
-    if CC=$compiler "$root/online/scripts/build-simrun.sh" "$out/$compiler"; then
-        run_all "$out/$compiler/simrun" "$out/cities" "$run/$compiler" "$other" --every 100
-        compare "$compiler" "$run/short" "$run/$compiler"
+    name=$(echo "$compiler" | sed 's/[^A-Za-z0-9.]/-/g')
+    if CC=$compiler "$root/online/scripts/build-simrun.sh" "$out/$name"; then
+        run_all "$out/$name/simrun" "$out/cities" "$run/$name" "$other" --every 100 --wars
+        compare "$compiler" "$run/short" "$run/$name"
     else
         fail "building with $compiler"
     fi
-done
+done < "$out/compilers"
 
 if [ -n "$DOCKER" ]; then
     echo "== Linux"
-    docker run --rm --name claudius-online-determinism -e JOBS="$JOBS" -v "$root:/src:ro" -v "$out:/out" ubuntu:24.04 sh -c '
+    docker run --rm --name "claudius-online-determinism-$$" -e JOBS="$JOBS" -v "$root:/src:ro" -v "$out:/out" ubuntu:24.04 sh -c '
         apt-get update -q > /dev/null
         apt-get install -qy --no-install-recommends gcc libc6-dev clang make gcc-x86-64-linux-gnu libc6-dev-amd64-cross > /dev/null
         build=/src/online/scripts/build-simrun.sh
@@ -146,21 +154,27 @@ if [ -n "$DOCKER" ]; then
 fi
 
 if [ -n "$C3_DATA" ]; then
-    echo "== the desktop game: original graphics, drawing, turning the camera"
+    echo "== the desktop game: original graphics, drawing, opening windows, turning the camera"
     if "$root/online/scripts/build-simrun.sh" "$out/client" client; then
-        run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --graphics "$C3_DATA" \
-            --rotate-every 130 --draw-every 97
+        run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --wars --graphics "$C3_DATA" \
+            --rotate-every 130 --draw-every 97 --open-windows
         compare "client" "$run/short" "$run/client"
     else
         fail "building the client"
     fi
 fi
 
-echo "== $damaged damaged snapshots of each city, with the sanitizers"
-sanitizers="-fsanitize=address,undefined"
-if CFLAGS="-O1 -g $sanitizers -fno-sanitize=shift" LDFLAGS=$sanitizers \
-    "$root/online/scripts/build-simrun.sh" "$out/sanitizers"; then
+echo "== $other ticks with the sanitizers: not every processor does the same with a wrong operation"
+sanitizers="-fsanitize=address,undefined,float-cast-overflow -fno-sanitize=shift-base"
+if CFLAGS="-O1 -g $sanitizers" LDFLAGS=$sanitizers "$root/online/scripts/build-simrun.sh" "$out/sanitizers"; then
     export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=1000
+    run_all "$out/sanitizers/simrun" "$out/cities" "$run/sanitizers" "$other" --every 100 --wars --reload-every 777
+    compare "sanitizers" "$run/short" "$run/sanitizers"
+    if grep -h 'runtime error' "$run/sanitizers"/*.log 2> /dev/null | sort | uniq -c | head -20 | grep .; then
+        fail "undefined behaviour, see $run/sanitizers"
+    fi
+
+    echo "== $damaged damaged snapshots of each city, with the sanitizers"
     rm -rf "$run/damaged"
     mkdir -p "$run/damaged"
     for city in "$out/cities"/*.clsn; do

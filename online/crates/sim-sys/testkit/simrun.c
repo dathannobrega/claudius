@@ -9,8 +9,11 @@
  *   --after-other N    first founds the same city, builds it and runs N months, to see that nothing of it is left
  *   --ticks N          then runs N ticks
  *   --events           with the script of events of testkit_before_tick()
+ *   --wars             legions leave and come back, and other players attack, see testkit_wars_before_tick(). What happened is
+ *                      printed with the hashes
  *   --every N          prints the hash every N ticks
  *   --reload-every N   saves and loads every N ticks. Must not change anything
+ *   --check            after every tick, sees if a snapshot of the city would be accepted, see online/state_check.h
  *   --explain DIR      if a reload changes something, writes what in DIR/before.txt and DIR/after.txt, and stops
  *   --rotate-every N   turns the camera every N ticks. Must not change anything
  *   --draw-every N     draws the city every N ticks, only in the client build. Must not change anything
@@ -35,6 +38,7 @@
 #include "game/orientation.h"
 #include "online/sim.h"
 #include "online/sim_hash.h"
+#include "online/state_check.h"
 #include "platform/log.h"
 
 #include <stdio.h>
@@ -145,6 +149,21 @@ static void ignore_events(void)
 {
     sim_event event;
     while (sim_poll_event(&event)) {}
+}
+
+static void print_events_of_war(void)
+{
+    sim_event event;
+    while (sim_poll_event(&event)) {
+        if (event.type < SIM_EVT_LEGION_DEPARTED) {
+            continue;
+        }
+        printf("%u event %x:", (unsigned int) event.tick, event.type);
+        for (int i = 0; i < event.argc; i++) {
+            printf(" %d", event.args[i]);
+        }
+        printf("\n");
+    }
 }
 
 /** Runs another city, so that nothing of ours is left in memory */
@@ -268,6 +287,8 @@ int main(int count, char **values)
     unsigned int rotate_every = number("--rotate-every", 0);
     unsigned int draw_every = number("--draw-every", 0);
     int events = has_flag("--events");
+    int wars = has_flag("--wars");
+    int check = has_flag("--check");
     for (unsigned int i = 0; i < ticks; i++) {
         if (every && i % every == 0) {
             print_hash();
@@ -284,8 +305,15 @@ int main(int count, char **values)
         }
 #endif
         testkit_before_tick(sim_tick(), events);
+        if (wars) {
+            testkit_wars_before_tick(sim_tick());
+        }
         sim_step();
-        ignore_events();
+        print_events_of_war();
+        if (check && !state_check_city()) {
+            printf("the city after %u ticks could not be loaded\n", i + 1);
+            return 1;
+        }
     }
     print_hash();
     if (has_flag("--stats")) {

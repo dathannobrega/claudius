@@ -9,11 +9,9 @@
 #include "figure/movement.h"
 #include "figure/route.h"
 #include "map/terrain.h"
-#include "online/sim.h"
 #include "sound/speech.h"
 
 #define NATIVE_ATTACK_SOUND_DELAY 60000
-#define ONLINE_NATIVE_LOST_DELAY 200
 
 static time_millis native_attack_last_played = 0;
 
@@ -57,7 +55,7 @@ void figure_indigenous_native_action(figure *f)
         case FIGURE_ACTION_158_NATIVE_CREATED:
             f->image_offset = 0;
             f->wait_ticks++;
-            if (f->wait_ticks > 10 + (int) (f->id & 3)) {
+            if ((unsigned int) f->wait_ticks > 10 + (f->id & 3)) {
                 f->wait_ticks = 0;
                 const formation *m = formation_get(NATIVE_FORMATION);
                 if (!city_military_is_native_attack_active() || m->months_low_morale > 0) {
@@ -90,10 +88,6 @@ void figure_indigenous_native_action(figure *f)
                 f->direction == DIR_FIGURE_REROUTE ||
                 f->direction == DIR_FIGURE_LOST) {
                 f->action_state = FIGURE_ACTION_158_NATIVE_CREATED;
-                if (f->direction == DIR_FIGURE_LOST && sim_is_online()) {
-                    // looking for a way three times in the whole map, for each native, is most of the time of a tick
-                    f->wait_ticks = -ONLINE_NATIVE_LOST_DELAY;
-                }
             }
             break;
     }

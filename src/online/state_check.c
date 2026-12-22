@@ -1,6 +1,7 @@
 #include "state_check.h"
 
 #include "building/building.h"
+#include "building/monument.h"
 #include "building/storage.h"
 #include "building/type.h"
 #include "city/data_private.h"
@@ -10,6 +11,7 @@
 #include "empire/trade_route.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
+#include "figure/properties.h"
 #include "figure/visited_buildings.h"
 #include "game/resource.h"
 #include "map/data.h"
@@ -20,6 +22,7 @@
 #include <stdlib.h>
 
 #define NUM_DIRECTIONS (DIR_FIGURE_ATTACK + 1)
+#define NUM_MISSILE_DIRECTIONS 16
 #define MAX_BUILDING_TILES 7
 #define MAX_SCENARIO_MAP_SIZE 160
 
@@ -133,7 +136,9 @@ static int check_figure(const figure *f)
     if (!f->state) {
         return 1;
     }
-    return is_tile(f->x, f->y, f->grid_offset) && f->direction >= 0 && f->direction < NUM_DIRECTIONS &&
+    int is_missile = figure_properties_for_type(f->type)->category & FIGURE_CATEGORY_PROJECTILE;
+    return is_tile(f->x, f->y, f->grid_offset) && f->direction >= 0 &&
+        f->direction < (is_missile ? NUM_MISSILE_DIRECTIONS : NUM_DIRECTIONS) &&
         f->resource_id < RESOURCE_ALL;
 }
 
@@ -157,6 +162,9 @@ int state_check_city(void)
 {
     if (!check_map()) {
         return fail("map", 0);
+    }
+    if (!building_monument_has_valid_stages()) {
+        return fail("monuments", 0);
     }
     for (int i = 0; i < building_count(); i++) {
         if (!check_building(building_get(i))) {

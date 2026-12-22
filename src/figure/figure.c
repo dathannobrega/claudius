@@ -16,6 +16,7 @@
 #include "figure/visited_buildings.h"
 #include "map/figure.h"
 #include "map/grid.h"
+#include "online/war.h"
 #include "figure.h"
 #include "online/sim.h"
 
@@ -222,8 +223,22 @@ int figure_is_dead(const figure *f)
     return f->state != FIGURE_STATE_ALIVE || f->action_state == FIGURE_ACTION_149_CORPSE;
 }
 
+static int is_soldier(const figure *f)
+{
+    return (f->type >= FIGURE_FORT_JAVELIN && f->type <= FIGURE_FORT_LEGIONARY) || f->type == FIGURE_FORT_INFANTRY ||
+        f->type == FIGURE_FORT_ARCHER;
+}
+
+int figure_is_invader(const figure *f)
+{
+    return f->faction_id == FIGURE_FACTION_INVADER && is_soldier(f);
+}
+
 int figure_is_enemy(const figure *f)
 {
+    if (figure_is_invader(f)) {
+        return war_is_fighting();
+    }
     return (f->type >= FIGURE_ENEMY43_SPEAR && f->type <= FIGURE_ENEMY_CAESAR_LEGIONARY) || f->type == FIGURE_ENEMY_CATAPULT;
 }
 
@@ -294,7 +309,7 @@ int figure_enemy_class(const figure *f)
 
 int figure_is_legion(const figure *f)
 {
-    return (f->type >= FIGURE_FORT_JAVELIN && f->type <= FIGURE_FORT_LEGIONARY) || f->type == FIGURE_FORT_INFANTRY || f->type == FIGURE_FORT_ARCHER;
+    return f->faction_id != FIGURE_FACTION_INVADER && is_soldier(f);
 }
 
 int figure_is_herd(const figure *f)
@@ -302,10 +317,17 @@ int figure_is_herd(const figure *f)
     return f->type >= FIGURE_SHEEP && f->type <= FIGURE_ZEBRA;
 }
 
+figure_category figure_get_category(const figure *f)
+{
+    if (figure_is_invader(f)) {
+        return war_is_fighting() ? FIGURE_CATEGORY_HOSTILE : FIGURE_CATEGORY_INACTIVE;
+    }
+    return figure_properties_for_type(f->type)->category;
+}
+
 int figure_is_category(figure *f, figure_category category)
 {
-    const figure_properties *f_props = figure_properties_for_type(f->type);
-    return f_props->category & category;
+    return figure_get_category(f) & category;
 }
 
 static void initialize_new_figure(figure *f, unsigned int position)

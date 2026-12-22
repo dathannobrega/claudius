@@ -19,6 +19,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/war.h"
 #include "sound/effect.h"
 
 #include <string.h>
@@ -221,9 +222,10 @@ void building_destroy_by_collapse(building *b)
 
 void building_destroy_by_fire(building *b)
 {
-    if (building_properties_for_type(b->type)->shared) {
+    if (building_properties_for_type(b->type)->shared || !war_can_burn(b)) {
         return;
     }
+    war_building_destroyed(b);
     destroy_on_fire(b, 0);
     destroy_linked_parts(b, DESTROY_FIRE, 0);
 }
@@ -343,7 +345,11 @@ void building_destroy_by_enemy(int x, int y, int grid_offset)
             map_building_tiles_set_rubble(b->id, x, y, b->size);
             figure_create_explosion_cloud(x, y, b->size, 0);
         } else if (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_MOTHBALLED) {
-            city_ratings_peace_building_destroyed(b->type);
+            if (war_in_battle()) {
+                war_building_destroyed(b);
+            } else {
+                city_ratings_peace_building_destroyed(b->type);
+            }
             building_destroy_by_collapse(b);
         }
     } else {

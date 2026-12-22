@@ -18,6 +18,7 @@
 #include "graphics/window.h"
 #include "map/grid.h"
 #include "online/city_command.h"
+#include "online/war.h"
 #include "sound/speech.h"
 #include "widget/minimap.h"
 #include "widget/sidebar/city.h"
@@ -633,7 +634,7 @@ static void button_cycle_legion(int cycle_forward, int param2)
             i = 1;
         }
         const formation *m = formation_get(i);
-        if (m->in_use && !m->is_herd && m->is_legion) {
+        if (m->in_use && !m->is_herd && m->is_legion && war_is_legion_of_player(i)) {
             legion->formation_id = i;
             break;
         }

@@ -53,6 +53,7 @@
 #include "online/city_figures.h"
 #include "online/economy.h"
 #include "online/sim.h"
+#include "online/war.h"
 #include "scenario/demand_change.h"
 #include "scenario/distant_battle.h"
 #include "scenario/earthquake.h"
@@ -204,6 +205,26 @@ static void advance_tick(void)
     }
 }
 
+/**
+ * While two players fight in the city the calendar stands still: nobody works, eats, pays, moves or gets angry, and nothing
+ * of the scenario happens. The ticks of the day go on for what the battle needs.
+ */
+static void advance_tick_of_siege(void)
+{
+    switch (game_time_tick()) {
+        case 2: sound_music_update(0); break;
+        case 3: widget_minimap_invalidate(); break;
+        case 5: formation_update_all(0); break;
+        case 7: map_road_network_update(); break;
+        case 29: formation_update_all(1); break;
+        case 30: widget_minimap_invalidate(); break;
+        case 31: building_figure_generate(); break;
+        case 40: building_update_state(); break;
+        case 43: building_maintenance_update_burning_ruins(); break;
+    }
+    game_time_advance_tick();
+}
+
 void game_tick_run(void)
 {
     if (editor_is_active()) {
@@ -213,8 +234,15 @@ void game_tick_run(void)
     }
     random_generate_next();
     game_undo_reduce_time_available();
+    if (war_in_battle()) {
+        advance_tick_of_siege();
+        figure_action_handle();
+        war_update();
+        return;
+    }
     advance_tick();
     figure_action_handle();
+    war_update();
     scenario_earthquake_process();
     scenario_gladiator_revolt_process();
     scenario_emperor_change_process();
