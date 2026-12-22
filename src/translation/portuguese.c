@@ -2599,7 +2599,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ORDER_PLACED, "O mercado aceitou a ordem." },
     { TR_ONLINE_STORED, "Na sua cidade: %1" },
     { TR_ONLINE_ROME_NO_TRADE, "Roma não negocia isto." },
-    { TR_ONLINE_ROME_RENEWS, "Nova cota em %1" },
+    { TR_ONLINE_ROME_RENEWS, "Renova em %1" },
     { TR_ONLINE_HOURS, "%1 h" },
     { TR_ONLINE_MINUTES, "%1 min" },
     { TR_ONLINE_ROME_QUOTA, "A %1 Dn, restam %2" },
