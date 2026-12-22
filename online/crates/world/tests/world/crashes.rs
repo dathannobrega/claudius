@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Compares what the empire knows with what happened in the cities. The server must be stopped.
-async fn verify(game: &Game, cities: &[(CityId, i32)]) -> Result<usize> {
+pub async fn verify(game: &Game, cities: &[(CityId, i32)]) -> Result<usize> {
     let mut pushed_count = 0;
     ensure!(game.count("select count(*) from inbox").await == 0, "inputs were left in the inbox");
     ensure!(game.count("select count(*) from failed_events").await == 0, "some rules failed");
