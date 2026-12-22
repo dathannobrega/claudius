@@ -1,0 +1,210 @@
+/*
+ * Runs a city from the command line, for comparing compilers, systems and CPUs. Built by online/scripts/build-simrun.sh.
+ *
+ * simrun <map or .clsn> [options]
+ *   --seed N           of a city founded on a map
+ *   --rules TEXT       "key=value key=value...", see online/sim_rules.h
+ *   --build            builds a whole city on the map
+ *   --grow N           simulates N months, helping the city to grow, before anything else
+ *   --ticks N          then runs N ticks
+ *   --events           with the script of events of testkit_before_tick()
+ *   --every N          prints the hash every N ticks
+ *   --reload-every N   saves and loads every N ticks. Must not change anything
+ *   --rotate-every N   turns the camera every N ticks. Must not change anything
+ *   --out FILE         saves the city at the end
+ *   --stats            prints what there is in the city at the end
+ *   --report           prints the hash of every section at the end
+ *   --graphics DIR     data files of the original game, only in the client build
+ *   --verbose          shows the log of the game
+ */
+#include "testkit.h"
+
+#include "city/view.h"
+#include "core/log.h"
+#include "game/orientation.h"
+#include "online/sim.h"
+#include "platform/log.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int argc;
+static char **argv;
+
+static const char *option(const char *name)
+{
+    for (int i = 2; i < argc - 1; i++) {
+        if (strcmp(argv[i], name) == 0) {
+            return argv[i + 1];
+        }
+    }
+    return 0;
+}
+
+static unsigned int number(const char *name, unsigned int default_value)
+{
+    const char *value = option(name);
+    return value ? (unsigned int) strtoul(value, 0, 10) : default_value;
+}
+
+static int has_flag(const char *name)
+{
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void fail(const char *what, const char *detail, int code)
+{
+    fprintf(stderr, "simrun: %s %s (%d)\n", what, detail, code);
+    exit(1);
+}
+
+static void log_nothing(const char *message, int is_error)
+{
+}
+
+static uint8_t *read_file(const char *name, size_t *size)
+{
+    FILE *fp = fopen(name, "rb");
+    if (!fp) {
+        fail("cannot open", name, 0);
+    }
+    fseek(fp, 0, SEEK_END);
+    *size = (size_t) ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    uint8_t *data = malloc(*size + 1);
+    if (!data || fread(data, 1, *size, fp) != *size) {
+        fail("cannot read", name, 0);
+    }
+    fclose(fp);
+    return data;
+}
+
+static void load_file(const char *name)
+{
+    size_t size;
+    uint8_t *data = read_file(name, &size);
+    int result = sim_load(data, size);
+    if (result != SIM_OK) {
+        fail("cannot load", name, result);
+    }
+    free(data);
+}
+
+static void save_file(const char *name)
+{
+    uint8_t *data;
+    size_t size;
+    int result = sim_save(&data, &size);
+    FILE *fp = result == SIM_OK ? fopen(name, "wb") : 0;
+    if (!fp || fwrite(data, 1, size, fp) != size || fclose(fp)) {
+        fail("cannot save", name, result);
+    }
+    sim_free(data);
+}
+
+static void reload(void)
+{
+    uint8_t *data;
+    size_t size;
+    int result = sim_save(&data, &size);
+    if (result == SIM_OK) {
+        result = sim_load(data, size);
+        sim_free(data);
+    }
+    if (result != SIM_OK) {
+        fail("cannot reload", "", result);
+    }
+}
+
+static void print_hash(void)
+{
+    printf("%u %016llx\n", (unsigned int) sim_tick(), (unsigned long long) sim_hash());
+    fflush(stdout);
+}
+
+static int ends_with(const char *text, const char *end)
+{
+    size_t length = strlen(text);
+    return length >= strlen(end) && strcmp(text + length - strlen(end), end) == 0;
+}
+
+int main(int count, char **values)
+{
+    argc = count;
+    argv = values;
+    if (argc < 2) {
+        fail("usage: simrun <map or .clsn> [options], see simrun.c", "", 0);
+    }
+    if (!has_flag("--verbose")) {
+        platform_log_set_output_function(log_nothing);
+    }
+#ifdef TESTKIT_CLIENT
+    if (!option("--graphics") || !testkit_init_client(option("--graphics"))) {
+        fail("cannot load the graphics", "", 0);
+    }
+#else
+    if (!sim_init_headless(".")) {
+        fail("cannot start the engine", "", 0);
+    }
+    remove("user_dir.txt"); // only of use to the game
+#endif
+    if (ends_with(argv[1], ".clsn")) {
+        load_file(argv[1]);
+    } else {
+        static char rules[1000];
+        snprintf(rules, sizeof(rules), "%s", option("--rules") ? option("--rules") : "");
+        for (char *c = rules; *c; c++) {
+            *c = *c == ' ' ? '\n' : *c;
+        }
+        int result = sim_new_city(argv[1], rules, number("--seed", 1));
+        if (result != SIM_OK) {
+            fail("cannot found a city on", argv[1], result);
+        }
+    }
+    if (has_flag("--build")) {
+        testkit_build_city(number("--seed", 1));
+    }
+    sim_event event;
+    for (unsigned int i = 0; i < number("--grow", 0) * TESTKIT_TICKS_PER_MONTH; i++) {
+        testkit_before_tick(sim_tick(), 0);
+        sim_step();
+        while (sim_poll_event(&event)) {}
+    }
+    unsigned int ticks = number("--ticks", 0);
+    unsigned int every = number("--every", 0);
+    unsigned int reload_every = number("--reload-every", 0);
+    unsigned int rotate_every = number("--rotate-every", 0);
+    int events = has_flag("--events");
+    for (unsigned int i = 0; i < ticks; i++) {
+        if (every && i % every == 0) {
+            print_hash();
+        }
+        if (reload_every && i % reload_every == reload_every - 1) {
+            reload();
+        }
+        if (rotate_every && i % rotate_every == rotate_every - 1) {
+            game_orientation_rotate_left();
+        }
+        testkit_before_tick(sim_tick(), events);
+        sim_step();
+        while (sim_poll_event(&event)) {}
+    }
+    print_hash();
+    if (has_flag("--stats")) {
+        testkit_print_stats();
+    }
+    if (has_flag("--report")) {
+        static char text[65536];
+        printf("%.*s", (int) sim_hash_report(text, sizeof(text)), text);
+    }
+    if (option("--out")) {
+        save_file(option("--out"));
+    }
+    return 0;
+}

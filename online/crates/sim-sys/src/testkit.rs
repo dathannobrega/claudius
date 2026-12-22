@@ -6,12 +6,11 @@ use std::path::Path;
 
 extern "C" {
     fn testkit_build_city(seed: u32) -> c_int;
-    fn testkit_sustain_city();
+    fn testkit_before_tick(tick: u32, events: c_int);
     fn testkit_event(event: c_int, seed: u32);
     fn testkit_get_stats(stats: *mut Stats);
 }
 
-pub const TICKS_PER_DAY: u32 = 50;
 pub const TICKS_PER_MONTH: u32 = 800;
 
 #[repr(C)]
@@ -76,36 +75,6 @@ impl Event {
     ];
 }
 
-/// What happens in a test city right before the tick after `tick`: always the same at the same tick, so runs can be compared.
-pub fn scheduled_event(tick: u32) -> Option<Event> {
-    const EVERY: u32 = 1930; // not a multiple of the length of a day or a month
-    (tick != 0 && tick % EVERY == 0).then(|| {
-        const SCRIPT: [Event; 20] = [
-            Event::Festival,
-            Event::Fire,
-            Event::Rich,
-            Event::LegionsOut,
-            Event::Invasion,
-            Event::Repair,
-            Event::LegionsHome,
-            Event::Games,
-            Event::Natives,
-            Event::Collapse,
-            Event::Rich,
-            Event::Uprising,
-            Event::LegionsOut,
-            Event::Unrest,
-            Event::Plague,
-            Event::Repair,
-            Event::Festival,
-            Event::LegionsHome,
-            Event::Caesar,
-            Event::Rich,
-        ];
-        SCRIPT[(tick / EVERY) as usize % SCRIPT.len()]
-    })
-}
-
 impl Sim {
     /// Founds a city on `map`, builds it and lets it grow for some months.
     pub fn new_populated_city(&mut self, map: &Path, rules: &str, seed: u32, months: u32) -> Result<Stats, SimError> {
@@ -113,19 +82,18 @@ impl Sim {
         // SAFETY: a city is loaded
         unsafe { testkit_build_city(seed) };
         for _ in 0..months * TICKS_PER_MONTH {
-            self.sustain_if_due();
+            self.before_test_tick(false);
             self.step();
             while self.poll_event().is_some() {}
         }
         Ok(self.stats())
     }
 
-    /// Once per day of the game: food, goods and happiness for everybody.
-    pub fn sustain_if_due(&mut self) {
-        if self.tick() % TICKS_PER_DAY == 0 {
-            // SAFETY: a city is loaded
-            unsafe { testkit_sustain_city() }
-        }
+    /// Call it before every tick of a test city. Helps the city every day and, with `events`, makes something unusual happen
+    /// from time to time: always the same at the same tick, so runs can be compared.
+    pub fn before_test_tick(&mut self, events: bool) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_before_tick(self.tick(), events.into()) }
     }
 
     pub fn make_happen(&mut self, event: Event) {

@@ -9,6 +9,9 @@
  * player to do it, and makes unusual things happen. Everything here is deterministic.
  */
 
+#define TESTKIT_TICKS_PER_DAY 50
+#define TESTKIT_TICKS_PER_MONTH 800
+
 typedef struct {
     int32_t buildings;
     int32_t houses;
@@ -57,6 +60,16 @@ void testkit_sustain_city(void);
 
 void testkit_event(int event, uint32_t seed);
 
+/**
+ * What happens in a test city right before the tick after `tick`: help for the city every day and, with `events`, something of
+ * the list above from time to time. Always the same at the same tick, so runs can be compared.
+ */
+void testkit_before_tick(uint32_t tick, int events);
+
 void testkit_get_stats(testkit_stats *stats);
+void testkit_print_stats(void);
+
+/** Only when built with TESTKIT_CLIENT: starts the engine like the desktop game does, with the original graphics, but no window */
+int testkit_init_client(const char *data_dir);
 
 #endif // TESTKIT_H

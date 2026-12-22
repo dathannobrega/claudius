@@ -9,7 +9,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let option = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let seed = option("--seed").map_or(1, |v| v.parse().expect("seed"));
-    let months = option("--months").map_or(12, |v| v.parse().expect("months"));
+    let months = option("--months").map_or(8, |v| v.parse().expect("months"));
     let rules = option("--rules").map_or(String::new(), |v| std::fs::read_to_string(v).expect("rules"));
 
     let work_dir = std::env::temp_dir().join(format!("citygen-{}", std::process::id()));

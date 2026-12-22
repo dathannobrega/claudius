@@ -5,6 +5,9 @@
 #include "building/construction.h"
 #include "building/construction_building.h"
 #include "building/destruction.h"
+#include "building/house.h"
+#include "building/house_population.h"
+#include "building/image.h"
 #include "building/monument.h"
 #include "building/properties.h"
 #include "building/rotation.h"
@@ -27,6 +30,7 @@
 #include "map/aqueduct.h"
 #include "map/bridge.h"
 #include "map/building.h"
+#include "map/building_tiles.h"
 #include "map/grid.h"
 #include "map/point.h"
 #include "map/road_network.h"
@@ -38,6 +42,7 @@
 #include "scenario/invasion.h"
 #include "scenario/map.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define BLOCK_WIDTH 15
@@ -45,6 +50,7 @@
 #define BLOCKED (TERRAIN_WATER | TERRAIN_ROCK | TERRAIN_ACCESS_RAMP | TERRAIN_ELEVATION | TERRAIN_BUILDING)
 
 static uint32_t random_state;
+static uint8_t in_reach[GRID_SIZE * GRID_SIZE];
 
 static int next_random(int max)
 {
@@ -116,11 +122,37 @@ static int has_required_terrain(building_type type, int x, int y)
     }
 }
 
+/** Rivers split most of the maps: only the side of the entry is of use, and whatever the bridges join */
+static void find_land_in_reach(void)
+{
+    map_routing_update_land();
+    map_routing_calculate_distances(scenario_map_entry().x, scenario_map_entry().y);
+    memset(in_reach, 0, sizeof(in_reach));
+    for (int y = 0; y < height(); y++) {
+        for (int x = 0; x < width(); x++) {
+            in_reach[map_grid_offset(x, y)] = map_routing_distance(map_grid_offset(x, y)) > 0;
+        }
+    }
+}
+
+static int has_street_in_reach(int x, int y, int size)
+{
+    for (int i = 0; i < size; i++) {
+        int above = map_grid_offset(x + i, y - 1);
+        int below = map_grid_offset(x + i, y + size);
+        if ((in_reach[above] && map_terrain_is(above, TERRAIN_ROAD)) ||
+            (in_reach[below] && map_terrain_is(below, TERRAIN_ROAD))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int try_place(building_type type, int x, int y)
 {
     int size = size_of(type);
     if (x < 1 || y < 1 || x + size >= width() || y + size >= height() || area_has_streets(x, y, size) ||
-        !has_required_terrain(type, x, y)) {
+        !has_street_in_reach(x, y, size) || !has_required_terrain(type, x, y)) {
         return 0;
     }
     return building_construction_place_building(type, x, y, 1);
@@ -200,7 +232,7 @@ static void clear_vegetation(void)
         for (int x = 1; x < width() - 1; x++) {
             int grid_offset = map_grid_offset(x, y);
             // woods are left for the timber yards
-            int is_wood = (x / BLOCK_WIDTH + y / BLOCK_HEIGHT) % 5 == 0 && x % BLOCK_WIDTH > 9;
+            int is_wood = (x / BLOCK_WIDTH + y / BLOCK_HEIGHT) % 5 == 0 && x % BLOCK_WIDTH > 9 && !is_street(x, y);
             if (!is_wood && !map_terrain_is(grid_offset, BLOCKED)) {
                 map_terrain_remove(grid_offset, TERRAIN_TREE | TERRAIN_SHRUB);
             }
@@ -253,12 +285,12 @@ static int place_bridges(int count, int is_ship_bridge)
     return placed;
 }
 
-/** A wall along a row, with a gatehouse where it meets a street and towers */
+/** A wall along a row, with a gatehouse where it meets a street and towers. It leaves a way around, not every street has a gate */
 static int place_fortification(int row)
 {
     int placed = 0;
     int y = row * BLOCK_HEIGHT + 3;
-    for (int x = 4; x < width() - 4; x++) {
+    for (int x = width() / 5; x < width() * 4 / 5; x++) {
         for (int dy = 0; dy < 2; dy++) {
             int grid_offset = map_grid_offset(x, y + dy);
             if (!is_vertical_road(x, y) && !is_vertical_road(x + 1, y) &&
@@ -267,7 +299,7 @@ static int place_fortification(int row)
             }
         }
     }
-    for (int x = BLOCK_WIDTH - 1; x < width() - 4; x++) {
+    for (int x = width() / 5; x < width() * 4 / 5; x++) {
         if (is_vertical_road(x + 1, y)) {
             placed += building_construction_place_building(BUILDING_GATEHOUSE, x, y, 1);
         } else if (x % BLOCK_WIDTH == 7) {
@@ -299,19 +331,32 @@ static int place_water_supply(void)
     return placed;
 }
 
+static int place_vacant_lot(int x, int y)
+{
+    building *b = building_create(BUILDING_HOUSE_VACANT_LOT, x, y);
+    if (!b->id) {
+        return 0;
+    }
+    map_building_tiles_add(b->id, x, y, 1, building_image_get(b), TERRAIN_BUILDING);
+    return 1;
+}
+
 static int place_houses(void)
 {
     int placed = 0;
     for (int y = 1; y < height() - 1; y++) {
         for (int x = 1; x < width() - 1; x++) {
             int row = y % BLOCK_HEIGHT;
-            if (map_terrain_is(map_grid_offset(x, y), TERRAIN_NOT_CLEAR)) {
+            // always a way through, also where there is no street
+            if (map_terrain_is(map_grid_offset(x, y), TERRAIN_NOT_CLEAR) || x % BLOCK_WIDTH == 0) {
                 continue;
             }
             if (row == 3 && x % 6 == 3) {
-                building_construction_place_building((x / 6) % 2 ? BUILDING_FOUNTAIN : BUILDING_WELL, x, y, 1);
+                building_construction_place_building(BUILDING_WELL, x, y, 1);
+            } else if (row == 1 && x % 6 == 1) {
+                building_construction_place_building(BUILDING_FOUNTAIN, x, y, 1);
             } else if (row == 1 || row == 2 || row == 5 || row == 6) {
-                placed += building_construction_place_building(BUILDING_HOUSE_VACANT_LOT, x, y, 1);
+                placed += place_vacant_lot(x, y);
             }
         }
     }
@@ -369,8 +414,9 @@ int testkit_build_city(uint32_t seed)
     placed += place_waterside(BUILDING_WHARF, 3);
     placed += place_waterside(BUILDING_SHIPYARD, 1);
     place_streets();
-    placed += place_bridges(2, 0);
+    placed += place_bridges(3, 0);
     placed += place_bridges(1, 1);
+    find_land_in_reach();
     placed += place_water_supply();
 
     placed += place_somewhere(BUILDING_HIPPODROME, 0);
@@ -398,6 +444,23 @@ int testkit_build_city(uint32_t seed)
     map_routing_update_all();
     map_road_network_update();
     return placed;
+}
+
+/** Immigrants take their time, and on some maps the wolves eat most of them. These are the ones who come at night */
+static void settle_newcomers(building *house)
+{
+    int room = house_population_get_capacity(house) - house->house_population;
+    if (house->distance_from_entry <= 0 || house->has_plague || room <= 0) {
+        return;
+    }
+    int num_people = 1 + room / 5;
+    int was_empty = house->house_population == 0;
+    house->house_population += num_people;
+    house->house_population_room = room - num_people;
+    city_population_add(num_people);
+    if (was_empty) {
+        building_house_change_to(house, BUILDING_HOUSE_SMALL_TENT);
+    }
 }
 
 void testkit_sustain_city(void)
@@ -434,6 +497,7 @@ void testkit_sustain_city(void)
             b->resources[RESOURCE_VEGETABLES] = 600;
         } else if (b->house_size) {
             b->sentiment.house_happiness = 90;
+            settle_newcomers(b);
             if (b->house_population) {
                 b->resources[RESOURCE_WHEAT] = 200;
                 b->resources[RESOURCE_POTTERY] = 20;
@@ -566,6 +630,23 @@ void testkit_event(int event, uint32_t seed)
     }
 }
 
+void testkit_before_tick(uint32_t tick, int events)
+{
+    static const uint8_t SCRIPT[] = {
+        TESTKIT_FESTIVAL, TESTKIT_FIRE, TESTKIT_RICH, TESTKIT_LEGIONS_OUT, TESTKIT_INVASION, TESTKIT_REPAIR,
+        TESTKIT_LEGIONS_HOME, TESTKIT_GAMES, TESTKIT_NATIVES, TESTKIT_COLLAPSE, TESTKIT_RICH, TESTKIT_UPRISING,
+        TESTKIT_LEGIONS_OUT, TESTKIT_UNREST, TESTKIT_PLAGUE, TESTKIT_REPAIR, TESTKIT_FESTIVAL, TESTKIT_LEGIONS_HOME,
+        TESTKIT_CAESAR, TESTKIT_RICH
+    };
+    static const uint32_t EVERY = 1930; // not a multiple of the length of a day or a month
+    if (tick % TESTKIT_TICKS_PER_DAY == 0) {
+        testkit_sustain_city();
+    }
+    if (events && tick && tick % EVERY == 0) {
+        testkit_event(SCRIPT[tick / EVERY % sizeof(SCRIPT)], tick);
+    }
+}
+
 void testkit_get_stats(testkit_stats *stats)
 {
     static uint8_t figure_types[FIGURE_TYPE_MAX];
@@ -610,4 +691,16 @@ void testkit_get_stats(testkit_stats *stats)
     for (int i = 0; i < BUILDING_TYPE_MAX; i++) {
         stats->building_types += building_types[i];
     }
+}
+
+void testkit_print_stats(void)
+{
+    testkit_stats s;
+    testkit_get_stats(&s);
+    printf("population %d, buildings %d of %d types, houses %d, figures %d of %d types\n",
+        s.population, s.buildings, s.building_types, s.houses, s.figures, s.figure_types);
+    printf("legions %d, soldiers %d, enemies %d, natives %d, animals %d, towers %d, gatehouses %d\n",
+        s.legions, s.soldiers, s.enemies, s.natives, s.animals, s.towers, s.gatehouses);
+    printf("bridges %d, docks %d, ships %d, traders %d, monuments %d, burning %d\n",
+        s.bridges, s.docks, s.ships, s.traders, s.monuments, s.ruins_on_fire);
 }
