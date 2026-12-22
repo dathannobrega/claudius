@@ -9,6 +9,7 @@
 use crate::metrics::Metrics;
 use anyhow::{Context, Result};
 use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Notice, SimInput, StreamKey, WorldUpdate};
+use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -269,7 +270,7 @@ impl Unit {
         Ok(())
     }
 
-    /// The same as dropping it, but the next unit does not have to wait for it.
+    /// The same as dropping it, for those who want to know that it is done.
     pub async fn rollback(mut self) -> Result<()> {
         self.db().batch_execute("rollback").await?;
         self.connection = None;
@@ -279,10 +280,10 @@ impl Unit {
 
 impl Drop for Unit {
     fn drop(&mut self) {
-        let Some(connection) = self.connection.take() else { return };
-        // without a runtime the connection is dying too, and the transaction with it
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { connection.client.batch_execute("rollback").await });
+        // The first poll sends it, and the connection keeps the order: the next unit starts after the rollback, even if
+        // nobody is there to wait for the answer. It fails only if the connection is gone, and the transaction with it.
+        if let Some(connection) = self.connection.take() {
+            let _ = connection.client.batch_execute("rollback").now_or_never();
         }
     }
 }

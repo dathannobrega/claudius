@@ -2,6 +2,8 @@ use crate::Game;
 use anyhow::Result;
 use claudius_protocol::StreamKey;
 use claudius_world::db;
+use claudius_world::empire::Empire;
+use claudius_world::testing::{add_account, TestDatabase};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -53,6 +55,26 @@ async fn one_server_per_database() -> Result<()> {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     anyhow::bail!("the lock was not released")
+}
+
+/// Also when there is no runtime to wait for the rollback, like in a server that is going down.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_unit_never_happened() -> Result<()> {
+    let database = TestDatabase::create().await;
+    let empire = Empire::connect(&database.url()).await?;
+    let unit = empire.begin().await?;
+    add_account(&unit, "Lucius").await?;
+    drop(unit);
+    let unit = empire.begin().await?;
+    add_account(&unit, "Marcus").await?;
+    std::thread::spawn(move || drop(unit)).join().unwrap();
+    let unit = empire.begin().await?;
+    add_account(&unit, "Gaius").await?;
+    unit.commit().await?;
+    let rows = database.client().await.query("select name from accounts", &[]).await?;
+    let names: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+    assert_eq!(names, ["Gaius"]);
+    Ok(())
 }
 
 /// A server that wakes up after a long pause, when another one already took its cities, must not touch anything.
