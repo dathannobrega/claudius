@@ -127,7 +127,7 @@ async fn clock(unit: &mut Unit) -> Result<()> {
         }
     }
     // the clock of the system may also go back
-    if stopped >= CLOCK_INTERVAL || stopped < 0 {
+    if !(0..CLOCK_INTERVAL).contains(&stopped) {
         unit.db().execute(&unit.prepare("update war_clock set ran_at = $1").await?, &[&now]).await?;
     }
     Ok(())

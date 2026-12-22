@@ -124,6 +124,37 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
    is free. This is what a war is for: to break a monopoly, not to take a city.
 7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
 
+### In the world server
+
+Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_war.sql`, its numbers in `[war]` of
+`world.toml`. The state is only in the tables: a server that starts again goes on where the last commit was.
+
+- **Marches.** Each legion has a reference of its own, because the engine does the same thing only once for each one. An army
+  is mobilizing until all its legions have answered, then marching, waiting outside, fighting and returning. It can be called
+  back until it fights, and needs as long as it has travelled. It leaves without those who did not come, and there is no
+  army if nobody did. A legion that left when nobody expected it any more is sent home at once.
+- **Who knows.** Marches are secret: only their owner sees them, and the governor of the target from the moment in which the
+  scouts see the army (`warning` before it arrives, but never before half of the way). Battles and how they end are public,
+  for one day.
+- **When.** A siege begins only within the daily hours of the city, without a shield and with no other siege. Otherwise the army
+  waits, at most `longest_wait`, and the first to arrive is the first to fight. New hours always take effect after
+  `window_change_delay`, whether an army is coming or not: the answer tells nothing about armies. Only a city whose shield
+  lasts longer than that gets them at once.
+- **Shields.** New cities have one, and so has whoever lost a siege. Whoever repels one gets a short shield, longer the more
+  attackers fell: a sham attack by a friend protects nobody. A city loses its shield when it attacks. Those with few people
+  cannot be attacked either, unless they ever attacked. A shield stops the armies that are already on their way, and does
+  not stop the tribute.
+- **Loot** is a small part of what is stored and of what is for sale, less if the winner is larger, if it beat the same city
+  in the last days, or if it demanded a tribute, which is the prize then. The loser always keeps most of what it had.
+- **When something breaks.** A legion that does not answer is asked again three times, `answer_timeout` apart, but not while its
+  city is besieged, stopped by a failure, or has not read its inbox. After that its soldiers count as lost, and if it answers
+  later the record is corrected. A battle that does not advance is told once more to finish, and is then given up: the city goes
+  on as it was before the siege, the army goes home as it came, and nobody gets a shield nor loot. The time that the server was
+  stopped is given back to battles, to armies that wait and to cities that have to answer.
+- **The timer** takes the things that are due in the order in which they were, at most 20 in a unit, each in a savepoint
+  (`Unit::mark`): one that fails is tried again a minute later, and does not stop the others.
+- `claudius-world audit` also checks that every army and every siege has a way to its end.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
@@ -170,6 +201,10 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
+- `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle of
+  the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
+  home or in the list of the fallen, and no load is missing. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`
+  makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:

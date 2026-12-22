@@ -5,5 +5,6 @@ mod hours;
 mod marches;
 mod scene;
 mod sieges;
+mod speed;
 
 use scene::{Governor, Scene};
