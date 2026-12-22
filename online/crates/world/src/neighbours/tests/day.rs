@@ -68,6 +68,9 @@ struct Day {
     scene: Scene,
     players: Vec<Player>,
     rome: Rome,
+    /// How many times somebody who plays looks at the market, and in how many the neighbours had nothing left of a good.
+    looks: usize,
+    sold_out: BTreeMap<(Resource, bool), usize>,
 }
 
 /// Every place of the atlas, with what the engine says that its land gives.
@@ -97,7 +100,7 @@ impl Day {
     async fn new(count: usize) -> Day {
         let scene = Scene::new(0).await;
         add_the_atlas(&scene).await;
-        let mut day = Day { scene, players: Vec::new(), rome: Rome::default() };
+        let mut day = Day { scene, players: Vec::new(), rome: Rome::default(), looks: 0, sold_out: BTreeMap::new() };
         let is_free = "not exists (select 1 from cities c where c.slot = s.id)";
         for index in 0..count {
             // somewhere else each time, but always the same
@@ -317,10 +320,15 @@ impl Day {
     async fn pass(&mut self) {
         for step in 0..24 * STEPS_PER_HOUR {
             let hour = step / STEPS_PER_HOUR;
+            let mut is_played = false;
             for index in 0..self.players.len() {
                 if (0..3).any(|played| (self.players[index].arrives + played) % 24 == hour) {
                     self.play(index).await;
+                    is_played = true;
                 }
+            }
+            if is_played {
+                self.look().await;
             }
             self.scene.after(STEP, 120).await;
         }
@@ -328,6 +336,20 @@ impl Day {
             self.answer(index).await;
         }
         self.scene.check().await;
+    }
+
+    async fn look(&mut self) {
+        self.looks += 1;
+        let sql = "select distinct resource, is_sell from orders o join cities c on c.id = o.city
+                   where c.neighbour > 0 and o.is_open";
+        let rows = self.scene.client.query(sql, &[]).await.unwrap();
+        let left: BTreeSet<(Resource, bool)> =
+            rows.iter().map(|row| (row.get::<_, i16>(0) as Resource, row.get(1))).collect();
+        for good in &GOODS {
+            for key in [(good.id, false), (good.id, true)] {
+                *self.sold_out.entry(key).or_default() += usize::from(!left.contains(&key));
+            }
+        }
     }
 
     /// Loads that the neighbours bought and sold.
@@ -371,16 +393,15 @@ impl Day {
         for good in &GOODS {
             let (bought, sold) = self.neighbours(good.id).await;
             let quota = config().goods[good.name];
-            let share = |moved: i64, quota: i32| match quota {
+            let share = |moved: i64, quota: i32, is_sell: bool| match quota {
                 0 => "-".to_owned(),
-                _ => format!("{moved} ({} %)", moved * 100 / (24 * i64::from(quota))),
+                _ => {
+                    let nothing = self.sold_out[&(good.id, is_sell)] * 100 / self.looks;
+                    format!("{moved} ({} %), nothing left {nothing} %", moved * 100 / (24 * i64::from(quota)))
+                }
             };
-            println!(
-                "{:>12}: they buy {:>12}, sell {:>12}",
-                good.name,
-                share(bought, quota.buys),
-                share(sold, quota.sells)
-            );
+            let (bought, sold) = (share(bought, quota.buys, false), share(sold, quota.sells, true));
+            println!("{:>12}: they buy {bought:>32}, sell {sold:>32}", good.name);
         }
     }
 }
@@ -392,7 +413,8 @@ async fn two_players_can_live() {
     day.report().await;
     for player in &day.players {
         assert!(player.treasury > DENARII && player.lowest > 0.0, "{} denarii", player.treasury);
-        assert!(player.idle < 0.35 * 6.0 * MINE, "{} loads not made", player.idle);
+        assert!(player.idle < MINE, "{} loads not made", player.idle);
+        assert!(player.missing < HOUSEHOLD, "{} loads missing", player.missing);
     }
 }
 

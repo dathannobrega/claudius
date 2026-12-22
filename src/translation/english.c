@@ -2803,7 +2803,6 @@ static translation_string all_strings[] = {
     // neighbours
     { TR_ONLINE_NEIGHBOUR, "Governed by Rome" },
     { TR_ONLINE_NEIGHBOUR_STRENGTH, "Strength" },
-    { TR_ONLINE_NEIGHBOUR_GARRISON, "Garrison" },
     { TR_ONLINE_NEIGHBOUR_WALLS, "Walls" },
     { TR_ONLINE_NEIGHBOUR_TOWERS, "with towers: %1" },
     { TR_ONLINE_NEIGHBOUR_NO_WALLS, "none" },
@@ -2811,8 +2810,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_NEIGHBOUR_LOOT_WORTH, "worth %1 Dn" },
     { TR_ONLINE_NEIGHBOUR_HELP, "It buys and sells in the market, and never attacks anybody. Whoever beats it takes the loot." },
     { TR_ONLINE_NEIGHBOUR_TOOLTIP, "%1, governed by Rome. Strength: %2" },
-    { TR_ONLINE_NEIGHBOUR_DEFENDED, "Rome governs this city. Behind its walls wait %1 soldiers, and %2 towers." },
-    { TR_ONLINE_NEIGHBOUR_OPEN, "Rome governs this city. It has no walls, and only %1 soldiers." },
+    { TR_ONLINE_NEIGHBOUR_DEFENDED, "Behind the walls wait %1 soldiers, and %2 towers. Bring more soldiers than that, with legionaries or infantry among them." },
+    { TR_ONLINE_NEIGHBOUR_OPEN, "It has no walls, and only %1 soldiers. Bring more than that, with legionaries or infantry among them." },
     { TR_ONLINE_NEIGHBOUR_REWARD, "The first time you win, the loot is worth %1 Dn. If you come back soon, it is less." },
     { TR_ONLINE_NEIGHBOUR_NO_WAR, "This is no war against another governor: you keep the protection that Rome gives your city, and nobody takes revenge." },
     { TR_ONLINE_NEIGHBOUR_NO_OFFERS, "No offers now. The cities governed by Rome soon offer more." },

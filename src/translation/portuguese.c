@@ -2726,7 +2726,6 @@ static translation_string all_strings[] = {
     // neighbours
     { TR_ONLINE_NEIGHBOUR, "Governada por Roma" },
     { TR_ONLINE_NEIGHBOUR_STRENGTH, "Força" },
-    { TR_ONLINE_NEIGHBOUR_GARRISON, "Guarnição" },
     { TR_ONLINE_NEIGHBOUR_WALLS, "Muralhas" },
     { TR_ONLINE_NEIGHBOUR_TOWERS, "com torres: %1" },
     { TR_ONLINE_NEIGHBOUR_NO_WALLS, "nenhuma" },
@@ -2734,8 +2733,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_NEIGHBOUR_LOOT_WORTH, "no valor de %1 Dn" },
     { TR_ONLINE_NEIGHBOUR_HELP, "Ela compra e vende no mercado e nunca ataca ninguém. Quem a vence leva o saque." },
     { TR_ONLINE_NEIGHBOUR_TOOLTIP, "%1, governada por Roma. Força: %2" },
-    { TR_ONLINE_NEIGHBOUR_DEFENDED, "Roma governa esta cidade. Atrás das muralhas esperam %1 soldados e %2 torres." },
-    { TR_ONLINE_NEIGHBOUR_OPEN, "Roma governa esta cidade. Ela não tem muralhas, e só %1 soldados." },
+    { TR_ONLINE_NEIGHBOUR_DEFENDED, "Atrás das muralhas esperam %1 soldados e %2 torres. Leve mais soldados do que isso, com legionários ou infantaria entre eles." },
+    { TR_ONLINE_NEIGHBOUR_OPEN, "Ela não tem muralhas, e só %1 soldados. Leve mais do que isso, com legionários ou infantaria entre eles." },
     { TR_ONLINE_NEIGHBOUR_REWARD, "Na primeira vitória, o saque vale %1 Dn. Se você voltar logo, vale menos." },
     { TR_ONLINE_NEIGHBOUR_NO_WAR, "Isto não é guerra contra outro governador: você mantém a proteção que Roma dá à sua cidade, e ninguém se vinga." },
     { TR_ONLINE_NEIGHBOUR_NO_OFFERS, "Sem ofertas agora. As cidades governadas por Roma logo oferecem mais." },

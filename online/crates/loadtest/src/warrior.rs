@@ -47,16 +47,18 @@ impl Warrior {
     }
 
     pub fn attack(&mut self, client: &mut Client, city: CityId) {
-        let others: Vec<_> = client.cities().iter().filter(|other| other.mine == 0).map(|c| (c.id, c.slot)).collect();
+        let others: Vec<_> =
+            client.cities().iter().filter(|other| other.mine == 0).map(|c| (c.id, c.slot, c.neighbour > 0)).collect();
         if others.is_empty() {
             return;
         }
-        let (target, slot) = others[self.random.below(others.len() as i32) as usize];
+        let (target, slot, is_neighbour) = others[self.random.below(others.len() as i32) as usize];
         let land = client.slots().iter().find(|place| place.id == slot).map_or(0, |place| place.produces);
         // something that the land gives, or nothing but the loot. The market also has goods that cannot be a tribute
         let goods: Vec<i32> = (1..63).filter(|resource| land >> resource & 1 != 0).collect();
         let demand = match self.random.below(goods.len() as i32 + 1) {
             0 => 0,
+            _ if is_neighbour => 0,
             n => goods[n as usize - 1],
         };
         let legions = &FORMATIONS[self.random.below(3) as usize..];

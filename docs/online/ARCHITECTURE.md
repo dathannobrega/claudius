@@ -46,6 +46,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/founding.{c,h}` | Turns a scenario map or a land into an online city: no goals nor events, raw materials given by the land and the seed |
 | `src/online/rock_clearing.{c,h}` | Rocks that the governor ordered to be cleared, and the work of every day |
 | `src/online/war*.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome, computer commander |
+| `src/online/town.{c,h}` | Fills a land with the town of a [neighbour](#neighbours), for a siege |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
 | `src/online/state_check.{c,h}` | Refuses a snapshot whose ids or positions are out of range |
@@ -130,8 +131,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   sleeping city gives nothing and its term does not pass, so nobody gets rid of a tribute by staying away. `expires` is the
   limit in real time.
 - Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
-  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
-  denarii besides the cities' own economy.
+  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. While there are few cities of
+  players it helps more: the `small_...` numbers of `[economy.rome]` are for a single city, and go evenly to the normal ones at
+  `grown_at_cities`. Besides the cities' own economy, only Rome and the [neighbours](#neighbours) are a source and a sink of denarii.
 
 Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0002_economy.sql` and its numbers in `[economy]` of
 `online/config/world.toml`. Three rules keep it right:
@@ -269,6 +271,34 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
 - `claudius-world audit` checks that each closed port has its fleet, that it holds only what it may and not for ever, and that what
   it took is what the ledger says.
 
+## Neighbours
+
+Some cities are governed by the server, so that whoever plays alone finds somebody to trade with and somebody to beat. For
+the players they are cities as any other, with a sign on the map. Everything is in `src/neighbours.rs`, the tables in
+`migrations/0007_neighbours.sql` and the numbers in `[neighbours]` of `world.toml`.
+
+- **Only rows.** `cities.neighbour` is the strength, 0 for a city of a player. All belong to one account that has no key, so
+  nobody can log in as it, and whose name no player may have. They have no stage, no snapshot and no worker. Nobody asks their
+  simulation for goods nor denarii: the account of the city in the ledger gives them in the same unit, however far below 0 it
+  goes, and what arrives at its gates is always taken in.
+- **Where.** They settle one per second until there are `count`, but never when only `min_free_places` are left for players. First
+  those that sell what fewer than two others sell, then those near the cities of players. Until one has settled
+  (`settling`) its place counts as free: if a player founds a city there, the neighbour goes to another place in the same unit.
+  They are never taken away.
+- **Trade.** Their orders are in the market like those of others. Every `period` they are filled up again
+  (`economy/offers.rs`): each one sells what its land gives, and `buyers` of those that lack a good buy it. The amounts are of
+  all of them together, so more neighbours do not mean more goods. They sell dearer and buy cheaper than two players would
+  agree on, and pay more than Rome.
+- **War.** They can be besieged at any hour, and nobody needs permission: it is no act of war, so the attacker keeps his
+  shield, and there is no tribute (`RequestError::Neighbour`), blockade nor escort. When a battle opens, `raise_town` founds the
+  land with its own seed, and `SIM_SYS_RAISE_TOWN` fills it with streets, houses, a garrison and walls, always the same ones.
+  From there on it is a siege as any other, with replay and recovery, but the town is thrown away afterwards.
+- **Loot** is fixed: denarii, and goods of its land, both from the account of the city. It is less each time for the same
+  player, as `war.loot.repeated_percent` says. Whoever loses has a shield, and is whole again after it.
+- Everybody knows the garrisons (`WorldUpdate::Garrisons`), one for each strength. The numbers of the towns were measured with the
+  computer on both sides: run `tests/towns.rs` again after changing the war or `town.c`.
+- They do not count as players: not for the quotas of Rome, nor for `populate.py`.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
@@ -341,6 +371,10 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+- `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
+  `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
+  neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
+  which goods are sold out. Run it after changing the numbers of `[neighbours.goods]` or of Rome.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

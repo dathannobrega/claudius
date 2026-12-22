@@ -778,7 +778,7 @@ static int garrison_rows(const online_city *city, int y)
     if (!cn_garrison_get(city->net.neighbour, &garrison)) {
         return y;
     }
-    y = row(TR_ONLINE_NEIGHBOUR_GARRISON, online_text(TR_ONLINE_LEGIONS_SOLDIERS,
+    y = row(TR_ONLINE_LEGIONS, online_text(TR_ONLINE_LEGIONS_SOLDIERS,
         online_text_number(garrison.legions), online_text_number(garrison.soldiers), 0), y);
     y = row(TR_ONLINE_NEIGHBOUR_WALLS, garrison.has_walls ? online_text(TR_ONLINE_NEIGHBOUR_TOWERS,
         online_text_number(garrison.towers), 0, 0) : translation_for(TR_ONLINE_NEIGHBOUR_NO_WALLS), y);
@@ -789,8 +789,7 @@ static int garrison_rows(const online_city *city, int y)
 static void layout_foreign_city(const online_city *city, const online_slot *slot, int y)
 {
     if (city->net.neighbour) {
-        ui_text(translation_for(TR_ONLINE_NEIGHBOUR), panel_x(), y, FONT_NORMAL_BLACK, 0);
-        y = garrison_rows(city, y + ROW_HEIGHT);
+        y = garrison_rows(city, y);
     } else {
         y = row(TR_ONLINE_GOVERNOR, city->owner, y);
         y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
@@ -889,7 +888,9 @@ static void layout_place_tab(int y)
     ui_text_fit(city ? city->name : slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
     y += 26;
     if (city) {
-        ui_text_fit(slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+        // a city that the server governs has the name of its place
+        ui_text_fit(city->net.neighbour ? translation_for(TR_ONLINE_NEIGHBOUR) : slot->name, panel_x(), y,
+            PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
         y += ROW_HEIGHT;
     }
     y += 4;
