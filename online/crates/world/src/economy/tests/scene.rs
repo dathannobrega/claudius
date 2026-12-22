@@ -1,8 +1,11 @@
-use crate::economy;
+use crate::economy::{self, Audit};
 use crate::empire::{Empire, Outgoing, Unit};
 use crate::testing::{self, TestDatabase};
 use claudius_protocol::kinds::*;
-use claudius_protocol::{AccountId, CityId, Millis, Resource, SimEvent, SimInput, StreamKey};
+use claudius_protocol::{
+    AccountId, CityId, ClientMessage, Millis, Notice, OrderId, ReplyValue, RequestError, Resource, Side, SimEvent,
+    SimInput, StreamKey,
+};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -55,6 +58,52 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
+    pub async fn request(&self, account: AccountId, request: ClientMessage) -> Result<ReplyValue, RequestError> {
+        let mut unit = self.unit().await;
+        let reply = economy::handle_request(&mut unit, account, &request).await.unwrap();
+        // as the server does
+        match reply {
+            Ok(_) => unit.commit().await.unwrap(),
+            Err(_) => unit.rollback().await.unwrap(),
+        }
+        reply
+    }
+
+    pub async fn place(
+        &self,
+        (account, city): (AccountId, CityId),
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+        unit_price: i32,
+    ) -> Result<OrderId, RequestError> {
+        let request = ClientMessage::PlaceOrder { request: 1, city, side, resource, quantity, unit_price };
+        match self.request(account, request).await? {
+            ReplyValue::OrderPlaced(order) => Ok(order),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Places an order, and the city gives what it needs.
+    pub async fn order(
+        &mut self,
+        governor: (AccountId, CityId),
+        side: Side,
+        resource: Resource,
+        quantity: i32,
+        unit_price: i32,
+    ) -> OrderId {
+        let order = self.place(governor, side, resource, quantity, unit_price).await.unwrap();
+        let inputs = self.inbox(governor.1).await;
+        let input = inputs.last().unwrap();
+        self.answer(governor.1, input, *input.args[..].get(3).unwrap_or(&input.args[2])).await;
+        order
+    }
+
+    pub async fn cancel(&self, account: AccountId, order: OrderId) -> Result<ReplyValue, RequestError> {
+        self.request(account, ClientMessage::CancelOrder { request: 1, order }).await
+    }
+
     /// The city answers one input.
     pub async fn answer(&mut self, city: CityId, input: &SimInput, done: i32) {
         let kind = match input.kind {
@@ -79,6 +128,26 @@ impl Scene {
     /// What left for the players since the last time.
     pub fn outgoing(&mut self) -> Vec<Outgoing> {
         std::iter::from_fn(|| self.updates.try_recv().ok()).flat_map(|batch| batch.to_vec()).collect()
+    }
+
+    /// Only the notices, with who gets them.
+    pub fn notices(&mut self) -> Vec<(AccountId, Notice)> {
+        let notice = |outgoing| match outgoing {
+            Outgoing::Notice(account, notice) => Some((account, notice)),
+            _ => None,
+        };
+        self.outgoing().into_iter().filter_map(notice).collect()
+    }
+
+    /// The market as everybody sees it: order, loads and price.
+    pub async fn market(&self) -> Vec<(OrderId, i32, i32)> {
+        let sql = "select id, remaining, unit_price from orders where is_open order by id";
+        let rows = self.database.client().await.query(sql, &[]).await.unwrap();
+        rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect()
+    }
+
+    pub async fn audit(&self) -> Audit {
+        economy::audit(&mut self.database.client().await).await.unwrap()
     }
 
     /// The balances of the ledger that are not 0: `(kind, city, commodity, balance)`.
