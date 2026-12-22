@@ -11,6 +11,7 @@ version=$(git -C "$root" describe --always --dirty --abbrev=9 --exclude '*')
 docker run --rm -v "$root:/claudius:ro" -v "$out:/out" -v claudius-online-package:/build \
     -e CARGO_TARGET_DIR=/build/target -e CARGO_HOME=/build/cargo -e JOBS="${JOBS:-4}" rust:1.90-slim-trixie sh -euc '
     export PATH="$PATH:/usr/local/cargo/bin" target=x86_64-unknown-linux-gnu
+    export DEBIAN_FRONTEND=noninteractive
     if [ "$(uname -m)" != x86_64 ]; then
         apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc-x86-64-linux-gnu libc6-dev-amd64-cross > /dev/null
         export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc
@@ -25,6 +26,7 @@ cp -R "$root/res/maps" res/
 cp -R "$root/online/config" online/
 cp -R "$root/online/deploy/debian" online/deploy/
 echo "$version" > VERSION
-COPYFILE_DISABLE=1 tar -czf "claudius-server-$version.tar.gz" VERSION bin res online
+[ "$(uname)" != Darwin ] || no_attributes="--no-xattrs --no-mac-metadata"
+tar ${no_attributes:-} -czf "claudius-server-$version.tar.gz" VERSION bin res online
 rm -rf VERSION bin res online
 echo "$out/claudius-server-$version.tar.gz"
