@@ -493,11 +493,13 @@ impl World {
             denarii = self.random.random_range(0..=self.cities[from].treasury / 4) as i32;
         }
         let taken = loot.clone();
+        let percent = self.random.random_range(0..=100);
         let done = self
             .unit(&end, async |unit: &mut Unit| {
                 unit.db().execute("update cities set battle = null where id = $1", &[&loser]).await?;
                 if is_defeat {
                     economy::deliver_loot(unit, loser, winner, &taken, denarii).await?;
+                    economy::plunder(unit, loser, winner, percent, percent / 2).await?;
                     economy::start_tribute(unit, loser, winner, resource).await
                 } else {
                     economy::end_tributes(unit, loser, winner).await

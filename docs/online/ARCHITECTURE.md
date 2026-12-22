@@ -87,7 +87,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long.
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
   once when more goods arrive. There is one question at a time for each city and resource.
-- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered, and during a siege.
+- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered,
+  but not during a siege: the winner also takes his share of what the loser has in the market (`economy::plunder`).
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
   cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
   sends them to the winner of the war as a shipment, once per hour or when there are enough. Loads always belong to whoever
@@ -187,6 +188,10 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   26,000) with 100 players use 0.95 cores and 1.4 GB, no tick later than 150 ms, all the hashes the same. With each player giving an
   order per second (`--commands 1`), 1.2 cores, 1.5 GB, the longest wait 365 ms, no ticks dropped, all the hashes the same. After `kill -9` of
   the server, 40 players were back in their cities 2 seconds later, the start of the new server included.
+- The same 100 players also trading (`--orders 0.5`, 50 requests per second in the empire): the market answers in 23 ms (median),
+  242 ms (95%), 470 ms (worst), and `claudius-world audit` finds the books right. That needs the database next to the server:
+  through the port forwarding of Docker Desktop each unit took 17 ms instead of 5, and 20 requests per second waited 0.7 s.
+- 30 minutes of 12 grown cities on Linux followed by the simulation on macOS, one order per second each: 4296 hashes, all the same.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.

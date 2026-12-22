@@ -21,21 +21,33 @@ const GARDENS: i32 = 39;
 /// Prefecture, engineers, market, granary, warehouse, fountain, well, wheat farm, clay pit
 const BUILDINGS: [i32; 9] = [55, 81, 70, 71, 72, 91, 92, 100, 109];
 
-pub struct Governor(u64);
+/// The same number always does the same.
+pub struct Random(u64);
 
-impl Governor {
-    /// The same number always does the same.
-    pub fn new(number: u64) -> Governor {
-        Governor(number.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+impl Random {
+    pub fn new(number: u64) -> Random {
+        Random(number.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
     /// From 0 to `limit - 1`.
-    fn below(&mut self, limit: i32) -> i32 {
+    pub fn below(&mut self, limit: i32) -> i32 {
         // xorshift64*
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
         ((self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33) % limit as u64) as i32
+    }
+}
+
+pub struct Governor(Random);
+
+impl Governor {
+    pub fn new(number: u64) -> Governor {
+        Governor(Random::new(number))
+    }
+
+    fn below(&mut self, limit: i32) -> i32 {
+        self.0.below(limit)
     }
 
     pub fn next_command(&mut self) -> SimInput {

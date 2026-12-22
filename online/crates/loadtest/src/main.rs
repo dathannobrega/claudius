@@ -5,11 +5,14 @@
 //! cannot simulate a hundred cities twice. It ends with an error if somebody could not play.
 
 mod governor;
+mod merchant;
 mod player;
 mod simulation;
 
 use anyhow::{bail, ensure, Context, Result};
+use merchant::Trades;
 use player::{Player, Report};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +27,7 @@ const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [opt
   --mirrors N         how many of them run the simulation (default 1)
   --seconds N         how long they play once all are in their cities (default 60)
   --commands N        what each of them does to the city per second (default 0)
+  --orders N          what each of them asks to the market or to Rome per second (default 0)
   --ramp N            milliseconds between one player and the next (default 100)
   --data DIRECTORY    keys of the players; with the same directory the same players come back (default: bots)
   --name TEXT         beginning of their names (default: Bot)";
@@ -35,6 +39,7 @@ pub struct Options {
     pub mirrors: usize,
     pub time: Duration,
     pub commands: f64,
+    pub orders: f64,
     pub ramp: Duration,
     pub data: PathBuf,
     pub name: String,
@@ -48,6 +53,7 @@ fn options() -> Result<Options> {
         mirrors: 1,
         time: Duration::from_secs(60),
         commands: 0.0,
+        orders: 0.0,
         ramp: Duration::from_millis(100),
         data: "bots".into(),
         name: "Bot".into(),
@@ -62,6 +68,7 @@ fn options() -> Result<Options> {
             "--mirrors" => options.mirrors = value.parse()?,
             "--seconds" => options.time = Duration::from_secs(value.parse()?),
             "--commands" => options.commands = value.parse()?,
+            "--orders" => options.orders = value.parse()?,
             "--ramp" => options.ramp = Duration::from_millis(value.parse()?),
             "--data" => options.data = value.into(),
             "--name" => options.name = value,
@@ -158,9 +165,39 @@ fn show(reports: &[Report]) -> bool {
         sum(|r| r.inputs),
         sum(|r| r.refused)
     );
+    show_trades(reports);
     let is_compared = reports.iter().all(|r| !r.is_mirror || r.compared > 0);
     if !is_compared {
         println!("a mirror compared nothing: play for longer");
     }
     desyncs == 0 && is_compared
+}
+
+fn show_trades(reports: &[Report]) {
+    let sum = |value: fn(&Trades) -> u64| reports.iter().map(|report| value(&report.trades)).sum::<u64>();
+    let asked = sum(|t| t.asked);
+    if asked == 0 {
+        return;
+    }
+    let mut waits: Vec<Duration> = reports.iter().flat_map(|report| report.trades.waits.iter().copied()).collect();
+    waits.sort();
+    let at =
+        |part: f64| waits.get(((waits.len().max(1) - 1) as f64 * part) as usize).map_or(0.0, |w| w.as_secs_f64() * 1e3);
+    println!(
+        "{:<28} median {:>9.1}  95% {:>9.1}  worst {:>9.1} ms",
+        "answer of the market",
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    );
+    let mut refused: BTreeMap<i32, u64> = BTreeMap::new();
+    for (reason, times) in reports.iter().flat_map(|report| &report.trades.refused) {
+        *refused.entry(*reason).or_default() += times;
+    }
+    println!(
+        "{asked} requests to the market, {} answered, {} accepted, refused by ReplyCode {refused:?}",
+        waits.len(),
+        sum(|t| t.accepted)
+    );
+    println!("{} notices of trades done, {} of trades that failed", sum(|t| t.done), sum(|t| t.failed));
 }
