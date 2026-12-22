@@ -36,6 +36,20 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     config
 }
 
+/// The program with the real engine: `CLAUDIUS_SIM_WORKER`, or the last one that was built here.
+pub fn real_worker() -> PathBuf {
+    if let Some(path) = std::env::var_os("CLAUDIUS_SIM_WORKER") {
+        return path.into();
+    }
+    let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let built = |profile| {
+        let path = target.join(profile).join("claudius-sim-worker");
+        Some((path.metadata().ok()?.modified().ok()?, path))
+    };
+    let newest = ["debug", "release"].into_iter().filter_map(built).max();
+    newest.expect("this test needs the real worker: cargo build --release -p claudius-sim-worker").1
+}
+
 /// Places for the fake cities, whose maps are never read.
 pub fn fake_places(count: i32) -> Vec<Place> {
     let place = |id: i32| Place {

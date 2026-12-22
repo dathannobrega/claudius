@@ -6,15 +6,18 @@ mod cities;
 mod crashes;
 mod lockstep;
 mod login;
+mod real;
 mod sieges;
 
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{CityId, SlotId, StreamKey};
+use claudius_world::atlas::Place;
 use claudius_world::config::Config;
 use claudius_world::empire::stage_key;
 use claudius_world::testing::{
     fake_places, fast_config, Copy, FakeCity, Player, RecordingRules, TestClient, TestDatabase, TestServer,
 };
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio_postgres::Client;
 
@@ -25,6 +28,7 @@ pub struct Game {
     // before the database, so that it dies first
     server: tokio::sync::RwLock<Option<TestServer>>,
     pub config: Config,
+    pub places: Vec<Place>,
     pub db: Client,
     /// A directory of its own for the program of the workers tells them apart from those of other tests.
     programs: tempfile::TempDir,
@@ -33,6 +37,10 @@ pub struct Game {
 
 impl Game {
     pub async fn start(change: impl FnOnce(&mut Config)) -> Game {
+        Game::start_with(env!("CARGO_BIN_EXE_claudius-fake-worker").as_ref(), fake_places(PLACES), change).await
+    }
+
+    pub async fn start_with(program: &Path, places: Vec<Place>, change: impl FnOnce(&mut Config)) -> Game {
         let _ = tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
             .with_test_writer()
@@ -40,18 +48,18 @@ impl Game {
         let database = TestDatabase::create().await;
         let programs = tempfile::tempdir().unwrap();
         let worker = programs.path().join("worker");
-        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_claudius-fake-worker"), &worker).unwrap();
+        std::os::unix::fs::symlink(std::path::absolute(program).unwrap(), &worker).unwrap();
         let mut config = fast_config(&database, worker.to_str().unwrap());
         change(&mut config);
         let db = database.client().await;
-        let game = Game { server: Default::default(), config, db, programs, database };
+        let game = Game { server: Default::default(), config, places, db, programs, database };
         game.start_again().await;
         game
     }
 
     pub async fn start_again(&self) {
         let rules = RecordingRules::new(&self.database).await;
-        let server = TestServer::start(self.config.clone(), rules, fake_places(PLACES)).await.expect("server");
+        let server = TestServer::start(self.config.clone(), rules, self.places.clone()).await.expect("server");
         *self.server.write().await = Some(server);
     }
 

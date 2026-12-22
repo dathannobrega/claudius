@@ -471,7 +471,7 @@ impl Stage {
     }
 
     /// The worker is gone. Everything that was allowed is simulated again by a new one, and the players start over from a
-    /// new snapshot: whatever killed the worker may have damaged their copies too.
+    /// snapshot too: an input that is now in quarantine never happened.
     pub(super) async fn recover(&mut self, crash: Crash) -> Result<(), Trouble> {
         self.asked.clear();
         self.saving = None;
@@ -504,13 +504,13 @@ impl Stage {
                 self.refuse_command(connection, seq, RequestError::Internal);
             }
         }
-        self.latest = None;
+        self.latest = Some(Arc::new(revived.snapshot));
         self.take_events(revived.tick, revived.events);
         let now = Instant::now();
         self.waiting_since = now;
-        self.joining.extend(self.watchers.drain(..).map(|watcher| Watcher { asked_at: now, ..watcher }));
-        if !self.joining.is_empty() {
-            self.save(false, false);
+        let watchers: Vec<Watcher> = self.watchers.drain(..).chain(self.joining.drain(..)).collect();
+        for watcher in watchers {
+            self.join(Watcher { asked_at: now, ..watcher });
         }
         Ok(())
     }

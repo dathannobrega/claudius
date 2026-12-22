@@ -38,4 +38,4 @@ pub use city::{poison, FakeCity};
 pub use client::{Copy, Gone, Mirror, Player, TestClient};
 pub use database::*;
 pub use rules::RecordingRules;
-pub use server::{fake_places, fast_config, TestServer};
+pub use server::{fake_places, fast_config, real_worker, TestServer};

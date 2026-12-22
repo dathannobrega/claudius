@@ -41,7 +41,9 @@ impl Copy {
         }
     }
 
-    async fn run(&mut self, until: u32, inputs: Vec<(u32, SimInput)>) -> Result<(Vec<i32>, u64)> {
+    async fn run(&mut self, until: u32, inputs: Vec<(u32, SimInput)>) -> Result<(Vec<i32>, Option<u64>)> {
+        // like the server, never at other ticks: only the ticks of the hashes are the same for everybody
+        let want_hash = until % HASH_INTERVAL_TICKS == 0;
         match self {
             Copy::Fake(city) => {
                 let mut results = Vec::new();
@@ -53,11 +55,11 @@ impl Copy {
                     city.step();
                     while city.poll_event().is_some() {}
                 }
-                Ok((results, city.hash()))
+                Ok((results, want_hash.then(|| city.hash())))
             }
             Copy::Process(worker) => {
-                match worker.call(&Request::Run { until, inputs, want_hash: true }, PATIENCE).await? {
-                    Response::Ran { results, hash: Some(hash), .. } => Ok((results, hash)),
+                match worker.call(&Request::Run { until, inputs, want_hash }, PATIENCE).await? {
+                    Response::Ran { results, hash, .. } => Ok((results, hash)),
                     other => bail!("unexpected {other:?}"),
                 }
             }
@@ -141,7 +143,7 @@ impl Mirror {
             self.inputs.extend(inputs.iter().cloned());
             let (results, hash) = self.copy.run(until, inputs).await?;
             self.own.extend(now.iter().zip(results).filter_map(|(input, result)| Some((input.own_seq?, result))));
-            self.hashes.insert(until, hash);
+            self.hashes.extend(hash.map(|hash| (until, hash)));
             (self.tick, rest) = (until, later);
         }
         ensure!(rest.is_empty(), "an input after the end of its turn");
