@@ -58,6 +58,7 @@ fn is_engine_file(name: &str) -> bool {
     if let Some(platform) = name.strip_prefix("src/platform/") {
         return PLATFORM_FILES.contains(&platform);
     }
-    name.starts_with("src/") && !name.starts_with("src/online/client/")
+    let is_client = ["src/online/client/", "src/window/online/"].iter().any(|dir| name.starts_with(dir));
+    name.starts_with("src/") && !is_client
         || ["ext/tinyfiledialogs", "ext/spng", "ext/sxml", "ext/zip"].iter().any(|dir| name.starts_with(dir))
 }
