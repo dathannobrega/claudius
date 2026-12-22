@@ -83,7 +83,8 @@ fn types_are_those_of_the_headers() {
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives });
-    compare!(all, CnMarch = "cn_march" { id, from, to, mine, state, soldiers, battle, departed, arrives });
+    compare!(all, CnMarch = "cn_march" { id, from, to, mine, state, soldiers, battle, departed, arrives, demand });
+    compare!(all, CnTribute = "cn_tribute" { id, from, to, resource, percent, until });
     compare!(all, CnBattle = "cn_battle" {
         id, city, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
         buildings_destroyed, loot

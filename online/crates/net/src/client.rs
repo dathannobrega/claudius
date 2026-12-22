@@ -1,8 +1,8 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    CloseCode, CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats, ErrorCode, EventType,
-    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CloseCode, CnBattle, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnStats, CnTribute, ErrorCode,
+    EventType, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -572,6 +572,10 @@ impl Client {
         self.world.rome()
     }
 
+    pub fn tributes(&mut self) -> &[CnTribute] {
+        self.world.tributes()
+    }
+
     // ---------------------------------------------------------------- requests
 
     pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
@@ -604,9 +608,17 @@ impl Client {
         })
     }
 
-    pub fn send_march(&mut self, from: CityId, to: CityId, formations: &[i32]) -> i32 {
+    /// `demand` is a resource, or 0 for nothing but the loot.
+    pub fn send_march(&mut self, from: CityId, to: CityId, formations: &[i32], demand: i32) -> i32 {
         let formations = (1..=MAX_FORMATIONS).contains(&formations.len()).then(|| formations.to_vec());
-        self.ask(formations, |request, formations| ClientMessage::SendMarch { request, from, to, formations })
+        let demand = if demand == 0 { Some(None) } else { resource(demand).map(Some) };
+        self.ask(formations.zip(demand), |request, (formations, demand)| ClientMessage::SendMarch {
+            request,
+            from,
+            to,
+            formations,
+            demand,
+        })
     }
 
     pub fn recall_march(&mut self, march: MarchId) -> i32 {
@@ -684,8 +696,11 @@ fn goods(side: i32, resource: i32) -> Option<(Side, Resource)> {
         SIDE_SELL => Side::Sell,
         _ => return None,
     };
-    let resource = Resource::try_from(resource).ok().filter(|&r| r > 0 && usize::from(r) < MAX_RESOURCES)?;
-    Some((side, resource))
+    Some((side, self::resource(resource)?))
+}
+
+fn resource(resource: i32) -> Option<Resource> {
+    Resource::try_from(resource).ok().filter(|&r| r > 0 && usize::from(r) < MAX_RESOURCES)
 }
 
 fn notice_event(notice: Notice) -> Event {

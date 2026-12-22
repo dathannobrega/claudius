@@ -76,6 +76,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again.
 - Cancel or expiry returns what is held.
+- Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
+  cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
+  sends them to the winner of the war as a shipment.
 - Rome trades at bad prices with a monthly quota per resource, so nobody gets stuck. Rome is the only source and sink of denarii
   besides the cities' own economy.
 
@@ -90,7 +93,10 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 5. `SIM_EVT_BATTLE_ENDED`, then `SIM_SYS_BATTLE_FINISH` takes the loot and removes the invaders, and the battle says goodbye with
    `SIM_EVT_BATTLE_FINISHED`. **The city as it is after that
    becomes the defender's city.** Since it was frozen there is nothing to merge.
-6. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
+6. If the attacker wins and had demanded a resource (`SendMarch.demand`), a part of what the city produces of it is his for some
+   days. There is one tribute for each city and resource, the last winner takes it over, and a city that defeats its collector
+   is free. This is what a war is for: to break a monopoly, not to take a city.
+7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
 
 ## The world server
 
@@ -107,12 +113,31 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Recovery of a stage: load its last snapshot, run the journal, and go on at least until `confirmed_tick`, dropping the events
   that are already in `seen_events`. A snapshot at tick T is only stored after the effects of all events up to T were
   committed; then the journal and the events up to T can be deleted.
+- A stage has one owner: whoever opens it raises `stages.epoch`, and every later write checks it. A server that was left
+  behind, or a second one, cannot change anything.
+- A worker that dies is replaced and simulates the journal again. If it dies again, the inputs are applied one by one to
+  find the one that kills it, which goes into quarantine (`journal.quarantined`): it never happened, and whoever sent it is
+  told. The row stays in the journal to find out why. A stage that cannot go on anyway is given up (`stages.failure`) and tried again later. An event whose rules fail five
+  times is put aside in `failed_events` and the city goes on. All of this needs somebody to look: see the metrics
+  `stages_failed_total`, `inputs_quarantined_total` and `events_failed_total`.
+- A city without its governor sleeps: snapshot, no worker, and its time stops. An input pushed with `Delivery::WakeUp` wakes
+  it up for a moment, any other waits.
+- **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
+  only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
+  does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
+  `EXTRA_STATE_VERSION` needs code that reads the previous ones. A city that cannot be loaded is given up without touching
+  its snapshots, so going back to the previous version brings it back.
+- `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
+- The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
 
 ## Testing
 
 - `online/target/release/examples/simtool <map or .clsn> <ticks> [--reload-at N] [--out FILE] [--report]` runs a city.
+- `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
+  connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
+- `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.

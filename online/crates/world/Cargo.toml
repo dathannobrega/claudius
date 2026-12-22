@@ -3,6 +3,20 @@ name = "claudius-world"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "claudius-world"
+
+[features]
+# Databases, players and cities for tests, see src/testing. Turned on by the dev-dependency below, never in a release
+testing = []
+
+[[bin]]
+name = "claudius-world"
+path = "src/main.rs"
+
+[[bin]]
+name = "claudius-fake-worker"
+path = "src/testing/fake_worker.rs"
+required-features = ["testing"]
 
 [dependencies]
 anyhow.workspace = true
@@ -10,11 +24,23 @@ bytes.workspace = true
 claudius-ipc.workspace = true
 claudius-protocol.workspace = true
 claudius-transport.workspace = true
+deadpool-postgres.workspace = true
+ed25519-dalek.workspace = true
+futures-util.workspace = true
 postcard.workspace = true
+rand.workspace = true
 serde.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
+toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 zstd.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+claudius-world = { path = ".", features = ["testing"] }
