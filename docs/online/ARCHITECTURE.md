@@ -121,7 +121,8 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
    becomes the defender's city.** Since it was frozen there is nothing to merge.
 6. If the attacker wins and had demanded a resource (`SendMarch.demand`), a part of what the city produces of it is his for some
    days. There is one tribute for each city and resource, the last winner takes it over, and a city that defeats its collector
-   is free. This is what a war is for: to break a monopoly, not to take a city.
+   is free, whether it won at the walls of the collector or at its own. This is what a war is for: to break a monopoly, not to
+   take a city.
 7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
 
 ### In the engine
@@ -163,8 +164,10 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 
 - **Marches.** Each legion has a reference of its own, because the engine does the same thing only once for each one. An army
   is mobilizing until all its legions have answered, then marching, waiting outside, fighting and returning. It can be called
-  back until it fights, and needs as long as it has travelled. It leaves without those who did not come, and there is no
-  army if nobody did. A legion that left when nobody expected it any more is sent home at once.
+  back until it fights, and needs as long as it has travelled. It leaves without those who did not come, but with fewer than
+  `MIN_ARMY_SOLDIERS` it turns back at once: only its owner hears about that (`Notice::ArmyTooSmall`), and it was no attack, so
+  the city keeps its shield. Those who fall later do not matter. A legion that left when nobody expected it any more is sent
+  home at once.
 - **Who knows.** Marches are secret: only their owner sees them, and the governor of the target from the moment in which the
   scouts see the army (`warning` before it arrives, but never before half of the way). Battles and how they end are public,
   for one day.
@@ -178,6 +181,8 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   not stop the tribute.
 - **Loot** is a small part of what is stored and of what is for sale, less if the winner is larger, if it beat the same city
   in the last days, or if it demanded a tribute, which is the prize then. The loser always keeps most of what it had.
+- **Freedom.** Whoever wins a siege does not pay the other one any more, as attacker or as defender. That needs a winner: a battle
+  that ends without one, or is given up, changes no tribute.
 - **When something breaks.** A legion that does not answer is asked again three times, `answer_timeout` apart, but not while its
   city is besieged, stopped by a failure, or has not read its inbox. After that its soldiers count as lost, and if it answers
   later the record is corrected. A battle that does not advance is told once more to finish, and is given up after five looks,
@@ -238,11 +243,12 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
-- `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle of
-  the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
-  home or in the list of the fallen, and no load is missing. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`
-  makes it longer. `tests/world/war.rs` does the same with the whole server and fake cities, and `tests/world/real_war.rs` has
-  two wars between cities of the real engine, one with a server that dies three times. They need the programs of `economy.rs`.
+- `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle
+  of the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
+  home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED`
+  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. `tests/world/war.rs` does the same with the whole server and fake
+  cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that dies three times.
+  They need the programs of `economy.rs`.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.

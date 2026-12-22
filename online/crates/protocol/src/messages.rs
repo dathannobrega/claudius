@@ -16,6 +16,8 @@ pub type Millis = i64;
 
 pub const MAX_NAME: usize = 32;
 pub const MAX_CHAT: usize = 300;
+/// An army that leaves with fewer turns back at once: a siege stops the life of a city, nobody gets that for a handful of men.
+pub const MIN_ARMY_SOLDIERS: i32 = 10;
 
 /// Text that the player types: visible characters only.
 pub fn is_valid_name(name: &str) -> bool {
@@ -473,6 +475,13 @@ pub enum Notice {
         resource: Resource,
         quantity: i32,
         reason: RequestError,
+    },
+    /// Of the legions that were called fewer than [`MIN_ARMY_SOLDIERS`] left the city, or nobody. They go home at once, and
+    /// the other city does not hear about it. `city` is the one that they were sent to.
+    ArmyTooSmall {
+        march: MarchId,
+        city: CityId,
+        soldiers: i32,
     },
 }
 

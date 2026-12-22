@@ -71,10 +71,67 @@ async fn nobody_came() {
     let mut scene = Scene::new().await;
     let (roma, capua) = scene.two_cities().await;
     scene.send(roma, capua.1, &[8, 9], None).await.unwrap();
+    let march = scene.only_march(roma.0).await.id;
+    scene.outgoing();
     scene.leave(roma.1, &[0, 0]).await;
+    assert_eq!(scene.notices(), [(roma.0, Notice::ArmyTooSmall { march, city: capua.1, soldiers: 0 })]);
     assert_eq!(scene.marches(roma.0).await, []);
     scene.check_peace().await;
     assert!(scene.send(roma, capua.1, &[8], None).await.is_ok(), "the legions are free again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handful_of_soldiers_is_no_army() {
+    let mut scene = Scene::new().await;
+    let (roma, capua) = scene.two_cities().await;
+    let until = scene.now / 1000 + 5 * DAY;
+    scene.execute(&format!("update cities set shield_until = to_timestamp({until}) where id = {}", roma.1)).await;
+    let attackers = "select count(*) from cities where has_attacked";
+
+    let march = scene.send(roma, capua.1, &[1, 2], None).await.unwrap();
+    scene.outgoing();
+    scene.leave(roma.1, &[5, 4]).await;
+    // only the owner hears about it, and has lost nothing
+    let outgoing = scene.outgoing();
+    let notice = Notice::ArmyTooSmall { march, city: capua.1, soldiers: 9 };
+    assert!(outgoing.contains(&Outgoing::Notice(roma.0, notice)), "{outgoing:?}");
+    let is_private = |outgoing: &Outgoing| match outgoing {
+        Outgoing::Private(account, _) | Outgoing::Notice(account, _) => *account == roma.0,
+        _ => false,
+    };
+    assert!(outgoing.iter().all(is_private), "{outgoing:?}");
+    let seen = scene.only_march(roma.0).await;
+    assert_eq!((seen.state, seen.soldiers, seen.arrives), (MarchState::Returning, 9, scene.now));
+    assert_eq!((scene.shield(roma.1).await, scene.number(attackers).await), (Some(5 * DAY), 0));
+    assert_eq!(scene.recall(roma.0, march).await, Err(RequestError::Refused));
+    assert_eq!(scene.come_home(roma.1).await, [(1, 5), (2, 4)]);
+    scene.check_peace().await;
+    scene.after(DAY).await;
+    assert_eq!((scene.battles().await, scene.marches(capua.0).await), (vec![], vec![]));
+
+    // ten are enough
+    let march = scene.march(roma, capua.1, &[5, 5], None).await;
+    let seen = scene.only_march(roma.0).await;
+    assert_eq!((seen.id, seen.state, seen.soldiers), (march, MarchState::Marching, 10));
+    assert_eq!((scene.shield(roma.1).await, scene.number(attackers).await), (None, 1));
+    // and those who fall later do not matter
+    let battle = loop {
+        scene.after(HOUR).await;
+        if scene.number("select count(*) from battles").await == 1 {
+            break scene.battle().await;
+        }
+    };
+    scene.outgoing();
+    scene.decide(battle, FACTION_ATTACKER, &[(0, 1), (1, 0)]).await;
+    scene.finish(battle, &[]).await;
+    assert!(scene.battles().await[0].outcome.as_ref().unwrap().attacker_won);
+    let too_small = |(_, notice): &(_, Notice)| matches!(notice, Notice::ArmyTooSmall { .. });
+    assert!(!scene.notices().iter().any(too_small));
+    let seen = scene.only_march(roma.0).await;
+    assert_eq!((seen.state, seen.soldiers, seen.arrives), (MarchState::Returning, 1, scene.now + HOUR * 1000));
+    scene.after(HOUR).await;
+    assert_eq!(scene.come_home(roma.1).await, [(2, 0), (1, 1)], "the dead need no time");
+    scene.check_peace().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -253,7 +310,7 @@ async fn a_broken_march_does_not_stop_the_others() {
     let (roma, capua) = scene.two_cities().await;
     let broken = scene.march(roma, capua.1, &[16], None).await;
     scene.send(roma, capua.1, &[2], None).await.unwrap();
-    scene.leave(roma.1, &[9]).await;
+    scene.leave(roma.1, &[10]).await;
     scene.execute(&format!("update marches set demand = 999, detect_at = null where id = {broken}")).await;
     scene.after(HOUR).await;
     let sql = "select count(*) from marches where state = 2";
@@ -261,4 +318,26 @@ async fn a_broken_march_does_not_stop_the_others() {
     scene.execute(&format!("update marches set demand = null where id = {broken}")).await;
     scene.after(MINUTE).await;
     assert_eq!(scene.number(sql).await, 2);
+}
+
+/// Of what fails after a mark nothing is left, neither in the tables nor for the players.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_undone_was_never_told() {
+    let mut scene = Scene::new().await;
+    let (roma, _) = scene.two_cities().await;
+    let notice = |at| Notice::ServerRestart { at };
+    let mut unit = scene.unit().await;
+    unit.notify(roma.0, notice(1));
+    let mark = unit.mark().await.unwrap();
+    unit.notify(roma.0, notice(2));
+    unit.db().execute("update cities set population = 1", &[]).await.unwrap();
+    assert!(unit.db().execute("update cities set population = 1 / 0", &[]).await.is_err());
+    unit.undo_to(mark).await.unwrap();
+    let mark = unit.mark().await.unwrap();
+    unit.notify(roma.0, notice(3));
+    unit.db().execute("update cities set population = 3", &[]).await.unwrap();
+    unit.keep(mark).await.unwrap();
+    unit.commit().await.unwrap();
+    assert_eq!(scene.notices(), [(roma.0, notice(1)), (roma.0, notice(3))]);
+    assert_eq!(scene.number("select sum(population)::bigint from cities").await, 6);
 }

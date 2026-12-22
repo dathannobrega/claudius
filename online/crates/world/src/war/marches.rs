@@ -9,7 +9,7 @@ use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, AccountId, BattleId, CityId, March, MarchId, MarchState, Millis, Notice, ReplyValue, RequestError,
-    Resource, SimInput, StreamKey, WorldUpdate,
+    Resource, SimInput, StreamKey, WorldUpdate, MIN_ARMY_SOLDIERS,
 };
 use tokio_postgres::Row;
 
@@ -196,14 +196,23 @@ impl Army {
         self.save(unit, was_seen).await
     }
 
-    /// The army leaves when nobody is still inside of the city. If nobody came, there is no army.
+    /// The army leaves when nobody is still inside of the city. If too few came, they turn back.
     async fn muster(&mut self, unit: &mut Unit) -> Result<()> {
         let sql = "select exists (select 1 from legions where march = $1 and state = 0)";
         if unit.db().query_one(&unit.prepare(sql).await?, &[&self.id]).await?.get(0) {
             return self.save(unit, false).await;
         }
-        if self.soldiers == 0 {
-            return self.finish(unit).await;
+        if self.soldiers < MIN_ARMY_SOLDIERS {
+            unit.notify(
+                self.owner,
+                Notice::ArmyTooSmall { march: self.id, city: self.target, soldiers: self.soldiers },
+            );
+            if self.soldiers == 0 {
+                return self.finish(unit).await;
+            }
+            // nobody else has seen them, and they have not attacked anybody
+            self.go_home(unit, 0).await?;
+            return self.enter(unit).await;
         }
         let now = unit.now();
         self.state = State::Marching;
