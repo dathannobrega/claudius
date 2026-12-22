@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_SECTIONS 80
+#define MAX_SECTIONS 160 // for the report only, the hash has them all
 #define MAX_SECTION_NAME 32
 #define MAX_LINE 8192
 #define MAX_RULES 4096
@@ -38,6 +38,7 @@ static struct {
         uint64_t hash;
     } sections[MAX_SECTIONS];
     int num_sections;
+    uint64_t hash;
     void (*write_line)(const char *line);
     const uint8_t *edge_grid;
 } data;
@@ -98,6 +99,7 @@ uint64_t sim_hash_bytes(const uint8_t *bytes, size_t size)
 
 static void add_section(const char *name, uint64_t hash)
 {
+    data.hash = mix(data.hash + 0x9e3779b97f4a7c15ull) ^ hash;
     if (data.num_sections < MAX_SECTIONS) {
         snprintf(data.sections[data.num_sections].name, MAX_SECTION_NAME, "%s", name);
         data.sections[data.num_sections].hash = hash;
@@ -294,6 +296,7 @@ static void visit_everything(void)
     city_preview_discard();
     init_keys();
     data.num_sections = 0;
+    data.hash = 0;
 
     uint32_t tick = sim_tick();
     uint8_t tick_bytes[4] = { tick & 0xff, (tick >> 8) & 0xff, (tick >> 16) & 0xff, tick >> 24 };
@@ -315,11 +318,7 @@ static void visit_everything(void)
 uint64_t sim_hash(void)
 {
     visit_everything();
-    uint64_t hash = 0;
-    for (int i = 0; i < data.num_sections; i++) {
-        hash = mix(hash + 0x9e3779b97f4a7c15ull) ^ data.sections[i].hash;
-    }
-    return mix(hash);
+    return mix(data.hash);
 }
 
 size_t sim_hash_report(char *out, size_t max)

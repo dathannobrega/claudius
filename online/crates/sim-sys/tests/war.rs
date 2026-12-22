@@ -888,6 +888,22 @@ fn the_calendar_stops_during_a_siege() {
     });
 }
 
+/// The orders to defend the city are only in the state of the war, so this is what says if the hash covers it.
+#[test]
+fn the_hash_covers_the_war() {
+    with_city(|sim| {
+        let id = garrison(sim, 1, 16);
+        let mut hashes = vec![sim.hash()];
+        let point = legion(sim, id);
+        city(sim, DOCTRINE, &[2]).expect("doctrine");
+        hashes.push(sim.hash());
+        city(sim, RALLY, &[id, point.x, point.y, DOUBLE_LINE]).expect("rally");
+        hashes.push(sim.hash());
+        assert!(sim.hash_report().lines().any(|line| line.starts_with("war ")), "{}", sim.hash_report());
+        assert!(hashes[0] != hashes[1] && hashes[1] != hashes[2], "{hashes:x?}");
+    });
+}
+
 /// Otherwise the calendar of a single player city opened after that would not move.
 #[test]
 fn whoever_leaves_a_siege_leaves_the_war() {
