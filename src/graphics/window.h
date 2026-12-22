@@ -28,8 +28,6 @@ typedef enum {
     // city
     WINDOW_CITY,
     WINDOW_CITY_MILITARY,
-    WINDOW_ONLINE_BATTLE,
-    WINDOW_ONLINE_DEFENCE,
     WINDOW_TOP_MENU,
     WINDOW_OVERLAY_MENU,
     WINDOW_MILITARY_MENU,
@@ -104,7 +102,9 @@ typedef enum {
     WINDOW_TEXT_INPUT,
     WINDOW_USER_PATH_SETUP,
     WINDOW_EDITOR_SELECT_CITY_RESOURCES_FOR_ROUTE,
-    // online game
+    // online game, at the end so that the others keep the numbers they have in Augustus
+    WINDOW_ONLINE_BATTLE,
+    WINDOW_ONLINE_DEFENCE,
     WINDOW_ONLINE_CONNECT,
     WINDOW_ONLINE_EMPIRE,
     WINDOW_ONLINE_FOUND_CITY,

@@ -243,7 +243,8 @@ int ui_large_spinner(const char *name, int x, int y, int width, int value, int m
         value = value < large_step ? large_step : value + large_step;
         value = value > max ? max : value;
     }
-    return ui_spinner(name, x + SPINNER_BUTTON_WIDTH + 2, y, width - 2 * SPINNER_BUTTON_WIDTH - 4, value, min, max, step);
+    return ui_spinner(name, x + SPINNER_BUTTON_WIDTH + 2, y, width - 2 * SPINNER_BUTTON_WIDTH - 4, value, min, max,
+        step);
 }
 
 /* ---- Text fields: only one of them has the keyboard ---- */

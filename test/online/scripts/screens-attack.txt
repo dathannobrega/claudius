@@ -1,0 +1,45 @@
+# The battle as the invader, and the report with what the army brings
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+size 1024 768
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+wait 200
+text changed
+press connect
+wait 2000
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+fake attack
+wait_window siege
+wait 300
+shot siege-attack
+press command battle
+wait_window battle 20000
+wait 2500
+press legion 1
+press legion 1
+wait 9000
+shot battle-attack
+fake end won
+wait_window report 20000
+wait 700
+shot report-victory

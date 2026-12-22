@@ -268,6 +268,9 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   242 ms (95%), 470 ms (worst), and `claudius-world audit` finds the books right. That needs the database next to the server:
   through the port forwarding of Docker Desktop each unit took 17 ms instead of 5, and 20 requests per second waited 0.7 s.
 - 30 minutes of 12 grown cities on Linux followed by the simulation on macOS, one order per second each: 4296 hashes, all the same.
+- Change of version on 2026-12-22: `kill -9` of a server with 100 grown cities and 100 players building and trading, and then the
+  next version on the same database: every city came back with its journal simulated again, the players went on without a
+  difference in the hashes, and the books were right.
 - Database tests use the server in `CLAUDIUS_TEST_DATABASE_URL` (default `postgres://postgres:claudius@127.0.0.1:29432/postgres`)
   and create a database of their own. Start one with
   `docker run -d --name claudius-online-pg -e POSTGRES_PASSWORD=claudius -p 127.0.0.1:29432:5432 postgres:17-alpine`.

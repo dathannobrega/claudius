@@ -11,14 +11,6 @@
 
 #include <string.h>
 
-/*
- * 1 when online/war.h has war_get_battle(), war_get_legions(), war_get_rally_point()... (branch online-war).
- * Until then what can be known comes from the formations and from the world server, and nobody can invade.
- */
-#ifndef ONLINE_WAR_HAS_GETTERS
-#define ONLINE_WAR_HAS_GETTERS 0
-#endif
-
 #define MILLIS_PER_TICK 50
 
 static struct {
@@ -33,9 +25,7 @@ void online_battle_info_start(int64_t battle)
 {
     memset(&data, 0, sizeof(data));
     data.battle = battle;
-#if ONLINE_WAR_HAS_GETTERS
     war_set_player_faction(online_battle_info_my_faction());
-#endif
 }
 
 void online_battle_info_handle_event(const sim_event *event)
@@ -79,7 +69,6 @@ int online_battle_info_get(online_battle_info *info)
             info->buildings_destroyed = battle.buildings_destroyed;
         }
     }
-#if ONLINE_WAR_HAS_GETTERS
     war_battle_info war;
     if (war_get_battle(&war)) {
         info->is_fighting = war.is_fighting;
@@ -97,7 +86,6 @@ int online_battle_info_get(online_battle_info *info)
         info->damage_cap_percent = war.damage_cap_percent;
         buildings_before = war.buildings_before;
     }
-#endif
     if (info->millis_left < 0) {
         info->millis_left = 0;
     }
@@ -131,7 +119,6 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
     legion->name_id = m->legion_name_id;
 }
 
-#if ONLINE_WAR_HAS_GETTERS
 int online_battle_info_legions(int faction, online_battle_legion *legions, int max)
 {
     war_legion_info list[2 * ONLINE_MAX_LEGIONS];
@@ -162,21 +149,6 @@ int online_battle_info_legions(int faction, online_battle_legion *legions, int m
     }
     return count;
 }
-#else
-int online_battle_info_legions(int faction, online_battle_legion *legions, int max)
-{
-    int count = 0;
-    for (int i = 1; i < formation_count() && count < max; i++) {
-        const formation *m = formation_get(i);
-        if (m->in_use == 1 && m->is_legion && m->faction_id == faction) {
-            fill_legion(&legions[count], m);
-            legions[count].number = count + 1;
-            count++;
-        }
-    }
-    return count;
-}
-#endif
 
 int online_battle_info_own_legion_at(int grid_offset)
 {
@@ -191,25 +163,7 @@ int online_battle_info_own_legion_at(int grid_offset)
 
 int online_battle_info_can_use_layout(int formation_id, int layout)
 {
-#if ONLINE_WAR_HAS_GETTERS
     return war_can_use_layout(formation_id, layout);
-#else
-    const formation *m = formation_get(formation_id);
-    int is_infantry = m->figure_type == FIGURE_FORT_LEGIONARY || m->figure_type == FIGURE_FORT_INFANTRY;
-    switch (layout) {
-        case FORMATION_COLUMN:
-            return is_infantry && m->has_military_training;
-        case FORMATION_SINGLE_LINE_1:
-        case FORMATION_SINGLE_LINE_2:
-            return !is_infantry;
-        case FORMATION_DOUBLE_LINE_1:
-        case FORMATION_DOUBLE_LINE_2:
-        case FORMATION_MOP_UP:
-            return 1;
-        default:
-            return 0;
-    }
-#endif
 }
 
 void online_battle_info_go_to_own_legions(void)
@@ -226,18 +180,10 @@ void online_battle_info_go_to_own_legions(void)
 
 int online_battle_info_rally_point(int formation_id, int *x, int *y, int *layout)
 {
-#if ONLINE_WAR_HAS_GETTERS
     return war_get_rally_point(formation_id, x, y, layout);
-#else
-    return 0;
-#endif
 }
 
 int online_battle_info_doctrine(void)
 {
-#if ONLINE_WAR_HAS_GETTERS
     return war_get_defense_doctrine();
-#else
-    return SIM_DOCTRINE_DEFEND_GATES;
-#endif
 }

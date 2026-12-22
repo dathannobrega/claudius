@@ -50,7 +50,7 @@ static int layout_armies(int x, int y, int width)
         ui_glass(x, y, width, ARMY_HEIGHT);
         ui_glass(x, y, width, ARMY_HEIGHT);
         ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_FONT_RED);
-        int button_width = width >= 360 ? 130 : 0;
+        int button_width = width >= 360 && !window_is(WINDOW_ONLINE_DEFENCE) ? 130 : 0;
         int text_width = width - 24 - button_width;
         const uint8_t *when = march.state == CN_MARCH_WAITING ? translation_for(TR_ONLINE_ARMY_AT_GATES) :
             online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0);

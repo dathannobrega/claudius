@@ -100,7 +100,8 @@ static void remember_camera(void)
 }
 
 /** @return 1 if this city or battle was already seen from somewhere */
-/** The server has no camera: the senate, or else the part of the road to Rome that is closest to the middle of the map */
+/** The server has no camera: the senate, or else the part of the road to Rome that is closest to the middle of the
+ *  map */
 static void go_to_first_view(void)
 {
     for (building *b = building_first_of_type(BUILDING_SENATE); b; b = b->next_of_type) {
@@ -346,7 +347,8 @@ static void handle_event(const cn_event *event)
             open_snapshot(event);
             break;
         case CN_EVENT_COMMAND_REFUSED:
-            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(event->value),
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED,
+                online_text_reply(event->value),
                 0, 0));
             break;
         case CN_EVENT_STREAM_CLOSED:

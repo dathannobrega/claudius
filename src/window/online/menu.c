@@ -67,6 +67,7 @@ static void layout(void)
         return;
     }
     if (entry("market", TR_ONLINE_MARKET, is_battle ? UI_DISABLED : 0)) {
+        window_go_back(); // from the market to the city, not to this menu
         window_online_market_show(online_session_place_id());
         return;
     }
@@ -75,6 +76,7 @@ static void layout(void)
         return;
     }
     if (entry("options", TR_ONLINE_OPTIONS, 0)) {
+        window_go_back();
         window_config_show(CONFIG_FIRST_PAGE, 0, 0);
         return;
     }

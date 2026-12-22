@@ -1,0 +1,127 @@
+# Every screen but the attack, with the player at home. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+shot main-menu
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+wait 200
+shot connect
+text changed
+press connect
+wait 2000
+shot connect-server-changed
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+shot connect-fingerprint
+press accept
+wait_window empire
+wait 800
+shot empire
+fake chat
+fake tribute
+press filter 9
+wait 300
+shot empire-who-has-iron
+press filter 9
+press open chat
+wait 300
+shot empire-chat
+press close chat
+press tab movements
+wait 300
+shot empire-marches
+press tab tributes
+wait 300
+shot empire-tributes
+press tab place
+press siege window
+wait_window siege_window
+wait 300
+shot siege-hours
+press cancel
+press market
+wait_window market
+press goods 1
+press side sell
+press place order
+wait 800
+shot market-offers
+press tab own orders
+wait 300
+shot market-orders
+press tab shipments
+wait 300
+shot market-shipments
+press close
+wait_window empire
+press enter
+wait_window city 20000
+wait 1000
+shot city
+key_until menu Escape
+wait 300
+shot city-menu
+press options
+wait 400
+shot city-options
+key Escape
+wait 300
+fake army
+wait 700
+shot city-army-coming
+key_until menu Escape
+press defence
+wait_name legion 1 @20000
+press legion 1
+wait 300
+shot defence-orders
+press done
+wait 300
+key_until menu Escape
+press empire
+wait_window empire
+wait 400
+click 113 690
+wait 400
+shot empire-other-city
+press send army
+wait_window army
+wait 300
+press legion 1
+press demand 4
+wait 300
+shot army
+press cancel
+wait 300
+fake siege
+wait_window siege
+wait 300
+shot siege-defence
+press command battle
+wait_window battle 20000
+wait 1500
+press legion 1
+wait 300
+shot battle-defence
+press retreat all
+wait 500
+shot battle-question
+key Escape
+wait 6000
+shot battle-defence-later
+fake end lost
+wait_window report 20000
+wait 700
+shot report-defeat

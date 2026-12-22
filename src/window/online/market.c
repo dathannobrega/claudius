@@ -168,7 +168,7 @@ static int can_trade(void)
 static void layout_goods(int x, int y)
 {
     ui_text(translation_for(TR_ONLINE_GOODS), x + 28, y, FONT_NORMAL_BLACK, 0);
-    ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 122, y, 58, FONT_NORMAL_BLACK, 0);
+    ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 127, y, 58, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_SELL), x + LIST_WIDTH - 62, y, 58, FONT_NORMAL_BLACK, 0);
     ui_tooltip(x + LIST_WIDTH - 122, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_BUY_TOOLTIP));
     ui_tooltip(x + LIST_WIDTH - 62, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_SELL_TOOLTIP));
@@ -262,7 +262,8 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
     ui_inner_panel(x, y, width / 16, height / 16);
     int count = find_orders(side);
     if (!count) {
-        ui_text_lines(translation_for(TR_ONLINE_NO_OFFERS), x + 10, y + 12, width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        ui_text_lines(translation_for(TR_ONLINE_NO_OFFERS), x + 10, y + 12, width - 24, FONT_NORMAL_PLAIN,
+            UI_COLOR_DIM);
         return;
     }
     int list_height = height - 12;
@@ -279,7 +280,8 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
         font_t font = sorted[i].mine ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE;
         color_t color = sorted[i].mine ? UI_COLOR_DIM : 0;
         ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, color);
-        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5, 48,
+        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5,
+            48,
             font, color);
         ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102, font, color);
         ui_tooltip(x + 6, row_y, row_width, ROW_HEIGHT, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
@@ -311,7 +313,8 @@ static void layout_new_order(int x, int y)
     y += 34;
     const uint8_t *total = online_text_number((int64_t) data.quantity * data.price);
     const uint8_t *explanation = data.side == SIDE_BUY ? online_text(TR_ONLINE_ESCROW_BUY, total, 0, 0) :
-        online_text(TR_ONLINE_ESCROW_SELL, online_text_number(data.quantity), online_text_resource(data.resource), total);
+        online_text(TR_ONLINE_ESCROW_SELL, online_text_number(data.quantity), online_text_resource(data.resource),
+            total);
     ui_text_lines(explanation, x, y, RIGHT_WIDTH - 170, FONT_NORMAL_BLACK, 0);
     int can_place = can_trade();
     if (ui_button("place order", x + RIGHT_WIDTH - 156, y, 156, 28,
@@ -346,7 +349,8 @@ static void layout_own_orders(int x, int y, int height)
         ui_text_fit(online_text(order->side == SIDE_SELL ? TR_ONLINE_OWN_SELL : TR_ONLINE_OWN_BUY,
             online_text_number(order->remaining), online_text_resource(order->resource),
             online_text_number(order->unit_price)), x + 48, row_y + 5, RIGHT_WIDTH - 210, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN,
+            UI_COLOR_DIM);
         if (ui_button(ui_name("cancel order", i), x + RIGHT_WIDTH - 156, row_y + 6, 100, 25,
             translation_for(TR_ONLINE_CANCEL), can_trade() ? 0 : UI_DISABLED)) {
             wait_for(cn_cancel_order(order->id), on_reply);
@@ -388,7 +392,8 @@ static void layout_shipments(int x, int y, int height)
             online_empire_city_name(is_incoming ? own[i].from : own[i].to)), x + 48, row_y + 5, RIGHT_WIDTH - 90,
             FONT_NORMAL_WHITE, 0);
         ui_text_fit(online_text(own[i].by_sea ? TR_ONLINE_ARRIVES_BY_SEA : TR_ONLINE_ARRIVES_BY_LAND,
-            online_text_until(own[i].arrives), 0, 0), x + 48, row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+            online_text_until(own[i].arrives), 0, 0), x + 48, row_y + 21, RIGHT_WIDTH - 90, FONT_NORMAL_PLAIN,
+                UI_COLOR_DIM);
     }
 }
 

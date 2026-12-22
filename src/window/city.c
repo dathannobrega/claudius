@@ -90,7 +90,8 @@ int window_city_is_window_cityview(void)
     int is_regular_cityview = ((window_get_id() >= WINDOW_CITY && window_get_id() <= WINDOW_RACE_BET)
         && window_get_id() != WINDOW_TOP_MENU);
     int is_cart_depo_window = 0; // placeholder
-    return is_regular_cityview || is_cart_depo_window;
+    int is_online_cityview = window_is(WINDOW_ONLINE_BATTLE) || window_is(WINDOW_ONLINE_DEFENCE);
+    return is_regular_cityview || is_cart_depo_window || is_online_cityview;
 }
 
 static void draw_background(void)

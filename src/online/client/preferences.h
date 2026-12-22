@@ -3,7 +3,8 @@
 
 /**
  * @file
- * What the online game remembers in the player's computer. It has a directory of its own, next to the other preferences,
+ * What the online game remembers in the player's computer. It has a directory of its own, next to the other
+ * preferences,
  * where the network library also keeps the key of the player and the servers it knows.
  */
 

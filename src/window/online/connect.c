@@ -21,6 +21,7 @@
 #define HEIGHT_BLOCKS 24
 #define MARGIN 24
 #define FINGERPRINT_GROUPS_PER_LINE 4
+#define FINGERPRINT_BLOCKS 4
 #define MAX_FINGERPRINT 200
 
 static uint8_t address[ONLINE_ADDRESS_SIZE];
@@ -84,7 +85,7 @@ static void draw_fingerprint(int y)
 {
     char lines[MAX_FINGERPRINT];
     const char *fingerprint = cn_server_fingerprint();
-    ui_inner_panel(data.x + MARGIN, y, (data.width - 2 * MARGIN) / 16, 6);
+    ui_inner_panel(data.x + MARGIN, y, (data.width - 2 * MARGIN) / 16, FINGERPRINT_BLOCKS);
     // grouped so that two people can compare it by voice
     int length = 0;
     int groups = 0;
@@ -121,7 +122,7 @@ static void layout_confirm(void)
     int y = data.y + 60;
     y = draw_paragraph(TR_ONLINE_FIRST_VISIT, y, FONT_NORMAL_BLACK);
     draw_fingerprint(y);
-    draw_paragraph(TR_ONLINE_FIRST_VISIT_CHECK, y + 6 * 16 + 14, FONT_NORMAL_BLACK);
+    draw_paragraph(TR_ONLINE_FIRST_VISIT_CHECK, y + FINGERPRINT_BLOCKS * 16 + 14, FONT_NORMAL_BLACK);
     int is_accepted;
     int is_refused;
     draw_two_buttons("accept", TR_ONLINE_TRUST_SERVER, &is_accepted, "refuse", TR_ONLINE_DO_NOT_CONNECT, &is_refused);
@@ -154,9 +155,11 @@ static void layout_status(int y)
     }
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
     int is_dangerous = error == CN_ERROR_SERVER_CHANGED;
+    int was_inside = error == CN_ERROR_REPLACED || error == CN_ERROR_KICKED || error == CN_ERROR_LOST;
     ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
-    ui_text(translation_for(is_dangerous ? TR_ONLINE_DANGER : TR_ONLINE_NOT_POSSIBLE), data.x + MARGIN + 4, y + 6,
-        FONT_NORMAL_RED, 0);
+    translation_key title = is_dangerous ? TR_ONLINE_DANGER :
+        was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
+    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_RED, 0);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 
