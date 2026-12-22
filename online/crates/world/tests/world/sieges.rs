@@ -8,7 +8,7 @@ use claudius_world::testing::{Player, RecordingRules, TestClient};
 use rand::random_range;
 use std::time::{Duration, Instant};
 
-async fn besiege(client: &mut TestClient, to: CityId) -> Result<BattleId> {
+pub async fn besiege(client: &mut TestClient, to: CityId) -> Result<BattleId> {
     let march = |request| ClientMessage::SendMarch { request, from: 0, to, formations: vec![1, 2, 3], demand: None };
     match client.request(march).await? {
         Ok(ReplyValue::MarchSent(battle)) => Ok(battle),
@@ -21,7 +21,7 @@ fn is_clean(client: &TestClient) {
 }
 
 /// Everything that a finished battle leaves behind.
-async fn check_end(game: &Game, battle: BattleId, city: CityId) -> Result<()> {
+pub async fn check_end(game: &Game, battle: BattleId, city: CityId) -> Result<()> {
     game.eventually(&format!("select count(*) from cities where id = {city} and battle is null"), 1).await?;
     assert_eq!(game.count("select count(*) from stages where kind = 1").await, 0);
     for table in ["inbox", "journal", "snapshots", "seen_events"] {

@@ -38,6 +38,7 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "online/war.h"
 #include "window/advisors.h"
 #include "window/city.h"
 #include "window/message_dialog.h"
@@ -516,7 +517,8 @@ static void init(int grid_offset)
             continue;
         }
         figure *f = figure_get(figure_id);
-        if (f->type == FIGURE_FORT_STANDARD || figure_is_legion(f)) {
+        if ((f->type == FIGURE_FORT_STANDARD || figure_is_legion(f) || figure_is_invader(f)) &&
+            war_is_legion_of_player(f->formation_id)) {
             context.type = BUILDING_INFO_LEGION;
             context.formation_id = f->formation_id;
             const formation *m = formation_get(context.formation_id);

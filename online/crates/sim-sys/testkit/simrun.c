@@ -9,6 +9,8 @@
  *   --after-other N    first founds the same city, builds it and runs N months, to see that nothing of it is left
  *   --ticks N          then runs N ticks
  *   --events           with the script of events of testkit_before_tick()
+ *   --wars             legions leave and come back, and other players attack, see testkit_wars_before_tick(). What happened is
+ *                      printed with the hashes
  *   --every N          prints the hash every N ticks
  *   --reload-every N   saves and loads every N ticks. Must not change anything
  *   --explain DIR      if a reload changes something, writes what in DIR/before.txt and DIR/after.txt, and stops
@@ -147,6 +149,21 @@ static void ignore_events(void)
     while (sim_poll_event(&event)) {}
 }
 
+static void print_events_of_war(void)
+{
+    sim_event event;
+    while (sim_poll_event(&event)) {
+        if (event.type < SIM_EVT_LEGION_DEPARTED) {
+            continue;
+        }
+        printf("%u event %x:", (unsigned int) event.tick, event.type);
+        for (int i = 0; i < event.argc; i++) {
+            printf(" %d", event.args[i]);
+        }
+        printf("\n");
+    }
+}
+
 /** Runs another city, so that nothing of ours is left in memory */
 static void visit(const char *file)
 {
@@ -268,6 +285,7 @@ int main(int count, char **values)
     unsigned int rotate_every = number("--rotate-every", 0);
     unsigned int draw_every = number("--draw-every", 0);
     int events = has_flag("--events");
+    int wars = has_flag("--wars");
     for (unsigned int i = 0; i < ticks; i++) {
         if (every && i % every == 0) {
             print_hash();
@@ -284,8 +302,11 @@ int main(int count, char **values)
         }
 #endif
         testkit_before_tick(sim_tick(), events);
+        if (wars) {
+            testkit_wars_before_tick(sim_tick());
+        }
         sim_step();
-        ignore_events();
+        print_events_of_war();
     }
     print_hash();
     if (has_flag("--stats")) {

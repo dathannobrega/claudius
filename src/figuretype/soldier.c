@@ -19,6 +19,7 @@
 #include "map/grid.h"
 #include "map/point.h"
 #include "map/routing_terrain.h"
+#include "online/sim.h"
 #include "online/war.h"
 
 static const map_point ALTERNATIVE_POINTS[] = { {-1, -6},
@@ -153,6 +154,11 @@ static figure *soldier_launch_missile(figure *f)
                 }
             }
             if (tile.x == -1 || tile.y == -1) {
+                if (sim_is_online()) {
+                    // nobody to shoot at. The last result is any place that somebody looked for, and is not in the snapshots
+                    f->attack_image_offset = 0;
+                    return f;
+                }
                 map_point_get_last_result(&tile);
             }
             int soldier_id = f->id;

@@ -71,7 +71,8 @@ void testkit_get_stats(testkit_stats *stats);
 void testkit_print_stats(void);
 
 /**
- * Fills the first legions of the city with soldiers that rest in their forts. The others stay without any.
+ * Fills the first legions of the city with soldiers that rest in their forts. The others stay without any. Those that are away
+ * stay away.
  * @return Number of legions that got soldiers
  */
 int testkit_set_garrison(int legions, int soldiers, int training, int morale);
@@ -100,6 +101,12 @@ int testkit_kill_soldiers(int is_invader);
 
 /** Walls around the exit point of the map: nobody can leave. @return Number of walls */
 int testkit_block_exit(void);
+
+/**
+ * Call it before every tick, after testkit_before_tick(): one legion leaves and comes back, and then an army of another player
+ * attacks, again and again. What it does only depends on the tick and on the city, so runs can be compared.
+ */
+void testkit_wars_before_tick(uint32_t tick);
 
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);

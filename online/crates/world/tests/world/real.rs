@@ -1,10 +1,11 @@
 //! The real engine. These tests need `claudius-sim-worker`, see [`real_worker`].
 
+use crate::sieges::{besiege, check_end};
 use crate::{kill, Game};
 use anyhow::{bail, ensure, Result};
 use claudius_ipc::{Request, Response};
 use claudius_protocol::kinds::{SYS_TREASURY_CREDIT, SYS_TREASURY_DEBIT};
-use claudius_protocol::StreamKey;
+use claudius_protocol::{CloseReason, StreamKey};
 use claudius_world::atlas;
 use claudius_world::config::{Config, SimulationConfig};
 use claudius_world::testing::{real_worker, Copy, Player, RecordingRules, TestClient};
@@ -130,6 +131,36 @@ async fn live(change: impl FnOnce(&mut Config)) -> Result<()> {
     assert_eq!(game.count("select count(*) from journal j where tick > (select max(tick) from snapshots)").await, 0);
     assert_eq!(game.count("select count(*) from test_events").await, 1);
     Ok(())
+}
+
+/// The server and both players simulate the same battle, and the replay too. A city that was just founded has no legions, so the
+/// invaders, commanded by the computer as nobody gives orders, have to capture it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_siege() -> Result<()> {
+    let game = real_game(3, |_| {}).await;
+    let owner = a_player(&game, "Lucius").await;
+    let mut defender = join(&game, &owner).await?;
+    let city = defender.found_city(1, "Ostia").await?;
+    defender.enter(StreamKey::City(city)).await?;
+    defender.follow(500).await?;
+    let mut attacker = join(&game, &a_player(&game, "Brennus").await).await?;
+
+    let battle = besiege(&mut attacker, city).await?;
+    defender.until("the siege", |client| !client.closed.is_empty()).await?;
+    let key = StreamKey::Battle(battle);
+    tokio::try_join!(defender.enter(key), attacker.enter(key))?;
+    for client in [&mut defender, &mut attacker] {
+        client.closed.clear();
+        client.until("the end", |client| !client.closed.is_empty()).await?;
+        assert_eq!(client.closed, [(key, CloseReason::BattleOver)]);
+    }
+    report("the defender", &defender)?;
+    report("the attacker", &attacker)?;
+    check_end(&game, battle, city).await?;
+
+    defender.enter(StreamKey::City(city)).await?;
+    defender.follow(2000).await?;
+    report("after the siege", &defender)
 }
 
 fn report(what: &str, client: &TestClient) -> Result<()> {

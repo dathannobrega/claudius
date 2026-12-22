@@ -10,7 +10,7 @@
 #   CC           compiler (default cc). With COMPILERS="gcc clang ..." the others must give the same hashes
 #   C3_DATA      folder with the files of the original game and the `assets` of Augustus: also compares the client build, which
 #                draws the city with them. Better a folder of links, so that nothing can be written in the original
-#   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism
+#   DOCKER=1     also compares Linux with gcc and clang, of this CPU and of x86-64, in a new container claudius-online-determinism-<pid>
 #   JOBS         processes at the same time (default 3)
 #
 # determinism.sh hashes <simrun> <folder of cities> <ticks> <output folder>
@@ -57,14 +57,14 @@ compare() {
 
 if [ "$1" = hashes ]; then
     mkdir -p "$5"
-    run_all "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" "$(cd "$3" && pwd)" "$(cd "$5" && pwd)" "$4" --every 100
+    run_all "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" "$(cd "$3" && pwd)" "$(cd "$5" && pwd)" "$4" --every 100 --wars
     exit
 fi
 
 case ${1:-quick} in
     quick)
         maps="Tripontium.map Portus_Ostiensis.map Berenice.map"
-        months=5 long=5000 reloading=5000 other=3000 damaged=90 ;;
+        months=5 long=5000 reloading=5000 other=5000 damaged=90 ;;
     full)
         maps=$(cd "$root/res/maps" && ls ./*.map ./*.mapx ./*.svx | tr ' ' '?')
         months=8 long=100000 reloading=50000 other=20000 damaged=300 ;;
@@ -106,21 +106,21 @@ run_all "$out/main/simrun" "$out/cities" "$run/straight" "$reloading" --every 10
 run_all "$out/main/simrun" "$out/cities" "$run/reloading" "$reloading" --every 1000 --reload-every 777
 compare "saving and loading" "$run/straight" "$run/reloading"
 
-echo "== $other ticks, every load after another city, and with garbage in the new memory"
-run_all "$out/main/simrun" "$out/cities" "$run/short" "$other" --every 100
+echo "== $other ticks with sieges, every load after another city, and with garbage in the new memory"
+run_all "$out/main/simrun" "$out/cities" "$run/short" "$other" --every 100 --wars
 visit=$(ls "$out/cities"/*.clsn | tail -1)
-run_all "$out/main/simrun" "$out/cities" "$run/visiting" "$other" --every 100 --reload-every 333 --visit "$visit"
+run_all "$out/main/simrun" "$out/cities" "$run/visiting" "$other" --every 100 --wars --reload-every 333 --visit "$visit"
 compare "loading after another city" "$run/short" "$run/visiting"
 (
     export MallocScribble=1 MallocPreScribble=1 MALLOC_PERTURB_=165
-    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --reload-every 777
+    run_all "$out/main/simrun" "$out/cities" "$run/garbage" "$other" --every 100 --wars --reload-every 777
 )
 compare "garbage in the new memory" "$run/short" "$run/garbage"
 
 for compiler in $COMPILERS; do
     echo "== compiler $compiler"
     if CC=$compiler "$root/online/scripts/build-simrun.sh" "$out/$compiler"; then
-        run_all "$out/$compiler/simrun" "$out/cities" "$run/$compiler" "$other" --every 100
+        run_all "$out/$compiler/simrun" "$out/cities" "$run/$compiler" "$other" --every 100 --wars
         compare "$compiler" "$run/short" "$run/$compiler"
     else
         fail "building with $compiler"
@@ -129,7 +129,7 @@ done
 
 if [ -n "$DOCKER" ]; then
     echo "== Linux"
-    docker run --rm --name claudius-online-determinism -e JOBS="$JOBS" -v "$root:/src:ro" -v "$out:/out" ubuntu:24.04 sh -c '
+    docker run --rm --name "claudius-online-determinism-$$" -e JOBS="$JOBS" -v "$root:/src:ro" -v "$out:/out" ubuntu:24.04 sh -c '
         apt-get update -q > /dev/null
         apt-get install -qy --no-install-recommends gcc libc6-dev clang make gcc-x86-64-linux-gnu libc6-dev-amd64-cross > /dev/null
         build=/src/online/scripts/build-simrun.sh
@@ -148,7 +148,7 @@ fi
 if [ -n "$C3_DATA" ]; then
     echo "== the desktop game: original graphics, drawing, turning the camera"
     if "$root/online/scripts/build-simrun.sh" "$out/client" client; then
-        run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --graphics "$C3_DATA" \
+        run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --wars --graphics "$C3_DATA" \
             --rotate-every 130 --draw-every 97
         compare "client" "$run/short" "$run/client"
     else
@@ -182,6 +182,12 @@ if CFLAGS="-O1 -g $sanitizers -fno-sanitize=shift" LDFLAGS=$sanitizers \
             fail "undefined behaviour with $name, see $run/damaged"
         fi
     done
+    echo "== $other ticks with sieges, with the sanitizers"
+    run_all "$out/sanitizers/simrun" "$out/cities" "$run/sanitized" "$other" --every 100 --wars
+    compare "sanitizers" "$run/short" "$run/sanitized"
+    if cat "$run/sanitized"/*.log 2> /dev/null | grep 'runtime error' | sort -u | head -5 | grep .; then
+        fail "undefined behaviour in a siege, see $run/sanitized"
+    fi
 else
     echo "this compiler has no sanitizers: skipped"
 fi

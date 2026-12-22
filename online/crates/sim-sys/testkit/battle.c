@@ -18,7 +18,13 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 #include "online/war.h"
+#include "online/war_internal.h"
+
+#include <string.h>
+
+#define MAX_LEGIONS_IN_WAR 12
 
 /* What the tests of the war need: garrisons and walls of any size */
 
@@ -34,16 +40,15 @@ int testkit_set_garrison(int legions, int soldiers, int training, int morale)
     formation_calculate_figures();
     for (unsigned int i = 1; i < figure_count(); i++) {
         figure *f = figure_get(i);
-        if (f->state && figure_is_legion(f)) {
+        if (f->state && figure_is_legion(f) && !formation_get(f->formation_id)->in_distant_battle) {
             figure_delete(f);
         }
     }
     for (int id = 1; id < formation_count(); id++) {
-        if (!is_city_legion(id)) {
+        formation *m = formation_get(id);
+        if (!is_city_legion(id) || m->in_distant_battle) {
             continue;
         }
-        formation *m = formation_get(id);
-        m->in_distant_battle = 0;
         m->months_low_morale = 0;
         m->months_very_low_morale = 0;
         m->cursed_by_mars = 0;
@@ -280,4 +285,79 @@ void testkit_get_map_points(int32_t *points)
     points[1] = city_map_entry_point()->y;
     points[2] = city_map_exit_point()->x;
     points[3] = city_map_exit_point()->y;
+}
+
+static int apply(int faction, int type, int argc, const int32_t *args)
+{
+    sim_input input = { .type = (uint16_t) type, .faction = (uint8_t) faction, .argc = (uint8_t) argc };
+    memcpy(input.args, args, argc * sizeof(int32_t));
+    return sim_apply(&input);
+}
+
+static void begin_war(int number)
+{
+    static const int TYPES[] = {
+        FIGURE_FORT_LEGIONARY, FIGURE_FORT_JAVELIN, FIGURE_FORT_INFANTRY, FIGURE_FORT_MOUNTED, FIGURE_FORT_ARCHER
+    };
+    int is_attacker_ai = number % 3 != 2;
+    apply(SIM_FACTION_CITY, SIM_CMD_DEFENSE_DOCTRINE, 1, (int32_t[]) { number % 3 });
+    apply(0, SIM_SYS_BATTLE_BEGIN, 6, (int32_t[]) { number, 8, 6000, 5 + number % 4 * 10, SIM_CONTROL_AI, is_attacker_ai });
+    for (int i = 0; i < 3 + number % 5; i++) {
+        int32_t args[] = { number, 8, i, TYPES[(number + i) % 5], 16 - i, 16, 90 - 3 * i, i & 1 };
+        apply(0, SIM_SYS_BATTLE_ADD_LEGION, 8, args);
+    }
+}
+
+/** When the computer does not command the attackers: straight to the objective */
+static void order_attack(const war_battle_info *battle)
+{
+    war_legion_info legions[MAX_LEGIONS_IN_WAR];
+    int count = war_get_legions(SIM_FACTION_ATTACKER, legions, MAX_LEGIONS_IN_WAR);
+    for (int i = 0; i < count; i++) {
+        for (int j = 0; j < 9; j++) {
+            int32_t args[] = {
+                legions[i].formation_id, battle->objective_x + 3 + (i + j) % 3, battle->objective_y + 3 + (i + j) / 3
+            };
+            if (apply(SIM_FACTION_ATTACKER, SIM_CMD_LEGION_MOVE, 3, args) == SIM_OK) {
+                break;
+            }
+        }
+    }
+}
+
+void testkit_wars_before_tick(uint32_t tick)
+{
+    static const uint32_t PERIOD = 2500;
+    int number = 1 + (int) (tick / PERIOD);
+    uint32_t step = tick % PERIOD;
+    war_battle_info battle;
+    if (war_get_battle(&battle)) {
+        if (battle.has_ended && step % 100 == 0) {
+            apply(0, SIM_SYS_BATTLE_FINISH, 4, (int32_t[]) { battle.battle_lo, battle.battle_hi, 20, 10 });
+        } else if (battle.attacker_control == SIM_CONTROL_HUMAN && step % 100 == 0) {
+            order_attack(&battle);
+        }
+        return;
+    }
+    if (step == 50) {
+        testkit_set_garrison(4, 16, 1, 80);
+    } else if (step == 100) {
+        for (int id = 1; id < formation_count(); id++) {
+            if (is_city_legion(id) && formation_get(id)->num_figures) {
+                apply(0, SIM_SYS_LEGION_DISPATCH, 3, (int32_t[]) { number, 9, id });
+                break;
+            }
+        }
+    } else if (step >= 400 && step % 50 == 0) {
+        for (int i = 0; i < WAR_MAX_MARCHES; i++) {
+            const war_march *march = &war.marches[i];
+            if (march->state == WAR_MARCH_AWAY) {
+                int32_t args[] = { march->ref_lo, march->ref_hi, march->formation_id, march->alive * 3 / 4, 60 };
+                apply(0, SIM_SYS_LEGION_RETURN, 5, args);
+            }
+        }
+    }
+    if (step == 500) {
+        begin_war(number);
+    }
 }
