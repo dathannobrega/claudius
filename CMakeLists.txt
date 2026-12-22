@@ -602,6 +602,9 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
     ${PROJECT_SOURCE_DIR}/src/online/state_check.c
     ${PROJECT_SOURCE_DIR}/src/online/war.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_ai.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_battle.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_march.c
 )
 # What only the game of the player has. The server worker does not compile it
 set(ONLINE_CLIENT_FILES "")

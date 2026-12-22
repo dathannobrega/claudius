@@ -1,6 +1,7 @@
 #include "combat.h"
 
 #include "building/monument.h"
+#include "city/figures.h"
 #include "core/calc.h"
 #include "core/config.h"
 #include "figure/formation.h"
@@ -10,6 +11,7 @@
 #include "figure/sound.h"
 #include "game/difficulty.h"
 #include "map/figure.h"
+#include "map/routing_terrain.h"
 #include "sound/effect.h"
 
 static int is_attacking_native(const figure *f)
@@ -45,7 +47,7 @@ static int attack_is_same_direction(int dir1, int dir2)
     return 0;
 }
 
-static void resume_activity_after_attack(figure *f)
+void figure_combat_stop(figure *f)
 {
     f->num_attackers = 0;
     f->action_state = f->action_state_before_attack;
@@ -95,7 +97,7 @@ static void hit_opponent(figure *f)
     if (m->is_charging && m->figure_type == FIGURE_FORT_INFANTRY) {
         figure_attack += 2; // charging bonus for sword infantry
     }
-    if (figure_is_category(f, FIGURE_CATEGORY_HOSTILE) && formation_has_low_morale(m)) {
+    if ((props->category & FIGURE_CATEGORY_HOSTILE) && formation_has_low_morale(m)) {
         figure_attack = (int)(figure_attack / 3);
     }
 
@@ -146,13 +148,13 @@ void figure_combat_handle_attack(figure *f)
 {
     figure_movement_advance_attack(f);
     if (f->num_attackers == 0) {
-        resume_activity_after_attack(f);
+        figure_combat_stop(f);
         return;
     }
     if (f->num_attackers == 1) {
         figure *target = figure_get(f->opponent_id);
         if (figure_is_dead(target)) {
-            resume_activity_after_attack(f);
+            figure_combat_stop(f);
             return;
         }
     } else if (f->num_attackers == 2) {
@@ -163,7 +165,7 @@ void figure_combat_handle_attack(figure *f)
                 f->opponent_id = f->attacker_id1;
             }
             if (figure_is_dead(figure_get(f->opponent_id))) {
-                resume_activity_after_attack(f);
+                figure_combat_stop(f);
                 return;
             }
             f->num_attackers = 1;
@@ -213,6 +215,29 @@ int figure_combat_get_target_for_soldier(int x, int y, int max_distance)
         }
     }
     return 0;
+}
+
+int figure_combat_get_target_for_invader(int x, int y, int max_distance)
+{
+    int min_figure_id = 0;
+    int min_distance = 10000;
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        figure *f = figure_get(i);
+        if (figure_is_dead(f) || f->is_ghost || !figure_is_legion(f) || map_routing_is_fort(f->grid_offset)) {
+            continue;
+        }
+        int distance = calc_maximum_distance(x, y, f->x, f->y);
+        if (distance <= max_distance) {
+            if (f->targeted_by_figure_id) {
+                distance *= 2; // penalty
+            }
+            if (distance < min_distance) {
+                min_distance = distance;
+                min_figure_id = i;
+            }
+        }
+    }
+    return min_figure_id;
 }
 
 int figure_combat_get_target_for_wolf(int x, int y, int max_distance)
@@ -319,6 +344,9 @@ static int is_valid_missile_target(figure *f, formation *l)
 
 int figure_combat_get_missile_target_for_soldier(figure *shooter, int max_distance, map_point *tile)
 {
+    if (figure_is_invader(shooter)) {
+        return figure_combat_get_missile_target_for_enemy(shooter, max_distance, city_figures_soldiers() < 4, tile);
+    }
     int x = shooter->x;
     int y = shooter->y;
 
@@ -389,6 +417,9 @@ int figure_combat_get_missile_target_for_enemy(figure *enemy, int max_distance, 
         }
         int distance;
         if (figure_is_legion(f)) {
+            if (f->is_ghost && figure_is_invader(enemy)) {
+                continue;
+            }
             distance = calc_maximum_distance(x, y, f->x, f->y);
         } else if (attack_citizens && f->is_friendly) {
             distance = calc_maximum_distance(x, y, f->x, f->y) + 5;
@@ -427,7 +458,7 @@ static int can_attack_animal(figure_category category, figure_category opponent_
 
 void figure_combat_attack_figure_at(figure *f, int grid_offset)
 {
-    figure_category category = figure_properties_for_type(f->type)->category;
+    figure_category category = figure_get_category(f);
     if (category <= FIGURE_CATEGORY_INACTIVE ||
         (category >= FIGURE_CATEGORY_CRIMINAL && category <= FIGURE_CATEGORY_ANIMAL) ||
         f->action_state == FIGURE_ACTION_150_ATTACK) {
@@ -447,7 +478,7 @@ void figure_combat_attack_figure_at(figure *f, int grid_offset)
             continue;
         }
 
-        int opponent_category = figure_properties_for_type(opponent->type)->category;
+        int opponent_category = figure_get_category(opponent);
         int attack = 0;
         if (opponent->state != FIGURE_STATE_ALIVE) {
             attack = 0;

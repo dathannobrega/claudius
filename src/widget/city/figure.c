@@ -118,14 +118,15 @@ static void draw_hippodrome_horse(const figure *f, int x, int y, color_t color_m
 static void draw_fort_standard(const figure *f, int x, int y, float scale)
 {
     if (!formation_get(f->formation_id)->in_distant_battle) {
+        color_t color_mask = formation_is_invader(formation_get(f->formation_id)) ? COLOR_MASK_RED : COLOR_MASK_NONE;
         // base
         image_draw(f->image_id, x, y, COLOR_MASK_NONE, scale);
         // flag
         int flag_height = image_get(f->cart_image_id)->height;
-        image_draw(f->cart_image_id, x, y - flag_height, COLOR_MASK_NONE, scale);
+        image_draw(f->cart_image_id, x, y - flag_height, color_mask, scale);
         // top icon
         int icon_image_id = formation_get(f->formation_id)->legion_flag_id;
-        image_draw(icon_image_id, x, y - image_get(icon_image_id)->height - flag_height, COLOR_MASK_NONE, scale);
+        image_draw(icon_image_id, x, y - image_get(icon_image_id)->height - flag_height, color_mask, scale);
     }
 }
 
@@ -262,6 +263,9 @@ static void adjust_pixel_offset(const figure *f, int *pixel_x, int *pixel_y)
 static void draw_figure(const figure *f, int x, int y, float scale, int highlight)
 {
     color_t color_mask = get_highlight_mask(highlight);
+    if (figure_is_invader(f) && color_mask == COLOR_MASK_NONE) {
+        color_mask = COLOR_MASK_PASTEL_CORAL; // they have the same uniforms as the legions of the city
+    }
     if (f->cart_image_id) {
         switch (f->type) {
             case FIGURE_CART_PUSHER:

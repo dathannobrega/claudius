@@ -71,6 +71,53 @@ void testkit_get_stats(testkit_stats *stats);
 void testkit_print_stats(void);
 
 /**
+ * Fills the first legions of the city with soldiers that rest in their forts. The others stay without any. Those that are away
+ * stay away.
+ * @return Number of legions that got soldiers
+ */
+int testkit_set_garrison(int legions, int soldiers, int training, int morale);
+
+/**
+ * Surrounds the senate with a square of walls, and towers with their crew. What is in the way is demolished.
+ * @param has_gates 0 = the roads end at the wall
+ * @return 1 + number of towers, or 0 if nothing could be placed
+ */
+int testkit_build_walls(int distance, int towers, int has_gates);
+
+/** The governor removes the fort of a legion. It is gone in the next day of the game */
+int testkit_delete_fort(int formation_id);
+
+/** @return Figures and formations of an invading player */
+int testkit_count_invaders(void);
+
+/** @return Soldiers of the legion that rest in its fort */
+int testkit_count_resting(int formation_id);
+
+/** @return Towers that have a sentry and a ballista */
+int testkit_count_manned_towers(void);
+
+/** All the soldiers of one side die at once. @return How many */
+int testkit_kill_soldiers(int is_invader);
+
+/** Walls around the exit point of the map: nobody can leave. @return Number of walls */
+int testkit_block_exit(void);
+
+/**
+ * Call it before every tick, after testkit_before_tick(): one legion leaves and comes back, and then an army of another player
+ * attacks, again and again. What it does only depends on the tick and on the city, so runs can be compared.
+ */
+void testkit_wars_before_tick(uint32_t tick);
+
+/**
+ * Makes a snapshot like those of the versions without wars, which had nothing in the section of the war, the last one.
+ * @return The new size
+ */
+size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
+
+/** @param points Receives x and y of the entry point, x and y of the exit point */
+void testkit_get_map_points(int32_t *points);
+
+/**
  * Loads damaged copies of a snapshot, each one in its own process. All must be refused or give a city that works, and then
  * the good snapshot must load as always.
  * @param first Number of the first case. The same number always does the same damage

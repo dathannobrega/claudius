@@ -8,6 +8,7 @@
 #include "figure/type.h"
 
 #define FIGURE_FACTION_ROAMER_PREVIEW 2
+#define FIGURE_FACTION_INVADER 3
 
 typedef struct {
     unsigned int id; // universal figure id for all figures - !!! Do not confuse with trader_id !!!
@@ -25,7 +26,7 @@ typedef struct {
     unsigned char use_cross_country;
     unsigned char is_friendly;
     unsigned char state;
-    unsigned char faction_id; // 2 = roamer preview, 1 = city, 0 = enemy
+    unsigned char faction_id; // 3 = legions of an invading player, 2 = roamer preview, 1 = city, 0 = enemy
     unsigned char action_state_before_attack;
     signed char direction;
     signed char previous_tile_direction;
@@ -144,7 +145,11 @@ void figure_delete(figure *f);
 
 int figure_is_dead(const figure *f);
 
+/** Whoever attacks the city: enemies, and the soldiers of an invading player while the battle lasts */
 int figure_is_enemy(const figure *f);
+
+/** Soldiers of the legions of another player, that attack this city. They are of the same types as those of the city */
+int figure_is_invader(const figure *f);
 
 int figure_is_melee_enemy(const figure *f);
 
@@ -154,9 +159,13 @@ int figure_is_mounted_enemy(const figure *f);
 
 int figure_is_caesar_enemy(const figure *f);
 
+/** Soldiers of the city */
 int figure_is_legion(const figure *f);
 
 int figure_is_herd(const figure *f);
+
+/** The category of its type, but the soldiers of an invading player are hostile */
+figure_category figure_get_category(const figure *f);
 
 int figure_is_category(figure *f, figure_category category);
 

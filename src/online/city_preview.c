@@ -67,6 +67,7 @@ static void restore(void)
         memcpy(data.areas[i].data, copy, data.areas[i].size);
         copy += data.areas[i].size;
     }
+    map_routing_noncitizen_invalidate();
 }
 
 void city_preview_protect(void)

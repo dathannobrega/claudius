@@ -42,7 +42,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/city_command.{c,h}` | Commands of the governor |
 | `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city |
 | `src/online/founding.{c,h}` | Turns a scenario map into an online city: no goals nor events, raw materials given by the land and the seed |
-| `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome |
+| `src/online/war*.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome, computer commander |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
 | `src/online/state_check.{c,h}` | Refuses a snapshot whose ids or positions are out of range |
@@ -124,6 +124,38 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
    is free. This is what a war is for: to break a monopoly, not to take a city.
 7. Survivors and loot march home. The city gets a shield. A city is never deleted and the damage has a limit.
 
+### In the engine
+
+`src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
+`war_ai.c` the computer as commander. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated
+as a whole.
+
+- **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
+  The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
+  Those who come back while their city is under siege wait outside until it finishes.
+- **Invaders** are formations of legions with `FORMATION_FACTION_INVADER` and no fort. Their soldiers have the same types as
+  those of the city and `FIGURE_FACTION_INVADER`, so what they are is asked with `figure_is_enemy()`, `figure_is_legion()`
+  and `figure_get_category()`, never with the type. They are not in the totals of the city: wages, food, advisors, barracks,
+  distant battles, rating of peace.
+- **The city during a siege.** From `BEGIN` to `FINISH` the calendar stops: no months, taxes, food, production, houses,
+  risks, gods nor scenario events. Figures go on walking, fires burn, prefects put them out, and towers shoot. See
+  `advance_tick_of_siege()`. The siege costs the city what is destroyed and taken, not the months that it lasts.
+- **How it ends.** The invaders win when nobody has been defending the city for 30 seconds (10 when all are dead), or by
+  holding the senate for one minute with four soldiers and no defender in 6 tiles. Without a senate it is the forum, the
+  house of the governor, or the building in the middle of the city. The city wins when no invader is left, dead or gone,
+  when the time is over, and also when everybody dies at once.
+- **Damage.** Only buildings that cost something count: not walls, towers, gates, forts, roads, nor empty lots. At the limit
+  the others cannot be broken nor burn any more, and the battle goes on around them.
+- **Loot** is a percentage of what the warehouses and granaries store and of the treasury, only if the invaders won. What
+  the event tells is exactly what was taken.
+- **The computer** decides every 50 ticks for each side with the same orders that a player has, and `BATTLE_CONTROL` can
+  give or take it the command at any tick. To attack, it advances together, breaks what is in the way if there is no way
+  around, fights the legions that come close and goes for the senate. It retreats when a quarter of its army is left against
+  a stronger one. To defend, it goes to the rally points, or where the doctrine says, and does not go out through its own
+  walls unless told to.
+- **Cost.** What cannot be reached is known without looking for a way (`may_be_connected()` in `map/routing.c`), and whoever
+  found no way waits before trying again.
+
 ### In the world server
 
 Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_war.sql`, its numbers in `[war]` of
@@ -196,11 +228,15 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 
 - `online/target/release/examples/simtool <map or .clsn> <ticks> [--reload-at N] [--out FILE] [--report]` runs a city.
 - `online/scripts/determinism.sh [quick|full]` checks rules 3 and 4 with whole cities: several processes, saving and loading,
-  garbage in the memory, other compilers, Linux in a container, the engine of the client with the original graphics, and damaged
-  snapshots. `cargo test --release -p claudius-sim-sys` is the short version. Run it after any change of the simulation.
+  garbage in the memory, other compilers, Linux in a container, the engine of the client with the original graphics, sieges, and
+  damaged snapshots. `cargo test --release -p claudius-sim-sys` is the short version. Run it after any change of the simulation.
   To find what differs, `simrun` (made by `online/scripts/build-simrun.sh`) has `--report`, `--describe` and `--explain`.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
+- `online/target/release/examples/battles` prints who wins between armies of several sizes, with and without walls, and the time of
+  each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
+- Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
+  changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle of
   the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
   home or in the list of the fallen, and no load is missing. `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS`

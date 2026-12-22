@@ -92,6 +92,9 @@ void sim_set_online(int online)
     city_preview_discard();
     data.online = online;
     if (!online) {
+        // the next city may be of a single player game
+        war_reset();
+        war_set_player_faction(SIM_FACTION_CITY);
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
@@ -169,6 +172,9 @@ static int found_city(const char *map_path, uint32_t seed)
     founding_prepare_city(seed);
     if (sim_rules_starting_treasury() >= 0) {
         city_finance_treasury_add(sim_rules_starting_treasury() - city_finance_treasury());
+    }
+    if (!state_check_city()) {
+        return SIM_ERR_BAD_MAP; // it could never be loaded again
     }
     data.tick = 0;
     data.has_city = 1;

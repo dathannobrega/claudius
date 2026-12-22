@@ -239,7 +239,15 @@ static struct {
 
 static int is_gameplay_key(config_key key)
 {
-    return ini_keys[key] && strncmp(ini_keys[key], "gameplay_", 9) == 0;
+    switch (key) {
+        // the only ones with another kind of name in the file
+        case CONFIG_GP_CH_STORAGE_REQUESTS_RESPECT_MAINTAIN:
+        case CONFIG_GP_CH_HOUSING_PRE_MERGE_VACANT_LOTS:
+        case CONFIG_GP_CH_ALWAYS_DESTROY_BRIDGES:
+            return 1;
+        default:
+            return ini_keys[key] && strncmp(ini_keys[key], "gameplay_", 9) == 0;
+    }
 }
 
 int config_get(config_key key)

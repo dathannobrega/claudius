@@ -18,6 +18,7 @@
 #include "game/cheats.h"
 #include "map/grid.h"
 #include "online/sim.h"
+#include "online/war.h"
 #include "sound/effect.h"
 #include "sound/speech.h"
 #include "widget/sidebar/military.h"
@@ -111,10 +112,20 @@ void formation_refresh_regalia(void)
     formation_release_all_legion_regalia();
     for (int i = 1; i < formation_count(); i++) {
         formation *m = formation_get(i);
-        if (m->in_use && m->is_legion) {
+        if (m->in_use && formation_is_city_legion(m)) {
             formation_assign_available_legion_regalia(m, m->legion_id);
         }
     }
+}
+
+int formation_is_invader(const formation *m)
+{
+    return m->is_legion && m->faction_id == FORMATION_FACTION_INVADER;
+}
+
+int formation_is_city_legion(const formation *m)
+{
+    return m->is_legion && m->faction_id != FORMATION_FACTION_INVADER;
 }
 
 formation *formation_create_legion(int building_id, figure_type type)
@@ -127,7 +138,7 @@ formation *formation_create_legion(int building_id, figure_type type)
     if (!m) {
         return array_first(formations);
     }
-    m->faction_id = 1;
+    m->faction_id = FORMATION_FACTION_CITY;
     m->in_use = 1;
     m->is_legion = 1;
     m->figure_type = type;
@@ -154,6 +165,24 @@ formation *formation_create_legion(int building_id, figure_type type)
     return m;
 }
 
+formation *formation_create_invader(figure_type type, int x, int y)
+{
+    formation *m;
+    array_new_item_after_index(formations, 20, m);
+    if (!m) {
+        return 0;
+    }
+    m->faction_id = FORMATION_FACTION_INVADER;
+    m->in_use = 1;
+    m->is_legion = 1;
+    m->figure_type = type;
+    m->layout = FORMATION_DOUBLE_LINE_1;
+    m->is_at_fort = 1;
+    m->x = m->standard_x = m->x_home = m->prev.x_home = x;
+    m->y = m->standard_y = m->y_home = m->prev.y_home = y;
+    return m;
+}
+
 static formation *formation_create(figure_type type, int layout, int orientation, int x, int y)
 {
     formation *f;
@@ -161,7 +190,7 @@ static formation *formation_create(figure_type type, int layout, int orientation
     if (!f) {
         return 0;
     }
-    f->faction_id = 0;
+    f->faction_id = FORMATION_FACTION_OTHERS;
     f->x = x;
     f->y = y;
     f->in_use = 1;
@@ -406,7 +435,7 @@ void formation_calculate_legion_totals(void)
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *m = formation_get(i);
         if (m->in_use) {
-            if (m->is_legion) {
+            if (formation_is_city_legion(m)) {
                 data.id_last_legion = i;
                 data.num_legions++;
                 if (m->figure_type == FIGURE_FORT_LEGIONARY) {
@@ -430,7 +459,7 @@ int formation_get_num_legions(void)
     formation *m;
     array_foreach(formations, m)
     {
-        if (m->in_use && m->is_legion) {
+        if (m->in_use && formation_is_city_legion(m)) {
             total++;
         }
     }
@@ -455,7 +484,7 @@ int formation_for_legion(int legion_index)
     formation *m;
     array_foreach(formations, m)
     {
-        if (m->in_use && m->is_legion) {
+        if (m->in_use && formation_is_city_legion(m)) {
             if (index++ == legion_index) {
                 return m->id;
             }
@@ -522,7 +551,7 @@ static void change_all_morale(int legion, int enemy)
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *m = formation_get(i);
         if (m->in_use && !m->is_herd) {
-            if (m->is_legion) {
+            if (formation_is_city_legion(m)) {
                 formation_change_morale(m, legion);
             } else {
                 formation_change_morale(m, enemy);
@@ -542,7 +571,11 @@ void formation_update_monthly_morale_deployed(void)
         if (f->is_legion) {
             if (!f->is_at_fort && !f->in_distant_battle) {
                 if (f->morale <= 20 && !f->months_low_morale && !f->months_very_low_morale) {
-                    change_all_morale(-5, 10);
+                    if (formation_is_invader(f)) {
+                        change_all_morale(10, -5);
+                    } else {
+                        change_all_morale(-5, 10);
+                    }
                 }
                 if (f->morale <= 10) {
                     f->months_very_low_morale++;
@@ -568,7 +601,7 @@ static void update_morale_for_mess_hall(void)
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *f = formation_get(i);
         int max_morale = 0;
-        if (f->in_use != 1 || !f->is_legion) {
+        if (f->in_use != 1 || !formation_is_city_legion(f)) {
             continue;
         }
 
@@ -624,7 +657,7 @@ void formation_change_all_legions_morale(int amount)
 {
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *m = formation_get(i);
-        if (!m->is_legion) {
+        if (!formation_is_city_legion(m)) {
             continue;
         }
 
@@ -720,7 +753,7 @@ int formation_legion_count_alive_soldiers_by_type(figure_type type)
     int totals = 0;
     array_foreach(formations, m)
     {
-        if (m->in_use && m->is_legion && (m->figure_type == type || type == FIGURE_FORT_STANDARD)) {
+        if (m->in_use && formation_is_city_legion(m) && (m->figure_type == type || type == FIGURE_FORT_STANDARD)) {
             // fort_standard used to count all types
             totals += formation_legion_count_alive_soldiers(m->id);
         }
@@ -772,7 +805,7 @@ void formation_calculate_figures(void)
         if (f->state != FIGURE_STATE_ALIVE) {
             continue;
         }
-        if (!figure_is_legion(f) && !figure_is_enemy(f) && !figure_is_herd(f)) {
+        if (!figure_is_legion(f) && !figure_is_invader(f) && !figure_is_enemy(f) && !figure_is_herd(f)) {
             continue;
         }
         if (f->type == FIGURE_ENEMY54_GLADIATOR) {
@@ -790,6 +823,9 @@ void formation_calculate_figures(void)
         formation *m = formation_get(i);
         if (m->in_use && !m->is_herd) {
             if (m->is_legion) {
+                if (formation_is_invader(m) && m->num_figures > 0 && war_is_fighting()) {
+                    enemy_army_totals_add_enemy_formation(m->num_figures);
+                }
                 if (m->num_figures > 0) {
                     int was_halted = m->is_halted;
                     int was_charging = m->is_charging;
@@ -879,7 +915,7 @@ static void set_legion_max_figures(void)
     formation *m;
     array_foreach(formations, m)
     {
-        if (m->in_use && m->is_legion) {
+        if (m->in_use && formation_is_city_legion(m)) {
             m->max_figures = MAX_FORMATION_FIGURES;
         }
     }
