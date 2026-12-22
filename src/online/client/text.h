@@ -45,4 +45,11 @@ const uint8_t *online_text_reply(int reply_code);
 
 const uint8_t *online_text_error(int error_code);
 
+/**
+ * What the player typed as the name of a governor or of a city, without spaces around it
+ * @param name CN_NAME_SIZE bytes, UTF-8
+ * @return 1 if the server takes such a name: from 3 to 32 characters
+ */
+int online_text_name_to_utf8(const uint8_t *text, char *name);
+
 #endif // ONLINE_CLIENT_TEXT_H

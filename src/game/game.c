@@ -41,6 +41,9 @@
 #include "window/editor/map.h"
 #include "window/logo.h"
 #include "window/main_menu.h"
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/hud.h"
+#endif
 
 static void errlog(const char *msg)
 {
@@ -258,6 +261,9 @@ int game_run_in_background(void)
 void game_draw(void)
 {
     window_draw(0);
+#ifdef CLAUDIUS_ONLINE
+    window_online_hud_draw_alert();
+#endif
     sound_city_play();
 }
 

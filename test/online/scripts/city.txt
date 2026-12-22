@@ -90,8 +90,7 @@ wait 1500
 expect_window city
 expect_stat open = 1
 # Escape opens the menu of the city
-key Escape
-wait_window menu
+key_until menu Escape
 wait 200
 names
 shot city-menu
@@ -106,8 +105,7 @@ shot city-empire
 key Escape
 wait_window city
 # leaving
-key Escape
-wait_window menu
+key_until menu Escape
 press leave
 wait 300
 shot city-leave

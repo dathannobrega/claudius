@@ -1,6 +1,5 @@
 #include "found_city.h"
 
-#include "core/encoding.h"
 #include "core/string.h"
 #include "game/resource.h"
 #include "graphics/window.h"
@@ -49,14 +48,8 @@ static void on_founded(int reply_code, int64_t id)
 
 static void found_city(void)
 {
-    char utf8[4 * CN_NAME_SIZE];
-    encoding_to_utf8(name, utf8, sizeof(utf8), 0);
-    data.is_name_missing = 1;
-    for (const char *c = utf8; *c; c++) {
-        if (*c != ' ') {
-            data.is_name_missing = 0;
-        }
-    }
+    char utf8[CN_NAME_SIZE];
+    data.is_name_missing = !online_text_name_to_utf8(name, utf8);
     if (data.is_name_missing) {
         ui_release_keyboard();
         ui_focus_text_field(&name_box);

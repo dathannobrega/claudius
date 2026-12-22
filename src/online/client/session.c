@@ -21,6 +21,7 @@
 #include "online/client/text.h"
 #include "online/command.h"
 #include "online/sim.h"
+#include "sound/effect.h"
 #include "sound/music.h"
 #include "widget/minimap.h"
 #include "window/city.h"
@@ -355,6 +356,7 @@ static void handle_event(const cn_event *event)
             online_chat_add(event->name, event->text);
             break;
         case CN_EVENT_ARMY_APPROACHING:
+            sound_effect_play(SOUND_EFFECT_FANFARE_URGENT);
             // inside the city there is a countdown
             if (data.place != ONLINE_PLACE_CITY || data.place_id != event->city) {
                 online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_ARMY_APPROACHES, city,
@@ -365,6 +367,7 @@ static void handle_event(const cn_event *event)
             online_empire_invalidate();
             if (online_empire_find_battle(event->id, &battle) && battle.my_faction != SIM_FACTION_NONE) {
                 data.siege_to_announce = event->id;
+                sound_effect_play(SOUND_EFFECT_FANFARE_URGENT);
             }
             break;
         case CN_EVENT_BATTLE_OVER:

@@ -1,6 +1,8 @@
 #include "hud.h"
 
 #include "city/view.h"
+#include "graphics/screen.h"
+#include "graphics/window.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/net.h"
@@ -18,6 +20,9 @@
 #define ARMY_HEIGHT 44
 #define MAX_ARMIES 3
 #define BANNER_WIDTH 380
+#define ALERT_HEIGHT 24
+
+static int is_alert_shown;
 
 static struct {
     int x;
@@ -136,4 +141,58 @@ int window_online_hud_handle_input(const mouse *m, const hotkeys *h)
     }
     find_view();
     return ui_handle_input(layout, m, h);
+}
+
+static const uint8_t *find_alert(void)
+{
+    if (!online_session_is_open()) {
+        return 0;
+    }
+    if (online_session_is_reconnecting()) {
+        return translation_for(TR_ONLINE_RECONNECTING);
+    }
+    if (online_session_place() != ONLINE_PLACE_CITY) {
+        return 0;
+    }
+    int64_t first = 0;
+    const uint8_t *text = 0;
+    for (int i = 0; i < cn_march_count(); i++) {
+        cn_march march;
+        if (cn_march_get(i, &march) && is_coming(&march) && (!text || march.arrives < first)) {
+            first = march.arrives;
+            text = online_text(TR_ONLINE_ARMY_APPROACHES, online_empire_city_name(march.to),
+                online_text_until(march.arrives), 0);
+        }
+    }
+    return text;
+}
+
+static void layout_alert(void)
+{
+    const uint8_t *text = find_alert();
+    if (!text) {
+        return;
+    }
+    int width = ui_text_width(text, FONT_NORMAL_WHITE) + 24;
+    if (width > screen_width()) {
+        width = screen_width();
+    }
+    int x = (screen_width() - width) / 2;
+    int y = screen_height() - ALERT_HEIGHT;
+    // nothing can be seen through it: most windows do not draw again what is behind
+    ui_fill(x, y, width, ALERT_HEIGHT, 0xff701a10);
+    ui_frame(x, y, width, ALERT_HEIGHT, COLOR_FONT_YELLOW);
+    ui_text_centered(text, x + 8, y + 7, width - 16, FONT_NORMAL_WHITE, 0);
+}
+
+void window_online_hud_draw_alert(void)
+{
+    int is_shown = find_alert() && !window_is(WINDOW_CITY) && !window_is(WINDOW_CITY_MILITARY) &&
+        !window_is(WINDOW_ONLINE_BATTLE) && !window_is(WINDOW_ONLINE_DEFENCE);
+    if (is_shown) {
+        ui_draw(layout_alert);
+    } else if (is_alert_shown) {
+        window_request_refresh();
+    }
+    is_alert_shown = is_shown;
 }

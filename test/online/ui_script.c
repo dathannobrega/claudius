@@ -30,6 +30,7 @@
 
 #define MAX_LINE 400
 #define DEFAULT_TIMEOUT 8000
+#define FRAMES_PER_KEY 20
 #define DRAG_STEPS 12
 
 typedef enum {
@@ -461,6 +462,20 @@ static result run_line(void)
     } else if (strcmp(command, "key") == 0) {
         press_key(rest, data.step == 0);
         return data.step++ == 0 ? REPEAT : NEXT_FRAME;
+    } else if (strcmp(command, "key_until") == 0) {
+        // messages of the city appear when they like, and the first key may only close one of them
+        sscanf(rest, "%s %7s", word, operation);
+        if (strcmp(window_name(), word) == 0) {
+            return CONTINUE;
+        }
+        if (line_age() > DEFAULT_TIMEOUT) {
+            return fail("the window did not appear");
+        }
+        if (data.step % FRAMES_PER_KEY < 2) {
+            press_key(operation, data.step % FRAMES_PER_KEY == 0);
+        }
+        data.step++;
+        return REPEAT;
     } else if (strcmp(command, "text") == 0) {
         SDL_Event event;
         memset(&event, 0, sizeof(event));

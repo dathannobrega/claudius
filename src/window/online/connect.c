@@ -53,8 +53,7 @@ static void connect(void)
     ui_release_keyboard();
     online_preferences *preferences = online_preferences_get();
     encoding_to_utf8(address, preferences->address, sizeof(preferences->address), 0);
-    encoding_to_utf8(name, preferences->name, sizeof(preferences->name), 0);
-    data.is_name_missing = !preferences->name[0];
+    data.is_name_missing = !online_text_name_to_utf8(name, preferences->name);
     if (data.is_name_missing) {
         ui_focus_text_field(&name_box);
         return;
@@ -155,7 +154,7 @@ static void layout_status(int y)
     }
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
     int is_dangerous = error == CN_ERROR_SERVER_CHANGED;
-    ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 11 : 6);
+    ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
     ui_text(translation_for(is_dangerous ? TR_ONLINE_DANGER : TR_ONLINE_NOT_POSSIBLE), data.x + MARGIN + 4, y + 6,
         FONT_NORMAL_RED, 0);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);

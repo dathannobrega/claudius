@@ -5,9 +5,13 @@
 #include "online/client/net.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #define NUM_BUFFERS 96
+/* As claudius_protocol::is_valid_name */
+#define MIN_NAME_LENGTH 3
+#define MAX_NAME_LENGTH 32
 
 static struct {
     uint8_t buffers[NUM_BUFFERS][ONLINE_TEXT_SIZE];
@@ -142,4 +146,29 @@ const uint8_t *online_text_error(int error_code)
         error_code = CN_ERROR_LOST;
     }
     return translation_for(TR_ONLINE_ERROR_BAD_ADDRESS + error_code - CN_ERROR_BAD_ADDRESS);
+}
+
+int online_text_name_to_utf8(const uint8_t *text, char *name)
+{
+    char utf8[4 * CN_NAME_SIZE];
+    encoding_to_utf8(text, utf8, sizeof(utf8), 0);
+    const char *start = utf8;
+    while (*start == ' ') {
+        start++;
+    }
+    size_t length = strlen(start);
+    while (length && start[length - 1] == ' ') {
+        length--;
+    }
+    if (length >= CN_NAME_SIZE) {
+        *name = 0;
+        return 0;
+    }
+    memcpy(name, start, length);
+    name[length] = 0;
+    int num_characters = 0;
+    for (const char *c = name; *c; c++) {
+        num_characters += (*c & 0xc0) != 0x80;
+    }
+    return num_characters >= MIN_NAME_LENGTH && num_characters <= MAX_NAME_LENGTH;
 }

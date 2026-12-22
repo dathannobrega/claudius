@@ -58,8 +58,7 @@ stats ten seconds later
 hide 5000
 wait 500
 stats after hiding
-key Escape
-wait_window menu
+key_until menu Escape
 press leave
 wait_window popup
 wait 300

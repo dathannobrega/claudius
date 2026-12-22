@@ -26,6 +26,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `hover NAME`, `wait_name NAME [@ms]`, `expect_no_name NAME`, `names` | `names` lists what is on the screen |
 | `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
 | `dialog_click X Y` | in the classic windows of 640x480 |
+| `key_until menu Escape` | presses the key again and again until this window appears |
 | `key Escape`, `text Nova Roma`, `erase 10` | |
 | `size 1920 1080`, `shot NAME`, `hide 3000` | `hide`: as if the window was minimized for this time |
 | `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |

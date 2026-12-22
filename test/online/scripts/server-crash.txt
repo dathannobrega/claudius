@@ -16,8 +16,7 @@ wait 2000
 stats inside
 expect_stat population > 0
 expect_stat desyncs = 0
-key Escape
-wait_window menu
+key_until menu Escape
 press leave
 wait_window popup
 wait 300
