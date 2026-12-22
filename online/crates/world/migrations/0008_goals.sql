@@ -1,0 +1,1 @@
+-- Tables of src/goals.rs: seasons, rankings and what Rome asks for. Times are milliseconds since 1970, as `Unit::now`

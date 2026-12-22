@@ -76,7 +76,9 @@ typedef enum {
                                     value: loads that wait, extra: loads that the fleet took, time: the end at the latest */
     CN_EVENT_SEA_BATTLE,       /**< an escort and a blockade met. city: the port, value: 1 if the side of the player won,
                                     extra: its fallen soldiers, id: those of the other side */
-    CN_EVENT_AWAY              /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
+    CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
+    CN_EVENT_GOALS,            /**< seasons, rankings and what Rome asks for */
+    CN_EVENT_SOCIETY           /**< pacts, alliances and messages */
 } cn_event_type;
 
 typedef enum {
@@ -98,7 +100,9 @@ typedef enum {
     CN_REPLY_REFUSED,
     CN_REPLY_INTERNAL,
     CN_REPLY_NO_COAST,
-    CN_REPLY_TRUCE
+    CN_REPLY_TRUCE,
+    CN_REPLY_AT_PEACE,
+    CN_REPLY_NEIGHBOUR
 } cn_reply_code;
 
 typedef enum {
@@ -144,6 +148,7 @@ typedef struct {
     int64_t escrow;          /**< only for own cities */
     int64_t truce_until;     /**< nobody can close its port until then, 0 if somebody can */
     int32_t blockade_soldiers; /**< that a fleet needs to close its port */
+    int32_t neighbour;       /**< 0 for the city of a player. The others are governed by the server, and this is how strong they are */
     char name[CN_NAME_SIZE];
     char owner[CN_NAME_SIZE];
 } cn_city;
@@ -369,5 +374,11 @@ int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t c
 int cn_recall_march(int64_t march);
 int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);
+
+/* ---- seasons, rankings and what Rome asks for ---- */
+
+/* ---- pacts, alliances and messages ---- */
+
+/* ---- the end ---- */
 
 #endif // ONLINE_CLIENT_NET_H

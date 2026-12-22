@@ -80,7 +80,7 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnSlot = "cn_slot" { id, x, y, coastal, city, produces, name });
     compare!(all, CnCity = "cn_city" {
         id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, truce_until,
-        blockade_soldiers, name, owner
+        blockade_soldiers, neighbour, name, owner
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives, held_until });
@@ -147,6 +147,8 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_CARGO_HELD = EventType::CargoHeld,
         CN_EVENT_SEA_BATTLE = EventType::SeaBattle,
         CN_EVENT_AWAY = EventType::Away,
+        CN_EVENT_GOALS = EventType::Goals,
+        CN_EVENT_SOCIETY = EventType::Society,
         CN_MISSED_BOUGHT = MissedKind::Bought,
         CN_MISSED_SOLD = MissedKind::Sold,
         CN_MISSED_NO_MONEY = MissedKind::NoMoney,
@@ -184,6 +186,8 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_INTERNAL = ReplyCode::Internal,
         CN_REPLY_NO_COAST = ReplyCode::NoCoast,
         CN_REPLY_TRUCE = ReplyCode::Truce,
+        CN_REPLY_AT_PEACE = ReplyCode::AtPeace,
+        CN_REPLY_NEIGHBOUR = ReplyCode::Neighbour,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,

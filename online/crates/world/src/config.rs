@@ -1,6 +1,9 @@
 //! The configuration file, TOML. Everything has a default. Times are in seconds, fractions are fine.
 
 use crate::economy::EconomyConfig;
+use crate::goals::GoalsConfig;
+use crate::neighbours::NeighboursConfig;
+use crate::society::SocietyConfig;
 use crate::war::WarConfig;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,9 @@ pub struct Config {
     pub rules: BTreeMap<String, Rule>,
     pub economy: EconomyConfig,
     pub war: WarConfig,
+    pub neighbours: NeighboursConfig,
+    pub goals: GoalsConfig,
+    pub society: SocietyConfig,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

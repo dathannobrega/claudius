@@ -433,7 +433,8 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::SendFleet { request, .. }
         | ClientMessage::RecallMarch { request, .. }
         | ClientMessage::EnterBattle { request, .. }
-        | ClientMessage::SetSiegeWindow { request, .. } => Some(*request),
+        | ClientMessage::SetSiegeWindow { request, .. }
+        | ClientMessage::Society { request, .. } => Some(*request),
         ClientMessage::Hello(_)
         | ClientMessage::Auth { .. }
         | ClientMessage::LeaveCity

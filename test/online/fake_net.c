@@ -528,7 +528,11 @@ void fake_net_command(const char *command)
 {
     int number = 0;
     cn_city *own = own_city();
-    if (sscanf(command, "drop %d", &number) == 1) {
+    if (strncmp(command, "goals ", 6) == 0) {
+        fake_goals_command(command + 6);
+    } else if (strncmp(command, "society ", 8) == 0) {
+        fake_society_command(command + 8);
+    } else if (sscanf(command, "drop %d", &number) == 1) {
         net.has_dropped = 1;
         net.is_streaming = 0;
         set_state(CN_STATE_CONNECTING, number);

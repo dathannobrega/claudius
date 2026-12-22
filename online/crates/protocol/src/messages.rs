@@ -1,6 +1,6 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
-use crate::Resource;
+use crate::{GoalNotice, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate};
 use serde::{Deserialize, Serialize};
 
 pub type AccountId = i64;
@@ -131,6 +131,10 @@ pub enum ClientMessage {
         to: CityId,
         formations: Vec<i32>,
         mission: Mission,
+    },
+    Society {
+        request: u32,
+        what: SocietyRequest,
     },
 }
 
@@ -306,6 +310,10 @@ pub enum RequestError {
     NoCoast,
     #[error("the port was closed not long ago, nobody can close it again yet")]
     Truce,
+    #[error("there is peace between both players")]
+    AtPeace,
+    #[error("not with a city that Rome governs")]
+    Neighbour,
 }
 
 // ---------------------------------------------------------------- shared state of the empire
@@ -341,6 +349,8 @@ pub enum WorldUpdate {
         blockade: i32,
         escort: i32,
     },
+    Goals(GoalUpdate),
+    Society(SocietyUpdate),
 }
 
 /// A place in the empire where a city can be founded.
@@ -374,6 +384,8 @@ pub struct City {
     pub truce_until: Option<Millis>,
     /// Soldiers that a fleet needs to close its port. More people, more ships to stop.
     pub blockade_soldiers: i32,
+    /// 0 for the city of a player. The others are governed by the server, and this is how strong they are.
+    pub neighbour: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -598,6 +610,8 @@ pub enum Notice {
         losses: i32,
         enemy_losses: i32,
     },
+    Goals(GoalNotice),
+    Society(SocietyNotice),
 }
 
 /// What a player finds when he comes back to a city.
@@ -703,6 +717,7 @@ impl Validate for ClientMessage {
                 limits.at_most(formations.len(), 20)
             }
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
+            ClientMessage::Society { what, .. } => what.validate(limits),
             _ => {}
         }
     }

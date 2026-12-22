@@ -219,7 +219,7 @@ impl Unit {
     ) -> Result<Vec<City>> {
         let sql = format!(
             "select c.id, c.slot, c.name, c.owner, a.name, c.population, c.siege_window_start,
-                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until
+                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until, c.neighbour
              from cities c join accounts a on a.id = c.owner {filter}"
         );
         let statement = self.prepare(&sql).await?;
@@ -238,6 +238,7 @@ impl Unit {
             siege_window_minutes: war.siege_window_minutes,
             truce_until: row.get(8),
             blockade_soldiers: war.sea.soldiers_to_close(row.get(5)),
+            neighbour: row.get::<_, i16>(9) as u8,
         };
         Ok(rows.iter().map(city).collect())
     }

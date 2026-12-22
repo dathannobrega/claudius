@@ -134,7 +134,7 @@ const uint8_t *online_text_resource(int resource)
 
 const uint8_t *online_text_reply(int reply_code)
 {
-    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_TRUCE) {
+    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_NEIGHBOUR) {
         reply_code = CN_REPLY_INTERNAL;
     }
     return translation_for(TR_ONLINE_REPLY_NOT_FOUND + reply_code - CN_REPLY_NOT_FOUND);

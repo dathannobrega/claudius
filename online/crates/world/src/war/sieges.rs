@@ -5,6 +5,8 @@ use super::marches::{self, Army, State};
 use super::{cities, config, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
+use crate::goals::{self, Deed};
+use crate::society;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
@@ -120,6 +122,9 @@ pub async fn arrive(unit: &mut Unit, army: &mut Army) -> Result<()> {
     let Some(city) = cities::find(unit, army.target).await?.filter(|city| city.owner != army.owner) else {
         return army.go_home(unit, army.journey).await;
     };
+    if society::are_at_peace(unit, army.owner, city.owner).await? {
+        return army.go_home(unit, army.journey).await;
+    }
     let opening = city.next_opening(now);
     if opening <= now && city.battle.is_none() {
         return begin(unit, army, &city).await;
@@ -296,6 +301,11 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
         let shield = &config().shield;
         let fallen = siege.outcome.attacker_losses.max(0) as u32;
         cities::protect(unit, city, (shield.victory_per_fallen * fallen).min(shield.victory)).await?;
+    }
+    if has_winner {
+        let BattleOutcome { attacker_won, attacker_losses, defender_losses, .. } = siege.outcome;
+        let deed = Deed::Siege { attacker: origin, defender: city, attacker_won, attacker_losses, defender_losses };
+        goals::on_deed(unit, deed).await?;
     }
     retreat(unit, &siege).await
 }

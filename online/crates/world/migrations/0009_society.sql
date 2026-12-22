@@ -1,0 +1,1 @@
+-- Tables of src/society.rs: pacts, alliances and messages. Times are milliseconds since 1970, as `Unit::now`

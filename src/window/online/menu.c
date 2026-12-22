@@ -8,13 +8,15 @@
 #include "online/client/text.h"
 #include "window/config.h"
 #include "window/online/defence.h"
+#include "window/online/diplomacy.h"
 #include "window/online/empire.h"
+#include "window/online/goals.h"
 #include "window/online/market.h"
 #include "window/online/ui.h"
 #include "window/popup_dialog.h"
 
 #define WIDTH_BLOCKS 18
-#define HEIGHT_BLOCKS 23
+#define HEIGHT_BLOCKS 28
 #define BUTTON_WIDTH 224
 #define BUTTON_SPACING 35
 
@@ -69,6 +71,14 @@ static void layout(void)
     if (entry("market", TR_ONLINE_MARKET, is_battle ? UI_DISABLED : 0)) {
         window_go_back(); // from the market to the city, not to this menu
         window_online_market_show(online_session_place_id());
+        return;
+    }
+    if (entry("goals", TR_ONLINE_GOALS, is_battle ? UI_DISABLED : 0)) {
+        window_online_goals_show();
+        return;
+    }
+    if (entry("diplomacy", TR_ONLINE_DIPLOMACY, is_battle ? UI_DISABLED : 0)) {
+        window_online_diplomacy_show();
         return;
     }
     if (entry("defence", TR_ONLINE_DEFENCE_ORDERS, is_battle ? UI_DISABLED : 0)) {

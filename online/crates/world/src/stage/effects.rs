@@ -7,6 +7,7 @@
 use super::journal::{lock_stage, StageId};
 use super::snapshot::Snapshot;
 use crate::empire::{stage_key, Unit};
+use crate::goals::{self, Deed};
 use crate::world::World;
 use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
@@ -257,11 +258,14 @@ impl Work {
         let city = self.stage.city;
         match event.kind {
             kinds::EVT_CITY_REPORT => {
-                let [_, _, population, treasury, ..] = event.args[..] else { return Err(anyhow!("short report")) };
+                let [_, _, population, treasury, culture, prosperity, peace, ..] = event.args[..] else {
+                    return Err(anyhow!("short report"));
+                };
                 let sql = "update cities set population = $2, treasury = $3 where id = $1";
                 unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await?;
                 unit.publish_city(city).await?;
-                economy::on_month(unit, city).await
+                economy::on_month(unit, city).await?;
+                goals::on_deed(unit, Deed::Month { city, population, culture, prosperity, peace }).await
             }
             kinds::EVT_CITY_LOST => {
                 tracing::warn!(city, args = ?event.args, "the scenario would have ended here");

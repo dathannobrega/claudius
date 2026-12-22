@@ -45,7 +45,9 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         | Notice::CargoHeld { .. }
         | Notice::BlockadeStarted { .. }
         | Notice::BlockadeOver { .. }
-        | Notice::ServerRestart { .. } => None,
+        | Notice::ServerRestart { .. }
+        | Notice::Goals(_)
+        | Notice::Society(_) => None,
     }
 }
 

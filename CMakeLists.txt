@@ -627,8 +627,10 @@ if(ONLINE)
         src/window/online/battle.c
         src/window/online/connect.c
         src/window/online/defence.c
+        src/window/online/diplomacy.c
         src/window/online/empire.c
         src/window/online/found_city.c
+        src/window/online/goals.c
         src/window/online/hud.c
         src/window/online/market.c
         src/window/online/menu.c
@@ -645,6 +647,8 @@ if(ONLINE)
     option(ONLINE_UI_SCRIPT "Let a script use the interface, with CLAUDIUS_UI_SCRIPT=file" OFF)
     if(ONLINE_FAKE_NET)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         add_definitions(-DONLINE_FAKE_NET)
     endif()
     if(ONLINE_UI_SCRIPT)

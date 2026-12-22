@@ -3,7 +3,7 @@
 //! [`EmpireRules`] is the real thing: `economy` and `war`. Tests of the server put their own rules here.
 
 use crate::empire::Unit;
-use crate::{economy, war};
+use crate::{economy, goals, neighbours, society, war};
 use anyhow::Result;
 use claudius_protocol::{
     AccountId, BattleId, CityId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate,
@@ -58,6 +58,7 @@ impl Rules for EmpireRules {
                 ClientMessage::PlaceOrder { .. }
                 | ClientMessage::CancelOrder { .. }
                 | ClientMessage::TradeWithRome { .. } => economy::handle_request(unit, account, request).await,
+                ClientMessage::Society { what, .. } => society::handle_request(unit, account, what).await,
                 _ => war::handle_request(unit, account, request).await,
             }
         })
@@ -82,6 +83,9 @@ impl Rules for EmpireRules {
         &[
             Timer { name: "economy", run: |unit| Box::pin(economy::on_timer(unit)) },
             Timer { name: "war", run: |unit| Box::pin(war::on_timer(unit)) },
+            Timer { name: "neighbours", run: |unit| Box::pin(neighbours::on_timer(unit)) },
+            Timer { name: "goals", run: |unit| Box::pin(goals::on_timer(unit)) },
+            Timer { name: "society", run: |unit| Box::pin(society::on_timer(unit)) },
         ]
     }
 
@@ -89,6 +93,8 @@ impl Rules for EmpireRules {
         Box::pin(async move {
             let mut updates = economy::snapshot(unit, account).await?;
             updates.extend(war::snapshot(unit, account).await?);
+            updates.extend(goals::snapshot(unit, account).await?);
+            updates.extend(society::snapshot(unit, account).await?);
             Ok(updates)
         })
     }

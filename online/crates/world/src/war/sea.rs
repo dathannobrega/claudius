@@ -10,6 +10,7 @@ use super::marches::{self, Army, State};
 use super::{cities, config, sieges};
 use crate::economy;
 use crate::empire::Unit;
+use crate::society;
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{
     AccountId, Blockade, BlockadeEnd, BlockadeId, CityId, MarchId, Millis, Missed, MissedKind, Mission, Notice,
@@ -81,6 +82,9 @@ pub async fn arrive(unit: &mut Unit, fleet: &mut Army) -> Result<()> {
     let Some(port) = port.filter(|city| !is_blockade || city.owner != fleet.owner) else {
         return fleet.go_home(unit, fleet.journey).await;
     };
+    if is_blockade && society::are_at_peace(unit, fleet.owner, port.owner).await? {
+        return fleet.go_home(unit, fleet.journey).await;
+    }
     let current = of_port(unit, fleet.target).await?;
     if !is_blockade {
         return relieve(unit, fleet, &port, current).await;

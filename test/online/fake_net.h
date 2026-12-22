@@ -8,4 +8,8 @@
  */
 void fake_net_command(const char *command);
 
+/** What comes after "goals " and after "society " */
+void fake_goals_command(const char *command);
+void fake_society_command(const char *command);
+
 #endif // TEST_ONLINE_FAKE_NET_H

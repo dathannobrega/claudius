@@ -378,6 +378,7 @@ pub fn city(id: CityId, slot: SlotId, owner: AccountId) -> WorldUpdate {
         siege_window_minutes: 120,
         truce_until: None,
         blockade_soldiers: 10,
+        neighbour: 0,
     })
 }
 

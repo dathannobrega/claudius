@@ -11,6 +11,7 @@ use super::ledger::{self, Account, Posting};
 use super::shipments::{self, Departure};
 use super::{config, governed, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
+use crate::goals::{self, Deed};
 use anyhow::{Context, Result};
 use claudius_protocol::{
     AccountId, CityId, Notice, Order, OrderId, ReplyValue, RequestError, Resource, Side, WorldUpdate,
@@ -439,6 +440,9 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_ne
             let side = if side == Side::Buy { Side::Sell } else { Side::Buy };
             unit.notify(place.owner, Notice::TradeDone { city: other, side, resource, quantity, unit_price });
         }
+        let (seller, buyer) = if side == Side::Sell { (city, other) } else { (other, city) };
+        let (seller, buyer) = (Some(seller), Some(buyer));
+        goals::on_deed(unit, Deed::Trade { seller, buyer, resource, quantity, unit_price }).await?;
     }
     for (unit_price, quantity) in prices {
         if let Some(owner) = owner {

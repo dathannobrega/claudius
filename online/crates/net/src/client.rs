@@ -12,6 +12,7 @@ use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
 use crate::text::{shorten, truncate};
 use crate::world::World;
+use crate::{goals, society};
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, ConnectOptions, Sender};
 use std::collections::{BTreeMap, VecDeque};
@@ -80,7 +81,7 @@ pub struct Event {
 }
 
 impl Event {
-    fn new(kind: EventType) -> Self {
+    pub(crate) fn new(kind: EventType) -> Self {
         Event {
             kind,
             request: 0,
@@ -837,5 +838,7 @@ fn notice_event(notice: Notice) -> Event {
             id: enemy_losses.into(),
             ..Event::new(EventType::SeaBattle)
         },
+        Notice::Goals(notice) => goals::event(notice),
+        Notice::Society(notice) => society::event(notice),
     }
 }

@@ -2459,6 +2459,8 @@ typedef enum {
     TR_ONLINE_REPLY_INTERNAL,
     TR_ONLINE_REPLY_NO_COAST,
     TR_ONLINE_REPLY_TRUCE,
+    TR_ONLINE_REPLY_AT_PEACE,
+    TR_ONLINE_REPLY_NEIGHBOUR,
     TR_ONLINE_DAYS_HOURS,
     TR_ONLINE_HOURS_MINUTES,
     TR_ONLINE_MINUTES_SECONDS,
@@ -2793,6 +2795,14 @@ typedef enum {
     TR_ONLINE_CARGO_CAPTURED,
     TR_ONLINE_SEA_BATTLE_WON,
     TR_ONLINE_SEA_BATTLE_LOST,
+    // neighbours
+    TR_ONLINE_NEIGHBOUR,
+    // goals
+    TR_ONLINE_GOALS,
+    // diplomacy
+    TR_ONLINE_DIPLOMACY,
+    // battles
+    // upkeep
     TRANSLATION_MAX_KEY
 } translation_key;
 

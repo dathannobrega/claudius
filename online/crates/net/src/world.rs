@@ -4,6 +4,8 @@ use crate::abi::{
     CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode,
     MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
+use crate::goals::Goals;
+use crate::society::Society;
 use crate::text::{shorten, to_c};
 use claudius_protocol::*;
 use std::cmp::Reverse;
@@ -56,6 +58,8 @@ pub struct World {
     blockades: Table<BlockadeId, Blockade, CnBlockade>,
     /// Denarii for each legion: to close a port, and to keep one open.
     fleet_costs: [i32; 2],
+    pub goals: Goals,
+    pub society: Society,
 }
 
 fn side(side: Side) -> i32 {
@@ -80,6 +84,8 @@ impl World {
             tributes: Table::new(MAX_MOVING),
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
+            goals: Goals::default(),
+            society: Society::default(),
         }
     }
 
@@ -126,6 +132,8 @@ impl World {
             WorldUpdate::Blockade(blockade) => self.blockades.put(blockade.id, blockade),
             WorldUpdate::BlockadeGone(id) => self.blockades.remove(&id),
             WorldUpdate::FleetCosts { blockade, escort } => self.fleet_costs = [blockade, escort],
+            WorldUpdate::Goals(update) => self.goals.apply(update),
+            WorldUpdate::Society(update) => self.society.apply(update),
         }
     }
 
@@ -258,6 +266,7 @@ fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> Cn
         escrow: if is_mine { escrow.get(&city.id).copied().unwrap_or(0) } else { 0 },
         truce_until: city.truce_until.unwrap_or(0),
         blockade_soldiers: city.blockade_soldiers,
+        neighbour: city.neighbour.into(),
         name: to_c(&city.name),
         owner: to_c(&city.owner_name),
     }
@@ -405,6 +414,7 @@ mod tests {
             siege_window_minutes: 120,
             truce_until: Some(77),
             blockade_soldiers: 12,
+            neighbour: 0,
         })
     }
 

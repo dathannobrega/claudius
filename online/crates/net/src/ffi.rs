@@ -364,3 +364,7 @@ pub extern "C" fn cn_set_siege_window(city: i64, start_minute: i32) -> c_int {
 pub unsafe extern "C" fn cn_send_chat(text: *const c_char) {
     with((), |library| library.client.send_chat(&unsafe { string(text) }));
 }
+
+// ---------------------------------------------------------------- seasons, rankings and what Rome asks for
+
+// ---------------------------------------------------------------- pacts, alliances and messages

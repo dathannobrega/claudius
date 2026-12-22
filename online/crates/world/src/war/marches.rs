@@ -5,6 +5,7 @@ use super::config::{millis, MAX_LEGIONS};
 use super::{cities, config, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
+use crate::society;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
@@ -334,6 +335,9 @@ pub async fn send(
     if target.is_protected(unit.now()) {
         return Ok(Err(RequestError::Shielded));
     }
+    if society::are_at_peace(unit, account, target.owner).await? {
+        return Ok(Err(RequestError::AtPeace));
+    }
     let journey = journey(&origin, &target);
     let plan = Plan { mission: Mission::Siege, demand, needed: MIN_ARMY_SOLDIERS, cost: 0, journey };
     call(unit, account, from, to, formations, plan).await
@@ -375,6 +379,9 @@ pub async fn send_fleet(
         }
         if target.truce_until.is_some_and(|until| until > unit.now()) {
             return Ok(Err(RequestError::Truce));
+        }
+        if society::are_at_peace(unit, account, target.owner).await? {
+            return Ok(Err(RequestError::AtPeace));
         }
     }
     let plan = Plan { mission, demand: None, needed, cost, journey: journey(&origin, &target) };

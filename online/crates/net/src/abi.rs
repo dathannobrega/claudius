@@ -76,6 +76,8 @@ pub enum EventType {
     CargoHeld,
     SeaBattle,
     Away,
+    Goals,
+    Society,
 }
 
 #[repr(i32)]
@@ -100,6 +102,8 @@ pub enum ReplyCode {
     Internal,
     NoCoast,
     Truce,
+    AtPeace,
+    Neighbour,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -123,6 +127,8 @@ impl From<RequestError> for ReplyCode {
             RequestError::Internal => ReplyCode::Internal,
             RequestError::NoCoast => ReplyCode::NoCoast,
             RequestError::Truce => ReplyCode::Truce,
+            RequestError::AtPeace => ReplyCode::AtPeace,
+            RequestError::Neighbour => ReplyCode::Neighbour,
         }
     }
 }
@@ -249,6 +255,7 @@ pub struct CnCity {
     pub escrow: i64,
     pub truce_until: i64,
     pub blockade_soldiers: i32,
+    pub neighbour: i32,
     pub name: Name,
     pub owner: Name,
 }

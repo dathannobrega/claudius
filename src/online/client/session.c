@@ -197,6 +197,8 @@ static int is_online_window_over_city(void)
         case WINDOW_ONLINE_SIEGE:
         case WINDOW_ONLINE_REPORT:
         case WINDOW_ONLINE_AWAY:
+        case WINDOW_ONLINE_GOALS:
+        case WINDOW_ONLINE_DIPLOMACY:
             return 1;
         default:
             return 0;

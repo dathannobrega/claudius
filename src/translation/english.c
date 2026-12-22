@@ -2464,6 +2464,8 @@ static translation_string all_strings[] = {
     { TR_ONLINE_REPLY_INTERNAL, "Something went wrong on the server. Try again." },
     { TR_ONLINE_REPLY_NO_COAST, "Both cities need a coast for this." },
     { TR_ONLINE_REPLY_TRUCE, "This port was closed not long ago: nobody can close it again for now." },
+    { TR_ONLINE_REPLY_AT_PEACE, "There is peace between you." },
+    { TR_ONLINE_REPLY_NEIGHBOUR, "Not with a city that Rome governs." },
     { TR_ONLINE_DAYS_HOURS, "%1 d %2 h" },
     { TR_ONLINE_HOURS_MINUTES, "%1 h %2 min" },
     { TR_ONLINE_MINUTES_SECONDS, "%1 min %2 s" },
@@ -2798,6 +2800,14 @@ static translation_string all_strings[] = {
     { TR_ONLINE_CARGO_CAPTURED, "The blockade of %1 took goods of yours: %2 %3." },
     { TR_ONLINE_SEA_BATTLE_WON, "Victory at sea off %1. Your fallen soldiers: %2, theirs: %3." },
     { TR_ONLINE_SEA_BATTLE_LOST, "Defeat at sea off %1. Your fallen soldiers: %2, theirs: %3." },
+    // neighbours
+    { TR_ONLINE_NEIGHBOUR, "Governed by Rome" },
+    // goals
+    { TR_ONLINE_GOALS, "Goals and glory" },
+    // diplomacy
+    { TR_ONLINE_DIPLOMACY, "Diplomacy" },
+    // battles
+    // upkeep
 };
 
 void translation_english(const translation_string **strings, int *num_strings)
