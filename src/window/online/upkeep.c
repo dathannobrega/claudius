@@ -26,6 +26,9 @@ static int get_condition_text(const formation *m)
 
 void window_online_upkeep_draw_condition(const formation *m, int x, int y, int width, font_t font)
 {
+    if (!m->num_figures) {
+        return;
+    }
     const uint8_t *text = online_text(TR_ONLINE_UPKEEP_EQUIPMENT_IS, translation_for(get_condition_text(m)), 0, 0);
     text_draw_centered(text, x, y, width, font, 0);
 }
@@ -79,18 +82,41 @@ int window_online_upkeep_monument_blocks(const building *b)
     return upkeep_needs_marble(b->type) && b->monument.phase == MONUMENT_FINISHED ? MONUMENT_PANEL_BLOCKS : 0;
 }
 
-/** What the monument gives less of while it is neglected */
-static int get_loss_text(building_type type)
+/** What the monument gives less of while it is neglected, also because of its epithet */
+static const uint8_t *get_loss_text(const building *b)
 {
-    switch (type) {
-        case BUILDING_GRAND_TEMPLE_CERES: return TR_ONLINE_UPKEEP_LOSS_CERES;
-        case BUILDING_GRAND_TEMPLE_NEPTUNE: return TR_ONLINE_UPKEEP_LOSS_NEPTUNE;
-        case BUILDING_GRAND_TEMPLE_MERCURY: return TR_ONLINE_UPKEEP_LOSS_MERCURY;
-        case BUILDING_GRAND_TEMPLE_MARS: return TR_ONLINE_UPKEEP_LOSS_MARS;
-        case BUILDING_GRAND_TEMPLE_VENUS: return TR_ONLINE_UPKEEP_LOSS_VENUS;
-        case BUILDING_PANTHEON: return TR_ONLINE_UPKEEP_LOSS_PANTHEON;
-        default: return TR_ONLINE_UPKEEP_LOSS_GAMES;
+    int module = b->monument.upgrades;
+    int loss;
+    int loss_of_module = 0;
+    switch (b->type) {
+        case BUILDING_GRAND_TEMPLE_CERES:
+            loss = TR_ONLINE_UPKEEP_LOSS_CARTS;
+            loss_of_module = module == 1 ? TR_ONLINE_UPKEEP_LOSS_FOOD : 0;
+            break;
+        case BUILDING_GRAND_TEMPLE_NEPTUNE:
+            loss = TR_ONLINE_UPKEEP_LOSS_FOUNTAINS;
+            break;
+        case BUILDING_GRAND_TEMPLE_MERCURY:
+            loss = TR_ONLINE_UPKEEP_LOSS_GOODS;
+            break;
+        case BUILDING_GRAND_TEMPLE_MARS:
+            loss = TR_ONLINE_UPKEEP_LOSS_FORTS;
+            loss_of_module = module == 1 ? TR_ONLINE_UPKEEP_LOSS_FORT_COSTS :
+                module == 2 ? TR_ONLINE_UPKEEP_LOSS_GOODS : 0;
+            break;
+        case BUILDING_GRAND_TEMPLE_VENUS:
+            loss = TR_ONLINE_UPKEEP_LOSS_STOCKS;
+            loss_of_module = module == 2 ? TR_ONLINE_UPKEEP_LOSS_FUN : 0;
+            break;
+        case BUILDING_PANTHEON:
+            loss = TR_ONLINE_UPKEEP_LOSS_TEMPLE_COSTS;
+            break;
+        default:
+            loss = TR_ONLINE_UPKEEP_LOSS_FUN;
+            break;
     }
+    return loss_of_module ? online_text(TR_ONLINE_UPKEEP_TWO_LOSSES, translation_for(loss),
+        translation_for(loss_of_module), 0) : translation_for(loss);
 }
 
 void window_online_upkeep_draw_monument(const building_info_context *c)
@@ -102,7 +128,8 @@ void window_online_upkeep_draw_monument(const building_info_context *c)
     }
     int y_panel = c->y_offset + BLOCK_SIZE * c->height_blocks;
     outer_panel_draw(c->x_offset, y_panel, c->width_blocks, blocks);
-    image_draw(resource_get_data(RESOURCE_MARBLE)->image.icon, c->x_offset + 18, y_panel + 16, COLOR_MASK_NONE, SCALE_NONE);
+    image_draw(resource_get_data(RESOURCE_MARBLE)->image.icon, c->x_offset + 18, y_panel + 16,
+        COLOR_MASK_NONE, SCALE_NONE);
     int x = c->x_offset + 50;
     int y = y_panel + 18;
     int width = BLOCK_SIZE * c->width_blocks - 66;
@@ -110,11 +137,12 @@ void window_online_upkeep_draw_monument(const building_info_context *c)
     upkeep_supplies supplies;
     int months_until_neglected = upkeep_months_until_neglected(b->type);
     if (upkeep_is_neglected(b->type)) {
-        draw_lines(online_text(TR_ONLINE_UPKEEP_NEGLECTED, translation_for(get_loss_text(b->type)), 0, 0), x, y, width, 1);
+        draw_lines(online_text(TR_ONLINE_UPKEEP_NEGLECTED, get_loss_text(b), 0, 0), x, y, width, 1);
     } else if (!upkeep_get_monument_supplies(&supplies)) {
         draw_lines(translation_for(TR_ONLINE_UPKEEP_MONUMENTS_IDLE), x, y, width, 0);
     } else if (supplies.grace_months) {
-        draw_lines(online_text(TR_ONLINE_UPKEEP_MONUMENTS_GRACE, get_duration(supplies.grace_months), 0, 0), x, y, width, 0);
+        draw_lines(online_text(TR_ONLINE_UPKEEP_MONUMENTS_GRACE, get_duration(supplies.grace_months), 0, 0),
+            x, y, width, 0);
     } else if (months_until_neglected) {
         draw_lines(online_text(supplies.is_stockpiled ? TR_ONLINE_UPKEEP_MONUMENTS_STOCKPILED :
             TR_ONLINE_UPKEEP_MONUMENTS_MISSING, get_duration(months_until_neglected), 0, 0), x, y, width, 1);

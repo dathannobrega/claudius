@@ -2,7 +2,9 @@
 
 #include "building/building.h"
 #include "building/monument.h"
+#include "building/properties.h"
 #include "city/culture.h"
+#include "core/calc.h"
 #include "online/upkeep.h"
 
 static void decay(unsigned char *value)
@@ -143,7 +145,12 @@ void house_service_calculate_culture_aggregates(void)
             }
 
             if (is_venue_neglected || (is_venus_neglected && b->data.house.temple_venus)) {
-                b->data.house.entertainment -= UPKEEP_MISSING_ENTERTAINMENT;
+                // A house keeps its level: the next three below can need just as much, and it would lose them all
+                int needed = model_get_house(b->subtype.house_level)->entertainment;
+                int points = b->data.house.entertainment;
+                if (points > needed) {
+                    b->data.house.entertainment = calc_bound(points - UPKEEP_MISSING_ENTERTAINMENT, needed, points);
+                }
             }
 
             // Education

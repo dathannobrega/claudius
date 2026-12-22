@@ -45,6 +45,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/land_survey.{c,h}` | Measures how much room a land leaves for a city |
 | `src/online/founding.{c,h}` | Turns a scenario map or a land into an online city: no goals nor events, raw materials given by the land and the seed |
 | `src/online/rock_clearing.{c,h}` | Rocks that the governor ordered to be cleared, and the work of every day |
+| `src/online/upkeep.{c,h}` | What legions and great monuments use for as long as they stand, and what they lose without it |
 | `src/online/war*.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome, computer commander |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
@@ -129,6 +130,14 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   collected that tribute, however late the city tells about them. Its term is counted in months of the city that pays: a
   sleeping city gives nothing and its term does not pass, so nobody gets rid of a tribute by staying away. `expires` is the
   limit in real time.
+- What stands needs goods for ever, a little of each: `src/online/upkeep.c`. A complete legion uses a load of weapons, or two of
+  iron, every 4 years (32 minutes), and a grand temple, the pantheon, the colosseum or the hippodrome one of marble. The goods
+  leave the warehouses by themselves; what the governor ordered to keep is not taken. Without them a legion loses up to 20 of
+  its best morale in two years, which is how `war_battle.c` hears of it, and a monument gives less after a year: a list of
+  effects that ask `upkeep_is_neglected()`. Houses enjoy less, but not so little that one loses its level. Both end when the
+  goods arrive. Nothing is used in the first 3 years of a city, while its governor is away, nor during a siege. `legion_upkeep`,
+  `monument_upkeep` and `upkeep_grace_years` in `[rules]`; a city of before these rules has their defaults. `examples/upkeep`
+  measures all this: `costs`, `battles`, `neglect` and `seeds`, and `snapshots` makes cities for the scripts of the screens.
 - Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
   stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
   denarii besides the cities' own economy.

@@ -2,7 +2,9 @@
 
 #include "building/building.h"
 #include "building/construction_building.h"
+#include "building/house_service.h"
 #include "building/monument.h"
+#include "building/properties.h"
 #include "building/rotation.h"
 #include "building/warehouse.h"
 #include "city/data_private.h"
@@ -96,6 +98,39 @@ void testkit_keep_houses(int count)
         b->house_population = 0;
         b->state = BUILDING_STATE_DELETED_BY_GAME;
     }
+}
+
+/** All the workers of the city go to its great monuments and warehouses */
+void testkit_close_workplaces(void)
+{
+    for (int id = 1; id < building_count(); id++) {
+        building *b = building_get(id);
+        if (b->state == BUILDING_STATE_IN_USE && building_get_laborers(b->type) && !upkeep_needs_marble(b->type) &&
+            b->type != BUILDING_WAREHOUSE) {
+            b->state = BUILDING_STATE_MOTHBALLED;
+        }
+    }
+}
+
+/** @return The entertainment of a house of some level that has a theater, and an amphitheater if it is so said */
+int testkit_measure_entertainment(int level, int has_amphitheater)
+{
+    building *b = building_create(BUILDING_HOUSE_SMALL_TENT + level, scenario_map_entry().x, scenario_map_entry().y);
+    b->state = BUILDING_STATE_IN_USE;
+    b->house_size = 1;
+    b->data.house.theater = 1;
+    b->data.house.amphitheater_actor = has_amphitheater;
+    b->data.house.temple_venus = 1;
+    house_service_calculate_culture_aggregates();
+    int entertainment = b->data.house.entertainment;
+    b->state = BUILDING_STATE_DELETED_BY_GAME;
+    return entertainment;
+}
+
+/** What a house of some level needs of entertainment */
+int testkit_needed_entertainment(int level)
+{
+    return model_get_house(level)->entertainment;
 }
 
 /** A monument that is finished, with a module if it has them. It stands nowhere: only its effects are there */

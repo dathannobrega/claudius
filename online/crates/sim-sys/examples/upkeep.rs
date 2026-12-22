@@ -1,13 +1,13 @@
 //! What legions and monuments use, and what happens to a city that never gives it to them.
 //!
-//! upkeep costs|battles|neglect
+//! upkeep costs|battles|neglect|seeds|snapshots DIRECTORY
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use claudius_sim_sys::script::Symbols;
 use claudius_sim_sys::testkit::TICKS_PER_MONTH;
-use claudius_sim_sys::{FACTION_ATTACKER, FACTION_CITY};
+use claudius_sim_sys::{Sim, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
 use std::path::Path;
 
@@ -44,7 +44,8 @@ fn measure_use(legions: usize, monuments: usize, resource: &'static str) -> (f64
         assert_eq!(sim.set_garrison(legions as i32, 16, true, 80), legions as i32);
         let goods = [id(resource), id("RESOURCE_MARBLE")];
         let mut used = [0; 2];
-        for _ in 0..YEARS * 12 {
+        // a load is due at the end of a month and leaves the day after, so the last one needs a month more
+        for _ in 0..=YEARS * 12 {
             goods.iter().for_each(|&r| sim.set_stock(r, 12));
             // whoever works there is counted again every day, and these monuments have no road
             run(sim, TICKS_PER_MONTH - 5);
@@ -59,9 +60,9 @@ fn measure_use(legions: usize, monuments: usize, resource: &'static str) -> (f64
 }
 
 /// People, and what a city with so many houses gets and pays per year.
-fn measure_city(houses: i32) -> (i32, i32, i32, i32) {
+fn measure_city(land: &'static str, houses: i32) -> (i32, i32, i32, i32) {
     with_city(move |sim| {
-        sim.new_populated_city(&map(SMALL), "upkeep_grace_years=1000", 1, 1).expect("city");
+        sim.new_populated_city(&map(land), "upkeep_grace_years=1000", 1, 1).expect("city");
         sim.keep_houses(houses);
         for _ in 0..3 * YEAR {
             sim.before_test_tick(false);
@@ -75,7 +76,7 @@ fn measure_city(houses: i32) -> (i32, i32, i32, i32) {
 
 fn costs() {
     println!("people   taxes/h   wages/h  levies/h, of test cities with small houses");
-    let cities: Vec<_> = [40, 110, 300].map(measure_city).to_vec();
+    let cities = [(SMALL, 90), (SMALL, 245), (BIG, 325)].map(|(land, houses)| measure_city(land, houses));
     let per_hour = |n: i32| f64::from(n) * YEARS_PER_HOUR;
     for &(people, taxes, wages, levies) in &cities {
         println!("{people:6} {:9.0} {:9.0} {:9.0}", per_hour(taxes), per_hour(wages), per_hour(levies));
@@ -139,7 +140,10 @@ fn battles() {
 
 /// A city that gets everything but iron, weapons and marble, with all its monuments and legions.
 fn neglect_city(rules: &'static str, is_helped: bool) {
-    println!("\n{rules}, {}", if is_helped { "the city gets all that it needs otherwise" } else { "nobody helps the city" });
+    println!(
+        "\n{rules}, {}",
+        if is_helped { "the city gets all that it needs otherwise" } else { "nobody helps the city" }
+    );
     println!("year people houses  level treasury happiness  morale  worn bad  neglected  messages");
     with_city(move |sim| {
         sim.new_populated_city(&map(SMALL), &format!("upkeep_grace_years=0\n{rules}"), 1, 8).expect("city");
@@ -170,7 +174,9 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
                     sim.before_test_tick(false);
                 }
                 if tick % 10 == 0 {
-                    ["RESOURCE_WEAPONS", "RESOURCE_IRON", "RESOURCE_MARBLE"].iter().for_each(|r| sim.set_stock(id(r), 0));
+                    ["RESOURCE_WEAPONS", "RESOURCE_IRON", "RESOURCE_MARBLE"]
+                        .iter()
+                        .for_each(|r| sim.set_stock(id(r), 0));
                     MONUMENTS.iter().for_each(|name| {
                         sim.give_monument(id(name), 1);
                     });
@@ -179,6 +185,96 @@ fn neglect_city(rules: &'static str, is_helped: bool) {
                 poll(sim);
             }
         }
+    });
+}
+
+/// How cities that nobody helps are after some years, with each part of the rules.
+fn seeds() {
+    const YEARS: u32 = 14;
+    println!("seed legion monument  temples  people houses  level treasury happiness");
+    for seed in 1..=5 {
+        for (legion, monument, temples) in [(0, 0, 8), (25, 0, 8), (0, 25, 8), (0, 25, 2), (0, 0, 2)] {
+            with_city(move |sim| {
+                let rules = format!("upkeep_grace_years=0\nlegion_upkeep={legion}\nmonument_upkeep={monument}");
+                sim.new_populated_city(&map(SMALL), &rules, seed, 8).expect("city");
+                assert_eq!(sim.set_garrison(5, 16, true, 80), 5);
+                for tick in 0..YEARS * YEAR {
+                    if tick % 10 == 0 {
+                        ["RESOURCE_WEAPONS", "RESOURCE_IRON", "RESOURCE_MARBLE"]
+                            .iter()
+                            .for_each(|r| sim.set_stock(id(r), 0));
+                        MONUMENTS[8 - temples..].iter().for_each(|name| {
+                            sim.give_monument(id(name), 1);
+                        });
+                    }
+                    sim.step();
+                    poll(sim);
+                }
+                let look = sim.upkeep();
+                let houses: Vec<_> = sim.buildings().into_iter().filter(|b| b.house_population > 0).collect();
+                let level = houses.iter().map(|b| f64::from(b.house_level)).sum::<f64>() / houses.len().max(1) as f64;
+                println!(
+                    "{seed:4} {legion:6} {monument:8} {temples:8} {:7} {:6} {level:6.2} {:8} {:9}",
+                    look.population,
+                    houses.len(),
+                    look.treasury,
+                    sim.value("happiness")
+                );
+            });
+        }
+    }
+}
+
+/// Cities to look at with the game: a new one, one that lacks nothing, one that begins to lack, and one that never paid.
+fn snapshots(dir: &'static Path) {
+    let rules = "legion_upkeep=100\nmonument_upkeep=100";
+    let write = |name: &str, sim: &mut Sim| {
+        std::fs::write(dir.join(format!("{name}.clsn")), sim.save().expect("save")).expect("file");
+    };
+    let states = [("new", 3, 0, 14), ("supplied", 0, 4, 18), ("lacking", 0, 0, 20), ("neglected", 0, 0, 48)];
+    for (name, grace, loads, months) in states {
+        with_city(move |sim| {
+            let rules = format!("{rules}\nupkeep_grace_years={grace}");
+            sim.new_populated_city(&map(SMALL), &rules, 7, 6).expect("city");
+            assert_eq!(sim.set_garrison(4, 16, true, 80), 4);
+            for tick in 0..(months - 6) * TICKS_PER_MONTH {
+                sim.before_test_tick(false);
+                if tick % 10 == 0 {
+                    for resource in ["RESOURCE_WEAPONS", "RESOURCE_IRON", "RESOURCE_MARBLE"] {
+                        sim.set_stock(id(resource), loads);
+                    }
+                    sim.employ();
+                }
+                sim.step();
+                poll(sim);
+            }
+            let look = sim.upkeep();
+            println!(
+                "{name}: {} worn, {} bad, {} neglected",
+                look.worn_legions, look.bad_legions, look.neglected_monuments
+            );
+            sim.close_workplaces();
+            write(name, sim);
+        });
+    }
+    with_city(move |sim| {
+        sim.new_city(Path::new("land:plain"), &format!("{rules}\nupkeep_grace_years=0"), 1).expect("city");
+        sim.build_anywhere(id("WAREHOUSE"));
+        for (temple, module) in [("GRAND_TEMPLE_MARS", 0), ("GRAND_TEMPLE_VENUS", 2)] {
+            ["RESOURCE_MARBLE", "RESOURCE_BRICKS", "RESOURCE_CONCRETE", "RESOURCE_TIMBER"]
+                .iter()
+                .for_each(|r| sim.set_stock(id(r), 8));
+            sim.build_anywhere(id(temple));
+            sim.give_monument(id(temple), module);
+        }
+        sim.set_stock(id("RESOURCE_MARBLE"), 0);
+        for _ in 0..30 {
+            run(sim, TICKS_PER_MONTH - 5);
+            sim.employ();
+            run(sim, 5);
+        }
+        sim.buildings().iter().for_each(|b| println!("temples: building of type {} at {} {}", b.kind, b.x, b.y));
+        write("temples", sim);
     });
 }
 
@@ -193,6 +289,8 @@ fn main() {
                 neglect_city("legion_upkeep=25\nmonument_upkeep=25", is_helped);
             }
         }
-        _ => panic!("costs, battles or neglect"),
+        "seeds" => seeds(),
+        "snapshots" => snapshots(Box::leak(Path::new(&std::env::args().nth(2).expect("a directory")).into())),
+        _ => panic!("costs, battles, neglect, seeds or snapshots"),
     }
 }

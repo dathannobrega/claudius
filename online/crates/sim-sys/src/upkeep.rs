@@ -9,6 +9,9 @@ extern "C" {
     fn testkit_set_stockpiled(resource: c_int, is_stockpiled: c_int);
     fn testkit_build_anywhere(kind: c_int) -> c_int;
     fn testkit_keep_houses(count: c_int);
+    fn testkit_close_workplaces();
+    fn testkit_measure_entertainment(level: c_int, has_amphitheater: c_int) -> c_int;
+    fn testkit_needed_entertainment(level: c_int) -> c_int;
     fn testkit_give_monument(kind: c_int, module: c_int) -> c_int;
     fn testkit_look_at_upkeep(look: *mut UpkeepLook);
 }
@@ -78,6 +81,21 @@ impl Sim {
     pub fn keep_houses(&mut self, count: i32) {
         // SAFETY: a city is loaded
         unsafe { testkit_keep_houses(count) }
+    }
+
+    /// All the workers of the city go to its great monuments and warehouses.
+    pub fn close_workplaces(&mut self) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_close_workplaces() }
+    }
+
+    /// The entertainment of a house of some level that has a theater, and maybe an amphitheater, and what it needs.
+    pub fn entertainment(&mut self, level: i32, has_amphitheater: bool) -> (i32, i32) {
+        // SAFETY: a city is loaded, and a house has 20 levels
+        assert!((0..20).contains(&level));
+        unsafe {
+            (testkit_measure_entertainment(level, c_int::from(has_amphitheater)), testkit_needed_entertainment(level))
+        }
     }
 
     /// A finished monument with workers, until those of the city are counted again. Returns the id of the building.

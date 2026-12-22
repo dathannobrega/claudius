@@ -7,12 +7,13 @@
 
 /**
  * @file
- * What a city needs for as long as it stands: weapons, or iron, for the equipment of its legions, and marble for its great
- * monuments. The goods leave the warehouses by themselves, a load at a time.
+ * What a city needs for as long as it stands: weapons, or iron, for the equipment of its legions, and marble
+ * for its great monuments. The goods leave the warehouses by themselves, a load at a time.
  *
- * Whoever does not have them loses nothing for good. A legion with bad equipment has less courage, and a neglected monument
- * gives less: nobody dies nor leaves, nothing falls down, and it is all as before soon after the goods arrive. Nothing is
- * used in the first years of a city, while its governor is away, during a siege, nor by legions that are on the march.
+ * Whoever does not have them loses nothing for good. A legion with bad equipment has less courage, and a neglected
+ * monument gives less: nobody dies nor leaves, nothing falls down, and it is all as before soon after the goods
+ * arrive. Nothing is used in the first years of a city, while its governor is away, during a siege, nor by legions
+ * that are on the march.
  *
  * The rules `legion_upkeep`, `monument_upkeep` and `upkeep_grace_years` have the amounts, see online/sim_rules.h.
  */
@@ -38,7 +39,7 @@ int upkeep_best_morale(const formation *m, int best_morale);
 /** @return 1 if the monument has been without marble for so long that it gives less than it could */
 int upkeep_is_neglected(building_type type);
 
-/** Points that a house misses, however many monuments are neglected: more could take several levels from the best houses */
+/** Points that a house misses, however many monuments are neglected. It does not grow, but it keeps its level */
 #define UPKEEP_MISSING_ENTERTAINMENT 5
 
 /** @return The percentage that a monument saves: half as much while it is neglected */

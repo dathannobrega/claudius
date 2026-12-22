@@ -1,0 +1,70 @@
+# What legions and monuments need: the military advisor, the windows of a legion and of the monuments, and the message.
+# The cities are made by the example `upkeep` of claudius-sim-sys, see README.md. Run it with each of them, as land.txt
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 500
+key 2
+wait_window advisors
+wait 300
+shot upkeep-advisor
+rclick 300 300
+wait_window city
+# the fort of the legionaries
+go_to_tile 50 26
+wait 300
+tile_rclick 50 26
+wait_window building_info
+wait 300
+shot upkeep-fort
+key_until city Escape
+# a soldier of it
+tile_rclick 53 25
+wait_window building_info
+wait 300
+shot upkeep-legion
+key_until city Escape
+click 944 456
+wait 500
+shot upkeep-messages
+# in the city "neglected" it is the one about the legions
+click 480 369
+wait 600
+shot upkeep-message
+key_until city Escape
+key_until city Escape
+go_to_tile 65 30
+wait 300
+tile_rclick 65 30
+wait_window building_info
+wait 300
+shot upkeep-colosseum
+key_until city Escape
+go_to_tile 48 31
+wait 300
+tile_rclick 48 31
+wait_window building_info
+wait 300
+shot upkeep-hippodrome
+size 1920 1080
+wait 500
+shot upkeep-hippodrome-large
+key_until city Escape
+key 2
+wait_window advisors
+wait 300
+shot upkeep-advisor-large

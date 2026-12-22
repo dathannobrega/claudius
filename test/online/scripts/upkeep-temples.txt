@@ -1,0 +1,43 @@
+# The windows of two temples that need marble, in the city "temples" of the example `upkeep`. As upkeep.txt
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 500
+go_to_tile 69 6
+wait 300
+tile_rclick 69 6
+wait_window building_info
+wait 300
+shot upkeep-temple-mars
+size 1920 1080
+wait 500
+key_until city Escape
+go_to_tile 69 6
+wait 300
+tile_rclick 69 6
+wait_window building_info
+wait 300
+shot upkeep-temple-mars
+key_until city Escape
+size 1024 768
+wait 500
+go_to_tile 69 13
+wait 300
+tile_rclick 69 13
+wait_window building_info
+wait 300
+shot upkeep-temple-venus

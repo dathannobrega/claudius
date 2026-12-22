@@ -8,8 +8,9 @@
 
 /**
  * @file
- * What the windows of the original game show about the supplies of the legions and of the monuments, see online/upkeep.h.
- * Each function draws nothing, and says so with 0, in a single player game or where the rules ask for nothing.
+ * What the windows of the original game show about the supplies of the legions and of the monuments, see
+ * online/upkeep.h. Each function draws nothing, and says so with 0, in a single player game or where the rules ask
+ * for nothing.
  */
 
 /** @return 1 if there is something to say about the equipment of the legions of the city */

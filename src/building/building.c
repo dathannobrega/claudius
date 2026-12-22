@@ -1086,9 +1086,8 @@ int building_get_laborers(building_type type)
     const model_building *model = model_get_building(type);
     int workers = model->laborers;
     // Neptune GT bonus
-    if (type == BUILDING_FOUNTAIN && building_monument_working(BUILDING_GRAND_TEMPLE_NEPTUNE) &&
-        !upkeep_is_neglected(BUILDING_GRAND_TEMPLE_NEPTUNE)) {
-        workers /= 2;
+    if (type == BUILDING_FOUNTAIN && building_monument_working(BUILDING_GRAND_TEMPLE_NEPTUNE)) {
+        workers = workers * (100 - upkeep_saving(BUILDING_GRAND_TEMPLE_NEPTUNE, 50)) / 100;
         if (workers == 0) {
             workers = 1;
         }

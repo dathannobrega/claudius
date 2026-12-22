@@ -18,8 +18,8 @@
 #include <string.h>
 
 /*
- * Wear is counted in parts of a load: with a rule of 1, a hundredth of a load per year, each soldier of a legion uses one
- * part per month, and a monument as many as a complete legion.
+ * Wear is counted in parts of a load: with a rule of 1, a hundredth of a load per year, each soldier of a legion uses
+ * one part per month, and a monument as many as a complete legion.
  */
 #define WEAR_PER_LOAD (100 * GAME_TIME_MONTHS_PER_YEAR * MAX_FORMATION_FIGURES)
 #define TICKS_PER_YEAR (GAME_TIME_TICKS_PER_DAY * GAME_TIME_DAYS_PER_MONTH * GAME_TIME_MONTHS_PER_YEAR)
@@ -95,7 +95,7 @@ static int get_grace_months(void)
     return ticks_left > 0 ? (ticks_left + ticks_per_month - 1) / ticks_per_month : 0;
 }
 
-/** Nothing gets worse in a new city, when nobody is there to do something about it, or while the calendar stands still */
+/** Nothing gets worse in a new city, when nobody is there to do something about it, or while the calendar stops */
 static int is_active(void)
 {
     return sim_is_online() && !absence_protects_city() && !war_in_battle() && !get_grace_months();
@@ -293,7 +293,7 @@ static int get_monument_index(building_type type)
     return -1;
 }
 
-/** The temple of Mercury only helps the merchants of the empire, who do not come to an online city, until it has a module */
+/** Until it has a module, the temple of Mercury only helps merchants of the empire, and none comes to an online city */
 static int gives_something(const building *b)
 {
     return b->type != BUILDING_GRAND_TEMPLE_MERCURY || b->monument.upgrades;

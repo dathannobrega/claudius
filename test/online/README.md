@@ -61,6 +61,10 @@ python3 test/online/play.py build-fake <directory with the original game> test/o
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
 
+`upkeep.txt` shows what legions and monuments need, and `upkeep-temples.txt` the windows of two temples. Their cities are made by
+`online/target/release/examples/upkeep snapshots <directory>`: `new`, `supplied`, `lacking` and `neglected` for the first one and
+`temples` for the other. Both need `CLAUDIUS_FAKE_KNOWN=1` too.
+
 ## A siege between two games
 
 `server-siege.sh <build> <directory with the original game> <server> <work directory>` plays both sides at the same time, each
