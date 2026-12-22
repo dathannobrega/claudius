@@ -87,7 +87,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long.
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
   once when more goods arrive. There is one question at a time for each city and resource.
-- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered, and during a siege.
+- Cancel or expiry returns what is held. An order can also be cancelled before the city has answered,
+  but not during a siege: the winner also takes his share of what the loser has in the market (`economy::plunder`).
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
   cannot be hidden nor used up before. `SIM_EVT_TRIBUTE` tells how many loads were taken and for which tribute, and the empire
   sends them to the winner of the war as a shipment, once per hour or when there are enough. Loads always belong to whoever
