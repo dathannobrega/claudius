@@ -78,14 +78,14 @@ int map_water_determine_orientation(int x, int y, int size, int adjust_xy,
     int unadjusted_base_offset;
     if (adjust_xy == 1) {
         unadjusted_base_offset = map_grid_offset(x, y);
-        switch (city_view_orientation()) {
+        switch (city_view_construction_orientation()) {
             default: break;
             case DIR_2_RIGHT: x -= edge; break;
             case DIR_6_LEFT: y -= edge; break;
             case DIR_4_BOTTOM: x -= edge; y -= edge; break;
         }
     } else {
-        switch (city_view_orientation()) {
+        switch (city_view_construction_orientation()) {
             default: unadjusted_base_offset = map_grid_offset(x, y); break;
             case DIR_2_RIGHT: unadjusted_base_offset = map_grid_offset(x + edge, y); break;
             case DIR_6_LEFT: unadjusted_base_offset = map_grid_offset(x, y + edge); break;
@@ -134,7 +134,7 @@ int map_water_determine_orientation(int x, int y, int size, int adjust_xy,
             *orientation_absolute = dir;
         }
         if (orientation_relative) {
-            *orientation_relative = (4 + dir - city_view_orientation() / 2) % 4;
+            *orientation_relative = (4 + dir - city_view_construction_orientation() / 2) % 4;
         }
 
         // Check for blocked tiles
@@ -143,7 +143,7 @@ int map_water_determine_orientation(int x, int y, int size, int adjust_xy,
             int y;
         } steps[4] = { { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } };
 
-        int orientation = city_view_orientation() / 2;
+        int orientation = city_view_construction_orientation() / 2;
         index = 0;
         column = 0;
         row = 0;
@@ -220,7 +220,7 @@ int map_water_has_water_in_front(int x, int y, int adjust_xy, const waterside_ti
 {
     if (adjust_xy == 1) {
         int edge = loop->inner_length - 3;
-        switch (city_view_orientation()) {
+        switch (city_view_construction_orientation()) {
             case DIR_0_TOP: break;
             case DIR_2_RIGHT: x -= edge; break;
             case DIR_6_LEFT: y -= edge; break;

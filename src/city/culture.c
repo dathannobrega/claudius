@@ -336,3 +336,15 @@ void city_culture_load_state(buffer *buf, int version)
     coverage.academy = buffer_read_i32(buf);
     coverage.hospital = buffer_read_i32(buf);
 }
+
+void city_culture_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, coverage.tavern);
+    buffer_write_i32(buf, coverage.arena);
+}
+
+void city_culture_load_extra_state(buffer *buf)
+{
+    coverage.tavern = buffer_read_i32(buf);
+    coverage.arena = buffer_read_i32(buf);
+}

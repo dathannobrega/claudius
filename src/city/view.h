@@ -28,6 +28,18 @@ void city_view_restore_lookup(void);
 
 int city_view_orientation(void);
 
+/**
+ * @return The orientation that decides where things are, as opposed to how they are drawn: which walls can be walked on,
+ * where a ballista stands. That of the camera, except in an online city: everyone must see the same one, facing north
+ */
+int city_view_map_orientation(void);
+
+/**
+ * @return The orientation that decides which tile of a new building the coordinates mean. That of the camera, except
+ * while the simulation of an online city runs: there they are always those of the northern tile
+ */
+int city_view_construction_orientation(void);
+
 void city_view_reset_orientation(void);
 
 int city_view_get_scale(void);

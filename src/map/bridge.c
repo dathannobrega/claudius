@@ -17,6 +17,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 
 #define MAX_DISTANCE_BETWEEN_PILLARS 12
 #define MINIMUM_DISTANCE_FOR_PILLARS 9
@@ -269,7 +270,7 @@ int map_bridge_add(int x, int y, int is_ship_bridge)
         return bridge.length;
     }
 
-    bridge.direction -= city_view_orientation();
+    bridge.direction -= city_view_map_orientation();
     if (bridge.direction < 0) {
         bridge.direction += 8;
     }
@@ -510,40 +511,57 @@ void map_bridge_recalculate_buildings_from_sprites(void)
     }
 }
 
+static int rotate_sprite(int sprite, int counter_clockwise)
+{
+    switch (sprite) {
+        case 1: return counter_clockwise ? 2 : 4;
+        case 2: return counter_clockwise ? 3 : 1;
+        case 3: return counter_clockwise ? 4 : 2;
+        case 4: return counter_clockwise ? 1 : 3;
+        case 5: return 6;
+        case 6: return 5;
+        case 7: return counter_clockwise ? 8 : 10;
+        case 8: return counter_clockwise ? 9 : 7;
+        case 9: return counter_clockwise ? 10 : 8;
+        case 10: return counter_clockwise ? 7 : 9;
+        case 11: return 12;
+        case 12: return 11;
+        case 13: return 13;
+        case 14: return 15;
+        case 15: return 14;
+        default: return sprite;
+    }
+}
+
 void map_bridge_update_after_rotate(int counter_clockwise)
 {
+    if (sim_is_online()) {
+        return; // see map_bridge_sprite_on_screen()
+    }
     int grid_offset = map_data.start_offset;
     for (int y = 0; y < map_data.height; y++, grid_offset += map_data.border_size) {
         for (int x = 0; x < map_data.width; x++, grid_offset++) {
             if (map_is_bridge(grid_offset)) {
-                int new_value;
-                switch (map_sprite_bridge_at(grid_offset)) {
-                    case 1: new_value = counter_clockwise ? 2 : 4; break;
-                    case 2: new_value = counter_clockwise ? 3 : 1; break;
-                    case 3: new_value = counter_clockwise ? 4 : 2; break;
-                    case 4: new_value = counter_clockwise ? 1 : 3; break;
-                    case 5: new_value = 6; break;
-                    case 6: new_value = 5; break;
-                    case 7: new_value = counter_clockwise ? 8 : 10; break;
-                    case 8: new_value = counter_clockwise ? 9 : 7; break;
-                    case 9: new_value = counter_clockwise ? 10 : 8; break;
-                    case 10: new_value = counter_clockwise ? 7 : 9; break;
-                    case 11: new_value = 12; break;
-                    case 12: new_value = 11; break;
-                    case 13: new_value = 13; break;
-                    case 14: new_value = 15; break;
-                    case 15: new_value = 14; break;
-                    default: new_value = map_sprite_bridge_at(grid_offset);
-                }
-                map_sprite_bridge_set(grid_offset, new_value);
+                map_sprite_bridge_set(grid_offset, rotate_sprite(map_sprite_bridge_at(grid_offset), counter_clockwise));
             }
         }
     }
 }
 
-int map_bridge_height(int grid_offset)
+int map_bridge_sprite_on_screen(int grid_offset)
 {
     int sprite = map_sprite_bridge_at(grid_offset);
+    if (sim_is_online()) {
+        for (int turns = city_view_orientation() / 2; turns > 0; turns--) {
+            sprite = rotate_sprite(sprite, 0);
+        }
+    }
+    return sprite;
+}
+
+int map_bridge_height(int grid_offset)
+{
+    int sprite = map_bridge_sprite_on_screen(grid_offset);
     if (sprite <= 6) {
         // low bridge
         switch (sprite) {

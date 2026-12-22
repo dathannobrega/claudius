@@ -48,7 +48,7 @@ void scenario_distant_battle_process(void)
             game_time_month() == invasion->month && !city_military_has_distant_battle()) {
 
             city_message_post(1, MESSAGE_CAESAR_REQUESTS_ARMY, 0, 0);
-            city_military_init_distant_battle(random_between_from_stdlib(invasion->amount.min, invasion->amount.max));
+            city_military_init_distant_battle(random_between_from_simulation(invasion->amount.min, invasion->amount.max));
 
             if (invasion->repeat.times != 0) {
                 repeat_invasion_without_warnings((invasion_t *) invasion);

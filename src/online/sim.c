@@ -10,6 +10,7 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/random.h"
+#include "core/time.h"
 #include "empire/city.h"
 #include "figure/formation.h"
 #include "game/file.h"
@@ -41,6 +42,7 @@
 static struct {
     int online;
     int has_city;
+    int is_running;
     int is_stepping;
     uint32_t tick;
     struct {
@@ -79,9 +81,33 @@ void sim_set_online(int online)
     city_preview_discard();
     data.online = online;
     if (!online) {
+        time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
     }
+}
+
+/** Whatever runs between these two must do the same on every computer */
+static void begin_simulation(void)
+{
+    // neither what the governor is about to build nor the building selected in the menu may have any influence
+    city_preview_discard();
+    building_construction_enter_simulation();
+    data.is_running = 1;
+    time_next_update_stamp();
+    random_set_deterministic(1);
+}
+
+static void end_simulation(void)
+{
+    random_set_deterministic(0);
+    data.is_running = 0;
+    building_construction_leave_simulation();
+}
+
+int sim_is_running(void)
+{
+    return data.is_running;
 }
 
 static void reset_sections(void)
@@ -121,36 +147,9 @@ static void clear_events(void)
     data.events.seq = 0;
 }
 
-/**
- * What the governor is doing at the user interface of this computer must have no influence on the simulation: neither
- * the preview on the map, nor the building selected in the menu and its rotation.
- */
-static void enter_simulation(void)
-{
-    if (data.online) {
-        city_preview_discard();
-        building_construction_enter_simulation();
-    }
-}
-
-static void leave_simulation(void)
-{
-    if (data.online) {
-        building_construction_leave_simulation();
-    }
-}
-
-int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
+static int found_city(const char *map_path, uint32_t seed)
 {
     static const uint8_t NAME[] = "Online";
-    city_preview_discard();
-    data.online = 1;
-    data.has_city = 0;
-    clear_events();
-    if (!sim_rules_set(rules)) {
-        return SIM_ERR_BAD_ARGS;
-    }
-    reset_sections();
     random_init();
     if (!game_file_start_scenario_from_path(NAME, map_path)) {
         return SIM_ERR_BAD_MAP;
@@ -163,6 +162,21 @@ int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
     data.tick = 0;
     data.has_city = 1;
     return SIM_OK;
+}
+
+int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
+{
+    data.online = 1;
+    data.has_city = 0;
+    clear_events();
+    if (!sim_rules_set(rules)) {
+        return SIM_ERR_BAD_ARGS;
+    }
+    reset_sections();
+    begin_simulation();
+    int result = found_city(map_path, seed);
+    end_simulation();
+    return result;
 }
 
 int sim_save(uint8_t **out, size_t *out_size)
@@ -212,7 +226,7 @@ int sim_save(uint8_t **out, size_t *out_size)
     return SIM_OK;
 }
 
-int sim_load(const uint8_t *snapshot, size_t size)
+static int load_snapshot(const uint8_t *snapshot, size_t size)
 {
     static char rules[MAX_RULES_SIZE + 1];
     city_preview_discard();
@@ -257,6 +271,14 @@ int sim_load(const uint8_t *snapshot, size_t size)
     return SIM_OK;
 }
 
+int sim_load(const uint8_t *snapshot, size_t size)
+{
+    begin_simulation();
+    int result = load_snapshot(snapshot, size);
+    end_simulation();
+    return result;
+}
+
 void sim_free(void *ptr)
 {
     free(ptr);
@@ -270,9 +292,9 @@ int sim_apply(const sim_input *input)
     if (input->argc > SIM_MAX_ARGS) {
         return SIM_ERR_BAD_ARGS;
     }
-    enter_simulation();
+    begin_simulation();
     int result = command_apply(input);
-    leave_simulation();
+    end_simulation();
     return result;
 }
 
@@ -283,9 +305,9 @@ void sim_step(void)
     }
     data.tick++;
     data.is_stepping = 1;
-    enter_simulation();
+    begin_simulation();
     game_tick_run();
-    leave_simulation();
+    end_simulation();
     data.is_stepping = 0;
     data.events.seq = 0;
 }

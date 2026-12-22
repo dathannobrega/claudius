@@ -169,6 +169,9 @@ void map_terrain_clear(void);
 void map_terrain_init_outside_map(void);
 
 void map_terrain_save_state(buffer *buf);
+
+/** Loads what map_terrain_save_state() wrote, and nothing else. map_terrain_load_state() also migrates old maps */
+void map_terrain_load_grid(buffer *buf);
 void map_terrain_save_state_legacy(buffer *buf);
 
 void map_terrain_migrate_old_bridges(void);

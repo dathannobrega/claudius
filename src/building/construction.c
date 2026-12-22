@@ -762,11 +762,6 @@ void building_construction_leave_simulation(void)
     building_rotation_set_state(suspended.rotation, suspended.variant, suspended.road_orientation);
 }
 
-int building_construction_view_orientation(void)
-{
-    return suspended.in_simulation ? DIR_0_TOP : city_view_orientation();
-}
-
 void building_construction_prepare(building_type type, int rotation, int variant, int road_orientation)
 {
     set_type(type);
@@ -1168,7 +1163,7 @@ void building_construction_update(int x, int y, int grid_offset)
     } else if (building_is_fort(type)) {
         if (formation_get_num_legions_cached() < formation_get_max_legions()) {
             int rotation = building_rotation_get_rotation();
-            int orientation = city_view_orientation() / 2;
+            int orientation = city_view_construction_orientation() / 2;
             int x_offset = FORT_X_OFFSET[rotation][orientation];
             int y_offset = FORT_Y_OFFSET[rotation][orientation];
             if (map_building_tiles_are_clear(x, y, 3, TERRAIN_ALL) &&
@@ -1261,7 +1256,7 @@ figure_type building_construction_nearby_enemy_type(grid_slice *slice)
 
 void building_construction_offset_start_from_orientation(int *x, int *y, int size)
 {
-    switch (building_construction_view_orientation()) {
+    switch (city_view_construction_orientation()) {
         case DIR_2_RIGHT: *x = *x - size + 1; break;
         case DIR_4_BOTTOM: *x = *x - size + 1; *y = *y - size + 1; break;
         case DIR_6_LEFT: *y = *y - size + 1; break;

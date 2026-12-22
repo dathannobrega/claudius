@@ -585,6 +585,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/city_preview.c
     ${PROJECT_SOURCE_DIR}/src/online/command.c
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
+    ${PROJECT_SOURCE_DIR}/src/online/presentation.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/sim.c

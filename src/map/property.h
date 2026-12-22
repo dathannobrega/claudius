@@ -77,4 +77,16 @@ void map_property_load_state_u8(buffer *bitfields, buffer *edge);
  */
 int map_property_memory(map_memory_area *areas);
 
+/**
+ * The grids mix state of the simulation with what is only needed to draw: the draw tile, which depends on the camera,
+ * the size and position inside of a multi tile image of terrain, and the marks of what the player is about to build.
+ * @return The part of a value of the edge grid that the simulation reads
+ */
+uint8_t map_property_simulation_edge(uint8_t edge, int is_building);
+/** @return The part of a value of the bitfields grid that the simulation reads */
+uint16_t map_property_simulation_bits(uint16_t bits, int is_building);
+
+/** Loads only those parts. The grid of buildings must be loaded already */
+void map_property_restore_simulation_state(buffer *bitfields, buffer *edge);
+
 #endif // MAP_PROPERTY_H

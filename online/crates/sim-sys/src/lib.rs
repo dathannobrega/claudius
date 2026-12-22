@@ -5,6 +5,8 @@ pub mod commands;
 pub mod inspect;
 #[cfg(feature = "testkit")]
 pub mod script;
+#[cfg(feature = "testkit")]
+pub mod testkit;
 mod types;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

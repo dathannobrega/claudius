@@ -1,6 +1,7 @@
 #ifndef MAP_ROUTING_TERRAIN_H
 #define MAP_ROUTING_TERRAIN_H
 
+#include "core/buffer.h"
 #include "map/grid.h"
 
 void map_routing_update_all(void);
@@ -34,5 +35,9 @@ int map_routing_get_destroyable(int grid_offset);
  * @return The number of areas
  */
 int map_routing_terrain_memory(map_memory_area *areas);
+/** For online cities: single player calculates these grids again when loading, which can change the future */
+#define MAP_ROUTING_TERRAIN_STATE_SIZE (4 * GRID_SIZE * GRID_SIZE)
+void map_routing_terrain_save_state(buffer *buf);
+void map_routing_terrain_load_state(buffer *buf);
 
 #endif // MAP_ROUTING_TERRAIN_H

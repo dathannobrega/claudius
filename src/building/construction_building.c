@@ -551,7 +551,7 @@ int building_construction_is_warehouse_corner(int tile_no)
 {
 
     int building_rotation = building_rotation_get_rotation();
-    int view_rotation = city_view_orientation() / 2;
+    int view_rotation = city_view_construction_orientation() / 2;
     int effective_rotation = (building_rotation + view_rotation) % 4;
     int corner = building_rotation_get_corner(2 * effective_rotation);
 

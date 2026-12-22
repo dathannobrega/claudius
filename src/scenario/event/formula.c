@@ -84,8 +84,8 @@ static double parse_factor(const unsigned char **s)
         if (**s == ',') {
             (*s)++;
             double val2 = parse_expr(s);
-            val = val1 < val2 ? random_between_from_stdlib(val1, val2 + 1) : random_between_from_stdlib(val2, val1 + 1);
-            // random_between_from_stdlib does only work if min <= max otherwise it return min so the values have to be switched
+            val = val1 < val2 ? random_between_from_simulation(val1, val2 + 1) : random_between_from_simulation(val2, val1 + 1);
+            // random_between_from_simulation does only work if min <= max otherwise it return min so the values have to be switched
             // +1 to make {0,3} have the possible results 0 1 2 and 3
         }
         if (**s == '}') {

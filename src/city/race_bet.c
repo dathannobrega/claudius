@@ -6,7 +6,7 @@
 
 static int get_random_race_result(void)
 {
-    return (random_from_stdlib() % 4) + 1;
+    return (random_from_simulation() % 4) + 1;
 }
 
 int has_bet_in_progress(void)

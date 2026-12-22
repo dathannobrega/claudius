@@ -84,9 +84,6 @@ int building_construction_measure(int x_start, int y_start, int x_end, int y_end
 void building_construction_enter_simulation(void);
 void building_construction_leave_simulation(void);
 
-/** @return The orientation of the camera that gives a meaning to the tile clicked */
-int building_construction_view_orientation(void);
-
 /** @return 1 if the player goes from one type to the other by rotating */
 int building_construction_cycles_with(building_type type, building_type other_type);
 
