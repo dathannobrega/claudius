@@ -63,10 +63,10 @@ fi
 
 case ${1:-quick} in
     quick)
-        maps="Tripontium.map Portus_Ostiensis.map Berenice.map"
+        maps='^(Tripontium|Portus_Ostiensis|Berenice)[.]map$'
         months=5 long=5000 reloading=5000 other=5000 damaged=90 ;;
     full)
-        maps=$(cd "$root/res/maps" && ls ./*.map ./*.mapx ./*.svx | tr ' ' '?')
+        maps='[.](map|mapx|svx)$'
         months=8 long=100000 reloading=50000 other=20000 damaged=300 ;;
     *)
         sed -n '2,/^root/s/^# \{0,1\}//p' "$0"
@@ -82,12 +82,9 @@ echo "== building"
 "$root/online/scripts/build-simrun.sh" "$out/main" || exit 1
 
 echo "== cities, $months months"
-cd "$root/res/maps" || exit 1
-for map in $maps; do
-    for file in $map; do # the names have spaces
-        name=$(basename "$file" | sed 's/\.[a-z]*$//; s/[^A-Za-z0-9]//g')
-        [ -f "$out/cities/$name.clsn" ] || printf '%s\0%s\0' "$root/res/maps/$file" "$name"
-    done
+ls "$root/res/maps" | grep -E "$maps" | while IFS= read -r file; do
+    name=$(basename "$file" | sed 's/\.[a-z]*$//; s/[^A-Za-z0-9]//g')
+    [ -f "$out/cities/$name.clsn" ] || printf '%s\0%s\0' "$root/res/maps/$file" "$name"
 done | (cd "$out/cities" && xargs -0 -P "$JOBS" -n 2 sh -c '
     "$0/main/simrun" "$2" --rules "npc_trade=1 scenario_invasions=1" --seed 1 --build --grow "$1" --stats --out "$3.clsn" \
         > "$3.txt" 2> /dev/null && echo "$3: $(sed -n 2p "$3.txt")"' "$out" "$months")
@@ -146,10 +143,10 @@ if [ -n "$DOCKER" ]; then
 fi
 
 if [ -n "$C3_DATA" ]; then
-    echo "== the desktop game: original graphics, drawing, turning the camera"
+    echo "== the desktop game: original graphics, drawing, opening windows, turning the camera"
     if "$root/online/scripts/build-simrun.sh" "$out/client" client; then
         run_all "$out/client/simrun" "$out/cities" "$run/client" "$other" --every 100 --wars --graphics "$C3_DATA" \
-            --rotate-every 130 --draw-every 97
+            --rotate-every 130 --draw-every 97 --open-windows
         compare "client" "$run/short" "$run/client"
     else
         fail "building the client"

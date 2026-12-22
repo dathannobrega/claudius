@@ -3,8 +3,10 @@
 #include "core/array.h"
 #include "core/log.h"
 #include "game/save_version.h"
+#include "map/grid.h"
 #include "map/routing.h"
 #include "map/routing_path.h"
+#include "map/routing_terrain.h"
 #include "online/sim.h"
 
 #define ARRAY_SIZE_STEP 600
@@ -100,6 +102,11 @@ void figure_route_add(figure *f)
                     break;
                 }
                 // check to see if we can reach our destination by going around the city walls
+                if (sim_is_online() && !map_routing_noncitizen_may_find_a_way(
+                    map_grid_offset(f->x, f->y), map_grid_offset(f->destination_x, f->destination_y))) {
+                    can_travel = 0; // what the searches would say, after going over the whole map three times
+                    break;
+                }
                 can_travel = map_routing_noncitizen_can_travel_over_land(f->x, f->y,
                     f->destination_x, f->destination_y, direction_limit, f->destination_building_id, 5000);
                 if (!can_travel) {

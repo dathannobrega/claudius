@@ -451,6 +451,64 @@ int map_routing_get_destroyable(int grid_offset)
     }
 }
 
+/** Tiles between which there is a way for enemies that destroy everything. Only calculated from terrain_land_noncitizen */
+static struct {
+    grid_u16 ids;
+    unsigned int version;
+} noncitizen_areas;
+
+static void calculate_noncitizen_areas(void)
+{
+    static const int NEIGHBORS[] = {
+        -GRID_SIZE - 1, -GRID_SIZE, -GRID_SIZE + 1, -1, 1, GRID_SIZE - 1, GRID_SIZE, GRID_SIZE + 1
+    };
+    static int queue[GRID_SIZE * GRID_SIZE];
+
+    map_grid_clear_u16(noncitizen_areas.ids.items);
+    int last_id = 0;
+    for (int first = 0; first < GRID_SIZE * GRID_SIZE; first++) {
+        if (noncitizen_areas.ids.items[first] || !map_routing_noncitizen_is_passable(first)) {
+            continue;
+        }
+        noncitizen_areas.ids.items[first] = ++last_id;
+        int count = 1;
+        queue[0] = first;
+        for (int i = 0; i < count; i++) {
+            for (int n = 0; n < 8; n++) {
+                int next = queue[i] + NEIGHBORS[n];
+                if (map_grid_is_valid_offset(next) && !noncitizen_areas.ids.items[next] &&
+                    map_routing_noncitizen_is_passable(next)) {
+                    noncitizen_areas.ids.items[next] = last_id;
+                    queue[count++] = next;
+                }
+            }
+        }
+    }
+    noncitizen_areas.version = noncitizen_version;
+}
+
+void map_routing_noncitizen_invalidate(void)
+{
+    noncitizen_version++;
+}
+
+int map_routing_noncitizen_may_find_a_way(int src_offset, int dst_offset)
+{
+    if (src_offset == dst_offset) {
+        return 1;
+    }
+    if (!map_grid_is_valid_offset(dst_offset) || !map_routing_noncitizen_is_passable(dst_offset)) {
+        return 0;
+    }
+    if (!map_grid_is_valid_offset(src_offset) || !map_routing_noncitizen_is_passable(src_offset)) {
+        return 1; // standing where it could not walk to
+    }
+    if (noncitizen_areas.version != noncitizen_version) {
+        calculate_noncitizen_areas();
+    }
+    return noncitizen_areas.ids.items[src_offset] == noncitizen_areas.ids.items[dst_offset];
+}
+
 int map_routing_terrain_memory(map_memory_area *areas)
 {
     int count = 0;
