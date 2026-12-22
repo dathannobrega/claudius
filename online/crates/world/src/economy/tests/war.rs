@@ -150,9 +150,8 @@ async fn goods_for_a_city_that_is_gone_come_back() {
     let [low, high] = claudius_protocol::ref_args(tribute);
     scene.event(payer, EVT_TRIBUTE, &[low, high, IRON.into(), 30]).await;
 
-    let client = scene.database.client().await;
     let remove = format!("delete from stages where id = {collector}; delete from cities where id = {collector}");
-    client.batch_execute(&remove).await.unwrap();
+    scene.client.batch_execute(&remove).await.unwrap();
     scene.outgoing();
     scene.after(HOUR).await;
     let back = shipments(&scene.outgoing());

@@ -13,6 +13,8 @@ use tokio::sync::broadcast;
 pub struct Scene {
     pub empire: Empire,
     pub database: TestDatabase,
+    /// To look at the tables.
+    pub client: tokio_postgres::Client,
     pub now: Millis,
     tick: u32,
     updates: broadcast::Receiver<Arc<Vec<Outgoing>>>,
@@ -23,7 +25,8 @@ impl Scene {
         let database = TestDatabase::create().await;
         let empire = database.empire().await;
         let updates = empire.subscribe();
-        Scene { empire, database, now: 1_700_000_000_000, tick: 0, updates }
+        let client = database.client().await;
+        Scene { empire, client, database, now: 1_700_000_000_000, tick: 0, updates }
     }
 
     pub async fn unit(&self) -> Unit {
@@ -142,7 +145,7 @@ impl Scene {
     /// The market as everybody sees it: order, loads and price.
     pub async fn market(&self) -> Vec<(OrderId, i32, i32)> {
         let sql = "select id, remaining, unit_price from orders where is_open order by id";
-        let rows = self.database.client().await.query(sql, &[]).await.unwrap();
+        let rows = self.client.query(sql, &[]).await.unwrap();
         rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect()
     }
 
@@ -153,7 +156,7 @@ impl Scene {
     /// The balances of the ledger that are not 0: `(kind, city, commodity, balance)`.
     pub async fn balances(&self) -> Vec<(i16, CityId, i16, i64)> {
         let sql = "select kind, city, commodity, balance from ledger_accounts where balance <> 0 order by 1, 2, 3";
-        let rows = self.database.client().await.query(sql, &[]).await.unwrap();
+        let rows = self.client.query(sql, &[]).await.unwrap();
         rows.iter().map(|row| (row.get(0), row.get(1), row.get(2), row.get(3))).collect()
     }
 }

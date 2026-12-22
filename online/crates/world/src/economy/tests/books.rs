@@ -19,14 +19,13 @@ async fn the_ledger_defends_itself() {
         let unit = scene.unit().await;
         assert!(post(&unit, &[bad]).await.is_err());
     }
-    let client = scene.database.client().await;
     for bad in [
         "update ledger_entries set amount = 1",
         "delete from ledger_entries",
         "truncate ledger_entries",
         "update ledger_accounts set balance = -1 where kind = 3",
     ] {
-        assert!(client.batch_execute(bad).await.is_err(), "{bad}");
+        assert!(scene.client.batch_execute(bad).await.is_err(), "{bad}");
     }
     assert_eq!(scene.balances().await, [(0, 1, 10, -16), (3, 1, 10, 16)]);
 }
@@ -65,20 +64,20 @@ async fn the_audit_finds_what_was_touched() {
         ),
     ] {
         // tampering is undone by loading a copy of the tables
-        client.batch_execute("create schema copy").await.unwrap();
+        scene.client.batch_execute("create schema copy").await.unwrap();
         let tables = ["ledger_accounts", "orders", "shipments", "crossings", "gates", "rome_quotas", "rome_trades"];
         for table in tables {
-            client.batch_execute(&format!("create table copy.{table} as table {table}")).await.unwrap();
+            scene.client.batch_execute(&format!("create table copy.{table} as table {table}")).await.unwrap();
         }
-        client.batch_execute(touch).await.unwrap();
+        scene.client.batch_execute(touch).await.unwrap();
         let problems = crate::economy::audit(&mut client).await.unwrap().problems;
         assert!(problems.iter().any(|found| found.contains(problem)), "{touch}: {problems:?}");
         for table in tables {
             let restore =
                 format!("delete from {table}; insert into {table} overriding system value table copy.{table}");
-            client.batch_execute(&restore).await.unwrap();
+            scene.client.batch_execute(&restore).await.unwrap();
         }
-        client.batch_execute("drop schema copy cascade").await.unwrap();
+        scene.client.batch_execute("drop schema copy cascade").await.unwrap();
         assert_eq!(scene.audit().await.problems, [""; 0]);
     }
 }

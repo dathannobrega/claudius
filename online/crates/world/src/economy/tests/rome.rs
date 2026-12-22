@@ -95,8 +95,7 @@ async fn quotas_are_of_the_city_and_of_the_empire() {
     assert_eq!(trade(&scene, cities[1], Buy, IRON, 1).await, Ok(ReplyValue::Done));
     let late = scene.inbox(cities[1].1).await;
     scene.answer(cities[1].1, &late[0], 0).await;
-    let client = scene.database.client().await;
-    let sold = client.query_one("select sold from rome_quotas where resource = 10", &[]).await.unwrap();
+    let sold = scene.client.query_one("select sold from rome_quotas where resource = 10", &[]).await.unwrap();
     assert_eq!(sold.get::<_, i32>(0), 1);
     assert_eq!(scene.audit().await.problems, [""; 0]);
 }

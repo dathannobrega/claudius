@@ -210,8 +210,7 @@ async fn what_the_market_refuses() {
     scene.cancel(city.0, placed[0]).await.unwrap();
     assert_eq!(scene.place(city, Buy, IRON, 1, 6).await, Err(LimitReached));
 
-    let client = scene.database.client().await;
-    client.execute("update cities set battle = 1 where id = $1", &[&city.1]).await.unwrap();
+    scene.client.execute("update cities set battle = 1 where id = $1", &[&city.1]).await.unwrap();
     assert_eq!(scene.place(city, Buy, IRON, 1, 50).await, Err(Besieged));
     assert_eq!(scene.cancel(city.0, placed[1]).await, Ok(ReplyValue::Done));
     assert_eq!(scene.inbox(city.1).await.len(), config().max_orders as usize);

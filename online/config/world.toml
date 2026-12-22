@@ -53,3 +53,67 @@ difficulty = 2
 gods_enabled = true
 npc_trade = false
 scenario_invasions = false
+
+# Trade between the cities. Percentages of prices are of those of the traders of the original game.
+[economy]
+max_orders = 20              # of one city
+max_quantity = 200           # loads in one order
+min_price_percent = 10
+max_price_percent = 1000
+order_lifetime = 259200      # 3 days. Then the goods or the denarii go back to the city
+# Time to cross the whole width of the map of the empire, by land and between two coastal cities
+land_crossing = 3600
+sea_crossing = 1800
+shortest_trip = 60
+# A city without room in its warehouses is asked again after so long, twice as long each time
+first_retry = 30
+longest_retry = 300
+
+# Rome buys cheap, sells dear and never much. It is the last resort, so that cities need each other. It is also the only place
+# where denarii come from or go to, besides the cities themselves.
+[economy.rome]
+period = 3600                # the quotas begin again
+buys_at_percent = 50
+sells_at_percent = 200
+# The quota of the empire is that of one city, below, for this percentage of the cities and at least for so many
+cities_percent = 25
+min_cities = 4
+# Thousandths of the map
+x = 437
+y = 438
+
+# Loads for one city in each period. What is not here cannot be traded with Rome.
+[economy.rome.goods]
+# What is worth a war
+iron = { buys = 4, sells = 4 }
+marble = { buys = 4, sells = 4 }
+gold = { buys = 2, sells = 2 }
+weapons = { buys = 2, sells = 2 }
+# Workshops
+pottery = { buys = 20, sells = 10 }
+furniture = { buys = 20, sells = 10 }
+oil = { buys = 20, sells = 10 }
+wine = { buys = 20, sells = 10 }
+bricks = { buys = 20, sells = 10 }
+# Raw materials
+clay = { buys = 40, sells = 40 }
+timber = { buys = 40, sells = 40 }
+olives = { buys = 40, sells = 40 }
+vines = { buys = 40, sells = 40 }
+sand = { buys = 40, sells = 40 }
+stone = { buys = 40, sells = 40 }
+# Food
+wheat = { buys = 60, sells = 100 }
+vegetables = { buys = 60, sells = 100 }
+fruit = { buys = 60, sells = 100 }
+meat = { buys = 60, sells = 100 }
+fish = { buys = 60, sells = 100 }
+
+# What the winner of a war takes from the loser: a part of what its land gives of one resource
+[economy.tribute]
+percent = 20
+duration = 259200            # 3 days
+max_per_city = 2             # that a city pays at once. One more ends the oldest
+# The loads travel together: they wait for others up to this time or until there are so many
+convoy_interval = 3600
+convoy_loads = 20
