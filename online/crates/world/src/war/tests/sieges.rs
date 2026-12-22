@@ -9,6 +9,7 @@ use claudius_protocol::{
 };
 
 const WHEAT: u8 = 1;
+const IRON: u8 = 10;
 
 /// The army of the first city is in front of the second one at 19:00, and the battle begins.
 async fn siege(scene: &mut Scene, soldiers: &[i32], demand: Option<Resource>) -> (Governor, Governor, BattleId) {
@@ -164,6 +165,50 @@ async fn freedom_is_won_in_battle() {
     assert_eq!(scene.number(sql).await, 0);
 }
 
+/// Whoever pays is free when it repels its collector, but not from others, and not if nobody won.
+#[tokio::test(flavor = "multi_thread")]
+async fn freedom_is_won_at_the_own_walls() {
+    let mut scene = Scene::new().await;
+    let (roma, capua) = scene.two_cities().await;
+    let ostia = scene.city("Ostia", (300, 500)).await;
+    let mut unit = scene.unit().await;
+    economy::start_tribute(&mut unit, capua.1, roma.1, WHEAT).await.unwrap();
+    economy::start_tribute(&mut unit, capua.1, ostia.1, IRON).await.unwrap();
+    economy::start_tribute(&mut unit, roma.1, capua.1, IRON).await.unwrap();
+    unit.commit().await.unwrap();
+    let tributes =
+        "select coalesce(sum(1::bigint << (collector * 10 + payer)::int), 0)::bigint from tributes where ended is null";
+    let sum = |tributes: &[(Governor, Governor)]| -> i64 {
+        tributes.iter().map(|(payer, collector)| 1 << (collector.1 * 10 + payer.1)).sum()
+    };
+    let everything = sum(&[(capua, roma), (capua, ostia), (roma, capua)]);
+    assert_eq!(scene.number(tributes).await, everything);
+
+    // the simulation has no winner
+    let battle = attack(&mut scene, roma, capua, &[16], None).await;
+    scene.finish(battle, &[]).await;
+    assert_eq!(scene.number(tributes).await, everything);
+    scene.after(HOUR).await;
+    scene.come_home(roma.1).await;
+    // it is given up
+    attack(&mut scene, roma, capua, &[16], None).await;
+    scene.after(3 * HOUR).await;
+    assert_eq!(scene.number("select count(*) from battles where state < 2").await, 0);
+    assert_eq!(scene.number(tributes).await, everything);
+    scene.after(HOUR).await;
+    scene.come_home(roma.1).await;
+    // the city wins
+    let battle = attack(&mut scene, roma, capua, &[16], None).await;
+    scene.decide(battle, FACTION_CITY, &[(0, 7)]).await;
+    assert_eq!(scene.number(tributes).await, everything, "not before the battle is over");
+    scene.inbox(StreamKey::City(capua.1)).await;
+    scene.finish(battle, &[]).await;
+    assert_eq!(scene.number(tributes).await, sum(&[(capua, ostia), (roma, capua)]));
+    // the land hears it too
+    let inputs = scene.inbox(StreamKey::City(capua.1)).await;
+    assert_eq!(inputs.iter().map(|input| input.kind).collect::<Vec<_>>(), [SYS_TRIBUTE]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn beating_the_same_city_again_gives_less() {
     let mut scene = Scene::new().await;
@@ -268,12 +313,12 @@ async fn legions_come_and_go_during_a_siege() {
     let own = |marches: Vec<March>| marches.into_iter().filter(|march| march.owner == roma.0).collect::<Vec<_>>();
     let ids: Vec<_> = own(scene.marches(roma.0).await).iter().map(|march| march.id).collect();
     assert_eq!(ids, [second], "the first one is over");
-    for (input, alive) in leaving.iter().zip([9, 0]) {
+    for (input, alive) in leaving.iter().zip([10, 0]) {
         let &[low, high, formation] = &input.args[..] else { panic!("{input:?}") };
         scene.event(stage, EVT_LEGION_DEPARTED, &[low, high, formation, 13, alive, 16, 80, 0]).await;
     }
     let seen = &own(scene.marches(roma.0).await)[0];
-    assert_eq!((seen.state, seen.soldiers), (MarchState::Marching, 9));
+    assert_eq!((seen.state, seen.soldiers), (MarchState::Marching, 10));
     assert_eq!(scene.number("select sum(departed - home)::bigint from legions where state = 3").await, 0);
     scene.audit().await;
 }

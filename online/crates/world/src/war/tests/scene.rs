@@ -158,7 +158,10 @@ impl Scene {
         let stage = StreamKey::Battle(battle);
         self.event(stage, EVT_BATTLE_LEGION, &[low, high, 1, 5, 13, 16, 9, 50]).await;
         for &(slot, alive) in attackers {
-            self.event(stage, EVT_BATTLE_LEGION, &[low, high, 2, slot, 13, 16, alive, 60]).await;
+            let sql = "select coalesce(max(l.departed), 16) from legions l join battles b on b.march = l.march
+                       where b.id = $1 and l.slot = $2";
+            let row = self.client.query_one(sql, &[&battle, &(slot as i16)]).await.unwrap();
+            self.event(stage, EVT_BATTLE_LEGION, &[low, high, 2, slot, 13, row.get(0), alive, 60]).await;
         }
         let reason = if winner == FACTION_ATTACKER { 3 } else { 1 };
         self.event(stage, EVT_BATTLE_ENDED, &[low, high, winner.into(), reason, 4, 80]).await;

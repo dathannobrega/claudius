@@ -11,7 +11,8 @@ use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, CityId, ClientMessage, March, MarchId,
-    MarchState, Millis, Notice, Resource, Side, SimEvent, SimInput, StreamKey, WorldUpdate,
+    MarchState, Millis, Notice, Resource, Side, SimEvent, SimInput, StreamKey, TributeId, WorldUpdate,
+    MIN_ARMY_SOLDIERS,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -416,9 +417,13 @@ struct Count {
     refused: u32,
     refusals: BTreeMap<String, u32>,
     recalled: u32,
+    /// Armies that turned back because nearly nobody came.
+    small: u32,
     seen: u32,
     battles: u32,
     won: u32,
+    /// Tributes that ended because the city repelled its collector.
+    freed: u32,
     plundered: u32,
     without_winner: u32,
     given_up: u32,
@@ -452,6 +457,12 @@ struct World {
     /// Inputs that always break the simulation.
     cursed: HashSet<Vec<u8>>,
     detected: BTreeSet<MarchId>,
+    /// Armies that turned back because nearly nobody came.
+    small: BTreeSet<MarchId>,
+    /// Cities whose armies have left.
+    attackers: BTreeSet<CityId>,
+    /// Payer and collector, as everybody hears.
+    tributes: BTreeMap<TributeId, (CityId, CityId)>,
     goods_at_first: BTreeMap<Resource, i64>,
     count: Count,
 }
@@ -531,6 +542,9 @@ impl World {
             fallen: BTreeMap::new(),
             cursed: HashSet::new(),
             detected: BTreeSet::new(),
+            small: BTreeSet::new(),
+            attackers: BTreeSet::new(),
+            tributes: BTreeMap::new(),
             goods_at_first,
             count: Count::default(),
         };
@@ -588,8 +602,11 @@ impl World {
                 }
                 Outgoing::World(update) => {
                     assert!(!matches!(update, WorldUpdate::March(_) | WorldUpdate::MarchGone(_)), "a secret");
-                    if let WorldUpdate::Battle(battle) = &update {
-                        self.check_battle(battle);
+                    match &update {
+                        WorldUpdate::Battle(battle) => self.check_battle(battle),
+                        WorldUpdate::Tribute(new) => drop(self.tributes.insert(new.id, (new.from, new.to))),
+                        WorldUpdate::TributeGone(id) => drop(self.tributes.remove(id).expect("it was there")),
+                        _ => {}
                     }
                     self.views.values_mut().for_each(|view| view.apply(&update));
                 }
@@ -607,6 +624,13 @@ impl World {
                         assert_eq!((seen.to, seen.arrives, seen.soldiers), (city, arrives, soldiers));
                         self.count.seen += 1;
                     }
+                    if let Notice::ArmyTooSmall { march, city, soldiers } = notice {
+                        let seen = &self.views[&account].marches[&march];
+                        assert_eq!((seen.owner, seen.to, seen.state), (account, city, MarchState::Mobilizing));
+                        assert!((0..MIN_ARMY_SOLDIERS).contains(&soldiers), "{soldiers} soldiers are an army");
+                        assert!(self.small.insert(march), "the army {march} turned back twice");
+                        self.count.small += 1;
+                    }
                     notices.push((account, notice));
                 }
                 Outgoing::Unknown => panic!("the connection broke"),
@@ -616,8 +640,12 @@ impl World {
     }
 
     /// Nobody hears about a march too early, and nobody else ever.
-    fn check_march(&self, account: AccountId, march: &March) {
+    fn check_march(&mut self, account: AccountId, march: &March) {
         if account == march.owner {
+            if !matches!(march.state, MarchState::Mobilizing | MarchState::Returning) {
+                assert!(march.soldiers >= MIN_ARMY_SOLDIERS && !self.small.contains(&march.id), "too few: {march:?}");
+                self.attackers.insert(march.from);
+            }
             return;
         }
         assert_eq!(account, self.owner_of(march.to), "a stranger sees {march:?}");
@@ -650,14 +678,25 @@ impl World {
     }
 
     async fn request(&mut self) {
-        let (from, to) = (self.any_city(), self.any_city());
+        let (from, mut to) = (self.any_city(), self.any_city());
         let (city, owner) = (self.cities[from].id, self.cities[from].owner);
+        // most wars are against those who pay, or who collect
+        let others = self.tributes.values().filter_map(|&pair| match pair {
+            (payer, collector) if payer == city => Some(collector),
+            (payer, collector) if collector == city => Some(payer),
+            _ => None,
+        });
+        let others: Vec<CityId> = others.collect();
+        if !others.is_empty() && self.random.random_ratio(4, 5) {
+            let other = others[self.random.random_range(0..others.len())];
+            to = self.cities.iter().position(|city| city.id == other).expect("a city");
+        }
         let message = match self.random.random_range(0..20) {
             0..12 => {
                 let count = self.random.random_range(1..=4);
                 // the seventh fort does not exist
                 let formations = (0..count).map(|_| self.random.random_range(1..=7)).collect::<BTreeSet<i32>>();
-                let demand = self.random.random::<bool>().then(|| LAND[self.random.random_range(0..LAND.len())]);
+                let demand = self.random.random_ratio(3, 4).then(|| LAND[self.random.random_range(0..LAND.len())]);
                 let formations = formations.into_iter().collect();
                 ClientMessage::SendMarch { request: 1, from: city, to: self.cities[to].id, formations, demand }
             }
@@ -872,6 +911,7 @@ impl World {
         }
         let march = self.march_of(&event).await;
         let market = self.market_of(id).await;
+        let tributes = self.tributes.clone();
         let on_event = async |unit: &mut Unit| match event.kind {
             0x100..0x200 => economy::on_event(unit, id, &event).await,
             EVT_BATTLE_FINISHED => {
@@ -903,7 +943,7 @@ impl World {
             EVT_BATTLE_FINISHED => {
                 let siege = self.cities[index].siege.take().expect("a siege");
                 self.check_plunder(id, siege.battle, market).await;
-                self.check_outcome(id, siege, march.expect("a march"), &notices).await;
+                self.check_outcome(id, siege, march.expect("a march"), &notices, &tributes).await;
             }
             _ => {}
         }
@@ -958,6 +998,7 @@ impl World {
         siege: Siege,
         (march, origin, demand): (MarchId, CityId, Option<i16>),
         notices: &[(AccountId, Notice)],
+        tributes: &BTreeMap<TributeId, (CityId, CityId)>,
     ) {
         let sql = "select ref, slot from legions where march = $1 and departed > 0";
         for row in self.scene.client.query(sql, &[&march]).await.unwrap() {
@@ -992,6 +1033,17 @@ impl World {
         let row = self.scene.client.query_one(sql, &[&city, &origin, &demand.unwrap_or(-1)]).await.unwrap();
         if expected.attacker_won {
             assert_eq!((row.get(0), row.get(1)), (i64::from(demand.is_some()), 0_i64), "tribute and freedom");
+            if demand.is_some() {
+                // a tribute lasts little longer than the shield. Without it there is time for the next war between them
+                self.scene.execute(&format!("update cities set shield_until = null where id = {city}")).await;
+                self.protections.get_mut(&city).expect("a city").0 = None;
+            }
+        } else {
+            // whoever repels its collector is free from it, and nothing else changes
+            let mut left = tributes.clone();
+            left.retain(|_, pair| !has_winner || *pair != (city, origin));
+            assert_eq!(self.tributes, left, "freedom at the walls of {city} against {origin}, {has_winner}");
+            self.count.freed += (tributes.len() - left.len()) as u32;
         }
     }
 
@@ -1000,6 +1052,9 @@ impl World {
         let end = self.fate();
         let failed = self.unit(end, war::timer::run).await;
         assert_eq!(failed.unwrap_or(0), 0, "the timer could not do something, see the log");
+        let tributes = self.tributes.clone();
+        self.listen();
+        assert_eq!(self.tributes, tributes, "a battle that is given up frees nobody");
         self.unit(End::Commit, economy::on_timer).await;
         self.listen();
     }
@@ -1222,6 +1277,9 @@ impl World {
         let cities = self.cities.iter().flat_map(|city| city.state.legions.clone());
         let real: BTreeMap<i64, [i32; 2]> = cities.filter(|(_, [left, _])| *left > 0).collect();
         assert_eq!(books, real, "soldiers of each legion that left and that came home");
+        // an army that never left has not cost its city any protection
+        let rows = self.scene.client.query("select id from cities where has_attacked", &[]).await.unwrap();
+        assert_eq!(rows.iter().map(|row| row.get(0)).collect::<BTreeSet<CityId>>(), self.attackers);
     }
 }
 
@@ -1247,6 +1305,7 @@ async fn run(default_seed: u64) {
         let count = &world.count;
         assert!(count.requests > 800 && count.refused < count.requests * 3 / 4, "nothing happened");
         assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
+        assert!(count.small > 10 && count.freed > 0, "nobody was weak, or nobody became free");
         assert!(
             count.crashes > 100
                 && count.repeated > 50

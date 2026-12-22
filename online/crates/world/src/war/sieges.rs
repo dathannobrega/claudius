@@ -259,7 +259,8 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     if siege.state == OVER {
         return Ok(());
     }
-    if siege.state == FIGHTING {
+    let has_winner = siege.state == DECIDED;
+    if !has_winner {
         tracing::warn!(battle, "a battle without a winner, the city keeps everything");
     }
     let demand = marches::load(unit, siege.march).await?.context("a battle without an army")?.demand;
@@ -299,6 +300,10 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
         let shield = &config().shield;
         let fallen = siege.outcome.attacker_losses.max(0) as u32;
         cities::protect(unit, city, (shield.victory_per_fallen * fallen).min(shield.victory)).await?;
+        if has_winner {
+            // whoever defeats its collector is free, also at its own walls
+            economy::end_tributes(unit, city, origin).await?;
+        }
     }
     retreat(unit, &siege).await
 }

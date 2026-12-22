@@ -22,8 +22,8 @@ static struct {
 
 static int snapshots;
 static int damaged;
-static cn_event last_of[CN_EVENT_TRADE_FAILED + 1];
-static int seen[CN_EVENT_TRADE_FAILED + 1];
+static cn_event last_of[CN_EVENT_ARMY_TOO_SMALL + 1];
+static int seen[CN_EVENT_ARMY_TOO_SMALL + 1];
 
 static void mix(int32_t value)
 {

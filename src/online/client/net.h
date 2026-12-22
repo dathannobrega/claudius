@@ -23,6 +23,7 @@
 
 #define CN_NAME_SIZE 132
 #define CN_TEXT_SIZE 1204
+#define CN_MIN_ARMY_SOLDIERS 10 /**< An army that leaves with fewer turns back at once, see CN_EVENT_ARMY_TOO_SMALL */
 
 typedef enum {
     CN_STATE_OFFLINE = 0,
@@ -62,8 +63,10 @@ typedef enum {
     CN_EVENT_TRADE_DONE,       /**< city, value: quantity, id: unit price, resource, side */
     CN_EVENT_WAREHOUSES_FULL,  /**< city, resource, value: waiting */
     CN_EVENT_SERVER_RESTART,   /**< time */
-    CN_EVENT_TRADE_FAILED      /**< an order or a trade with Rome that was accepted, but the city did not have the denarii or the goods.
+    CN_EVENT_TRADE_FAILED,     /**< an order or a trade with Rome that was accepted, but the city did not have the denarii or the goods.
                                     city, value: cn_reply_code, id: quantity, resource, side */
+    CN_EVENT_ARMY_TOO_SMALL    /**< the own army left with fewer than CN_MIN_ARMY_SOLDIERS and turned back at once.
+                                    id: march, city: where it was sent to, value: soldiers, maybe 0 */
 } cn_event_type;
 
 typedef enum {

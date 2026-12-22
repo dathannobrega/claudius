@@ -740,5 +740,8 @@ fn notice_event(notice: Notice) -> Event {
             side: if side == Side::Buy { SIDE_BUY } else { SIDE_SELL },
             ..Event::new(EventType::TradeFailed)
         },
+        Notice::ArmyTooSmall { march, city, soldiers } => {
+            Event { id: march, city, value: soldiers, ..Event::new(EventType::ArmyTooSmall) }
+        }
     }
 }

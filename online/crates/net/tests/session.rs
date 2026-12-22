@@ -173,6 +173,9 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     let event = player.until(EventType::TradeFailed).await;
     let expected = (10, 0, 7, ReplyCode::NoMoney as i32, 3);
     assert_eq!((event.city, event.side, event.resource, event.value, event.id), expected);
+    guest.send(ServerMessage::Notice(Notice::ArmyTooSmall { march: 4, city: 10, soldiers: 9 }));
+    let event = player.until(EventType::ArmyTooSmall).await;
+    assert_eq!((event.id, event.city, event.value), (4, 10, 9));
 }
 
 #[tokio::test(flavor = "multi_thread")]
