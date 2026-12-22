@@ -1,6 +1,7 @@
 #include "sim.h"
 
 #include "game/file_io.h"
+#include "online/city_preview.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,7 @@ uint64_t sim_hash(void)
 {
     uint8_t *state;
     size_t size;
+    city_preview_discard();
     if (!game_file_io_write_state_to_buffer(&state, &size)) {
         return 0;
     }

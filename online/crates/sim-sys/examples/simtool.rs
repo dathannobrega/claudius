@@ -1,8 +1,10 @@
 //! Runs a city from the command line. Prints the hash, for comparing machines and code paths.
 //!
-//! simtool <map or snapshot> <ticks> [--seed N] [--reload-at N] [--out FILE] [--report]
+//! simtool <map or snapshot> <ticks> [--seed N] [--script FILE] [--reload-at N] [--out FILE] [--report]
+//!
+//! The script has a command per line, `tick type arg arg...`, see `src/script.rs`. The ones that fail are listed.
 
-use claudius_sim_sys::Sim;
+use claudius_sim_sys::{script, Sim};
 use std::path::Path;
 use std::time::Instant;
 
@@ -23,11 +25,25 @@ fn main() {
         sim.new_city(Path::new(&input), "", seed).expect("new city");
     }
 
+    let script = option("--script").map_or(Vec::new(), |file| {
+        let text = std::fs::read_to_string(file).expect("script");
+        script::parse(&text, &sim.map()).unwrap_or_else(|e| panic!("script: {e}"))
+    });
+    let mut script = script.into_iter().peekable();
+    let mut refused = 0;
+
     let start = Instant::now();
     for i in 0..ticks {
         if reload_at == Some(i) {
             let snapshot = sim.save().expect("save");
             sim.load(&snapshot).expect("reload");
+        }
+        while let Some((tick, input)) = script.next_if(|(tick, _)| *tick <= sim.tick() + 1) {
+            if let Err(error) = sim.apply(&input) {
+                let args = &input.args[..input.argc.into()];
+                eprintln!("tick {tick}: command {:#06x} {args:?}: {error}", input.kind);
+                refused += 1;
+            }
         }
         sim.step();
     }
@@ -40,6 +56,9 @@ fn main() {
         summary.population,
         summary.treasury
     );
+    if refused > 0 {
+        eprintln!("{refused} commands were refused");
+    }
     eprintln!(
         "{:.4} ms per tick, build {}",
         elapsed.as_secs_f64() * 1e3 / f64::from(ticks.max(1)),

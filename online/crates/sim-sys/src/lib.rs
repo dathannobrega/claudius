@@ -1,5 +1,10 @@
 //! Safe access to the Augustus engine. One city per process: the engine keeps its state in globals.
 
+pub mod commands;
+#[cfg(feature = "testkit")]
+pub mod inspect;
+#[cfg(feature = "testkit")]
+pub mod script;
 mod types;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

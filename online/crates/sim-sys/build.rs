@@ -42,6 +42,10 @@ fn main() {
         build.file(root.join(file));
         println!("cargo:rerun-if-changed={}", root.join(file).display());
     }
+    if std::env::var_os("CARGO_FEATURE_TESTKIT").is_some() {
+        build.file("testkit/inspect.c");
+        println!("cargo:rerun-if-changed=testkit");
+    }
     println!("cargo:rerun-if-changed={}", root.join("src").display());
     println!("cargo:rerun-if-changed={}", cmake.display());
     build.compile("claudius_sim");
