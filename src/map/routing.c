@@ -745,3 +745,14 @@ void map_routing_load_state(buffer *buf)
     stats.total_routes_calculated = buffer_read_i32(buf);
     buffer_skip(buf, 4); // unused counter
 }
+
+int map_routing_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &distance, sizeof(distance) };
+    areas[count++] = (map_memory_area) { &stats, sizeof(stats) };
+    areas[count++] = (map_memory_area) { &state, sizeof(state) };
+    areas[count++] = (map_memory_area) { &water_drag, sizeof(water_drag) };
+    areas[count++] = (map_memory_area) { &fighting_data, sizeof(fighting_data) };
+    return count;
+}

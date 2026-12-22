@@ -22,6 +22,7 @@
 #include "game/tutorial.h"
 #include "graphics/arrow_button.h"
 #include "graphics/button.h"
+#include "online/city_command.h"
 #include "widget/complex_button.h"
 #include "widget/cycling_button.h"
 #include "graphics/generic_button.h"
@@ -3199,9 +3200,9 @@ static void confirmed_open_trade_by_route(int accepted, int checked)
 {
     if (accepted) {
         int city_id = empire_city_get_for_trade_route(data.selected_trade_route);
-        empire_city_open_trade(city_id, 1);
-        building_menu_update();
-        window_trade_opened_show(city_id);
+        if (city_command_trade_route_open(city_id) == SIM_OK) {
+            window_trade_opened_show(city_id);
+        }
     }
 }
 

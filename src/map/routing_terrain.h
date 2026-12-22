@@ -30,6 +30,11 @@ enum {
 };
 int map_routing_get_destroyable(int grid_offset);
 
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_routing_terrain_memory(map_memory_area *areas);
 /** For online cities: single player calculates these grids again when loading, which can change the future */
 #define MAP_ROUTING_TERRAIN_STATE_SIZE (4 * GRID_SIZE * GRID_SIZE)
 void map_routing_terrain_save_state(buffer *buf);

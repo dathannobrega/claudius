@@ -18,6 +18,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
 
@@ -120,6 +121,8 @@ const advisor_window_type *window_advisor_housing(void)
     static const advisor_window_type window = {
         draw_background
     };
-    house_population_update_room();
+    if (!sim_is_online()) {
+        house_population_update_room();
+    }
     return &window;
 }

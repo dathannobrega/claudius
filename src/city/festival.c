@@ -11,6 +11,13 @@
 #include "city/sentiment.h"
 #include "core/config.h"
 #include "game/time.h"
+#include "online/sim.h"
+
+/** Online the choices in the window belong to this player only, they reach the city with the command */
+static struct {
+    int god;
+    int size;
+} online_selection = { GOD_CERES, FESTIVAL_SMALL };
 
 auto_festival autofestivals[5] = {
     {0, 3}, // ceres, april
@@ -57,16 +64,24 @@ int city_festival_out_of_wine(void)
 
 int city_festival_selected_god(void)
 {
-    return city_data.festival.selected.god;
+    return sim_is_online() ? online_selection.god : city_data.festival.selected.god;
 }
 
 void city_festival_select_god(int god_id)
 {
+    if (sim_is_online()) {
+        online_selection.god = god_id;
+        return;
+    }
     city_data.festival.selected.god = god_id;
 }
 
 int city_festival_selected_size(void)
 {
+    if (sim_is_online()) {
+        return online_selection.size == FESTIVAL_GRAND && city_data.festival.not_enough_wine ?
+            FESTIVAL_LARGE : online_selection.size;
+    }
     return city_data.festival.selected.size;
 }
 
@@ -127,14 +142,20 @@ int city_festival_select_size(int size)
     if (size == FESTIVAL_GRAND && city_data.festival.not_enough_wine) {
         return 0;
     }
-    city_data.festival.selected.size = size;
+    if (sim_is_online()) {
+        online_selection.size = size;
+    } else {
+        city_data.festival.selected.size = size;
+    }
     return 1;
 }
 
-void city_festival_schedule(void)
+void city_festival_schedule(int god_id, int size)
 {
-    city_data.festival.planned.god = city_data.festival.selected.god;
-    city_data.festival.planned.size = city_data.festival.selected.size;
+    city_data.festival.selected.god = god_id;
+    city_data.festival.selected.size = size;
+    city_data.festival.planned.god = god_id;
+    city_data.festival.planned.size = size;
     int cost;
     if (city_data.festival.selected.size == FESTIVAL_SMALL) {
         city_data.festival.planned.months_to_go = 2;

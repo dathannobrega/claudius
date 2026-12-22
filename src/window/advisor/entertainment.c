@@ -17,6 +17,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/sim.h"
 #include "translation/translation.h"
 #include "window/hold_games.h"
 
@@ -97,8 +98,10 @@ static void draw_games_info(void)
 
 static int draw_background(void)
 {
-    city_gods_calculate_moods(0);
-    city_culture_calculate();
+    if (!sim_is_online()) {
+        city_gods_calculate_moods(0);
+        city_culture_calculate();
+    }
 
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 8, 10, 10, COLOR_MASK_NONE, SCALE_NONE);

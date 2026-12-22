@@ -437,6 +437,16 @@ int map_routing_get_destroyable(int grid_offset)
     }
 }
 
+int map_routing_terrain_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &terrain_land_citizen, sizeof(terrain_land_citizen) };
+    areas[count++] = (map_memory_area) { &terrain_land_noncitizen, sizeof(terrain_land_noncitizen) };
+    areas[count++] = (map_memory_area) { &terrain_water, sizeof(terrain_water) };
+    areas[count++] = (map_memory_area) { &terrain_walls, sizeof(terrain_walls) };
+    return count;
+}
+
 void map_routing_terrain_save_state(buffer *buf)
 {
     map_grid_save_state_i8(terrain_land_citizen.items, buf);

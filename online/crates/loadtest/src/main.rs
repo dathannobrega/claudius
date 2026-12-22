@@ -4,6 +4,7 @@
 //! simulation and compare its hashes with those of the server; the others only follow the turns, because one computer
 //! cannot simulate a hundred cities twice. It ends with an error if somebody could not play.
 
+mod governor;
 mod player;
 mod simulation;
 
@@ -22,6 +23,7 @@ const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [opt
   --players N         how many (default 10)
   --mirrors N         how many of them run the simulation (default 1)
   --seconds N         how long they play once all are in their cities (default 60)
+  --commands N        what each of them does to the city per second (default 0)
   --ramp N            milliseconds between one player and the next (default 100)
   --data DIRECTORY    keys of the players; with the same directory the same players come back (default: bots)
   --name TEXT         beginning of their names (default: Bot)";
@@ -32,6 +34,7 @@ pub struct Options {
     pub players: usize,
     pub mirrors: usize,
     pub time: Duration,
+    pub commands: f64,
     pub ramp: Duration,
     pub data: PathBuf,
     pub name: String,
@@ -44,6 +47,7 @@ fn options() -> Result<Options> {
         players: 10,
         mirrors: 1,
         time: Duration::from_secs(60),
+        commands: 0.0,
         ramp: Duration::from_millis(100),
         data: "bots".into(),
         name: "Bot".into(),
@@ -57,6 +61,7 @@ fn options() -> Result<Options> {
             "--players" => options.players = value.parse()?,
             "--mirrors" => options.mirrors = value.parse()?,
             "--seconds" => options.time = Duration::from_secs(value.parse()?),
+            "--commands" => options.commands = value.parse()?,
             "--ramp" => options.ramp = Duration::from_millis(value.parse()?),
             "--data" => options.data = value.into(),
             "--name" => options.name = value,
@@ -147,6 +152,12 @@ fn show(reports: &[Report]) -> bool {
         sum(|r| r.lost),
     );
     println!("{mirrors} mirrors: {compared} hashes compared, {desyncs} different");
+    println!(
+        "{} commands sent, {} in the turns, {} refused",
+        sum(|r| r.commands),
+        sum(|r| r.inputs),
+        sum(|r| r.refused)
+    );
     let is_compared = reports.iter().all(|r| !r.is_mirror || r.compared > 0);
     if !is_compared {
         println!("a mirror compared nothing: play for longer");

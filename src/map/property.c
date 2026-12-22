@@ -309,6 +309,14 @@ void map_property_load_state_u8(buffer *bitfields, buffer *edge)
     map_grid_load_state_u8(edge_grid.items, edge);
 }
 
+int map_property_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &edge_grid, sizeof(edge_grid) };
+    areas[count++] = (map_memory_area) { &bitfields_grid, sizeof(bitfields_grid) };
+    return count;
+}
+
 uint8_t map_property_simulation_edge(uint8_t edge, int is_building)
 {
     return edge & (is_building ? EDGE_NATIVE_LAND | EDGE_MASK_XY : EDGE_NATIVE_LAND);

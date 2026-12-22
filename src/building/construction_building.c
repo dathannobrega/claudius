@@ -36,6 +36,7 @@
 #include "map/terrain.h"
 #include "map/tiles.h"
 #include "map/water.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 
 #define AUTO_CLEAR_COST_PER_TILE 3
@@ -340,7 +341,8 @@ static void add_warehouse(building *b, int orientation)
 static void add_building(building *b)
 {
     int image_id = building_image_get(b);
-    if (image_id) {
+    // the server has no images, and it must build the same as the client
+    if (image_id || sim_is_online()) {
         map_building_tiles_add(b->id, b->x, b->y, b->size, image_id, TERRAIN_BUILDING);
     }
 }

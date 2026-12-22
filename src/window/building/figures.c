@@ -26,6 +26,7 @@
 #include "graphics/rich_text.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
 #include "widget/city/city.h"
@@ -866,12 +867,12 @@ void window_building_play_figure_phrase(building_info_context *c)
     int figure_id = c->figure.figure_ids[c->figure.selected_index];
     figure *f = figure_get(figure_id);
     c->figure.sound_id = figure_phrase_play(f);
-    c->figure.phrase_id = f->phrase_id;
+    c->figure.phrase_id = figure_phrase_get(f);
 }
 
 static void depot_recall(const generic_button *button)
 {
     int figure_id = button->parameter1;
-    figure_depot_recall(figure_get(figure_id));
+    city_command_depot_recall(building_get(figure_get(figure_id)->building_id), figure_id);
     window_city_show();
 }

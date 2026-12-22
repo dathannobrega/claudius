@@ -27,6 +27,7 @@
 #include "graphics/screen.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/sim.h"
 #include "scenario/criteria.h"
 #include "scenario/event/controller.h"
 #include "scenario/property.h"
@@ -516,7 +517,9 @@ static int draw_health_panel(int offset, int box_width, font_t font)
 
 static color_t get_savings_color_mask(void)
 {
-    city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
+    if (!sim_is_online()) {
+        city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
+    }
     if (city_emperor_can_send_gift(GIFT_LAVISH)) {
         return COLOR_FONT_GREEN;
     }

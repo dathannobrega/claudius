@@ -18,6 +18,8 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
 #include "translation/translation.h"
@@ -99,7 +101,9 @@ static void draw_request(int index, const scenario_request *request)
 
 static int draw_background(void)
 {
-    city_emperor_calculate_gift_costs();
+    if (!sim_is_online()) {
+        city_emperor_calculate_gift_costs();
+    }
 
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 2, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
@@ -199,8 +203,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
-        city_military_clear_empire_service_legions();
+        city_command_distant_battle();
         window_empire_show();
     }
 }
@@ -208,10 +211,7 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(selected_request_id);
-        if (!checked && city_resource_is_stockpiled(selected_resource)) {
-            city_resource_toggle_stockpiled(selected_resource);
-        }
+        city_command_request_dispatch(selected_request_id, checked);
     }
 }
 
@@ -318,8 +318,10 @@ static void get_tooltip_text(advisor_tooltip_result *r)
 
 const advisor_window_type *window_advisor_imperial(void)
 {
-    city_resource_calculate_warehouse_stocks();
-    city_resource_calculate_food_stocks_and_supply_wheat();
+    if (!sim_is_online()) {
+        city_resource_calculate_warehouse_stocks();
+        city_resource_calculate_food_stocks_and_supply_wheat();
+    }
     static const advisor_window_type window = {
         draw_background,
         draw_foreground,

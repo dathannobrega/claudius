@@ -31,7 +31,7 @@ void game_state_init(void)
 
 int game_state_is_paused(void)
 {
-    return data.paused;
+    return data.paused && !sim_is_online();
 }
 
 void game_state_pause(void)
@@ -49,7 +49,9 @@ void game_state_unpause(void)
 
 void game_state_toggle_paused(void)
 {
-    data.paused = data.paused ? 0 : 1;
+    if (!sim_is_online()) {
+        data.paused = data.paused ? 0 : 1;
+    }
 }
 
 int game_state_overlay(void)

@@ -31,7 +31,7 @@ int city_emperor_can_send_gift(int size);
 
 const emperor_gift *city_emperor_get_gift(int size);
 
-void city_emperor_send_gift(void);
+void city_emperor_send_gift(int size);
 
 int city_emperor_months_since_gift(void);
 
@@ -58,7 +58,7 @@ void city_emperor_add_personal_savings(int amount);
 void city_emperor_init_donation_amount(void);
 void city_emperor_set_donation_amount(int amount);
 void city_emperor_change_donation_amount(int change);
-void city_emperor_donate_savings_to_city(void);
+void city_emperor_donate_savings_to_city(int amount);
 int city_emperor_donate_amount(void);
 
 int city_emperor_rank(void);

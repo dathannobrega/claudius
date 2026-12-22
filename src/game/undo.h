@@ -29,4 +29,14 @@ void game_undo_perform(void);
 
 void game_undo_reduce_time_available(void);
 
+/**
+ * Keeps a copy of the map: what game_undo_restore_map() goes back to
+ */
+void game_undo_backup_map(void);
+
+/**
+ * Forgets the last construction. In an online city nothing can be undone, and the simulation looks at this list
+ */
+void game_undo_forget(void);
+
 #endif // GAME_UNDO_H

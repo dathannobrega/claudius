@@ -20,6 +20,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
+#include "online/city_command.h"
 #include "scenario/allowed_building.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
@@ -556,16 +557,9 @@ static void city_mint_conversion_changed(int accepted, int checked)
     if (!accepted) {
         return;
     }
-    building *city_mint = building_get(data.city_mint_id);
-    if (city_mint->output_resource_id == RESOURCE_DENARII) {
-        city_mint->output_resource_id = RESOURCE_GOLD;
-    } else {
-        city_mint->output_resource_id = RESOURCE_DENARII;
-    }
-    city_mint->data.industry.progress = 0;
-    city_mint->data.industry.age_months = 0;
-    city_mint->data.industry.average_production_per_month = 0;
-    city_mint->data.industry.production_current_month = 0;
+    const building *city_mint = building_get(data.city_mint_id);
+    city_command_mint_output(city_mint,
+        city_mint->output_resource_id == RESOURCE_DENARII ? RESOURCE_GOLD : RESOURCE_DENARII);
 }
 
 static void set_city_mint_conversion(const generic_button *button)

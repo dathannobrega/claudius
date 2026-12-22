@@ -6,6 +6,7 @@
 #include "game/state.h"
 #include "graphics/window.h"
 #include "input/scroll.h"
+#include "online/sim.h"
 
 #define MAX_TICKS_PER_FRAME 20
 
@@ -49,6 +50,10 @@ int game_speed_get_elapsed_ticks(void)
 {
     int last_check_was_valid = data.last_check_was_valid;
     data.last_check_was_valid = 0;
+    if (sim_is_online()) {
+        // the server decides when the time of an online city advances: no window, pause or drag of the mouse stops it
+        return 0;
+    }
     if (game_state_is_paused()) {
         return 0;
     }

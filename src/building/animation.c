@@ -9,10 +9,16 @@
 #include "building/type.h"
 #include "core/calc.h"
 #include "core/image.h"
+#include "core/time.h"
 #include "figure/image.h"
 #include "game/animation.h"
 #include "map/image.h"
 #include "map/sprite.h"
+#include "online/sim.h"
+
+#define ANIMATION_MILLIS_PER_SPEED 20
+#define FUMIGATION_SPEED 8
+#define FUMIGATION_LAST_FRAME 3
 
 static void advance_monument_secondary_animation(building *b)
 {
@@ -218,6 +224,12 @@ int building_animation_offset(building *b, int image_id, int grid_offset)
     return new_sprite;
 }
 
+/** Drawing an online city does not change its buildings: the frame comes from the clock of this computer */
+static unsigned int online_frame(int speed_id)
+{
+    return time_get_millis() / (speed_id * ANIMATION_MILLIS_PER_SPEED);
+}
+
 int building_animation_advance_storage_flag(building *b, int image_id)
 {
     const image *img = assets_get_image(image_id);
@@ -226,6 +238,9 @@ int building_animation_advance_storage_flag(building *b, int image_id)
     }
     if (!img->animation->speed_id) {
         return 0;
+    }
+    if (sim_is_online()) {
+        return online_frame(img->animation->speed_id) % (img->animation->num_sprites + 1);
     }
     if (game_animation_should_advance(img->animation->speed_id)) {
         b->data.warehouse.flag_frame++;
@@ -239,7 +254,11 @@ int building_animation_advance_storage_flag(building *b, int image_id)
 
 int building_animation_advance_fumigation(building *b)
 {
-    if (game_animation_should_advance(8)) {
+    if (sim_is_online()) {
+        int step = online_frame(FUMIGATION_SPEED) % (2 * FUMIGATION_LAST_FRAME);
+        return step > FUMIGATION_LAST_FRAME ? 2 * FUMIGATION_LAST_FRAME - step : step;
+    }
+    if (game_animation_should_advance(FUMIGATION_SPEED)) {
         if (b->fumigation_direction) {
             b->fumigation_frame++;
         } else {

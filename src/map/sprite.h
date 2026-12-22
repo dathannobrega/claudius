@@ -2,6 +2,7 @@
 #define MAP_SPRITE_H
 
 #include "core/buffer.h"
+#include "map/grid.h"
 
 /**
  * @file
@@ -30,5 +31,11 @@ void map_sprite_restore(void);
 void map_sprite_save_state(buffer *buf, buffer *backup);
 
 void map_sprite_load_state(buffer *buf, buffer *backup);
+
+/**
+ * @param areas Gets the memory that holds the state of this module, without its backups. At most MAP_MEMORY_MAX_AREAS
+ * @return The number of areas
+ */
+int map_sprite_memory(map_memory_area *areas);
 
 #endif // MAP_SPRITE_H

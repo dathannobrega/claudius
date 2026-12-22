@@ -44,6 +44,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/city.h"
 #include "widget/city/bridge.h"
@@ -52,6 +53,7 @@
 #include "widget/city/highway.h"
 #include "widget/city/overlay/overlay.h"
 
+#define WATER_ANIMATION_FRAMES 6
 #define OFFSET(x,y) (x + GRID_SIZE * y)
 
 #define WAREHOUSE_FLAG_FRAMES 9
@@ -75,6 +77,7 @@ static const int ADJACENT_OFFSETS[2][4][7] = {
 static struct {
     time_millis last_water_animation_time;
     int advance_water_animation;
+    int water_animation_frame;
 
     int image_id_water_first;
     int image_id_water_last;
@@ -98,10 +101,11 @@ static void init_draw_context(int selected_figure_id, pixel_coordinate *figure_c
         if (now - draw_context.last_water_animation_time > 60) {
             draw_context.last_water_animation_time = now;
             draw_context.advance_water_animation = 1;
+            draw_context.water_animation_frame = (draw_context.water_animation_frame + 1) % WATER_ANIMATION_FRAMES;
         }
     }
     draw_context.image_id_water_first = image_group(GROUP_TERRAIN_WATER);
-    draw_context.image_id_water_last = 5 + draw_context.image_id_water_first;
+    draw_context.image_id_water_last = WATER_ANIMATION_FRAMES - 1 + draw_context.image_id_water_first;
     draw_context.selected_figure_id = selected_figure_id;
     draw_context.selected_figure_coord = figure_coord;
     draw_context.highlighted_formation = highlighted_formation;
@@ -425,7 +429,11 @@ static void draw_footprint(int x, int y, int grid_offset)
         //  !building_is_connectable(building_construction_type())) {
         image_id = image_group(GROUP_TERRAIN_OVERLAY);
     }
-    if (draw_context.advance_water_animation &&
+    if (sim_is_online() && image_id >= draw_context.image_id_water_first && image_id <= draw_context.image_id_water_last) {
+        // the map belongs to the simulation
+        image_id = draw_context.image_id_water_first + (image_id - draw_context.image_id_water_first +
+            draw_context.water_animation_frame) % WATER_ANIMATION_FRAMES;
+    } else if (draw_context.advance_water_animation &&
         image_id >= draw_context.image_id_water_first &&
         image_id <= draw_context.image_id_water_last) {
         image_id++;
@@ -828,6 +836,11 @@ static void draw_figures(int x, int y, int grid_offset)
 static void draw_fumigation(building *b, int x, int y, color_t color_mask)
 {
     int image_id = image_group(GROUP_FIGURE_EXPLOSION); // smoke image_id
+    if (sim_is_online()) {
+        image_id += building_animation_advance_fumigation(b);
+        image_draw(image_id, x, y, color_mask, draw_context.scale);
+        return;
+    }
     image_id += b->fumigation_frame;
     image_draw(image_id, x, y, color_mask, draw_context.scale);
     if (image_id == image_group(GROUP_FIGURE_EXPLOSION) + 3) {
@@ -894,7 +907,9 @@ static void draw_plague(building *b, int x, int y, color_t color_mask)
         if (is_fumigating) {
             draw_fumigation(b, x_pos, y_pos, color_mask);
         } else {
-            b->fumigation_direction = 1;
+            if (!sim_is_online()) {
+                b->fumigation_direction = 1;
+            }
             image_draw(image_group(GROUP_PLAGUE_SKULL), x_pos, y_pos, color_mask, draw_context.scale);
         }
     }

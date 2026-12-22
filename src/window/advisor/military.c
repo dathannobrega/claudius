@@ -15,6 +15,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/grid.h"
+#include "online/city_command.h"
 #include "scenario/invasion.h"
 #include "translation/translation.h"
 #include "window/city.h"
@@ -279,7 +280,7 @@ static void return_legion_to_fort(int legion_id)
 {
     formation *m = formation_get(formation_for_legion(legion_id));
     if (!m->in_distant_battle && !m->is_at_fort) {
-        formation_legion_return_home(m);
+        city_command_legion_return_home(m);
         window_invalidate();
     }
 }
@@ -290,7 +291,7 @@ static void button_return_to_fort(const generic_button *button)
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
     formation *m = formation_get(formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        city_command_legion_return_to_position(m);
         window_invalidate();
     } else {
         return_legion_to_fort(legion_id + scrollbar.scroll_position);
@@ -301,8 +302,7 @@ static void button_empire_service(const generic_button *button)
 {
     int legion_id = button->parameter1;
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
-    formation_toggle_empire_service(formation_id);
-    formation_calculate_figures();
+    city_command_empire_service(formation_id, !formation_get(formation_id)->empire_service);
     window_invalidate();
 }
 
@@ -313,7 +313,7 @@ static void button_return_all_or_call_all(const generic_button *button)
             return_legion_to_fort(i + 1);
         }
     } else {
-    formation_legion_return_to_position_all();
+        city_command_legion_return_to_position_all();
     }
     window_invalidate();
 }

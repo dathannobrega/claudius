@@ -11,6 +11,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "window/advisors.h"
 
 static void button_set_gift(const generic_button *button);
@@ -118,7 +119,7 @@ static void button_set_gift(const generic_button *button)
 static void button_send_gift(const generic_button *button)
 {
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
-        city_emperor_send_gift();
+        city_command_gift(city_emperor_selected_gift_size());
         window_advisors_show();
     }
 }

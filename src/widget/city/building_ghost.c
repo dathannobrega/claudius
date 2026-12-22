@@ -42,6 +42,8 @@
 #include "map/tiles.h"
 #include "map/water.h"
 #include "map/water_supply.h"
+#include "online/city_preview.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 #include "widget/city/city.h"
 #include "widget/city/bridge.h"
@@ -156,6 +158,13 @@ static inline int forbidden_terrain_mask(int base)
     return base;
 }
 
+static void nudge_animal_at(int building_center_tile_grid_offset, int animal_tile_offset, int building_size)
+{
+    if (!sim_is_online()) { // online the animals make room when somebody tries to build there
+        figure_animal_try_nudge_at(building_center_tile_grid_offset, animal_tile_offset, building_size);
+    }
+}
+
 static int is_blocked_for_building(int grid_offset, int building_size, int *blocked_tiles, int check_figures)
 {
     int orientation_index = city_view_orientation() / 2;
@@ -170,7 +179,7 @@ static int is_blocked_for_building(int grid_offset, int building_size, int *bloc
         }
         if (map_has_figure_at(tile_offset)) {
             tile_blocked = check_figures;
-            figure_animal_try_nudge_at(grid_offset, tile_offset, building_size);
+            nudge_animal_at(grid_offset, tile_offset, building_size);
         }
         if (map_property_is_outskirts(tile_offset) && building_is_military(data.ghost_building.type)) {
             tile_blocked = 1;
@@ -570,7 +579,7 @@ static void draw_default(const map_tile *tile, int x_view, int y_view, building_
             blocked_tiles[i] = TILE_FORBIDDEN;
         } else if (check_figure && map_has_figure_at(tile_offset)) {
             blocked_tiles[i] = TILE_FORBIDDEN;
-            figure_animal_try_nudge_at(grid_offset, tile_offset, building_size);
+            nudge_animal_at(grid_offset, tile_offset, building_size);
         } else {
             if (discouraged_terrain) { //allow some leeway
                 blocked_tiles[i] = TILE_DISCOURAGED;
@@ -619,7 +628,7 @@ static void draw_single_reservoir(int grid_offset, int x, int y, color_t color, 
             int tile_offset = grid_offset + tile_grid_offset(orientation_index, i);
 
             if (map_has_figure_at(tile_offset)) {
-                figure_animal_try_nudge_at(grid_offset, tile_offset, 3);
+                nudge_animal_at(grid_offset, tile_offset, 3);
             }
         }
     }
@@ -760,7 +769,7 @@ static void draw_draggable_reservoir(const map_tile *tile, int x, int y)
                 blocked_tiles[i] = TILE_FORBIDDEN;
             } else if (map_has_figure_at(tile_offset)) {
                 blocked_tiles[i] = TILE_FORBIDDEN;
-                figure_animal_try_nudge_at(grid_offset, tile_offset, 3);
+                nudge_animal_at(grid_offset, tile_offset, 3);
             } else if (discouraged_terrain) {
                 blocked_tiles[i] = TILE_DISCOURAGED;
             } else {
@@ -1431,6 +1440,7 @@ int city_building_ghost_mark_deleting(const map_tile *tile)
     if (!tile->grid_offset || building_construction_draw_as_constructing() || scroll_in_progress()) {
         return 1;
     }
+    city_preview_protect();
     if (!building_construction_in_progress()) { // no construction, clear bits
         map_property_clear_constructing_and_deleted();
     }

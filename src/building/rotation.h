@@ -3,6 +3,15 @@
 
 #include "building/type.h"
 
+/**
+ * Everything that this module knows about the building to place. Sets it without any message for the player
+ * @param rotation 0 to 3
+ * @param variant 0 or more
+ * @param road_orientation 1 or 2
+ */
+void building_rotation_set_state(int rotation, int variant, int road_orientation);
+void building_rotation_get_state(int *rotation, int *variant, int *road_orientation);
+
 int building_rotation_get_road_orientation(void);
 
 void building_rotation_force_two_orientations(void);

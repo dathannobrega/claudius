@@ -62,7 +62,8 @@ void map_sprite_restore(void)
 void map_sprite_save_state(buffer *buf, buffer *backup)
 {
     map_grid_save_state_u8(sprite.items, buf);
-    map_grid_save_state_u8(sprite_backup.items, backup);
+    // there is no undo online, and the backup belongs to the preview of this player
+    map_grid_save_state_u8(sim_is_online() ? sprite.items : sprite_backup.items, backup);
 }
 
 void map_sprite_load_state(buffer *buf, buffer *backup)
@@ -70,4 +71,11 @@ void map_sprite_load_state(buffer *buf, buffer *backup)
     map_grid_load_state_u8(sprite.items, buf);
     map_grid_load_state_u8(sprite_backup.items, backup);
     map_grid_clear_u8(online_animation.items);
+}
+
+int map_sprite_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &sprite, sizeof(sprite) };
+    return count;
 }

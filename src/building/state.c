@@ -504,6 +504,10 @@ void building_state_load_from_buffer(buffer *buf, building *b, int building_buf_
     b->y = buffer_read_u8(buf);
     b->grid_offset = buffer_read_i16(buf);
     b->type = buffer_read_i16(buf);
+    if (b->type < BUILDING_NONE || b->type >= BUILDING_TYPE_MAX) {
+        b->type = BUILDING_NONE;
+        b->state = BUILDING_STATE_UNUSED;
+    }
     if (b->type == BUILDING_WAREHOUSE_SPACE) {
         b->subtype.warehouse_resource_id = resource_remap(buffer_read_i16(buf));
     } else if (save_version <= SAVE_GAME_LAST_STATIC_RESOURCES &&

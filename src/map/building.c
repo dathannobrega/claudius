@@ -206,3 +206,12 @@ void map_building_get_health(const building *b, int grid_offset, int *current, i
     *current = current_hp;
     *max = max_hp;
 }
+
+int map_building_memory(map_memory_area *areas)
+{
+    int count = 0;
+    areas[count++] = (map_memory_area) { &buildings_grid, sizeof(buildings_grid) };
+    areas[count++] = (map_memory_area) { &damage_grid, sizeof(damage_grid) };
+    areas[count++] = (map_memory_area) { &rubble_info_grid, sizeof(rubble_info_grid) };
+    return count;
+}

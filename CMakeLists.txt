@@ -587,6 +587,10 @@ set(SCENARIO_FILES
 # Online cities: the simulation driven from the outside, shared by the client and the server worker
 set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/city_command.c
+    ${PROJECT_SOURCE_DIR}/src/online/city_command_send.c
+    ${PROJECT_SOURCE_DIR}/src/online/city_construction.c
+    ${PROJECT_SOURCE_DIR}/src/online/city_figures.c
+    ${PROJECT_SOURCE_DIR}/src/online/city_preview.c
     ${PROJECT_SOURCE_DIR}/src/online/command.c
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
     ${PROJECT_SOURCE_DIR}/src/online/portable_math.c

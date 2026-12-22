@@ -45,6 +45,7 @@ fn main() {
     }
     if std::env::var_os("CARGO_FEATURE_TESTKIT").is_some() {
         build.file("testkit/citygen.c");
+        build.file("testkit/inspect.c");
         println!("cargo:rerun-if-changed=testkit");
     }
     println!("cargo:rerun-if-changed={}", root.join("src").display());

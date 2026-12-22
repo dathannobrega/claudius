@@ -13,6 +13,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "window/advisors.h"
 
 static void button_increase_amount(const generic_button *button);
@@ -129,7 +130,7 @@ static void button_increase_amount(const generic_button *button)
 
 static void button_donate(const generic_button *button)
 {
-    city_emperor_donate_savings_to_city();
+    city_command_donate(city_emperor_donate_amount());
     window_advisors_show();
 }
 

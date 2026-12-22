@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "city/military.h"
 #include "city/resource.h"
+#include "online/sim.h"
 #include "scenario/request.h"
 
 int city_request_has_troop_request(void)
@@ -41,7 +42,7 @@ int city_request_get_status(int index)
                 return CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES;
             }
         }
-        if (!request->can_comply_dialog_shown) {
+        if (!sim_is_online() && !request->can_comply_dialog_shown) {
             scenario_request_show_ready_message((scenario_request *) request);
         }
         return request->id + CITY_REQUEST_STATUS_MAX;
