@@ -12,6 +12,9 @@
 
 int economy_apply(const sim_input *input);
 
+/** Emits SIM_EVT_CITY_REPORT in online cities. Called at the end of every month. */
+void economy_report_month(void);
+
 void economy_reset(void);
 void economy_save_state(buffer *buf);
 int economy_load_state(buffer *buf);

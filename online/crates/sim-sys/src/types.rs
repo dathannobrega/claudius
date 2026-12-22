@@ -44,6 +44,7 @@ pub struct RawSummary {
     pub unemployment_percent: i32,
     pub num_legions: i32,
     pub in_battle: i32,
+    pub is_coastal: i32,
     pub resource_count: i32,
     pub stored: [i32; 64],
     pub produces: [i32; 64],

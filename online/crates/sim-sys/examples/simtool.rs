@@ -1,6 +1,6 @@
 //! Runs a city from the command line. Prints the hash, for comparing machines and code paths.
 //!
-//! simtool <map or snapshot> <ticks> [--save-at N] [--reload-at N] [--out FILE] [--report]
+//! simtool <map or snapshot> <ticks> [--seed N] [--reload-at N] [--out FILE] [--report]
 
 use claudius_sim_sys::Sim;
 use std::path::Path;
@@ -19,7 +19,8 @@ fn main() {
     if input.extension().is_some_and(|e| e == "clsn") {
         sim.load(&std::fs::read(&input).expect("snapshot")).expect("load");
     } else {
-        sim.new_city(Path::new(&input), "", 1).expect("new city");
+        let seed = option("--seed").map_or(1, |v| v.parse().expect("seed"));
+        sim.new_city(Path::new(&input), "", seed).expect("new city");
     }
 
     let start = Instant::now();
@@ -44,6 +45,8 @@ fn main() {
         elapsed.as_secs_f64() * 1e3 / f64::from(ticks.max(1)),
         claudius_sim_sys::build_id()
     );
+    let produces: Vec<usize> = (0..summary.produces.len()).filter(|&r| summary.produces[r] != 0).collect();
+    println!("coastal={} produces={produces:?}", summary.is_coastal);
     if args.iter().any(|a| a == "--report") {
         print!("{}", sim.hash_report());
     }

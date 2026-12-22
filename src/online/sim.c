@@ -20,6 +20,7 @@
 #include "online/command.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
+#include "online/founding.h"
 #include "online/sim_rules.h"
 #include "online/war.h"
 
@@ -132,6 +133,7 @@ int sim_new_city(const char *map_path, const char *rules, uint32_t seed)
         return SIM_ERR_BAD_MAP;
     }
     random_seed(seed);
+    founding_prepare_city(seed);
     if (sim_rules_starting_treasury() >= 0) {
         city_finance_treasury_add(sim_rules_starting_treasury() - city_finance_treasury());
     }
@@ -312,10 +314,12 @@ int sim_get_summary(sim_summary *out)
     out->unemployment_percent = city_labor_unemployment_percentage();
     out->num_legions = formation_get_num_legions();
     out->in_battle = war_in_battle();
+    out->is_coastal = founding_is_coastal();
     out->resource_count = RESOURCE_MAX;
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         out->stored[r] = city_resource_get_total_amount(r, 0);
-        out->produces[r] = empire_can_produce_resource_naturally(r);
+        out->produces[r] = resource_is_raw_material(r) || resource_is_food(r) ?
+            empire_can_produce_resource_naturally(r) : 0;
     }
     return SIM_OK;
 }

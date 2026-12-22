@@ -582,6 +582,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/command.c
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
+    ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/sim.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c

@@ -76,7 +76,9 @@ pub struct Summary {
     pub in_battle: bool,
     /// Indexed by resource.
     pub stored: Vec<i32>,
-    /// Raw materials of the land.
+    /// Ships can reach the city.
+    pub is_coastal: bool,
+    /// Food and raw materials that the land can give.
     pub produces: Vec<u8>,
 }
 

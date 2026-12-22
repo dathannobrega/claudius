@@ -102,6 +102,9 @@ void city_finance_process_import(int price);
 
 void city_finance_process_export(int price);
 
+/** Denarii from the market between players: like an export, without bonuses that would create money on refunds. */
+void city_finance_process_market_income(int amount);
+
 void city_finance_process_cheat(void);
 
 void city_finance_process_console(int amount);

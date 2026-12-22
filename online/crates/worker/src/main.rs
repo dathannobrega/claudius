@@ -95,6 +95,7 @@ fn summary(sim: &mut Sim) -> Result<Summary, SimError> {
         unemployment_percent: raw.unemployment_percent,
         num_legions: raw.num_legions,
         in_battle: raw.in_battle != 0,
+        is_coastal: raw.is_coastal != 0,
         stored: raw.stored[..count].to_vec(),
         produces: (0..count).filter(|&r| raw.produces[r] != 0).map(|r| r as u8).collect(),
     })

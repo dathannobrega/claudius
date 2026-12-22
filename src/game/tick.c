@@ -50,6 +50,7 @@
 #include "map/routing_terrain.h"
 #include "map/tiles.h"
 #include "map/water_supply.h"
+#include "online/economy.h"
 #include "scenario/demand_change.h"
 #include "scenario/distant_battle.h"
 #include "scenario/earthquake.h"
@@ -124,6 +125,7 @@ static void advance_month(void)
     }
 
     city_weather_update(game_time_month());
+    economy_report_month();
 }
 
 static void advance_day(void)

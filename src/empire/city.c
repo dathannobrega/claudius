@@ -23,6 +23,7 @@
 #include "game/campaign.h"
 #include "game/resource.h"
 #include "game/save_version.h"
+#include "online/sim.h"
 #include "scenario/allowed_building.h"
 #include "scenario/empire.h"
 #include "scenario/map.h"
@@ -89,8 +90,17 @@ int empire_city_get_id_by_name(const uint8_t *city_name)
     return 0;
 }
 
+/* In an online city, whatever can be stored can be traded with the other players */
+static int is_on_online_market(int resource)
+{
+    return sim_is_online() && resource >= RESOURCE_MIN && resource < RESOURCE_MAX && resource_is_storable(resource);
+}
+
 int empire_can_import_resource(int resource)
 {
+    if (is_on_online_market(resource)) {
+        return 1;
+    }
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && city->type == EMPIRE_CITY_TRADE && city->is_open && city->sells_resource[resource] == 1) {
@@ -102,6 +112,9 @@ int empire_can_import_resource(int resource)
 
 int empire_can_import_resource_potentially(int resource)
 {
+    if (is_on_online_market(resource)) {
+        return 1;
+    }
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && city->type == EMPIRE_CITY_TRADE && city->sells_resource[resource] == 1) {
@@ -113,6 +126,9 @@ int empire_can_import_resource_potentially(int resource)
 
 int empire_has_access_to_resource(int resource)
 {
+    if (is_on_online_market(resource)) {
+        return 1;
+    }
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && (city->type == EMPIRE_CITY_OURS || city->type == EMPIRE_CITY_TRADE) &&
@@ -125,6 +141,9 @@ int empire_has_access_to_resource(int resource)
 
 int empire_can_export_resource_potentially(int resource)
 {
+    if (is_on_online_market(resource)) {
+        return 1;
+    }
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && city->type == EMPIRE_CITY_TRADE && city->buys_resource[resource] == 1) {
@@ -136,6 +155,9 @@ int empire_can_export_resource_potentially(int resource)
 
 int empire_can_export_resource(int resource)
 {
+    if (is_on_online_market(resource)) {
+        return 1;
+    }
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && city->type == EMPIRE_CITY_TRADE && city->is_open && city->buys_resource[resource] == 1) {
@@ -380,7 +402,7 @@ void empire_city_change_selling_of_resource(empire_city *city, resource_type res
 
 int empire_city_count_wine_sources(void)
 {
-    int sources = 0;
+    int sources = is_on_online_market(RESOURCE_WINE);
     empire_city *city;
     array_foreach(cities, city) {
         if (city->in_use && city->is_open && city->sells_resource[RESOURCE_WINE]) {

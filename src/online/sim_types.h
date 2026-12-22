@@ -129,9 +129,10 @@ typedef struct {
     int32_t unemployment_percent;
     int32_t num_legions;
     int32_t in_battle;
+    int32_t is_coastal;              /**< ships can reach the city */
     int32_t resource_count;          /**< entries used in the arrays below, indexed by resource_type */
     int32_t stored[64];              /**< units in warehouses and granaries */
-    int32_t produces[64];            /**< 1 if this land can produce the raw material */
+    int32_t produces[64];            /**< 1 if this land can produce the food or raw material */
 } sim_summary;
 
 typedef struct {

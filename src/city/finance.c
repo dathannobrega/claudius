@@ -146,6 +146,12 @@ void city_finance_process_import(int price)
     city_data.finance.this_year.expenses.imports += price;
 }
 
+void city_finance_process_market_income(int amount)
+{
+    city_data.finance.treasury += amount;
+    city_data.finance.this_year.income.exports += amount;
+}
+
 void city_finance_process_export(int price)
 {
     city_data.finance.treasury += price;

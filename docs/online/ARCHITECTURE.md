@@ -41,6 +41,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/command.{c,h}` | Everything a player can do to a city, as data |
 | `src/online/city_command.{c,h}` | Commands of the governor |
 | `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city |
+| `src/online/founding.{c,h}` | Turns a scenario map into an online city: no goals nor events, raw materials given by the land and the seed |
 | `src/online/war.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
@@ -67,6 +68,9 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 
 Denarii and goods live inside the cities. The empire only holds them while in transit, in a double-entry ledger in Postgres.
 
+- What a land can produce comes from its terrain and its seed: two foods, fish if there is any, and up to three raw materials.
+  Everything else has to be bought, so cities need each other. Whatever can be stored can be traded, so workshops can be built
+  without having the raw material.
 - Sell order: `SIM_SYS_EXPORT` takes the goods out of the warehouses when the order is placed; they are held by the market.
 - Buy order: `SIM_SYS_TREASURY_DEBIT` takes the denarii out when the order is placed; they are held in escrow.
 - Match: the ledger moves the denarii to the seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment.
