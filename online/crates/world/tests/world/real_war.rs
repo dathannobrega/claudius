@@ -116,7 +116,7 @@ impl War {
             let rows = game.db.query(sql, &[&town.city]).await?;
             books.push(rows.iter().map(|row| (row.get(0), row.get(1))).collect::<BTreeMap<i16, i64>>());
         }
-        assert_eq!(books[0].get(&0).copied().unwrap_or(0), replay.denarii);
+        assert_eq!(books[0].get(&0).copied().unwrap_or(0), replay.denarii + replay.waiting);
         // both also got what Rome pays for the first steps of a city, and the war has nothing to do with that
         for (books, town) in books.iter_mut().zip([&strong, &weak]) {
             let sql = "select coalesce(sum(paid), 0)::bigint from goal_requests where city = $1 and state = 1";
