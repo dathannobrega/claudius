@@ -92,7 +92,7 @@ static struct {
     planned_input inputs[MAX_INPUTS];
     int num_inputs;
     uint32_t inputs_sent;
-    int refuse_next;
+    int refuse_next;             /**< A cn_reply_code */
     int64_t last_restart;
 } net;
 
@@ -654,7 +654,9 @@ void fake_net_command(const char *command)
     } else if (strcmp(command, "restart") == 0) {
         push_event(CN_EVENT_SERVER_RESTART)->time = cn_server_time() + 60000;
     } else if (strcmp(command, "refuse") == 0) {
-        net.refuse_next = 1;
+        net.refuse_next = CN_REPLY_RATE_LIMITED;
+    } else if (strcmp(command, "refuse by the rules") == 0) {
+        net.refuse_next = CN_REPLY_REFUSED;
     } else if (strcmp(command, "chat") == 0) {
         static const char *lines[] = {
             "Salve! Does anybody sell marble?", "I have 20 blocks in Carrara, look at the market",
@@ -795,11 +797,14 @@ void cn_send_input(const sim_input *input)
 {
     net.inputs_sent++;
     if (net.refuse_next) {
-        net.refuse_next = 0;
         cn_event *event = push_event(CN_EVENT_COMMAND_REFUSED);
-        event->value = CN_REPLY_RATE_LIMITED;
+        event->value = net.refuse_next;
         event->request = (int32_t) net.inputs_sent;
-        return;
+        net.refuse_next = 0;
+        if (event->value != CN_REPLY_REFUSED) {
+            return;
+        }
+        // the simulation of the server refused it, and that of the player will do it too
     }
     if (net.num_inputs < MAX_INPUTS) {
         net.inputs[net.num_inputs].tick = net.allowed_tick + INPUT_DELAY_TICKS;
@@ -1234,7 +1239,7 @@ int fake_net_reply(int code)
 
 int fake_net_refuses(void)
 {
-    int is_refused = net.refuse_next;
+    int is_refused = net.refuse_next != 0;
     net.refuse_next = 0;
     return is_refused;
 }

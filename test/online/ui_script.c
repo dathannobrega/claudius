@@ -1,8 +1,11 @@
 #include "ui_script.h"
 
+#include "building/construction.h"
+#include "building/properties.h"
 #include "city/finance.h"
 #include "city/population.h"
 #include "city/view.h"
+#include "city/warning.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/renderer.h"
@@ -13,6 +16,7 @@
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/net.h"
+#include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
@@ -33,6 +37,7 @@
 #define DEFAULT_TIMEOUT 8000
 #define FRAMES_PER_KEY 20
 #define DRAG_STEPS 12
+#define MAX_MEASURED_FRAMES 1000
 
 typedef enum {
     CONTINUE,    /* the next line in the same frame */
@@ -56,6 +61,10 @@ static struct {
     int mouse_x, mouse_y;
     int num_failures;
     uint32_t remembered_tick;
+    uint64_t frame_started;
+    double frame_millis[MAX_MEASURED_FRAMES];
+    int num_measured;            /* of the frames that "measure" waits for */
+    int is_measuring;
 } data;
 
 static const struct {
@@ -331,6 +340,21 @@ static int64_t stat_value(const char *name)
             count += cn_march_get(i, &march) && march.to == own->net.id && march.state == CN_MARCH_MARCHING;
         }
         return count;
+    } else if (strcmp(name, "own_orders") == 0) {
+        int count = 0;
+        for (int i = 0; i < cn_order_count(); i++) {
+            cn_order order;
+            count += cn_order_get(i, &order) && order.mine;
+        }
+        return count;
+    } else if (strcmp(name, "notices") == 0) {
+        return online_notices_count();
+    } else if (strcmp(name, "warnings") == 0) {
+        int count = 0;
+        for (int i = 0; i < 5; i++) {
+            count += city_has_warning_at(i);
+        }
+        return count;
     } else if (strcmp(name, "open") == 0) {
         return online_session_is_open();
     } else if (strcmp(name, "place") == 0) {
@@ -430,6 +454,30 @@ static result press_named(const char *text, int is_right)
         }
     }
     return click(data.from_x, data.from_y, is_right);
+}
+
+static int compare_millis(const void *a, const void *b)
+{
+    double difference = *(const double *) a - *(const double *) b;
+    return (difference > 0) - (difference < 0);
+}
+
+/** How long the game takes for the input and the drawing of each frame, without waiting for the screen */
+static result measure_frames(int count, const char *note)
+{
+    count = count < 1 ? 1 : count > MAX_MEASURED_FRAMES ? MAX_MEASURED_FRAMES : count;
+    if (data.step++ == 0) {
+        data.num_measured = 0;
+        data.is_measuring = 1;
+    }
+    if (data.num_measured < count) {
+        return REPEAT;
+    }
+    data.is_measuring = 0;
+    qsort(data.frame_millis, count, sizeof(double), compare_millis);
+    printf("measured %s: %d frames, median %.2f ms, 95%% %.2f ms, worst %.2f ms\n", note, count,
+        data.frame_millis[count / 2], data.frame_millis[count * 95 / 100], data.frame_millis[count - 1]);
+    return CONTINUE;
 }
 
 static result run_line(void)
@@ -603,6 +651,17 @@ static result run_line(void)
     } else if (strcmp(command, "release") == 0) {
         press_mouse(0, 0);
         return NEXT_FRAME;
+    } else if (strcmp(command, "tool") == 0) {
+        for (building_type type = BUILDING_ANY + 1; type < BUILDING_TYPE_MAX; type++) {
+            // some have several names: "vacant_lot|house_small_tent|housing"
+            const char *name = building_properties_for_type(type)->event_data.attr;
+            size_t length = strlen(rest);
+            if (name && length && strncmp(name, rest, length) == 0 && (!name[length] || name[length] == '|')) {
+                building_construction_set_type(type, 1);
+                return NEXT_FRAME;
+            }
+        }
+        return fail("no building has this name");
     } else if (strcmp(command, "remember_tick") == 0) {
         data.remembered_tick = sim_tick();
         return CONTINUE;
@@ -617,6 +676,11 @@ static result run_line(void)
         }
         printf(" frames=%llu\n", (unsigned long long) data.frames);
         return CONTINUE;
+    } else if (strcmp(command, "measure") == 0) {
+        a = 100;
+        length = 0;
+        sscanf(rest, "%d %n", &a, &length);
+        return measure_frames(a, rest + length);
     } else if (strcmp(command, "names") == 0) {
         printf("names in %s:", window_name());
         ui_list_names(print_name);
@@ -662,6 +726,16 @@ static int read_line(void)
     return 0;
 }
 
+/** For whoever plays by hand, adding lines to the script while the game runs. It ends with "quit" */
+static int is_followed(void)
+{
+    if (!getenv("CLAUDIUS_UI_FOLLOW")) {
+        return 0;
+    }
+    clearerr(data.file);
+    return 1;
+}
+
 static void finish(void)
 {
     printf("script finished: %d failures\n", data.num_failures);
@@ -690,7 +764,9 @@ void ui_script_before_frame(void)
         if (!data.has_line) {
             data.has_line = read_line();
             if (!data.has_line) {
-                finish();
+                if (!is_followed()) {
+                    finish();
+                }
                 break;
             }
         }
@@ -700,7 +776,7 @@ void ui_script_before_frame(void)
             break;
         }
         data.has_line = 0;
-        if (line_result == FAILED && !getenv("CLAUDIUS_UI_KEEP_GOING")) {
+        if (line_result == FAILED && !getenv("CLAUDIUS_UI_KEEP_GOING") && !getenv("CLAUDIUS_UI_FOLLOW")) {
             write_screenshot("failure.png");
             finish();
         }
@@ -709,10 +785,15 @@ void ui_script_before_frame(void)
         }
     }
     ui_forget_names();
+    data.frame_started = SDL_GetPerformanceCounter();
 }
 
 void ui_script_after_frame(void)
 {
+    if (data.is_measuring && data.num_measured < MAX_MEASURED_FRAMES) {
+        data.frame_millis[data.num_measured++] =
+            1000.0 * (SDL_GetPerformanceCounter() - data.frame_started) / SDL_GetPerformanceFrequency();
+    }
     if (data.screenshot[0]) {
         write_screenshot(data.screenshot);
         printf("screenshot %s\n", data.screenshot);

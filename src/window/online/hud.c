@@ -3,6 +3,7 @@
 #include "building/construction.h"
 #include "city/view.h"
 #include "graphics/screen.h"
+#include "graphics/warning.h"
 #include "graphics/window.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
@@ -178,6 +179,9 @@ static void layout(void)
     int y = view.y + MARGIN;
     int width = view.width - 2 * MARGIN < ARMY_WIDTH ? view.width - 2 * MARGIN : ARMY_WIDTH;
     if (online_session_place() == ONLINE_PLACE_CITY) {
+        // what the game itself says is drawn over everything
+        int bottom = warning_bottom_left_of(x + width);
+        y = bottom + 4 > y ? bottom + 4 : y;
         y = layout_blockade(x, y, width);
         y = layout_armies(x, y, width);
     } else {

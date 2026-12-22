@@ -28,6 +28,7 @@
 #define MOVEMENT_ROW_HEIGHT 40
 #define MAX_SHOWN_ORDERS 200
 #define MAX_QUANTITY 200
+#define USUAL_QUANTITY 10
 #define MAX_PRICE 10000
 
 enum { SIDE_BUY = 0, SIDE_SELL = 1 };
@@ -52,7 +53,7 @@ static struct {
     ui_list buy_list;
     ui_list own_list;
     ui_list shipment_list;
-} data = { 0, RESOURCE_WHEAT, TAB_OFFERS, SIDE_BUY, 10, 0, 10 };
+} data = { 0, RESOURCE_WHEAT, TAB_OFFERS, SIDE_BUY, USUAL_QUANTITY, 0, USUAL_QUANTITY };
 
 static cn_order sorted[MAX_SHOWN_ORDERS];
 
@@ -113,8 +114,16 @@ static int stored_in_city(int resource)
     return summary.stored[resource];
 }
 
-static void suggest_price(void)
+/** The server cuts a sale down to what is stored */
+static int most_to_order(void)
 {
+    int stored = data.side == SIDE_SELL ? stored_in_city(data.resource) : -1;
+    return stored > 0 && stored < MAX_QUANTITY ? stored : MAX_QUANTITY;
+}
+
+static void suggest_order(void)
+{
+    data.quantity = most_to_order() < USUAL_QUANTITY ? most_to_order() : USUAL_QUANTITY;
     // what would be served at once, or else what Rome pays
     int price = online_empire_best_price(data.resource, data.side == SIDE_BUY ? SIDE_SELL : SIDE_BUY);
     if (!price) {
@@ -186,7 +195,7 @@ static void layout_goods(int x, int y)
         }
         if (state & UI_CLICKED) {
             data.resource = resource;
-            suggest_price();
+            suggest_order();
         }
         ui_image_in(resource_get_data(resource)->image.icon, x + 8, y + 1, 20, 19);
         ui_text_fit(online_text_resource(resource), x + 32, y + 5, LIST_WIDTH - 156, FONT_NORMAL_WHITE, 0);
@@ -250,7 +259,7 @@ static void take_offer(const cn_order *order)
     }
     data.side = order->side == SIDE_SELL ? SIDE_BUY : SIDE_SELL;
     data.price = order->unit_price;
-    data.quantity = order->remaining > MAX_QUANTITY ? MAX_QUANTITY : order->remaining;
+    data.quantity = order->remaining > most_to_order() ? most_to_order() : order->remaining;
 }
 
 /** Cities that the server governs sell what their land gives, and buy the rest but concrete, which has no price */
@@ -324,11 +333,12 @@ static void layout_new_order(int x, int y)
         if (ui_button(names[i], x + 150 + i * (width + 6), y, width, 25, translation_for(texts[i]),
             data.side == sides[i] ? UI_SELECTED : 0)) {
             data.side = sides[i];
+            suggest_order();
         }
     }
     y += 32;
     ui_text(translation_for(TR_ONLINE_QUANTITY), x, y + 6, FONT_NORMAL_BLACK, 0);
-    data.quantity = ui_large_spinner("quantity", x + 84, y, 160, data.quantity, 1, MAX_QUANTITY, 1, 10);
+    data.quantity = ui_large_spinner("quantity", x + 84, y, 160, data.quantity, 1, most_to_order(), 1, 10);
     ui_text(translation_for(TR_ONLINE_PRICE), x + 256, y + 6, FONT_NORMAL_BLACK, 0);
     data.price = ui_large_spinner("price", x + 316, y, 160, data.price, 1, MAX_PRICE, 1, 10);
     y += 34;
@@ -524,7 +534,7 @@ void window_online_market_show(int64_t city)
     }
     data.city = city;
     data.is_waiting = 0;
-    suggest_price();
+    suggest_order();
     window_type window = {
         WINDOW_ONLINE_MARKET,
         draw_background,

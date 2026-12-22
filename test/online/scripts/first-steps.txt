@@ -1,0 +1,76 @@
+# What a new player does in the market and in the city, and what goes wrong: without CLAUDIUS_FAKE_CITY, in a new one
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 1000
+# an order that nobody changed is served at once, on both sides
+key_until menu Escape
+press market
+wait_window market
+press goods 1
+press side sell
+wait 300
+shot first-steps-sell
+press place order
+wait 600
+expect_stat own_orders = 0
+press goods 7
+press side buy
+wait 300
+shot first-steps-buy
+press place order
+wait 600
+expect_stat own_orders = 0
+key Escape
+wait_window city
+wait 12000
+expect_stat notices = 0
+# the game says why something cannot be built, and that is enough
+go_to_area 7 7
+wait 300
+fake refuse by the rules
+tool fort_javelin
+tile_click -1 -1
+wait 300
+rclick 300 300
+wait 2500
+expect_stat warnings > 0
+expect_stat notices = 0
+# nobody else says why
+wait 15000
+fake refuse by the rules
+tool road
+tile_click 0 0
+wait 300
+rclick 300 300
+wait 2500
+expect_stat notices = 1
+# both at once
+fake refuse
+tool road
+tile_click 1 1
+tool market
+tile_click -1 -1
+wait 300
+rclick 300 300
+wait 500
+expect_stat warnings > 0
+expect_stat notices = 2
+shot first-steps-warning

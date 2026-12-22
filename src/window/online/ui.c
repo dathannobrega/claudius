@@ -183,7 +183,7 @@ int ui_button(const char *name, int x, int y, int width, int height, const uint8
         color_t color = 0;
         if (!is_enabled) {
             font = FONT_NORMAL_PLAIN;
-            color = COLOR_FONT_GRAY;
+            color = flags & UI_FILLED ? 0xff5c5340 : COLOR_FONT_GRAY;
         }
         if (text) {
             ui_text_centered(text, x + 4, y + (height - 12) / 2, width - 8, font, color);

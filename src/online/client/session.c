@@ -5,6 +5,7 @@
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/log.h"
+#include "core/time.h"
 #include "game/state.h"
 #include "game/undo.h"
 #include "graphics/weather.h"
@@ -41,6 +42,7 @@
 #define MAX_AWAITED 32
 #define MAX_CAMERAS 8
 #define TICKS_PER_LEGION_UPDATE 20
+#define MILLIS_TO_EXPLAIN_REFUSAL 1500
 
 typedef struct {
     int request;
@@ -73,6 +75,7 @@ static struct {
     int64_t siege_to_announce;
     int64_t report_to_show;
     int64_t away_from;            /**< City that waits to tell how it was without him */
+    time_millis refused_at;       /**< An order that this game has still to refuse, at the same tick as the server */
     uint8_t governor_name[CN_NAME_SIZE];
 } data;
 
@@ -409,6 +412,24 @@ static void handle_sea_event(const cn_event *event, const uint8_t *port)
     }
 }
 
+static void tell_refusal(int reply_code)
+{
+    online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
+}
+
+/** The rules of the game refuse the order here too, some ticks later, and mostly say why: blocked terrain, no money...
+ *  Only without this the player needs to be told that nothing happened */
+static void explain_refusal(void)
+{
+    if (!data.refused_at || time_get_millis() - data.refused_at < MILLIS_TO_EXPLAIN_REFUSAL) {
+        return;
+    }
+    if (!city_warning_was_shown_since(data.refused_at)) {
+        tell_refusal(CN_REPLY_REFUSED);
+    }
+    data.refused_at = 0;
+}
+
 static void handle_event(const cn_event *event)
 {
     const uint8_t *city = online_empire_city_name(event->city);
@@ -427,9 +448,11 @@ static void handle_event(const cn_event *event)
             open_snapshot(event);
             break;
         case CN_EVENT_COMMAND_REFUSED:
-            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED,
-                online_text_reply(event->value),
-                0, 0));
+            if (event->value == CN_REPLY_REFUSED && data.place == ONLINE_PLACE_CITY) {
+                data.refused_at = data.refused_at ? data.refused_at : time_get_millis();
+            } else {
+                tell_refusal(event->value);
+            }
             break;
         case CN_EVENT_STREAM_CLOSED:
             handle_closed_stream(event);
@@ -538,6 +561,7 @@ void online_session_run(void)
         handle_event(&event);
     }
     show_dialogs();
+    explain_refusal();
     if (!data.is_open) {
         return;
     }

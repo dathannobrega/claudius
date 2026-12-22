@@ -33,11 +33,16 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |
 | `go_to_rocks 3 3` | the same with rocks that can be cleared |
 | `go_to_tile X Y`, `tile_click X Y`, `tile_rclick X Y`, `tile_drag X Y X Y` | |
+| `tool barracks` | takes a building in the hand, by its name in `src/building/properties.c` |
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
+| `measure 100 NOTE` | how long the game takes for each of the next frames, without the wait for the screen |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
 | `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
+
+With `CLAUDIUS_UI_FOLLOW=1` the game does not end with the script, but waits for more lines at the end of the file: to play by
+hand, looking at each picture before the next step. The last one is `quit`.
 
 ## Variables of the invented empire
 
@@ -63,6 +68,9 @@ python3 test/online/play.py build-fake <directory with the original game> test/o
 
 The language is that of `c3.eng` in the copy of the game (`play/game` in the build directory, or `--work`): Portuguese if its text
 for "New Game" is "Novo jogo".
+
+`first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
+`CLAUDIUS_FAKE_OWN_CITY=1`.
 
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
