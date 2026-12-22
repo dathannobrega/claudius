@@ -1,3 +1,5 @@
+mod day;
+
 use super::{config, loot, on_timer};
 use crate::economy::{self, GOODS};
 use crate::empire::{Empire, Outgoing, Unit};
@@ -102,7 +104,9 @@ impl Scene {
     async fn request(&self, account: AccountId, request: ClientMessage) -> Result<ReplyValue, RequestError> {
         let mut unit = self.unit().await;
         let reply = match request {
-            ClientMessage::PlaceOrder { .. } | ClientMessage::CancelOrder { .. } => {
+            ClientMessage::PlaceOrder { .. }
+            | ClientMessage::CancelOrder { .. }
+            | ClientMessage::TradeWithRome { .. } => {
                 economy::handle_request(&mut unit, account, &request).await.unwrap()
             }
             _ => war::handle_request(&mut unit, account, &request).await.unwrap(),

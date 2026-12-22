@@ -1,8 +1,9 @@
 //! The side of the main thread: everything that the functions of `net.h` read and do.
 
 use crate::abi::{
-    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnMarch, CnMissed, CnOrder, CnRomeQuota,
-    CnShipment, CnSlot, CnStats, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    BlockadeEndCode, CloseCode, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnMarch, CnMissed, CnOrder,
+    CnRomeQuota, CnShipment, CnSlot, CnStats, CnTribute, ErrorCode, EventType, MissionCode, ReplyCode, State, SIDE_BUY,
+    SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -620,6 +621,10 @@ impl Client {
     }
 
     /// Denarii for each legion of a fleet, 0 if there is no such mission.
+    pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
+        self.world.garrison(strength)
+    }
+
     pub fn fleet_cost(&self, mission: i32) -> i32 {
         fleet_mission(mission).map_or(0, |mission| self.world.fleet_cost(mission))
     }

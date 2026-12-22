@@ -110,6 +110,7 @@ static int check_null_arguments(void)
     CHECK(cn_send_march(1, 2, 0, 3, 0) >= 0);
     CHECK(cn_send_fleet(1, 2, 0, 3, CN_MISSION_BLOCKADE) >= 0);
     CHECK(cn_blockade_get(0, 0) == 0 && cn_fleet_cost(CN_MISSION_SIEGE) == 0);
+    CHECK(cn_garrison_get(1, 0) == 0);
     CHECK(cn_found_city(1, 0) >= 0);
     return 0;
 }

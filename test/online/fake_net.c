@@ -225,6 +225,28 @@ static cn_city *add_city(int slot, const char *name, const char *owner, int is_m
     return city;
 }
 
+static const cn_garrison garrisons[] = {
+    { 1, 10, 0, 0, 4000 }, { 2, 28, 2, 1, 10000 }, { 4, 64, 6, 1, 24000 }
+};
+
+int cn_garrison_get(int32_t strength, cn_garrison *out)
+{
+    if (strength < 1 || strength > 3) {
+        return 0;
+    }
+    *out = garrisons[strength - 1];
+    return 1;
+}
+
+static void make_neighbour(cn_city *city, int strength)
+{
+    city->neighbour = strength;
+    city->population = strength == 3 ? 800 : strength == 2 ? 500 : 300;
+    city->online = 0;
+    city->siege_window_minutes = 1440;
+    snprintf(city->owner, CN_NAME_SIZE, "Senatus & Populus");
+}
+
 static void add_order(int64_t city, int is_mine, int side, int resource, int quantity, int price)
 {
     if (net.num_orders < MAX_LIST) {
@@ -288,6 +310,10 @@ static void invent_empire(void)
         if (!net.slots[slot].city) {
             cn_city *city = add_city(slot, net.slots[slot].name, owners[next_random(12)], 0);
             city->shield_until = next_random(4) == 0 ? now + (1 + next_random(70)) * 3600000ll : 0;
+            // the first ones have parts in the stories below
+            if (net.num_cities > 12 && net.num_cities % 3 == 0) {
+                make_neighbour(city, 1 + net.num_cities / 3 % 3);
+            }
         }
     }
     if (getenv("CLAUDIUS_FAKE_OWN_CITY")) {
@@ -1125,6 +1151,9 @@ int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t c
     for (int i = 0; i < net.num_cities; i++) {
         if (net.cities[i].id == to && net.cities[i].shield_until > cn_server_time()) {
             return reply_later(CN_REPLY_SHIELDED, 0, 200);
+        }
+        if (net.cities[i].id == to && net.cities[i].neighbour && demand) {
+            return reply_later(CN_REPLY_NEIGHBOUR, 0, 200);
         }
     }
     cn_march *march = add_march(from, to, 1, CN_MARCH_MOBILIZING, 16 * count, 0, 6);

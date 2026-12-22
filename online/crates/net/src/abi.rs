@@ -387,6 +387,16 @@ pub struct CnStats {
     pub desyncs: i32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnGarrison {
+    pub legions: i32,
+    pub soldiers: i32,
+    pub towers: i32,
+    pub has_walls: i32,
+    pub loot: i32,
+}
+
 /// `sim_input`
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

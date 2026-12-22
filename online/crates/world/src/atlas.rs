@@ -192,7 +192,7 @@ pub async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i
     }
 }
 
-async fn summary(worker: &mut Worker) -> Result<Summary> {
+pub(crate) async fn summary(worker: &mut Worker) -> Result<Summary> {
     match worker.call(&Request::Summary, FOUNDING_TIMEOUT).await? {
         Response::Summary(summary) => Ok(summary),
         _ => bail!(WorkerError::Unexpected),

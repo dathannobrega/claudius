@@ -1,8 +1,8 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnBattle, CnBlockade, CnCity, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute, MarchStateCode,
-    MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnBattle, CnBlockade, CnCity, CnGarrison, CnMarch, CnOrder, CnRomeQuota, CnShipment, CnSlot, CnTribute,
+    MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::goals::Goals;
 use crate::society::Society;
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 /// The server is not trusted with our memory. These are far beyond any real empire.
 const MAX_PLACES: usize = 20_000;
 const MAX_MOVING: usize = 100_000;
+const MAX_STRENGTHS: usize = 8;
 
 /// Things by id, and a sorted list that is made again when it is needed after a change.
 struct Table<K, V, C> {
@@ -58,6 +59,8 @@ pub struct World {
     blockades: Table<BlockadeId, Blockade, CnBlockade>,
     /// Denarii for each legion: to close a port, and to keep one open.
     fleet_costs: [i32; 2],
+    /// Of the cities that the server governs, by strength from 1 on.
+    garrisons: Vec<Garrison>,
     pub goals: Goals,
     pub society: Society,
 }
@@ -84,6 +87,7 @@ impl World {
             tributes: Table::new(MAX_MOVING),
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
+            garrisons: Vec::new(),
             goals: Goals::default(),
             society: Society::default(),
         }
@@ -132,6 +136,11 @@ impl World {
             WorldUpdate::Blockade(blockade) => self.blockades.put(blockade.id, blockade),
             WorldUpdate::BlockadeGone(id) => self.blockades.remove(&id),
             WorldUpdate::FleetCosts { blockade, escort } => self.fleet_costs = [blockade, escort],
+            WorldUpdate::Garrisons(mut garrisons) => {
+                garrisons.truncate(MAX_STRENGTHS);
+                garrisons.shrink_to_fit();
+                self.garrisons = garrisons;
+            }
             WorldUpdate::Goals(update) => self.goals.apply(update),
             WorldUpdate::Society(update) => self.society.apply(update),
         }
@@ -238,6 +247,12 @@ impl World {
             Mission::Escort => self.fleet_costs[1],
         }
     }
+
+    /// `None` for the city of a player.
+    pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
+        let index = usize::try_from(strength).ok()?.checked_sub(1)?;
+        self.garrisons.get(index).map(c_garrison)
+    }
 }
 
 fn c_slot(slot: &Slot) -> CnSlot {
@@ -269,6 +284,16 @@ fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> Cn
         neighbour: city.neighbour.into(),
         name: to_c(&city.name),
         owner: to_c(&city.owner_name),
+    }
+}
+
+fn c_garrison(garrison: &Garrison) -> CnGarrison {
+    CnGarrison {
+        legions: garrison.legions,
+        soldiers: garrison.soldiers,
+        towers: garrison.towers,
+        has_walls: garrison.has_walls.into(),
+        loot: garrison.loot,
     }
 }
 
@@ -545,6 +570,13 @@ mod tests {
         world.apply(WorldUpdate::FleetCosts { blockade: 250, escort: 100 });
         let costs = [Mission::Siege, Mission::Blockade, Mission::Escort].map(|mission| world.fleet_cost(mission));
         assert_eq!(costs, [0, 250, 100]);
+
+        assert_eq!(world.garrison(1), None, "before the server says so");
+        let garrison = |legions| Garrison { legions, soldiers: 16 * legions, towers: 2, has_walls: true, loot: 9000 };
+        world.apply(WorldUpdate::Garrisons((1..=100).map(garrison).collect()));
+        let expected = CnGarrison { legions: 2, soldiers: 32, towers: 2, has_walls: 1, loot: 9000 };
+        assert_eq!(world.garrison(2), Some(expected));
+        assert_eq!([i32::MIN, -1, 0, 9, i32::MAX].map(|strength| world.garrison(strength)), [None; 5]);
     }
 
     #[test]

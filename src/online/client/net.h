@@ -289,6 +289,14 @@ typedef struct {
     int64_t renews;
 } cn_rome_quota;
 
+/** What defends the cities that the server governs, and what whoever takes one for the first time wins */
+typedef struct {
+    int32_t legions, soldiers; /**< soldiers of all the legions together */
+    int32_t towers;
+    int32_t has_walls;
+    int32_t loot;            /**< denarii, with what the goods are worth */
+} cn_garrison;
+
 typedef struct {
     int32_t rtt_ms;
     int32_t is_quic;         /**< 0 = fallback over TCP */
@@ -355,6 +363,8 @@ int cn_blockade_count(void);
 int cn_blockade_get(int index, cn_blockade *out);
 /** @return denarii for each legion of a fleet with this cn_mission */
 int32_t cn_fleet_cost(int32_t mission);
+/** @param strength cn_city.neighbour. @return 0 for the city of a player */
+int cn_garrison_get(int32_t strength, cn_garrison *out);
 
 /** Of the last CN_EVENT_AWAY. @return 0 if there was none */
 int cn_away_get(cn_away *out);

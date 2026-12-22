@@ -96,6 +96,7 @@ fn types_are_those_of_the_headers() {
         buildings_destroyed, loot
     });
     compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
+    compare!(all, CnGarrison = "cn_garrison" { legions, soldiers, towers, has_walls, loot });
     compare!(all, CnStats = "cn_stats" { rtt_ms, is_quic, buffered_ticks, desyncs });
     compare!(all, RawInput = "sim_input" { kind as type, faction, argc, args });
     compare_values!(
