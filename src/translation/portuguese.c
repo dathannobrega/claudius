@@ -2497,6 +2497,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEGIONS_UNKNOWN, "Entre primeiro na sua cidade, para saber que legiões ela tem agora." },
     { TR_ONLINE_NO_LEGIONS, "A cidade não tem legiões. Construa um forte e um quartel." },
     { TR_ONLINE_LEGION_IN_CITY, "Pronta para marchar" },
+    { TR_ONLINE_LEGION_EMPTY, "Sem soldados" },
     { TR_ONLINE_LEGION_AWAY, "Fora, em marcha" },
     { TR_ONLINE_SOLDIERS_OF, "%1 de %2" },
     { TR_ONLINE_MORALE, "Moral %1" },

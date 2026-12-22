@@ -110,7 +110,8 @@ static void layout_legion(const online_legion *legion, int x, int y, int width)
     ui_image_in(legion->image_id, x + 4, y + 3, 32, 32);
     font_t font = is_available ? FONT_NORMAL_WHITE : FONT_NORMAL_GREEN;
     ui_text_fit(legion->name, x + 44, y + 5, width - 200, font, 0);
-    const uint8_t *place = translation_for(legion->sim.in_city ? TR_ONLINE_LEGION_IN_CITY : TR_ONLINE_LEGION_AWAY);
+    const uint8_t *place = translation_for(!legion->sim.in_city ? TR_ONLINE_LEGION_AWAY :
+        legion->sim.alive > 0 ? TR_ONLINE_LEGION_IN_CITY : TR_ONLINE_LEGION_EMPTY);
     ui_text_fit(place, x + 44, y + 21, width - 200, FONT_NORMAL_GREEN, 0);
     ui_text_right(online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->sim.alive),
         online_text_number(legion->sim.max), 0), x + width - 150, y + 5, 142, font, 0);

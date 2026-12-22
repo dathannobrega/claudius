@@ -196,12 +196,12 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     ui_image_in(legion->image_id, x + 3, y + 3, 28, 28);
     const uint8_t *soldiers = online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->alive),
         online_text_number(legion->initial), 0);
-    font_t font = is_gone ? FONT_NORMAL_RED : FONT_NORMAL_WHITE;
     if (legion->is_broken || legion->is_retreating) {
         ui_text_fit(translation_for(legion->is_broken ? TR_ONLINE_LEGION_BROKEN : TR_ONLINE_LEGION_RETREATING),
             x + 36, y + 6, width - 40, FONT_NORMAL_RED, 0);
     } else {
-        ui_text_fit(soldiers, x + 36, y + 6, width - 40, font, 0);
+        ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,
+            is_gone ? 0xff9a8f80 : 0);
     }
     ui_bar(x + 36, y + 22, width - 42, 7, is_gone ? 0 : legion->morale, morale_color(legion->morale));
     ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP,
@@ -313,7 +313,7 @@ int war_view_layout_formations(const online_battle_legion *legion, int current, 
         int left = x + num_shown % per_row * FORMATION_IMAGE_SIZE;
         int top = y + num_shown / per_row * FORMATION_IMAGE_SIZE;
         if (ui_button(ui_name("formation", layout), left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2, 0,
-            current == layout ? UI_SELECTED : 0)) {
+            UI_FILLED | (current == layout ? UI_SELECTED : 0))) {
             clicked = layout;
         }
         ui_image_in(image_group(GROUP_FORT_FORMATIONS) +

@@ -172,6 +172,9 @@ int ui_button(const char *name, int x, int y, int width, int height, const uint8
     int is_enabled = !(flags & UI_DISABLED);
     if (data.is_drawing) {
         int is_focused = is_enabled && ((state & UI_HOVERED) || (flags & UI_SELECTED));
+        if (flags & UI_FILLED) {
+            graphics_fill_rect(x, y, width, height, is_enabled ? 0xffd2c8aa : 0xff9c917a);
+        }
         button_border_draw(x, y, width, height, is_focused);
         if (flags & UI_SELECTED) {
             graphics_tint_rect(x + 3, y + 3, width - 6, height - 6, COLOR_FONT_YELLOW, 28);

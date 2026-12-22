@@ -26,7 +26,8 @@ typedef enum {
     UI_NORMAL = 0,
     UI_DISABLED = 1,
     UI_SELECTED = 2,
-    UI_IMPORTANT = 4     /**< Attack, retreat: what deserves a second look */
+    UI_IMPORTANT = 4,    /**< Attack, retreat: what deserves a second look */
+    UI_FILLED = 8        /**< With its own background, for the buttons that are not over a stone panel */
 } ui_flags;
 
 /** What a visible part of the screen that reacts to the mouse is doing. Bits */

@@ -66,7 +66,7 @@ static int layout_doctrines(int x, int y, int width)
     int current = online_battle_info_doctrine();
     for (int i = 0; i < 3; i++) {
         if (ui_button(ui_name("doctrine", doctrines[i].doctrine), x, y, width, BUTTON_HEIGHT,
-            translation_for(doctrines[i].name), current == doctrines[i].doctrine ? UI_SELECTED : 0)) {
+            translation_for(doctrines[i].name), UI_FILLED | (current == doctrines[i].doctrine ? UI_SELECTED : 0))) {
             int32_t args[] = { doctrines[i].doctrine };
             command_send(SIM_CMD_DEFENSE_DOCTRINE, 1, args);
         }
@@ -112,7 +112,7 @@ static void layout_panel(void)
         }
     }
     layout_orders(x, bottom - ORDERS_HEIGHT + 8, width);
-    if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), 0)) {
+    if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
         war_view_close();
         window_city_show();
         return;

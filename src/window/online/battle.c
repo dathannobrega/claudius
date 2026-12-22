@@ -175,7 +175,7 @@ static void layout_orders(int x, int y, int width)
         city_command_legion_layout(formation_get(data.selected), layout);
     }
     y += 96;
-    int flags = is_obeying ? 0 : UI_DISABLED;
+    int flags = UI_FILLED | (is_obeying ? 0 : UI_DISABLED);
     if (ui_button("retreat legion", x, y, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_LEGION : TR_ONLINE_RETURN_TO_FORT), flags)) {
         city_command_legion_return_home(formation_get(data.selected));
@@ -201,12 +201,12 @@ static void layout_panel(void)
     }
     layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
     if (data.info.has_ended) {
-        if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE), 0)) {
+        if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE), UI_FILLED)) {
             online_session_leave();
         }
     } else if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS),
-        can_give_orders() ? UI_IMPORTANT : UI_DISABLED)) {
+        UI_FILLED | (can_give_orders() ? UI_IMPORTANT : UI_DISABLED))) {
         window_popup_dialog_show_confirmation(translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_QUESTION :
             TR_ONLINE_ALL_TO_FORTS_QUESTION), translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_TEXT :
             TR_ONLINE_ALL_TO_FORTS_TEXT), 0, on_retreat_all_confirmed);
