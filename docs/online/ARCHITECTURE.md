@@ -470,7 +470,7 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
   orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
   second for the end of a season. It also says which tables were read without an index.
-  `stage::effects -- --ignored` does it with the month of a city: 10 ms, nearly all of it trips.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
@@ -480,7 +480,7 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
 - `cargo test --release -p claudius-world --lib economy::tests::speed -- --ignored --nocapture` measures a market of 9000 orders. On
   2026-12-22, with the database in Docker on a busy Mac (0.4 ms for each trip to it), placing an order took 3.4 ms, a trade 5 ms,
-  and the timer with nothing to do 1.7 ms (medians). A trade with 100 orders at once takes 60 ms, with 0.6 ms for each trip.
+  and the timer with nothing to do 1.7 ms (medians). A trade with 100 orders at once takes 51 ms.
 - `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
   server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown
