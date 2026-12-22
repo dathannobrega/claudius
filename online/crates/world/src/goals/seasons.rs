@@ -5,7 +5,6 @@ use super::rankings::{self, PLACES};
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, GoalNotice, GoalUpdate, Millis, Notice, Ranking, Title, WorldUpdate};
-use std::collections::BTreeSet;
 
 /// Titles that are shown at most: those of the last years. The table keeps all of them.
 const MOST_TITLES: i64 = 500;
@@ -47,17 +46,16 @@ async fn close(unit: &mut Unit, number: i32) -> Result<()> {
     );
     unit.db().execute(&sql, &[&number]).await?;
     unit.db().execute("update seasons set closed = $2 where number = $1", &[&number, &unit.now()]).await?;
-    let players: BTreeSet<AccountId> =
-        unit.db().query("select account from standings", &[]).await?.iter().map(|row| row.get(0)).collect();
+    let sql = "select distinct account from standings order by account";
+    let players: Vec<AccountId> = unit.db().query(sql, &[]).await?.iter().map(|row| row.get(0)).collect();
     let counted = [Ranking::Trade, Ranking::War, Ranking::Glory].map(|ranking| ranking as i16);
     unit.db().execute("delete from standings where ranking = any($1)", &[&&counted[..]]).await?;
     unit.db().batch_execute("delete from trade_days; delete from victories").await?;
 
     let titles = titles_of(unit, number).await?;
     tracing::info!(number, players = players.len(), titles = titles.len(), "a season is over");
-    for &account in &players {
+    for (account, glory) in rankings::glories(unit, &players).await? {
         unit.notify(account, Notice::Goals(GoalNotice::SeasonOver { number }));
-        let glory = rankings::glory(unit, account).await?;
         unit.publish_to(account, glory);
     }
     for title in &titles {

@@ -11,7 +11,7 @@ use crate::world::World;
 use anyhow::{Context, Result};
 use claudius_protocol::{BattleId, CityId, SimInput, StreamKey};
 use tokio_postgres::types::ToSql;
-use tokio_postgres::Client;
+use tokio_postgres::{Client, ToStatement};
 
 /// A stage and the right to change it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,12 +22,20 @@ pub struct StageId {
     pub epoch: i64,
 }
 
+pub const LOCK_STAGE: &str =
+    "select confirmed_tick from stages where kind = $1 and id = $2 and epoch = $3 for no key update";
+
 /// Inside a transaction: returns `confirmed_tick`, or `None` if the stage is not ours any more. Nobody else can take it
 /// until the transaction ends. It does not wait for the journal nor makes it wait.
-pub async fn lock_stage(db: &Client, stage: &StageId) -> Result<Option<u32>, tokio_postgres::Error> {
+///
+/// `lock` is [`LOCK_STAGE`], or its statement for whoever does it all the time.
+pub async fn lock_stage<S: ToStatement + ?Sized>(
+    db: &Client,
+    lock: &S,
+    stage: &StageId,
+) -> Result<Option<u32>, tokio_postgres::Error> {
     let (kind, id) = stage_key(stage.key);
-    let sql = "select confirmed_tick from stages where kind = $1 and id = $2 and epoch = $3 for no key update";
-    Ok(db.query_opt(sql, &[&kind, &id, &stage.epoch]).await?.map(|row| row.get::<_, i64>(0) as u32))
+    Ok(db.query_opt(lock, &[&kind, &id, &stage.epoch]).await?.map(|row| row.get::<_, i64>(0) as u32))
 }
 
 #[derive(Debug, PartialEq, Eq)]

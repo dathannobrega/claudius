@@ -1,11 +1,12 @@
 //! Who is the first in what. The people and the culture are how the cities are, and the rest is counted in each season.
 
-use super::config;
+use super::{config, Trade};
 use crate::economy;
 use crate::empire::Unit;
 use crate::war;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, CityId, GoalUpdate, Millis, Ranking, Resource, Standing, WorldUpdate};
+use claudius_protocol::{AccountId, CityId, GoalUpdate, Millis, Ranking, Standing, WorldUpdate};
+use std::collections::BTreeMap;
 use tokio_postgres::Row;
 
 const DAY: Millis = 24 * 3_600_000;
@@ -22,19 +23,21 @@ pub fn ranking(row: &Row, column: usize) -> Result<Ranking> {
     Ranking::ALL.get(ranking as usize).copied().with_context(|| format!("ranking {ranking}"))
 }
 
-async fn add(unit: &Unit, account: AccountId, ranking: Ranking, points: i64) -> Result<()> {
-    if points <= 0 {
+async fn add(unit: &Unit, ranking: Ranking, points: &BTreeMap<AccountId, i64>) -> Result<()> {
+    let (accounts, points): (Vec<AccountId>, Vec<i64>) = points.iter().filter(|(_, points)| **points > 0).unzip();
+    if accounts.is_empty() {
         return Ok(());
     }
-    let sql = "insert into standings (account, ranking, value, since) values ($1, $2, $3, $4)
+    let sql = "insert into standings (account, ranking, value, since)
+               select account, $3, points, $4 from unnest($1::bigint[], $2::bigint[]) as u (account, points)
                on conflict (ranking, account) do update set value = standings.value + excluded.value,
                    since = excluded.since";
-    unit.db().execute(&unit.prepare(sql).await?, &[&account, &(ranking as i16), &points, &unit.now()]).await?;
+    unit.db().execute(&unit.prepare(sql).await?, &[&accounts, &points, &(ranking as i16), &unit.now()]).await?;
     Ok(())
 }
 
 pub async fn add_glory(unit: &mut Unit, account: AccountId, glory: i32) -> Result<()> {
-    add(unit, account, Ranking::Glory, glory.into()).await?;
+    add(unit, Ranking::Glory, &BTreeMap::from([(account, glory.into())])).await?;
     let update = self::glory(unit, account).await?;
     unit.publish_to(account, update);
     Ok(())
@@ -73,34 +76,43 @@ fn part(whole: f64, other: &Side) -> f64 {
     }
 }
 
-/// Both governors have traded with each other.
-pub async fn on_trade(
-    unit: &Unit,
-    sides: [&Side; 2],
-    resource: Resource,
-    quantity: i32,
-    unit_price: i32,
-) -> Result<()> {
-    // whoever pays too much does not trade more
-    let price = economy::price(resource).map_or(unit_price, |price| price.min(unit_price));
+/// The governors of both sides have traded with each other.
+pub async fn on_trades(unit: &Unit, trades: &[([&Side; 2], Trade)]) -> Result<()> {
     let most = config().rankings.pair_denarii;
-    let denarii = (i64::from(quantity) * i64::from(price)).clamp(0, most);
-    let [one, other] = sides;
+    let mut pairs: BTreeMap<(CityId, CityId), ([&Side; 2], i64)> = BTreeMap::new();
+    for (sides, trade) in trades {
+        // whoever pays too much does not trade more
+        let price = economy::price(trade.resource).map_or(trade.unit_price, |price| price.min(trade.unit_price));
+        let [one, other] = sides.map(|side| side.city);
+        let (_, denarii) = pairs.entry((one.min(other), one.max(other))).or_insert((*sides, 0));
+        *denarii = (*denarii + i64::from(trade.quantity) * i64::from(price)).clamp(0, most);
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let (ones, others): (Vec<CityId>, Vec<CityId>) = pairs.keys().copied().unzip();
+    let denarii: Vec<i64> = pairs.values().map(|(_, denarii)| *denarii).collect();
     let day = (unit.now() / DAY) as i32;
-    let sql = "with before as (select denarii from trade_days where one = $1 and other = $2 and day = $3)
-               insert into trade_days (one, other, day, denarii) values ($1, $2, $3, $4)
-               on conflict (one, other, day) do update
-                   set denarii = greatest(least(trade_days.denarii + excluded.denarii, $5), trade_days.denarii)
-               returning denarii - coalesce((select denarii from before), 0)";
-    let pair = (one.city.min(other.city), one.city.max(other.city));
-    let statement = unit.prepare(sql).await?;
-    let counted: i64 = unit.db().query_one(&statement, &[&pair.0, &pair.1, &day, &denarii, &most]).await?.get(0);
-    for (side, with) in [(one, other), (other, one)] {
-        if !side.is_neighbour {
-            add(unit, side.owner, Ranking::Trade, part(counted as f64, with) as i64).await?;
+    let sql = "with new as (select * from unnest($1::bigint[], $2::bigint[], $3::bigint[]) as u (one, other, denarii)),
+               after as (
+                   insert into trade_days (one, other, day, denarii) select one, other, $4, denarii from new
+                   on conflict (one, other, day) do update
+                       set denarii = greatest(least(trade_days.denarii + excluded.denarii, $5), trade_days.denarii)
+                   returning one, other, denarii)
+               select one, other, denarii - coalesce((select b.denarii from trade_days b
+                   where b.one = after.one and b.other = after.other and b.day = $4), 0) from after";
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] = [&ones, &others, &denarii, &day, &most];
+    let mut points: BTreeMap<AccountId, i64> = BTreeMap::new();
+    for row in unit.db().query(&unit.prepare(sql).await?, &args).await? {
+        let ([one, other], _) = pairs[&(row.get(0), row.get(1))];
+        let counted = row.get::<_, i64>(2) as f64;
+        for (side, with) in [(one, other), (other, one)] {
+            if !side.is_neighbour {
+                *points.entry(side.owner).or_default() += part(counted, with) as i64;
+            }
         }
     }
-    Ok(())
+    add(unit, Ranking::Trade, &points).await
 }
 
 /// `winner` attacked if `is_conquest`, and defended itself otherwise.
@@ -115,15 +127,27 @@ pub async fn on_siege(unit: &Unit, winner: &Side, loser: &Side, is_conquest: boo
     let points = f64::from(if is_conquest { rules.conquest } else { rules.defence })
         * war::merit(winner.population, loser.population, 0)
         * (f64::from(rules.repeated_percent) / 100.0).powi(before.min(100));
-    add(unit, winner.owner, Ranking::War, part(points, loser).round() as i64).await
+    let points = part(points, loser).round() as i64;
+    add(unit, Ranking::War, &BTreeMap::from([(winner.owner, points)])).await
 }
 
 pub async fn glory(unit: &Unit, account: AccountId) -> Result<WorldUpdate> {
-    let sql = "select coalesce((select value from standings where account = $1 and ranking = $2), 0),
+    let (_, glory) = glories(unit, &[account]).await?.pop().context("one for each account")?;
+    Ok(glory)
+}
+
+/// Of the season and of always, of each of these governors.
+pub async fn glories(unit: &Unit, accounts: &[AccountId]) -> Result<Vec<(AccountId, WorldUpdate)>> {
+    let sql = "select a.id, coalesce((select value from standings where account = a.id and ranking = $2), 0),
                    (select coalesce(sum(r.glory), 0)::bigint from cities c join goal_requests r on r.city = c.id
-                    where c.owner = $1 and r.state = 1)";
-    let row = unit.db().query_one(&unit.prepare(sql).await?, &[&account, &(Ranking::Glory as i16)]).await?;
-    Ok(WorldUpdate::Goals(GoalUpdate::Glory { season: row.get(0), total: row.get(1) }))
+                    where c.owner = a.id and r.state = 1)
+               from unnest($1::bigint[]) as a (id)";
+    let rows = unit.db().query(&unit.prepare(sql).await?, &[&accounts, &(Ranking::Glory as i16)]).await?;
+    let glory = |row: &Row| {
+        let glory = GoalUpdate::Glory { season: row.get(1), total: row.get(2) };
+        (row.get(0), WorldUpdate::Goals(glory))
+    };
+    Ok(rows.iter().map(glory).collect())
 }
 
 /// Every ranking, as this governor sees it.
