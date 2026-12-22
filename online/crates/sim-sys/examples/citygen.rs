@@ -1,6 +1,8 @@
 //! Builds a populated city on a map and saves it, as material for tests.
 //!
-//! citygen <map> <out.clsn> [--seed N] [--months N] [--rules FILE]
+//! citygen <map> <out.clsn> [--seed N] [--months N] [--rules FILE] [--garrison LEGIONS]
+//!
+//! With a garrison, so many legions are complete and trained, and the other forts empty.
 
 use claudius_sim_sys::Sim;
 use std::path::Path;
@@ -18,6 +20,9 @@ fn main() {
     let mut sim = Sim::init(&work_dir).expect("engine");
     let stats = sim.new_populated_city(Path::new(&map), &rules, seed, months).expect("city");
     println!("{stats:?}");
+    if let Some(legions) = option("--garrison") {
+        sim.set_garrison(legions.parse().expect("legions"), 16, true, 100);
+    }
     std::fs::write(&args[2], sim.save().expect("save")).expect("write");
     let _ = std::fs::remove_dir_all(work_dir);
 }

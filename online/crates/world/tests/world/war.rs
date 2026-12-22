@@ -12,7 +12,7 @@ use claudius_world::{economy, war};
 use rand::random_range;
 use std::time::{Duration, Instant};
 
-const NOBODY_ON_THE_ROAD: &str = "select (select count(*) from marches where state < 5)
+pub const NOBODY_ON_THE_ROAD: &str = "select (select count(*) from marches where state < 5)
     + (select count(*) from legions where state < 3) + (select count(*) from cities where battle is not null)";
 
 async fn game(change: impl FnOnce(&mut Config)) -> Game {

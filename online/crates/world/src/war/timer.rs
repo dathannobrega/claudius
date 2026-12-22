@@ -33,7 +33,8 @@ enum Task {
 const TASKS: [Task; 6] =
     [Task::ChangeWindow, Task::Detect, Task::March, Task::LookAtLegion, Task::LookAtBattle, Task::ForgetBattle];
 
-pub async fn run(unit: &mut Unit) -> Result<()> {
+/// Returns how many things failed. That is always a mistake in here, never something that happens in the game.
+pub async fn run(unit: &mut Unit) -> Result<usize> {
     clock(unit).await?;
     // the numbers are places in `TASKS`. Of the armies that wait for the same moment, the first to arrive goes first
     let sql = "(select 0 as task, id, siege_window_next_at as at, 0::bigint as since from cities
@@ -53,6 +54,7 @@ pub async fn run(unit: &mut Unit) -> Result<()> {
                order by at, task, since, id limit $2";
     let statement = unit.prepare(sql).await?;
     let rows = unit.db().query(&statement, &[&unit.now(), &MAX_TASKS, &millis(config().news)]).await?;
+    let mut failed = 0;
     for row in &rows {
         let (task, id) = (TASKS[row.get::<_, i32>(0) as usize], row.get(1));
         let mark = unit.mark().await?;
@@ -63,10 +65,11 @@ pub async fn run(unit: &mut Unit) -> Result<()> {
                 tracing::error!(?task, id, error = format!("{error:#}"), "the war could not go on here, trying later");
                 unit.undo_to(mark).await?;
                 task.postpone(unit, id).await?;
+                failed += 1;
             }
         }
     }
-    Ok(())
+    Ok(failed)
 }
 
 impl Task {

@@ -348,6 +348,7 @@ pub async fn look(unit: &mut Unit, battle: BattleId) -> Result<()> {
         if siege.looks > MAX_LOOKS {
             return abandon(unit, siege).await;
         }
+        // while it is fought the simulation refuses this, but its end may be what the empire has not heard
         if siege.looks == 1 {
             siege.push_finish(unit).await?;
         }

@@ -33,19 +33,20 @@ fn citygen() -> PathBuf {
 }
 
 /// A city with people, farms, workshops, warehouses and denarii.
-fn grown_city(seed: u32) -> Result<Vec<u8>> {
+pub fn grown_city(seed: u32, more: &[&str]) -> Result<Vec<u8>> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("city.clsn");
     let output = std::process::Command::new(citygen())
         .arg(repository().join("res/maps/Brigantium.map"))
         .arg(&path)
         .args(["--seed", &seed.to_string(), "--months", "12"])
+        .args(more)
         .output()?;
     ensure!(output.status.success(), "citygen: {}", String::from_utf8_lossy(&output.stderr));
     Ok(std::fs::read(path)?)
 }
 
-async fn load(state: Vec<u8>) -> Result<(Worker, u32, String)> {
+pub async fn load(state: Vec<u8>) -> Result<(Worker, u32, String)> {
     let mut worker = Worker::spawn(&simulation(), "replay")?;
     match worker.call(&Request::Load { snapshot: state }, PATIENCE).await? {
         Response::Ready { tick, sim_build } => Ok((worker, tick, sim_build)),
@@ -61,7 +62,7 @@ async fn summary(worker: &mut Worker) -> Result<Summary> {
 }
 
 /// The land resource of which the city gives most in some months. Only the simulation knows who works and who does not.
-async fn best_of_the_land(state: Vec<u8>) -> Result<Resource> {
+pub async fn best_of_the_land(state: Vec<u8>) -> Result<Resource> {
     let (mut worker, tick, _) = load(state).await?;
     for resource in 1..=14 {
         let input = SimInput::new(SYS_TRIBUTE, FACTION_CITY, [resource, 0, resource, MAX_TRIBUTE_PERCENT]);
@@ -75,15 +76,15 @@ async fn best_of_the_land(state: Vec<u8>) -> Result<Resource> {
     Ok(resource as Resource)
 }
 
-struct Town {
+pub struct Town {
     player: Player,
-    client: TestClient,
-    city: CityId,
-    start: Vec<u8>,
+    pub client: TestClient,
+    pub city: CityId,
+    pub start: Vec<u8>,
 }
 
 impl Town {
-    async fn found(game: &Game, name: &str, slot: i32, start: Vec<u8>) -> Result<Town> {
+    pub async fn found(game: &Game, name: &str, slot: i32, start: Vec<u8>) -> Result<Town> {
         let player = a_player(game, name).await;
         let mut client = join(game, &player).await?;
         let city = client.found_city(slot, name).await?;
@@ -91,13 +92,13 @@ impl Town {
     }
 
     /// Comes back to the city after the server was started again.
-    async fn return_to(&mut self, game: &Game) -> Result<()> {
+    pub async fn return_to(&mut self, game: &Game) -> Result<()> {
         self.client = join(game, &self.player).await?;
         self.client.enter(StreamKey::City(self.city)).await
     }
 
     /// The city becomes the grown one. Only while the server is stopped.
-    async fn grow(&self, game: &Game) -> Result<Summary> {
+    pub async fn grow(&self, game: &Game) -> Result<Summary> {
         let (mut worker, tick, sim_build) = load(self.start.clone()).await?;
         let snapshot = Snapshot::compress(tick, sim_build, self.start.clone()).await?;
         for table in ["journal", "seen_events", "snapshots"] {
@@ -152,12 +153,12 @@ impl Town {
 
 /// What the inputs of the empire did to a city.
 #[derive(Debug, Default)]
-struct Replay {
-    denarii: i64,
-    stored: BTreeMap<i16, i64>,
+pub struct Replay {
+    pub denarii: i64,
+    pub stored: BTreeMap<i16, i64>,
     /// Taken at their source, so they were never in the warehouses.
-    tribute: BTreeMap<i16, i64>,
-    inputs: BTreeMap<u16, u32>,
+    pub tribute: BTreeMap<i16, i64>,
+    pub inputs: BTreeMap<u16, u32>,
 }
 
 impl Replay {
@@ -171,7 +172,7 @@ impl Replay {
     }
 
     /// Lives the whole history of a city again, and looks at it before and after everything that the empire did.
-    async fn of(game: &Game, town: &Town) -> Result<Replay> {
+    pub async fn of(game: &Game, town: &Town) -> Result<Replay> {
         let mut replay = Replay::default();
         let (mut worker, mut tick, _) = load(town.start.clone()).await?;
         let sql = "select tick, input from test_journal where stage = $1 order by tick, idx";
@@ -202,25 +203,26 @@ impl Replay {
     }
 }
 
+/// The server forgets it when it saves.
+pub async fn keep_the_journal(game: &Game) -> Result<()> {
+    let sql = "create table test_journal as table journal with no data;
+         create function keep() returns trigger language plpgsql as $$
+         begin insert into test_journal select new.*; return null; end $$;
+         create trigger keep after insert on journal for each row execute function keep();";
+    Ok(game.db.batch_execute(sql).await?)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_real_cities_trade() -> Result<()> {
     let game = real_game_as(true, 2, |_| {}).await;
-    let mut seller = Town::found(&game, "Ferraria", 1, grown_city(3)?).await?;
-    let mut buyer = Town::found(&game, "Roma", 2, grown_city(4)?).await?;
+    let mut seller = Town::found(&game, "Ferraria", 1, grown_city(3, &[])?).await?;
+    let mut buyer = Town::found(&game, "Roma", 2, grown_city(4, &[])?).await?;
     game.stop().await;
     let has = seller.grow(&game).await?;
     let wants = buyer.grow(&game).await?;
     println!("seller: {} denarii, stored {:?}", has.treasury, has.stored);
     println!("buyer: {} denarii, stored {:?}", wants.treasury, wants.stored);
-    // the server forgets the journal when it saves
-    game.db
-        .batch_execute(
-            "create table test_journal as table journal with no data;
-             create function keep() returns trigger language plpgsql as $$
-             begin insert into test_journal select new.*; return null; end $$;
-             create trigger keep after insert on journal for each row execute function keep();",
-        )
-        .await?;
+    keep_the_journal(&game).await?;
     game.start_again().await;
     seller.return_to(&game).await?;
     buyer.return_to(&game).await?;

@@ -4,8 +4,8 @@ use crate::empire::Outgoing;
 use crate::{economy, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, BattleId, BattleOutcome, ClientMessage, MarchState, Notice, RequestError, Resource, Side, SimEvent,
-    StreamKey, WorldUpdate,
+    ref_args, BattleId, BattleOutcome, ClientMessage, March, MarchState, Notice, RequestError, Resource, Side,
+    SimEvent, StreamKey, WorldUpdate,
 };
 
 const WHEAT: u8 = 1;
@@ -242,6 +242,40 @@ async fn two_cities_attack_each_other() {
     scene.after(HOUR).await;
     assert_eq!(scene.come_home(capua.1).await, [(1, 9)]);
     scene.check_peace().await;
+}
+
+/// Those who were walking out of the city or into it when the siege began go on in the battle, which is where the news
+/// about them come from.
+#[tokio::test(flavor = "multi_thread")]
+async fn legions_come_and_go_during_a_siege() {
+    let mut scene = Scene::new().await;
+    let (roma, capua) = scene.two_cities().await;
+    let ostia = scene.city("Ostia", (300, 500)).await;
+    scene.march(ostia, roma.1, &[16], None).await;
+    let first = scene.march(roma, capua.1, &[12], None).await;
+    scene.after(5 * HOUR + 55 * MINUTE).await;
+    scene.recall(roma.0, first).await.unwrap();
+    scene.after(HOUR).await;
+    let [entering] = &scene.inbox(StreamKey::City(roma.1)).await[..] else { panic!("one legion comes home") };
+    scene.after(3 * MINUTE).await;
+    let second = scene.send(roma, capua.1, &[2, 3], None).await.unwrap();
+    let leaving = scene.inbox(StreamKey::City(roma.1)).await;
+    scene.after(2 * MINUTE).await;
+    let stage = StreamKey::Battle(scene.battle().await);
+
+    let &[low, high, ..] = &entering.args[..] else { panic!("{entering:?}") };
+    scene.event(stage, EVT_LEGION_HOME, &[low, high, 1, 12]).await;
+    let own = |marches: Vec<March>| marches.into_iter().filter(|march| march.owner == roma.0).collect::<Vec<_>>();
+    let ids: Vec<_> = own(scene.marches(roma.0).await).iter().map(|march| march.id).collect();
+    assert_eq!(ids, [second], "the first one is over");
+    for (input, alive) in leaving.iter().zip([9, 0]) {
+        let &[low, high, formation] = &input.args[..] else { panic!("{input:?}") };
+        scene.event(stage, EVT_LEGION_DEPARTED, &[low, high, formation, 13, alive, 16, 80, 0]).await;
+    }
+    let seen = &own(scene.marches(roma.0).await)[0];
+    assert_eq!((seen.state, seen.soldiers), (MarchState::Marching, 9));
+    assert_eq!(scene.number("select sum(departed - home)::bigint from legions where state = 3").await, 0);
+    scene.audit().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -93,7 +93,8 @@ pub async fn faction_of(unit: &Unit, battle: BattleId, account: AccountId) -> Re
 
 /// Called about once per second.
 pub async fn on_timer(unit: &mut Unit) -> Result<()> {
-    timer::run(unit).await
+    timer::run(unit).await?;
+    Ok(())
 }
 
 /// Every march and battle that this player may see, sent when connecting. The same as receiving every update since the
