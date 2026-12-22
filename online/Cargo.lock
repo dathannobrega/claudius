@@ -134,6 +134,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "claudius-sim-id",
+ "claudius-sim-sys",
  "serde",
  "thiserror",
 ]
