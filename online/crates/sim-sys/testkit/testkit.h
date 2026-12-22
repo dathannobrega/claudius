@@ -1,6 +1,7 @@
 #ifndef TESTKIT_H
 #define TESTKIT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /**
@@ -68,6 +69,17 @@ void testkit_before_tick(uint32_t tick, int events);
 
 void testkit_get_stats(testkit_stats *stats);
 void testkit_print_stats(void);
+
+/**
+ * Loads damaged copies of a snapshot, each one in its own process. All must be refused or give a city that works, and then
+ * the good snapshot must load as always.
+ * @param first Number of the first case. The same number always does the same damage
+ * @param ticks To run after loading a damaged snapshot that was accepted
+ * @param keep_checksum Leaves the checksum of the good snapshot, so that nothing but a refusal is right
+ * @return Number of cases that failed
+ */
+int testkit_fuzz(const uint8_t *snapshot, size_t size, unsigned int first, unsigned int count, unsigned int ticks,
+    int keep_checksum);
 
 /** Only when built with TESTKIT_CLIENT: starts the engine like the desktop game does, with the original graphics, but no window */
 int testkit_init_client(const char *data_dir);

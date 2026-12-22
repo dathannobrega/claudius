@@ -15,6 +15,7 @@
 #include "game/resource.h"
 #include "game/save_version.h"
 #include "graphics/text.h"
+#include "online/sim.h"
 
 #define STORAGE_ARRAY_SIZE_STEP 200
 
@@ -40,6 +41,14 @@ void building_storage_clear_all(void)
         !array_next(storages)) { // Ignore first storage
         log_error("Unable to create storages. The game will likely crash.", 0, 0);
     }
+}
+
+static data_storage *get_storage(unsigned int storage_id)
+{
+    if (storage_id >= storages.size && sim_is_online()) {
+        storage_id = 0;
+    }
+    return array_item(storages, storage_id);
 }
 
 int building_storage_get_array_size(void)
@@ -74,11 +83,11 @@ void building_storage_reset_building_ids(void)
                 continue;
             }
             if (b->storage_id) {
-                if (array_item(storages, b->storage_id)->building_id) {
+                if (get_storage(b->storage_id)->building_id) {
                     // storage is already connected to a building: corrupt, create new
                     b->storage_id = building_storage_create(b->id);
                 } else {
-                    array_item(storages, b->storage_id)->building_id = b->id;
+                    get_storage(b->storage_id)->building_id = b->id;
                 }
             }
         }
@@ -112,15 +121,15 @@ int building_storage_get_building_id(int storage_id)
     if (storage_id < 0 || (unsigned int) storage_id >= storages.size) {
         return 0;
     }
-    return array_item(storages, storage_id)->building_id;
+    return get_storage(storage_id)->building_id;
 }
 
 int building_storage_restore(int storage_id)
 {
-    if (array_item(storages, storage_id)->in_use) {
+    if (get_storage(storage_id)->in_use) {
         return 0;
     }
-    array_item(storages, storage_id)->in_use = 1;
+    get_storage(storage_id)->in_use = 1;
     if ((unsigned int) storage_id >= storages.size) {
         storages.size = storage_id + 1;
     }
@@ -132,35 +141,35 @@ int building_storage_change_building(int storage_id, int building_id)
     if (storage_id < 0 || (unsigned int) storage_id >= storages.size) {
         return 0;
     }
-    array_item(storages, storage_id)->building_id = building_id;
+    get_storage(storage_id)->building_id = building_id;
     building_get(building_id)->storage_id = storage_id; // set for the main entry
     return 1;
 }
 
 void building_storage_delete(int storage_id)
 {
-    array_item(storages, storage_id)->in_use = 0;
+    get_storage(storage_id)->in_use = 0;
     array_trim(storages);
 }
 
 const building_storage *building_storage_get(int storage_id)
 {
-    return &array_item(storages, storage_id)->storage;
+    return &get_storage(storage_id)->storage;
 }
 
 const data_storage *building_storage_get_array_entry(int storage_id)
 {
-    return array_item(storages, storage_id);
+    return get_storage(storage_id);
 }
 
 void building_storage_set_data(int storage_id, building_storage new_data)
 {
-    array_item(storages, storage_id)->storage = new_data;
+    get_storage(storage_id)->storage = new_data;
 }
 
 void building_storage_toggle_empty_all(int storage_id)
 {
-    array_item(storages, storage_id)->storage.empty_all ^= 1;
+    get_storage(storage_id)->storage.empty_all ^= 1;
 }
 
 int building_storage_get_empty_all(int building_id)
@@ -170,7 +179,7 @@ int building_storage_get_empty_all(int building_id)
     if (storage_id >= storages.size) {
         return 0;
     }
-    return array_item(storages, storage_id)->storage.empty_all;
+    return get_storage(storage_id)->storage.empty_all;
 }
 
 int building_storage_count_stored_resource_types(int building_id)
@@ -265,7 +274,7 @@ resource_type building_storage_get_highest_quantity_resource(building *b)
 
 void building_storage_cycle_resource_state(int storage_id, resource_type resource_id, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
+    resource_storage_entry *entry = &get_storage(storage_id)->storage.resource_state[resource_id];
     int num_states = BUILDING_STORAGE_STATE_MAX;
     int ordered[BUILDING_STORAGE_STATE_MAX] = { BUILDING_STORAGE_STATE_NOT_ACCEPTING, BUILDING_STORAGE_STATE_ACCEPTING,
         BUILDING_STORAGE_STATE_GETTING, BUILDING_STORAGE_STATE_MAINTAINING };
@@ -289,7 +298,7 @@ void building_storage_cycle_resource_state(int storage_id, resource_type resourc
 void building_storage_toggle_permission(building_storage_permission_states p, building *b)
 {
     int permission_bit = 1 << p;
-    array_item(storages, b->storage_id)->storage.permissions ^= permission_bit;
+    get_storage(b->storage_id)->storage.permissions ^= permission_bit;
 }
 
 int building_storage_get_permission(building_storage_permission_states p, building *b)
@@ -302,7 +311,7 @@ int building_storage_get_permission(building_storage_permission_states p, buildi
 void building_storage_set_permission(building_storage_permission_states p, building *b, int enable)
 {
     int permission_bit = 1 << p;
-    int *permissions = &array_item(storages, b->storage_id)->storage.permissions;
+    int *permissions = &get_storage(b->storage_id)->storage.permissions;
 
     if (enable) {
         *permissions |= permission_bit;
@@ -313,7 +322,7 @@ void building_storage_set_permission(building_storage_permission_states p, build
 
 void building_storage_cycle_partial_resource_state(int storage_id, resource_type resource_id, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
+    resource_storage_entry *entry = &get_storage(storage_id)->storage.resource_state[resource_id];
 
     if (entry->state == BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
         return; // not accepting is always MAX
@@ -356,7 +365,7 @@ int building_storage_accepts_storage(building *b, resource_type resource, int *u
 
 void building_storage_accept_none(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = get_storage(storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         s->storage.resource_state[r].state = BUILDING_STORAGE_STATE_NOT_ACCEPTING;
     }
@@ -364,7 +373,7 @@ void building_storage_accept_none(int storage_id)
 
 void building_storage_accept_all(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = get_storage(storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         s->storage.resource_state[r].state = BUILDING_STORAGE_STATE_ACCEPTING;
     }
@@ -372,7 +381,7 @@ void building_storage_accept_all(int storage_id)
 
 int building_storage_check_if_accepts_nothing(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = get_storage(storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         if (s->storage.resource_state[r].state != BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
             return 0;

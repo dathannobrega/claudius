@@ -36,6 +36,9 @@ int game_state_is_paused(void)
 
 void game_state_pause(void)
 {
+    if (sim_is_running()) {
+        return; // the time of an online city does not stop
+    }
     data.paused = 1;
 }
 

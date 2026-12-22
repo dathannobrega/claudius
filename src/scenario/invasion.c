@@ -18,6 +18,7 @@
 #include "game/time.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 #include "scenario/data.h"
 #include "scenario/map.h"
 #include "scenario/property.h"
@@ -225,6 +226,9 @@ int scenario_invasion_new(void)
 
 const invasion_t *scenario_invasion_get(int id)
 {
+    if ((unsigned int) id >= data.invasions.size && sim_is_online()) {
+        id = 0;
+    }
     return array_item(data.invasions, id);
 }
 
@@ -942,4 +946,14 @@ void scenario_invasion_load_state_old_version(buffer *buf, invasion_old_state_se
             array_remove_item(data.invasions, 0);
         }
     }
+}
+
+void scenario_invasion_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, data.last_action_army_id);
+}
+
+void scenario_invasion_load_extra_state(buffer *buf)
+{
+    data.last_action_army_id = buffer_read_i32(buf); // checked before it is used
 }

@@ -17,6 +17,7 @@
 #include "map/orientation.h"
 #include "map/road_access.h"
 #include "map/terrain.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 
 #define DELIVERY_ARRAY_SIZE_STEP 200
@@ -994,7 +995,10 @@ void building_monument_delivery_load_state(buffer *buf, int includes_delivery_bu
         delivery_load(buf, array_next(monument_deliveries), delivery_buf_size);
     }
     // Validate restored entries once; live slaves can outlast their leader.
-    remove_invalid_deliveries();
+    // Not in an online city: loading it cannot change anything, because in other computers it goes on without loading
+    if (!sim_is_online()) {
+        remove_invalid_deliveries();
+    }
 }
 
 int building_monument_is_construction_halted(building *b)

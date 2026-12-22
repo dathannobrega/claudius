@@ -455,3 +455,13 @@ void city_emperor_decrement_personal_savings(int amount)
 {
     city_data.emperor.personal_savings -= calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
 }
+
+void city_emperor_save_extra_state(buffer *buf)
+{
+    buffer_write_i32(buf, cheated_invasion);
+}
+
+void city_emperor_load_extra_state(buffer *buf)
+{
+    cheated_invasion = buffer_read_i32(buf) != 0;
+}

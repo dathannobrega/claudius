@@ -17,6 +17,7 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "figure.h"
+#include "online/sim.h"
 
 #define FIGURE_ARRAY_SIZE_STEP 1000
 
@@ -30,6 +31,9 @@ static struct {
 
 figure *figure_get(unsigned int id)
 {
+    if (id >= data.figures.size && sim_is_online()) {
+        id = 0;
+    }
     return array_item(data.figures, id);
 }
 

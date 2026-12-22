@@ -1,6 +1,8 @@
 #ifndef CITY_EMPEROR_H
 #define CITY_EMPEROR_H
 
+#include "core/buffer.h"
+
 enum {
     GIFT_MODEST = 0,
     GIFT_GENEROUS = 1,
@@ -66,5 +68,10 @@ void city_emperor_mark_soldier_killed(void);
 void city_emperor_force_attack(int size);
 
 void city_emperor_decrement_personal_savings(int amount);
+
+/** What the format of saved games lacks, for online cities */
+#define CITY_EMPEROR_EXTRA_STATE_SIZE 4
+void city_emperor_save_extra_state(buffer *buf);
+void city_emperor_load_extra_state(buffer *buf);
 
 #endif // CITY_EMPEROR_H

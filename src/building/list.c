@@ -163,5 +163,8 @@ void building_list_load_state(buffer *small, buffer *large, buffer *burning, buf
     }
     data.small.size = 0;
     data.large.size = 0;
-    data.burning.size = buffer_read_i32(burning_totals);
+    unsigned int num_burning = buffer_read_i32(burning_totals);
+    if (num_burning < data.burning.size) {
+        data.burning.size = num_burning;
+    }
 }
