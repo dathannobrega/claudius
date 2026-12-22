@@ -24,6 +24,10 @@ pub const ALPN: &[u8] = b"claudius/1";
 pub const TICKS_PER_SECOND: u32 = 20;
 pub const TICKS_PER_MONTH: u32 = 800;
 
+/// The server only announces hashes of ticks that are multiples of this. A client has usually simulated the tick when the
+/// hash arrives, so it computes and keeps the last hashes of these ticks.
+pub const HASH_INTERVAL_TICKS: u32 = 100;
+
 /// Resources are identified by the engine's `resource_type`; 0 means denarii wherever a resource is optional.
 pub type Resource = u8;
 pub const MAX_RESOURCES: usize = 64;

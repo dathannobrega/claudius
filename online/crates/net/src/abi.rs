@@ -1,0 +1,298 @@
+//! The types of `net.h` and `sim_types.h`, field by field. `tests/abi.rs` compares them with the headers.
+
+use claudius_protocol::{CloseReason, GoodbyeReason, RequestError};
+use std::ffi::c_char;
+
+pub const NAME_SIZE: usize = 132;
+pub const TEXT_SIZE: usize = 1204;
+pub const SIM_MAX_ARGS: usize = 16;
+
+pub type Name = [u8; NAME_SIZE];
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Offline = 0,
+    Connecting,
+    ConfirmServer,
+    LoggingIn,
+    Online,
+    Failed,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorCode {
+    None = 0,
+    BadAddress,
+    Unreachable,
+    ServerChanged,
+    UpdateNeeded,
+    NameInvalid,
+    NameTaken,
+    ServerFull,
+    Replaced,
+    Kicked,
+    Lost,
+}
+
+impl From<GoodbyeReason> for ErrorCode {
+    fn from(reason: GoodbyeReason) -> Self {
+        match reason {
+            GoodbyeReason::ProtocolMismatch | GoodbyeReason::SimulationMismatch => ErrorCode::UpdateNeeded,
+            GoodbyeReason::NameInvalid => ErrorCode::NameInvalid,
+            GoodbyeReason::NameTaken => ErrorCode::NameTaken,
+            GoodbyeReason::ServerFull => ErrorCode::ServerFull,
+            GoodbyeReason::Replaced => ErrorCode::Replaced,
+            GoodbyeReason::BadSignature | GoodbyeReason::Misbehaving => ErrorCode::Kicked,
+            GoodbyeReason::TooSlow | GoodbyeReason::ShuttingDown => ErrorCode::Lost,
+        }
+    }
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventType {
+    None = 0,
+    StateChanged,
+    WorldChanged,
+    Reply,
+    Snapshot,
+    CommandRefused,
+    StreamClosed,
+    Chat,
+    ArmyApproaching,
+    SiegeStarted,
+    BattleOver,
+    TradeDone,
+    WarehousesFull,
+    ServerRestart,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyCode {
+    Ok = 0,
+    NotFound,
+    NotYours,
+    Taken,
+    Invalid,
+    NoMoney,
+    NoGoods,
+    QuotaExceeded,
+    LimitReached,
+    RateLimited,
+    Shielded,
+    Besieged,
+    NoLegions,
+    Cooldown,
+    NotInCity,
+    Refused,
+    Internal,
+}
+
+impl From<RequestError> for ReplyCode {
+    fn from(error: RequestError) -> Self {
+        match error {
+            RequestError::NotFound => ReplyCode::NotFound,
+            RequestError::NotYours => ReplyCode::NotYours,
+            RequestError::Taken => ReplyCode::Taken,
+            RequestError::Invalid => ReplyCode::Invalid,
+            RequestError::NoMoney => ReplyCode::NoMoney,
+            RequestError::NoGoods => ReplyCode::NoGoods,
+            RequestError::QuotaExceeded => ReplyCode::QuotaExceeded,
+            RequestError::LimitReached => ReplyCode::LimitReached,
+            RequestError::RateLimited => ReplyCode::RateLimited,
+            RequestError::Shielded => ReplyCode::Shielded,
+            RequestError::Besieged => ReplyCode::Besieged,
+            RequestError::NoLegions => ReplyCode::NoLegions,
+            RequestError::Cooldown => ReplyCode::Cooldown,
+            RequestError::NotInCity => ReplyCode::NotInCity,
+            RequestError::Refused => ReplyCode::Refused,
+            RequestError::Internal => ReplyCode::Internal,
+        }
+    }
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseCode {
+    Left = 0,
+    Besieged,
+    BattleOver,
+    ServerError,
+}
+
+impl From<CloseReason> for CloseCode {
+    fn from(reason: CloseReason) -> Self {
+        match reason {
+            CloseReason::Left => CloseCode::Left,
+            CloseReason::Besieged(_) => CloseCode::Besieged,
+            CloseReason::BattleOver => CloseCode::BattleOver,
+            CloseReason::ServerError => CloseCode::ServerError,
+        }
+    }
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarchStateCode {
+    Mobilizing = 0,
+    Marching,
+    Waiting,
+    Fighting,
+    Returning,
+}
+
+pub const SIDE_BUY: i32 = 0;
+pub const SIDE_SELL: i32 = 1;
+
+pub const FACTION_NONE: i32 = 0;
+pub const FACTION_CITY: i32 = 1;
+pub const FACTION_ATTACKER: i32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CnEvent {
+    pub kind: i32,
+    pub request: i32,
+    pub value: i32,
+    pub resource: i32,
+    pub side: i32,
+    pub id: i64,
+    pub city: i64,
+    pub time: i64,
+    pub data: *const u8,
+    pub size: u64,
+    pub name: Name,
+    pub text: [u8; TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnSlot {
+    pub id: i32,
+    pub x: i32,
+    pub y: i32,
+    pub coastal: i32,
+    pub city: i64,
+    pub produces: i64,
+    pub name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnCity {
+    pub id: i64,
+    pub slot: i32,
+    pub mine: i32,
+    pub online: i32,
+    pub population: i32,
+    pub shield_until: i64,
+    pub siege_window_start: i32,
+    pub siege_window_minutes: i32,
+    pub escrow: i64,
+    pub name: Name,
+    pub owner: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnOrder {
+    pub id: i64,
+    pub city: i64,
+    pub mine: i32,
+    pub side: i32,
+    pub resource: i32,
+    pub remaining: i32,
+    pub unit_price: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnShipment {
+    pub id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub resource: i32,
+    pub quantity: i32,
+    pub by_sea: i32,
+    pub departed: i64,
+    pub arrives: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnMarch {
+    pub id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub mine: i32,
+    pub state: i32,
+    pub soldiers: i32,
+    pub battle: i64,
+    pub departed: i64,
+    pub arrives: i64,
+    pub demand: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnTribute {
+    pub id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub resource: i32,
+    pub percent: i32,
+    pub until: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnBattle {
+    pub id: i64,
+    pub city: i64,
+    pub my_faction: i32,
+    pub is_over: i32,
+    pub started: i64,
+    pub ends: i64,
+    pub attacker_won: i32,
+    pub reason: i32,
+    pub attacker_losses: i32,
+    pub defender_losses: i32,
+    pub buildings_destroyed: i32,
+    pub loot: [i32; claudius_protocol::MAX_RESOURCES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRomeQuota {
+    pub resource: i32,
+    pub buys_at: i32,
+    pub sells_at: i32,
+    pub buys_left: i32,
+    pub sells_left: i32,
+    pub renews: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnStats {
+    pub rtt_ms: i32,
+    pub is_quic: i32,
+    pub buffered_ticks: i32,
+    pub desyncs: i32,
+}
+
+/// `sim_input`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RawInput {
+    pub kind: u16,
+    pub faction: u8,
+    pub argc: u8,
+    pub args: [i32; SIM_MAX_ARGS],
+}
+
+/// `const char *`
+pub type CStr = *const c_char;

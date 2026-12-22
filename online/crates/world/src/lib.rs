@@ -1,6 +1,22 @@
 //! The world server: accounts, cities, market and war. See docs/online/ARCHITECTURE.md.
 
+pub mod atlas;
+pub mod config;
 pub mod db;
 pub mod economy;
 pub mod empire;
+mod http;
+mod limits;
+pub mod metrics;
+mod players;
+pub mod replay;
+pub mod rules;
+pub mod server;
+mod session;
+pub mod stage;
+mod supervisor;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod war;
+pub mod worker;
+pub mod world;

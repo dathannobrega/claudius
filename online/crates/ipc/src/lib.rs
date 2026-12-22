@@ -3,9 +3,13 @@
 //! Frames are `u32 little endian length` + postcard. The worker answers every request, in order, with exactly one
 //! [`Response`]. It holds one city, keeps no files, and dies with its parent: closing its stdin ends it.
 
+mod serve;
+
 use claudius_protocol::{SimEvent, SimInput};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
+
+pub use serve::{serve, Engine, Refusal};
 
 /// Snapshots are uncompressed here, both ends are on the same machine.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -31,6 +35,13 @@ pub enum Request {
     Save,
     Summary,
     Legions,
+    /// Asks which simulation this is. Needs no city.
+    Identify,
+    /// Applies one input now, without simulating. The events it causes come with the next `Run`. Used to find out which
+    /// input crashes the simulation.
+    Apply {
+        input: SimInput,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +67,13 @@ pub enum Response {
     Failed {
         code: i32,
         message: String,
+    },
+    Identity {
+        sim_build: String,
+    },
+    /// `sim_result`: 0 is success.
+    Applied {
+        result: i32,
     },
 }
 
