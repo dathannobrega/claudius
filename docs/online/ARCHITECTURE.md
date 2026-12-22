@@ -204,6 +204,8 @@ as a whole.
   the script that visits another city before each load finds what was forgotten.
 - `online/target/release/examples/battles` prints who wins between armies of several sizes, with and without walls, and the time of
   each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
+- Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
+  changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:

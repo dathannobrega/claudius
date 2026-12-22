@@ -71,7 +71,8 @@ fi
 case ${1:-quick} in
     quick)
         maps='^(Tripontium|Portus_Ostiensis|Berenice)[.]map$'
-        months=5 long=5000 reloading=5000 other=5000 damaged=90 ;;
+        # to tick 10,000: past the new year, when much happens that does not in a month
+        months=5 long=6000 reloading=6000 other=6000 damaged=90 ;;
     full)
         maps='[.](map|mapx|svx)$'
         months=8 long=100000 reloading=50000 other=20000 damaged=300 ;;
