@@ -57,6 +57,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
 | `src/window/online/` | Screens of the online game |
+| `src/translation/language_choice.{c,h}` | [Which language](#languages) our texts are in |
 | `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
 | `online/crates/protocol` | Messages between client and world, limits, framing |
@@ -380,6 +381,25 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `src/society/tests/everything.rs` does thousands of random things with the clock in the hand, and compares what each player was
   told with what a new connection would tell. `tests/world/society.rs` does it through the protocol, with a spy, floods and huge
   texts. `src/society/tests/old.rs` starts with a database of before.
+
+## Languages
+
+`TR_ONLINE_*` are complete in English, Spanish and Portuguese. Words and rules for whoever writes them: `GLOSSARY.md`. For players:
+`LANGUAGES.md`.
+
+- The texts of the original game have the language of its files, and `locale_last_determined_language()` tells it: what corrects those
+  files goes on asking that. The setting `ui_text_language` (empty, `en`, `es` or `pt`) only decides which table `translation_load()`
+  takes, and `translation_language()` tells it. Without a choice nothing is different from Augustus. The choice is only offered when
+  the original texts have the western encoding, because the fonts have the letters of one encoding.
+- `game_choose_text_language()` changes it at once, also in a city that is being played: it loads the texts and what points to them,
+  and never what the simulation reads.
+- Goods and legions have names in `c3.eng`. The online windows ask `online_text_resource()` and `online_text_legion()`, which use our
+  own names (`TR_ONLINE_RESOURCE_*`, `TR_ONLINE_LEGION_NAME_*`) when the chosen language is not that of the original game.
+- `online_text()` puts the arguments in a text and chooses between one and many, `online_text_number()` writes a number as the language
+  does. The server sends numbers, ids and what players wrote: the sentences are in the tables.
+- `test/translation/check.sh` compiles the tables and names every text that is missing, that lacks or adds an argument, or that has a
+  letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
+  `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
 ## The world server
 

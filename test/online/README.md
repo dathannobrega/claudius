@@ -62,7 +62,13 @@ python3 test/online/play.py build-fake <directory with the original game> test/o
 ```
 
 The language is that of `c3.eng` in the copy of the game (`play/game` in the build directory, or `--work`): Portuguese if its text
-for "New Game" is "Novo jogo".
+for "New Game" is "Novo jogo". `languages.txt` chooses others, in the window that connects and in the options. The choice stays in
+`augustus.ini`, which is in the copy of the game: to see all the screens in Spanish give them a `--work` of their own, and first a
+script that chooses it (`press language 2` in the window `connect`; 1 is English and 3 is Portuguese).
+
+`play.py` prints every text of the online windows that is drawn cut, once, with the pixels that it lacks. Names of cities and governors may
+be cut. Look at the pictures too: lines that end below their window are not found. Tooltips are drawn after the picture is taken, so
+they are never in it.
 
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
