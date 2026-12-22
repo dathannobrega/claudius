@@ -11,6 +11,7 @@
 #include "map/grid.h"
 #include "map/property.h"
 #include "map/terrain.h"
+#include "online/absence.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/sim_fields.h"
@@ -313,6 +314,7 @@ static void visit_everything(void)
     extra_state_visit(visit_bytes);
     visit_section("economy", economy_save_state);
     visit_section("war", war_save_state);
+    visit_section("absence", absence_save_state);
 }
 
 uint64_t sim_hash(void)

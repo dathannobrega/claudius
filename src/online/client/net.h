@@ -177,7 +177,8 @@ typedef struct {
     int64_t from, to;
     int32_t resource;
     int32_t percent;
-    int64_t until;
+    int32_t months;          /**< left, in the life of the city that pays: they do not pass while it sleeps */
+    int64_t until;           /**< it ends then in any case */
 } cn_tribute;
 
 typedef struct {

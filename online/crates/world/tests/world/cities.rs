@@ -90,6 +90,111 @@ async fn idle_cities_make_room() -> Result<()> {
     Ok(())
 }
 
+async fn leave(client: &mut claudius_world::testing::TestClient) -> Result<()> {
+    client.send(&ClientMessage::LeaveCity);
+    client.until("the end of the stream", |client| !client.closed.is_empty()).await
+}
+
+const RESTING: &str = "select count(*) from cities where not governor_present and governor_left is not null";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_city_goes_on_slowly_without_its_governor() -> Result<()> {
+    let game = Game::start(|config| {
+        config.simulation.idle_grace = Duration::from_millis(300);
+        config.simulation.absence_time = Duration::from_secs(4);
+    })
+    .await;
+    let (_, mut client, city) = game.settle("Lucius", 1).await?;
+    client.follow(300).await?;
+    assert!(!client.mirror.fake().is_away());
+    let world = game.world().await;
+    leave(&mut client).await?;
+    assert_eq!(game.count(RESTING).await, 0);
+    game.eventually(RESTING, 1).await?;
+
+    // a tenth of 1000 ticks per second. Every 200 ms the database hears about them
+    let tick = "select confirmed_tick from stages";
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (before, started) = (game.count(tick).await, std::time::Instant::now());
+    assert_eq!((world.metrics().cities_active.get(), world.metrics().cities_resting.get()), (1, 1));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let rate = (game.count(tick).await - before) as f64 / started.elapsed().as_secs_f64();
+    assert!((60.0..140.0).contains(&rate), "{rate} ticks per second");
+
+    // and then it sleeps
+    wait_for_sleep(&game).await?;
+    assert_eq!(world.metrics().cities_resting.get(), 0);
+    let asleep = game.saved(StreamKey::City(city)).await?;
+    assert!(asleep.is_away());
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(500).await?;
+    assert!(!client.mirror.fake().is_away());
+    assert!(client.mirror.mismatched.is_empty() && client.mirror.matched > 0);
+    game.eventually("select count(*) from cities where governor_present", 1).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cities_without_governor_go_on_after_a_crash() -> Result<()> {
+    let game = Game::start(|config| {
+        config.simulation.idle_grace = Duration::from_millis(300);
+        config.simulation.absence_time = Duration::from_secs(600);
+    })
+    .await;
+    let (_, mut first, _) = game.settle("Lucius", 1).await?;
+    let (_, mut second, _) = game.settle("Marcus", 2).await?;
+    first.follow(300).await?;
+    second.follow(300).await?;
+    leave(&mut first).await?;
+    game.eventually(RESTING, 1).await?;
+    // one of them was alone, and the governor of the other one does not come back
+    game.crash().await;
+    game.start_again().await;
+    game.eventually(RESTING, 2).await?;
+    let world = game.world().await;
+    assert_eq!((world.metrics().cities_active.get(), world.metrics().stages_failed_total.get()), (2, 0));
+    let tick = "select min(confirmed_tick) from stages";
+    let before = game.count(tick).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(game.count(tick).await > before + 40);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_city_without_governor_makes_room_for_an_errand() -> Result<()> {
+    let game = Game::start(|config| {
+        config.simulation.max_active_cities = 1;
+        config.simulation.idle_grace = Duration::from_millis(300);
+        config.simulation.absence_time = Duration::from_secs(600);
+    })
+    .await;
+    let (_, mut lucius, first) = game.settle("Lucius", 1).await?;
+    let mut marcus = game.join(&Player::new("Marcus")).await;
+    let second = marcus.found_city(2, "Capua").await?;
+    let world = game.world().await;
+    let unit = world.empire.begin().await?;
+    RecordingRules::push(&unit, second, SYS_EXPORT, 1, 5).await?;
+    unit.commit().await?;
+    // not while the governor is there
+    lucius.follow(500).await?;
+    assert_eq!(game.count("select count(*) from test_events").await, 0);
+    leave(&mut lucius).await?;
+    game.eventually(RESTING, 1).await?;
+    let unit = world.empire.begin().await?;
+    RecordingRules::push(&unit, second, SYS_EXPORT, 1, 5).await?;
+    unit.commit().await?;
+    game.eventually("select count(*) from test_events", 2).await?;
+    // and then it goes on
+    let tick = format!("select confirmed_tick from stages where id = {first}");
+    let before = game.count(&tick).await;
+    for _ in 0..500 {
+        if game.count(&tick).await > before + 50 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    anyhow::bail!("the city stopped for ever")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clean_stop_leaves_nothing_pending() -> Result<()> {
     let game = Game::start(|config| config.simulation.snapshot_interval = Duration::from_secs(600)).await;

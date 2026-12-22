@@ -9,6 +9,7 @@
 #include "game/campaign.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "online/absence.h"
 #include "online/sim.h"
 #include "online/sim_rules.h"
 #include "scenario/property.h"
@@ -182,7 +183,9 @@ static void process_caesar_invasion(void)
 
 void city_emperor_update(void)
 {
-    update_debt_state();
+    if (!absence_protects_city()) {
+        update_debt_state();
+    }
     if (!sim_is_online() || sim_rules_scenario_invasions()) {
         process_caesar_invasion();
     }

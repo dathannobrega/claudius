@@ -86,6 +86,8 @@ enum Order {
 struct Found {
     battles: Vec<(BattleId, CityId)>,
     errands: Vec<CityId>,
+    /// Cities that go on without their governor.
+    resting: Vec<CityId>,
 }
 
 #[derive(Clone)]
@@ -130,6 +132,8 @@ struct Handle {
 struct Waiting {
     city: CityId,
     reason: StartReason,
+    /// Some other city is making room for it.
+    asked: bool,
 }
 
 struct State {
@@ -181,6 +185,9 @@ impl State {
                 }
                 for city in found.errands {
                     self.wake(city, StartReason::Errand);
+                }
+                for city in found.resting {
+                    self.wake(city, StartReason::GoOn);
                 }
             }
             Order::Retry(key) => {
@@ -271,16 +278,17 @@ impl State {
         if self.active_cities() < self.world.config.simulation.max_active_cities {
             return self.start(key, reason);
         }
-        let asked = self.waiting.iter().filter(|waiting| waiting.reason == StartReason::Player).count();
-        let idle = self
-            .stages
-            .iter()
-            .filter(|(key, stage)| {
-                matches!(key, StreamKey::City(_)) && stage.status.watchers.load(Ordering::Relaxed) == 0
-            })
-            .nth(asked);
+        if reason == StartReason::GoOn {
+            // when there is room again
+            return;
+        }
+        let asked = self.waiting.iter().filter(|waiting| waiting.asked && waiting.city != city).count();
+        // first those that only go on without their governor. For an errand, no other
+        let resting = self.idle_cities(true);
+        let others = self.idle_cities(false).filter(|_| reason == StartReason::Player);
+        let idle = resting.chain(others).nth(asked);
         match (idle, reason) {
-            (Some((_, stage)), StartReason::Player) => post(&stage.mailbox, StageMessage::MakeRoom),
+            (Some(stage), _) => post(&stage.mailbox, StageMessage::MakeRoom),
             (None, StartReason::Player) => {
                 for watcher in self.late.remove(&key).unwrap_or_default() {
                     watcher.refuse(RequestError::LimitReached);
@@ -289,11 +297,24 @@ impl State {
             }
             _ => {}
         }
+        let asked = idle.is_some();
         match self.waiting.iter_mut().find(|waiting| waiting.city == city) {
-            Some(waiting) if reason == StartReason::Player => waiting.reason = reason,
-            Some(_) => {}
-            None => self.waiting.push_back(Waiting { city, reason }),
+            Some(waiting) => {
+                waiting.asked |= asked;
+                if reason == StartReason::Player {
+                    waiting.reason = reason;
+                }
+            }
+            None => self.waiting.push_back(Waiting { city, reason, asked }),
         }
+    }
+
+    fn idle_cities(&self, resting: bool) -> impl Iterator<Item = &Handle> {
+        let cities = self.stages.iter().filter(|(key, _)| matches!(key, StreamKey::City(_)));
+        cities.map(|(_, stage)| stage).filter(move |stage| {
+            stage.status.watchers.load(Ordering::Relaxed) == 0
+                && stage.status.resting.load(Ordering::Relaxed) == resting
+        })
     }
 
     fn active_cities(&self) -> usize {
@@ -391,8 +412,12 @@ impl State {
             },
         }
         while self.active_cities() < self.world.config.simulation.max_active_cities {
-            let Some(Waiting { city, reason }) = self.waiting.pop_front() else { break };
+            let Some(Waiting { city, reason, .. }) = self.waiting.pop_front() else { break };
             self.wake(city, reason);
+        }
+        if self.waiting.is_empty() && self.active_cities() + 1 == self.world.config.simulation.max_active_cities {
+            // maybe for one that had to make room
+            self.scan();
         }
     }
 
@@ -432,6 +457,12 @@ async fn scan(world: &World, only: Option<CityId>) -> Result<Found> {
         client.execute(sql, &[]).await?;
         let rows = client.query("select id, city from stages where kind = 1 order by id", &[]).await?;
         found.battles = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+        // those that a governor left a moment ago first
+        let sql = "select id from cities where battle is null and $1::float8 > 0
+                   and (governor_present or governor_left > now() - make_interval(secs => $1))
+                   order by governor_present desc, governor_left desc, id";
+        let absence_time = world.config.simulation.absence_time.as_secs_f64();
+        found.resting = client.query(sql, &[&absence_time]).await?.iter().map(|row| row.get(0)).collect();
     }
     // inputs that must not wait, and inputs that were applied but whose effects were lost in a crash
     let sql = "select c.id from cities c where c.battle is null and ($1::bigint is null or c.id = $1) and (

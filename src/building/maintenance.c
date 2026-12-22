@@ -27,6 +27,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/absence.h"
 #include "online/sim.h"
 #include "scenario/property.h"
 #include "sound/effect.h"
@@ -67,6 +68,9 @@ void building_maintenance_update_burning_ruins(void)
             continue;
         }
         building_list_burning_add(i);
+        if (absence_protects_city()) {
+            continue;
+        }
         if (climate == CLIMATE_DESERT) {
             if (b->fire_duration & 3) { // check spread every 4 ticks
                 continue;
@@ -177,6 +181,9 @@ void building_maintenance_check_fire_collapse(void)
     int random_global = random_byte() & 7;
     if (city_population() < 10) {
         return; // skip fire/collapse checks in very early game to avoid frustrating the player
+    }
+    if (absence_protects_city()) {
+        return;
     }
     for (int i = 1; i < building_count(); i++) {
         building *b = building_get(i);

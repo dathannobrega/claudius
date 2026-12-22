@@ -289,6 +289,7 @@ fn c_tribute(tribute: &Tribute) -> CnTribute {
         to: tribute.to,
         resource: tribute.resource.into(),
         percent: tribute.percent,
+        months: tribute.months,
         until: tribute.until,
     }
 }
@@ -436,7 +437,7 @@ mod tests {
     #[test]
     fn tributes_come_and_go() {
         let mut world = World::new(7);
-        let tribute = |id, until| Tribute { id, from: 10, to: 11, resource: 10, percent: 20, until };
+        let tribute = |id, until| Tribute { id, from: 10, to: 11, resource: 10, percent: 20, months: 30, until };
         for (id, until) in [(1, 500), (2, 300), (3, 400)] {
             world.apply(WorldUpdate::Tribute(tribute(id, until)));
         }
@@ -444,7 +445,7 @@ mod tests {
         assert_eq!(ids, [2, 3, 1]);
         world.apply(WorldUpdate::TributeGone(2));
         world.apply(WorldUpdate::Tribute(tribute(3, 900)));
-        let expected = CnTribute { id: 1, from: 10, to: 11, resource: 10, percent: 20, until: 500 };
+        let expected = CnTribute { id: 1, from: 10, to: 11, resource: 10, percent: 20, months: 30, until: 500 };
         assert_eq!((world.tributes().len(), world.tributes()[0]), (2, expected));
     }
 

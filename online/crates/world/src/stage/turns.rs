@@ -138,6 +138,10 @@ impl Stage {
 
         let tick = self.allowed + 1;
         let mut inputs: Vec<(SimInput, Option<(ConnectionId, u32)>)> = Vec::new();
+        let governor = self.news_of_governor(now);
+        if let Some(is_there) = governor {
+            inputs.push((SimInput::new(SYS_SET_ABSENCE, 0, [i32::from(!is_there)]), None));
+        }
         let mut taken = Vec::new();
         if self.inbox_waiting {
             match (Journal { world: &self.world, stage: &self.id }).inbox(MAX_INBOX_PER_TURN).await {
@@ -174,7 +178,10 @@ impl Stage {
         if !new.is_empty() || !taken.is_empty() {
             let entry = |past: &Past| Entry { tick, index: past.index, input: past.input.clone() };
             let entries: Vec<Entry> = new.iter().map(entry).collect();
-            Journal { world: &self.world, stage: &self.id }.write(&entries, &taken).await?;
+            Journal { world: &self.world, stage: &self.id }.write(&entries, &taken, governor).await?;
+        }
+        if let Some(is_there) = governor {
+            self.presence.on_told(is_there, config.absence_time, Instant::now());
         }
         if !taken.is_empty() {
             self.busy_at = Instant::now();

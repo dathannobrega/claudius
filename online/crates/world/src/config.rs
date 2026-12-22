@@ -85,12 +85,20 @@ pub struct SimulationConfig {
     /// Whoever joins gets the last snapshot if it is not older than this, and simulates the rest.
     #[serde(with = "seconds")]
     pub join_snapshot_age: Duration,
-    /// Without its governor a city goes to sleep after this time.
+    /// A city goes on as always for this time after its governor leaves: he may only have lost the connection.
     #[serde(with = "seconds")]
     pub idle_grace: Duration,
-    /// The same for a city that woke up only to receive something.
+    /// After that nothing gets worse in it, see `src/online/absence.h`, and its time goes slower, by this factor...
+    pub absence_speed: f64,
+    /// ...until this much later it goes to sleep. 0: at once.
+    #[serde(with = "seconds")]
+    pub absence_time: Duration,
+    /// A city that woke up only to receive something goes to sleep again after this time.
     #[serde(with = "seconds")]
     pub errand_grace: Duration,
+    /// The longest that legions on their way through a city keep it awake.
+    #[serde(with = "seconds")]
+    pub errand_limit: Duration,
     /// Tolerance before the AI takes over the side of a player who left a battle.
     #[serde(with = "seconds")]
     pub control_grace: Duration,
@@ -174,8 +182,11 @@ impl Default for SimulationConfig {
             snapshot_interval: seconds(60.0),
             confirm_interval: seconds(3.0),
             join_snapshot_age: seconds(15.0),
-            idle_grace: seconds(600.0),
+            idle_grace: seconds(60.0),
+            absence_speed: 0.1,
+            absence_time: seconds(86_400.0),
             errand_grace: seconds(30.0),
+            errand_limit: seconds(600.0),
             control_grace: seconds(10.0),
             worker_timeout: seconds(10.0),
             max_failures: 8,
@@ -236,6 +247,8 @@ impl Config {
         ensure!(simulation.ticks_per_second > 0.0, "simulation.ticks_per_second must be positive");
         ensure!(simulation.turn >= Duration::from_millis(1), "simulation.turn is too short");
         ensure!(simulation.catch_up_speed > 1.0, "simulation.catch_up_speed must be greater than 1");
+        let speed = simulation.absence_speed;
+        ensure!(speed > 0.0 && speed <= 1.0, "simulation.absence_speed must be more than 0 and at most 1");
         ensure!(simulation.parallel_starts > 0, "simulation.parallel_starts must be at least 1");
         ensure!(simulation.hash_every > 0, "simulation.hash_every must be at least 1");
         ensure!(simulation.poison_crashes > 0, "simulation.poison_crashes must be at least 1");

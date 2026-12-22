@@ -11,6 +11,7 @@
 #include "core/config.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "online/absence.h"
 #include "online/sim.h"
 #include "scenario/criteria.h"
 #include "scenario/property.h"
@@ -571,7 +572,7 @@ static void update_favor_rating(int is_yearly_update, int is_monthly_update)
             city_data.ratings.favor += GAMES_MONTHLY_FAVOUR_BONUS;
         }
     }
-    if (is_yearly_update) {
+    if (is_yearly_update && !absence_protects_city()) {
         city_data.ratings.favor_salary_penalty = 0;
         city_data.ratings.favor_milestone_penalty = 0;
         city_data.ratings.favor_ignored_request_penalty = 0;

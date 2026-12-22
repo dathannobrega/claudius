@@ -160,13 +160,14 @@ impl Journal<'_> {
 
     /// Commits the inputs of a turn and removes the rows of the inbox they come from. All of `entries` have the same tick,
     /// and nothing was written for that tick before. Insists while the database is not reachable.
-    pub async fn write(&self, entries: &[Entry], taken: &[i64]) -> Result<(), JournalError> {
+    /// `governor`: one of the inputs tells the city whether he is there, and the empire should know too.
+    pub async fn write(&self, entries: &[Entry], taken: &[i64], governor: Option<bool>) -> Result<(), JournalError> {
         let started = std::time::Instant::now();
         let mut backoff = Backoff::default();
         // after an error nobody knows if the previous attempt was committed
         let mut unsure = false;
         loop {
-            match self.try_write(entries, taken, unsure).await {
+            match self.try_write(entries, taken, governor, unsure).await {
                 Ok(true) => {
                     self.world.metrics().journal_seconds.observe(started.elapsed());
                     return Ok(());
@@ -183,7 +184,13 @@ impl Journal<'_> {
     }
 
     /// `false` if fenced.
-    async fn try_write(&self, entries: &[Entry], taken: &[i64], unsure: bool) -> Result<bool> {
+    async fn try_write(
+        &self,
+        entries: &[Entry],
+        taken: &[i64],
+        governor: Option<bool>,
+        unsure: bool,
+    ) -> Result<bool> {
         let (kind, id) = stage_key(self.stage.key);
         let ticks: Vec<i64> = entries.iter().map(|entry| entry.tick.into()).collect();
         let indexes: Vec<i32> = entries.iter().map(|entry| entry.index as i32).collect();
@@ -199,7 +206,7 @@ impl Journal<'_> {
                        select $1, $2, t, i, x from unnest($5::bigint[], $6::int[], $7::bytea[]) as u (t, i, x), owner)
                    select exists (select 1 from owner)";
         let args: [&(dyn ToSql + Sync); 7] = [&kind, &id, &self.stage.epoch, &taken, &ticks, &indexes, &inputs];
-        if !unsure {
+        if !unsure && governor.is_none() {
             let statement = client.prepare_cached(sql).await?;
             return Ok(client.query_one(&statement, &args).await?.get(0));
         }
@@ -213,9 +220,30 @@ impl Journal<'_> {
         let found: i64 = tx.query_one(written, &[&kind, &id, &ticks]).await?.get(0);
         if found == 0 {
             tx.query_one(sql, &args).await?;
+            match governor {
+                Some(true) => {
+                    let sql = "update cities set governor_present = true where id = $1";
+                    tx.execute(sql, &[&self.stage.city]).await?;
+                }
+                Some(false) => {
+                    let sql = "update cities set governor_present = false, governor_left = now(),
+                                   left_population = population, left_treasury = treasury
+                               where id = $1 and governor_present";
+                    tx.execute(sql, &[&self.stage.city]).await?;
+                }
+                None => {}
+            }
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Whether the governor was there the last time that anybody looked, and otherwise the seconds since he left.
+    pub async fn governor(&self) -> Result<(bool, Option<f64>)> {
+        let client = self.world.pool.get().await?;
+        let sql = "select governor_present, extract(epoch from now() - governor_left)::float8 from cities where id = $1";
+        let row = client.query_one(sql, &[&self.stage.city]).await?;
+        Ok((row.get(0), row.get(1)))
     }
 
     /// From now on this input never happened.

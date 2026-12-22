@@ -7,6 +7,7 @@
 #include "city/message.h"
 #include "core/calc.h"
 #include "game/tutorial.h"
+#include "online/absence.h"
 
 static void update_status(void)
 {
@@ -54,7 +55,7 @@ static void update_status(void)
         // emigration
         if (city_data.migration.immigration_duration) {
             city_data.migration.immigration_duration--;
-        } else if (city_data.population.population > 100) {
+        } else if (city_data.population.population > 100 && !absence_protects_city()) {
             city_data.migration.emigration_amount_per_batch = calc_adjust_with_percentage(12,
                 -calc_adjust_with_percentage(city_data.migration.percentage,
                 city_data.migration.adjust_percentage_emigration));

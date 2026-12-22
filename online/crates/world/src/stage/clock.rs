@@ -1,3 +1,4 @@
+use crate::config::SimulationConfig;
 use std::time::{Duration, Instant};
 
 /// Which tick should be running now. Follows real time without drift; after a stall it catches up at a limited speed, and
@@ -19,13 +20,15 @@ pub struct Advance {
 }
 
 impl Clock {
-    pub fn new(rate: f64, turn: Duration, speed: f64, limit: Duration, tick: u32, now: Instant) -> Clock {
+    /// At the normal speed `pace` is 1.
+    pub fn new(config: &SimulationConfig, pace: f64, tick: u32, now: Instant) -> Clock {
+        let rate = config.ticks_per_second * pace;
         Clock {
             rate,
             origin: now,
             origin_tick: tick,
-            max_per_turn: (rate * turn.as_secs_f64() * speed).ceil().max(1.0) as u32,
-            max_debt: (rate * limit.as_secs_f64()).ceil() as u32,
+            max_per_turn: (rate * config.turn.as_secs_f64() * config.catch_up_speed).ceil().max(1.0) as u32,
+            max_debt: (rate * config.catch_up_limit.as_secs_f64()).ceil() as u32,
         }
     }
 
@@ -52,7 +55,17 @@ mod tests {
     use super::*;
 
     fn clock(now: Instant) -> Clock {
-        Clock::new(20.0, Duration::from_millis(100), 3.0, Duration::from_secs(10), 1000, now)
+        Clock::new(&SimulationConfig::default(), 1.0, 1000, now)
+    }
+
+    #[test]
+    fn goes_slowly_when_nobody_is_there() {
+        let start = Instant::now();
+        let mut clock = Clock::new(&SimulationConfig::default(), 0.1, 1000, start);
+        assert_eq!(clock.advance(1000, start + Duration::from_millis(499)), None);
+        assert_eq!(clock.advance(1000, start + Duration::from_millis(501)), Some(Advance { until: 1001, dropped: 0 }));
+        assert_eq!(clock.advance(1001, start + Duration::from_millis(999)), None);
+        assert_eq!(clock.due(1020), start + Duration::from_secs(10));
     }
 
     #[test]

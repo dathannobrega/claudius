@@ -25,8 +25,13 @@ connections = 16
 worker = ""
 maps = "res/maps"
 atlas = "online/config/atlas.toml"
-# Without its governor a city goes to sleep after this time, and its time stops
-idle_grace = 600
+# Seconds after which a city notices that its governor left: before that he may only have lost the connection
+idle_grace = 60
+# Then nobody could do anything about a problem, so nothing gets worse: no fires, crimes, diseases, debts or curses. The city
+# goes on working at this part of its normal speed for this time, and then it sleeps and its time stops. A year of the game
+# lasts 8 minutes at normal speed: these 24 hours are 18 years, what the city would do in 2.4 hours with its governor
+absence_speed = 0.1
+absence_time = 86400
 # The most that players lose when the server crashes: what they did is never lost, only the time without orders
 confirm_interval = 3
 snapshot_interval = 60
@@ -112,7 +117,10 @@ fish = { buys = 60, sells = 100 }
 # What the winner of a war takes from the loser: a part of what its land gives of one resource
 [economy.tribute]
 percent = 20
-duration = 259200            # 3 days
+# Time in the life of the city that pays, at its normal speed. While it sleeps it gives nothing and this time does not pass, so
+# that nobody gets rid of a tribute by staying away
+duration = 28800             # 8 hours: 60 years of the game
+expires = 1209600            # 14 days, whatever happens
 max_per_city = 2             # that a city pays at once. One more ends the oldest
 # The loads travel together: they wait for others up to this time or until there are so many
 convoy_interval = 3600

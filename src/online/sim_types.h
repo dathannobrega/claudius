@@ -80,7 +80,10 @@ typedef enum {
     SIM_SYS_BATTLE_ADD_LEGION,         /**< battle_lo, battle_hi, slot, figure_type, alive, max, morale, has_military_training */
     SIM_SYS_BATTLE_CONTROL,            /**< faction, control (SIM_CONTROL_*) */
     SIM_SYS_BATTLE_FINISH,             /**< battle_lo, battle_hi, loot_resources_percent, loot_treasury_percent: cleans up after SIM_EVT_BATTLE_ENDED */
-    SIM_SYS_SET_SHIELD                 /**< shield_active: only informs the city, protection is enforced by the server */
+    SIM_SYS_SET_SHIELD,                /**< shield_active: only informs the city, protection is enforced by the server */
+
+    /* System: the governor */
+    SIM_SYS_SET_ABSENCE = 0x8200       /**< is_away: until he is back nothing gets worse by itself, see online/absence.h */
 } sim_input_type;
 
 enum { SIM_CONTROL_HUMAN = 0, SIM_CONTROL_AI = 1 };

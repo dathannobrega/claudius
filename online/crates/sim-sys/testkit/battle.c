@@ -349,6 +349,7 @@ static void order_attack(const war_battle_info *battle)
 
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
 {
+    size -= 2 * sizeof(uint32_t); // the section of the absence, with its size
     size -= sizeof(war_state);
     static const uint8_t EMPTY_SECTION[] = { sizeof(uint32_t), 0, 0, 0 }; // only its own size
     memcpy(snapshot + size - sizeof(EMPTY_SECTION), EMPTY_SECTION, sizeof(EMPTY_SECTION));
@@ -362,6 +363,9 @@ void testkit_wars_before_tick(uint32_t tick)
     int number = 1 + (int) (tick / PERIOD);
     uint32_t step = tick % PERIOD;
     war_battle_info battle;
+    if (step == 700 || step == 1900) {
+        apply(0, SIM_SYS_SET_ABSENCE, 1, (int32_t[]) { step == 700 });
+    }
     if (war_get_battle(&battle)) {
         if (battle.has_ended && step % 100 == 0) {
             apply(0, SIM_SYS_BATTLE_FINISH, 4, (int32_t[]) { battle.battle_lo, battle.battle_hi, 20, 10 });

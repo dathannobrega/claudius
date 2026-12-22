@@ -21,6 +21,7 @@
 #include "figuretype/entertainer.h"
 #include "map/data.h"
 #include "map/terrain.h"
+#include "online/absence.h"
 #include "online/sim.h"
 
 #define MAX_HOUSE_LEVELS 20
@@ -442,12 +443,17 @@ static void activate_monthly_tourism(void)
 
 void city_finance_handle_month_change(void)
 {
+    int treasury = city_data.finance.treasury;
     collect_monthly_taxes();
     activate_monthly_tourism();
     pay_monthly_wages();
     pay_monthly_interest();
     pay_monthly_salary();
     pay_monthly_building_levies();
+    if (absence_protects_city() && city_data.finance.treasury < treasury) {
+        // months without anybody who could do something about it would ruin the city
+        city_finance_process_donation(treasury - city_data.finance.treasury);
+    }
     building_highway_station_consume_monthly();
 }
 
@@ -541,6 +547,9 @@ static void pay_tribute(void)
         // city is in debt
         city_data.finance.tribute_not_paid_last_year = 1;
         city_data.finance.tribute_not_paid_total_years++;
+        last_year->expenses.tribute = 0;
+    } else if (income <= expenses && absence_protects_city()) {
+        city_data.finance.tribute_not_paid_total_years = 0;
         last_year->expenses.tribute = 0;
     } else if (income <= expenses) {
         // city made a loss: fixed tribute based on population

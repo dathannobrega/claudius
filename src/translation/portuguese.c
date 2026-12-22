@@ -2496,6 +2496,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_TRIBUTE_PAYS, "Paga %1% de %2 a %3" },
     { TR_ONLINE_TRIBUTE_GETS, "Recebe %1% de %2 de %3" },
     { TR_ONLINE_ENDS_IN, "Termina em %1" },
+    { TR_ONLINE_TRIBUTE_YEARS, "Anos de %2 que faltam: %1" },
     { TR_ONLINE_ARMY_AGAINST, "Guerra contra %1" },
     { TR_ONLINE_LEGIONS_OF, "Legiões de %1:" },
     { TR_ONLINE_OTHER_CITY, "Outra cidade" },

@@ -153,6 +153,7 @@ metrics! {
     rate_limited_total: Counter, "Messages refused by a rate limit";
 
     cities_active: Gauge, "Cities with a worker";
+    cities_resting: Gauge, "Those that go on slowly without their governor";
     battles_active: Gauge, "Battles with a worker";
     stages_waiting: Gauge, "Cities that wait for room to wake up";
     stages_failed_total: Counter, "Stages given up after repeated failures";

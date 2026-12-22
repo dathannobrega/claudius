@@ -29,6 +29,7 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/road_access.h"
+#include "online/absence.h"
 #include "scenario/property.h"
 
 #define MAX_LOOTING_DISTANCE 120
@@ -218,7 +219,7 @@ static void generate_protestor(building *b)
 
 void figure_generate_criminals(void)
 {
-    if (city_games_executions_active()) {
+    if (city_games_executions_active() || absence_protects_city()) {
         return;
     }
 

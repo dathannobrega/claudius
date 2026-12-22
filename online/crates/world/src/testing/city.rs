@@ -49,6 +49,7 @@ pub struct FakeCity {
     marches: Vec<(i64, u16)>,
     battle: Option<FakeBattle>,
     shield: i32,
+    is_away: bool,
     doomed: bool,
     #[serde(skip)]
     events: VecDeque<SimEvent>,
@@ -104,6 +105,11 @@ impl FakeCity {
     /// References of everything that crossed the gates, in order.
     pub fn refs(&self) -> &[i64] {
         &self.refs
+    }
+
+    /// Its governor is not there.
+    pub fn is_away(&self) -> bool {
+        self.is_away
     }
 
     pub fn is_doomed(&self) -> bool {
@@ -243,6 +249,10 @@ impl FakeCity {
             }
             SYS_SET_SHIELD => {
                 self.shield = arg(0);
+                OK
+            }
+            SYS_SET_ABSENCE => {
+                self.is_away = arg(0) == 1;
                 OK
             }
             CMD_BATTLE_RETREAT_ALL => {

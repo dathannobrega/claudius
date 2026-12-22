@@ -16,6 +16,7 @@
 #include "game/tutorial.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "online/absence.h"
 #include "scenario/property.h"
 
 #define SICKNESS_SPREAD_DIVISION_FACTOR 4
@@ -96,6 +97,9 @@ void city_health_update_sickness_level_in_building(int building_id)
 
 void city_health_dispatch_sickness(figure *f)
 {
+    if (absence_protects_city()) {
+        return;
+    }
     building *b = building_get(f->building_id);
     building *dest_b = building_get(f->destination_building_id);
 
@@ -277,6 +281,9 @@ static void adjust_sickness_level_in_house(building *b, int health, int populati
             delta -= calc_adjust_with_percentage(delta, delta_decrease_percentage);
         }
 
+        if (delta > 0 && absence_protects_city()) {
+            delta = 0;
+        }
         b->sickness_level = calc_bound(b->sickness_level + delta, 0, MAX_SICKNESS_LEVEL);
     }
 }
@@ -369,6 +376,9 @@ int city_health_get_house_health_level(const building *b, int update_city_data)
 
 static void apply_marshland_sickness_malus(building *b)
 {
+    if (absence_protects_city()) {
+        return;
+    }
     int x_min, y_min, x_max, y_max;
     map_grid_get_area(b->x, b->y, b->size, MARSHLAND_HEALTH_RANGE, &x_min, &y_min, &x_max, &y_max);
     for (int yy = y_min; yy <= y_max; yy++) {
@@ -429,7 +439,7 @@ void city_health_update(void)
         if (city_data.health.value > city_data.health.target_value) {
             city_data.health.value = city_data.health.target_value;
         }
-    } else if (city_data.health.value > city_data.health.target_value) {
+    } else if (city_data.health.value > city_data.health.target_value && !absence_protects_city()) {
         city_data.health.value -= 2;
         if (city_data.health.value < city_data.health.target_value) {
             city_data.health.value = city_data.health.target_value;
@@ -439,7 +449,9 @@ void city_health_update(void)
 
     adjust_sickness_level_in_plague_buildings(hospital_coverage_bonus);
 
-    cause_plague(total_population);
+    if (!absence_protects_city()) {
+        cause_plague(total_population);
+    }
 }
 
 int city_health_get_global_sickness_level(void)

@@ -150,6 +150,12 @@ int inspect_value(const char *name)
         { "bet", city_data.games.bet_amount },
         { "horse", city_data.games.chosen_horse },
         { "land_policy", city_data.trade.land_policy },
+        { "happiness", city_data.sentiment.value },
+        { "health", city_data.health.value },
+        { "wrath", city_data.religion.gods[0].wrath_bolts + city_data.religion.gods[1].wrath_bolts +
+            city_data.religion.gods[2].wrath_bolts + city_data.religion.gods[3].wrath_bolts +
+            city_data.religion.gods[4].wrath_bolts },
+        { "striking", city_data.building.num_striking_industries },
     };
     for (unsigned int i = 0; i < sizeof(VALUES) / sizeof(VALUES[0]); i++) {
         if (strcmp(VALUES[i].name, name) == 0) {

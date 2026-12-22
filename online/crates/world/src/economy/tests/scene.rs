@@ -61,6 +61,15 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
+    /// Time goes by in a city.
+    pub async fn months(&self, city: CityId, months: usize) {
+        for _ in 0..months {
+            let mut unit = self.unit().await;
+            economy::on_month(&mut unit, city).await.unwrap();
+            unit.commit().await.unwrap();
+        }
+    }
+
     pub async fn request(&self, account: AccountId, request: ClientMessage) -> Result<ReplyValue, RequestError> {
         let mut unit = self.unit().await;
         let reply = economy::handle_request(&mut unit, account, &request).await.unwrap();

@@ -384,6 +384,9 @@ pub struct Tribute {
     pub to: CityId,
     pub resource: Resource,
     pub percent: i32,
+    /// What is left, in months of the city that pays. It has none while it sleeps.
+    pub months: i32,
+    /// It ends then in any case.
     pub until: Millis,
 }
 

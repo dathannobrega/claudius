@@ -195,6 +195,8 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             cities: login.cities,
         };
         send(sender, &ServerMessage::Welcome(welcome))?;
+        // whoever knows the world hears what is said from then on
+        let talk = server.players.listen();
         let updates = match send_world(server, account, sender).await {
             Ok(updates) => updates?,
             Err(error) => {
@@ -221,7 +223,7 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             chat_limit: Bucket::new(limits.chat, now),
             message_limit: Bucket::new(limits.messages, now),
         };
-        session.run(receiver, updates, replies_rx, kicked).await
+        session.run(receiver, updates, talk, replies_rx, kicked).await
     };
     let end = end.await.err().unwrap_or(End::Closed);
     seat.leave(id);
@@ -301,10 +303,10 @@ impl Session<'_> {
         &mut self,
         receiver: &mut Receiver,
         mut updates: Updates,
+        mut talk: broadcast::Receiver<Arc<ServerMessage>>,
         mut replies: mpsc::UnboundedReceiver<ServerMessage>,
         mut kicked: oneshot::Receiver<GoodbyeReason>,
     ) -> Result<(), End> {
-        let mut talk = self.server.players.listen();
         let mut stopping = self.server.stopping.subscribe();
         let idle_timeout = self.server.world.config.limits.idle_timeout;
         let mut heard_at = Instant::now();

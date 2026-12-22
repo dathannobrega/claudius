@@ -15,6 +15,7 @@
 #include "figure/figure.h"
 #include "game/time.h"
 #include "map/building_tiles.h"
+#include "online/absence.h"
 #include "scenario/property.h"
 
 #define MAX_PROGRESS_VENUS_GT 400
@@ -605,7 +606,7 @@ void building_industry_advance_stats(void)
 
 void building_industry_start_strikes(void)
 {
-    if (city_data.sentiment.value >= 55) {
+    if (city_data.sentiment.value >= 55 || absence_protects_city()) {
         return;
     }
     int base_chance = 60 - city_data.sentiment.value;

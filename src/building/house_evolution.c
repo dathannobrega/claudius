@@ -16,6 +16,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "online/absence.h"
 
 #define DEVOLVE_DELAY 2
 #define DEVOLVE_DELAY_WITH_VENUS 20
@@ -209,6 +210,9 @@ static int check_requirements(building *house, house_demands *demands)
 
 static int has_devolve_delay(building *house, evolve_status status)
 {
+    if (status == DEVOLVE && absence_protects_city()) {
+        return 1;
+    }
     if (status == DEVOLVE && house->data.house.devolve_delay < active_devolve_delay) {
         house->data.house.devolve_delay++;
         return 1;

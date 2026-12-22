@@ -1,5 +1,6 @@
 #include "command.h"
 
+#include "online/absence.h"
 #include "online/city_command.h"
 #include "online/economy.h"
 #include "online/sim.h"
@@ -15,7 +16,7 @@ int command_apply(const sim_input *input)
         return war_in_battle() ? SIM_ERR_NOT_ALLOWED : city_command_apply(input);
     }
     if (input->type < SIM_INPUT_SYSTEM_FIRST || input->type >= SIM_SYS_LEGION_DISPATCH) {
-        return war_apply(input);
+        return input->type == SIM_SYS_SET_ABSENCE ? absence_apply(input) : war_apply(input);
     }
     return economy_apply(input);
 }

@@ -77,8 +77,12 @@ pub struct Quota {
 pub struct TributeConfig {
     /// Part of what the land of the loser gives of a resource.
     pub percent: i32,
+    /// In the life of the city that pays, at its normal speed. It does not pass while the city sleeps.
     #[serde(with = "seconds")]
     pub duration: Duration,
+    /// Then it ends, whatever that city did meanwhile.
+    #[serde(with = "seconds")]
+    pub expires: Duration,
     /// That a city pays at once. One more ends the oldest.
     pub max_per_city: u32,
     /// The loads travel together: they wait for others up to this time...
@@ -140,7 +144,8 @@ impl Default for TributeConfig {
     fn default() -> Self {
         TributeConfig {
             percent: 20,
-            duration: Duration::from_secs(3 * 24 * 3600),
+            duration: Duration::from_secs(8 * 3600),
+            expires: Duration::from_secs(14 * 24 * 3600),
             max_per_city: 2,
             convoy_interval: Duration::from_secs(3600),
             convoy_loads: 20,
@@ -186,6 +191,7 @@ impl EconomyConfig {
             ensure!(allowed.contains(&quota.buys) && allowed.contains(&quota.sells), "economy.rome.goods.{name}");
         }
         ensure!((1..=MAX_TRIBUTE_PERCENT).contains(&tribute.percent), "economy.tribute.percent: the most is 50");
+        ensure!(tribute.months() > 0, "economy.tribute.duration: a month of the game lasts 40 seconds");
         ensure!(tribute.max_per_city > 0, "economy.tribute.max_per_city must be at least 1");
         ensure!(tribute.convoy_loads > 0, "economy.tribute.convoy_loads must be at least 1");
         Ok(())
@@ -194,6 +200,14 @@ impl EconomyConfig {
     /// The lowest and the highest price that an order may have.
     pub fn prices(&self, good: &goods::Good) -> (i32, i32) {
         (part(good.price, self.min_price_percent), part(good.price, self.max_price_percent))
+    }
+}
+
+impl TributeConfig {
+    /// The duration in months of the game.
+    pub fn months(&self) -> i32 {
+        let ticks = self.duration.as_secs_f64() * f64::from(claudius_protocol::TICKS_PER_SECOND);
+        (ticks / f64::from(claudius_protocol::TICKS_PER_MONTH)) as i32
     }
 }
 

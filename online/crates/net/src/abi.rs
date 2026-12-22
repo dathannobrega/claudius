@@ -246,6 +246,7 @@ pub struct CnTribute {
     pub to: i64,
     pub resource: i32,
     pub percent: i32,
+    pub months: i32,
     pub until: i64,
 }
 

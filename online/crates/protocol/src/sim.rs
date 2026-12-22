@@ -67,6 +67,7 @@ pub mod kinds {
     pub const SYS_BATTLE_CONTROL: u16 = 0x8104;
     pub const SYS_BATTLE_FINISH: u16 = 0x8105;
     pub const SYS_SET_SHIELD: u16 = 0x8106;
+    pub const SYS_SET_ABSENCE: u16 = 0x8200;
 
     pub const EVT_CITY_REPORT: u16 = 1;
     pub const EVT_CITY_LOST: u16 = 2;

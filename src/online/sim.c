@@ -20,6 +20,7 @@
 #include "game/settings.h"
 #include "game/tick.h"
 #include "game/time.h"
+#include "online/absence.h"
 #include "online/city_preview.h"
 #include "online/command.h"
 #include "online/economy.h"
@@ -73,9 +74,11 @@ static const struct {
     { extra_state_reset, extra_state_save_state, extra_state_load_state },
     { economy_reset, economy_save_state, economy_load_state },
     { war_reset, war_save_state, war_load_state },
+    { absence_reset, absence_save_state, absence_load_state },
 };
 
 #define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
+#define NUM_FIRST_SECTIONS 3 // the others are not in the oldest snapshots
 
 const char *sim_build_id(void)
 {
@@ -95,6 +98,7 @@ void sim_set_online(int online)
         // the next city may be of a single player game
         war_reset();
         war_set_player_faction(SIM_FACTION_CITY);
+        absence_reset();
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();
@@ -134,6 +138,9 @@ static void reset_sections(void)
 static int load_sections(const uint8_t *bytes, size_t size)
 {
     for (unsigned int i = 0; i < NUM_SECTIONS; i++) {
+        if (!size && i >= NUM_FIRST_SECTIONS) {
+            return 1; // the rest was reset
+        }
         if (size < sizeof(uint32_t)) {
             return 0;
         }

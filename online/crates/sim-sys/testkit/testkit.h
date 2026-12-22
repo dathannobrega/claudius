@@ -107,12 +107,13 @@ void testkit_dig_moat(int x_center, int y_center, int distance);
 
 /**
  * Call it before every tick, after testkit_before_tick(): one legion leaves and comes back, and then an army of another player
- * attacks, again and again. What it does only depends on the tick and on the city, so runs can be compared.
+ * attacks, again and again. The governor also leaves and comes back. What it does only depends on the tick and on the city, so runs can be compared.
  */
 void testkit_wars_before_tick(uint32_t tick);
 
 /**
- * Makes a snapshot like those of the versions without wars, which had nothing in the section of the war, the last one.
+ * Makes a snapshot like those of the versions without wars, which had nothing in the section of the war, the last one that they
+ * had.
  * @return The new size
  */
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);

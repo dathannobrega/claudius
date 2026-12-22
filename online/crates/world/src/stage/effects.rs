@@ -8,7 +8,7 @@ use super::journal::{lock_stage, StageId};
 use super::snapshot::Snapshot;
 use crate::empire::{stage_key, Unit};
 use crate::world::World;
-use crate::{db, stage::Backoff};
+use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
 use claudius_protocol::{kinds, SimEvent, StreamKey};
 use futures_util::FutureExt;
@@ -260,7 +260,8 @@ impl Work {
                 let [_, _, population, treasury, ..] = event.args[..] else { return Err(anyhow!("short report")) };
                 let sql = "update cities set population = $2, treasury = $3 where id = $1";
                 unit.db().execute(&unit.prepare(sql).await?, &[&city, &population, &treasury]).await?;
-                unit.publish_city(city).await
+                unit.publish_city(city).await?;
+                economy::on_month(unit, city).await
             }
             kinds::EVT_CITY_LOST => {
                 tracing::warn!(city, args = ?event.args, "the scenario would have ended here");

@@ -6,6 +6,7 @@
 
 use super::effects::Effects;
 use super::journal::{self, Entry, Journal, StageId};
+use super::presence::Presence;
 use super::snapshot::Snapshot;
 use super::turns::{Control, Past};
 use super::{Backoff, Clock, Outcome, Stage, StageMessage, StartReason, Status, Stop, Trouble, Watcher};
@@ -383,9 +384,11 @@ impl Stage {
             StreamKey::Battle(_) => Stage::control_so_far(&world, &id).await,
             StreamKey::City(_) => Ok(Control::default()),
         };
-        let (revived, control) = match (revived, control) {
-            (Ok(revived), Ok(control)) => (revived, control),
-            (Err(trouble), _) | (_, Err(trouble)) => {
+        let journal = &Journal { world: &world, stage: &id };
+        let governor = insist(&id, || journal.governor()).await;
+        let (revived, control, (was_there, away)) = match (revived, control, governor) {
+            (Ok(revived), Ok(control), Ok(governor)) => (revived, control, governor),
+            (Err(trouble), ..) | (_, Err(trouble), _) | (.., Err(trouble)) => {
                 let outcome = match trouble {
                     Trouble::Fenced => Outcome::Fenced,
                     Trouble::Failed(reason) => Outcome::Failed(reason),
@@ -408,14 +411,9 @@ impl Stage {
         let spread = config.snapshot_interval.mul_f64(rand::random_range(0.0..0.5));
         let mut stage = Stage {
             effects: Effects::start(world.clone(), id.clone(), confirmed),
-            clock: Clock::new(
-                config.ticks_per_second,
-                config.turn,
-                config.catch_up_speed,
-                config.catch_up_limit,
-                tick,
-                now,
-            ),
+            clock: Clock::new(config, 1.0, tick, now),
+            pace: 1.0,
+            presence: Presence::new(was_there, away, config.absence_time, now),
             allowed: tick,
             ran: tick,
             handed: confirmed,
@@ -434,7 +432,7 @@ impl Stage {
             last_stored: now.checked_sub(spread).unwrap_or(now),
             hashes: VecDeque::new(),
             new_hash: None,
-            had_players: reason == StartReason::Player,
+            had_players: reason == StartReason::Player || was_there,
             busy_at: now,
             walking: HashSet::new(),
             control,

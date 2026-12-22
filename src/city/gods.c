@@ -18,6 +18,7 @@
 #include "game/campaign.h"
 #include "game/settings.h"
 #include "game/time.h"
+#include "online/absence.h"
 #include "scenario/property.h"
 #include "scenario/invasion.h"
 
@@ -379,7 +380,7 @@ void city_gods_calculate_moods(int update_moods)
         city_data.religion.gods[i].target_happiness =
             calc_bound(city_data.religion.gods[i].target_happiness, min_happiness, 100);
     }
-    if (update_moods) {
+    if (update_moods && !absence_protects_city()) {
         update_god_moods();
     }
 }

@@ -125,6 +125,11 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     Ok(())
 }
 
+/// A month went by in the life of a city.
+pub async fn on_month(unit: &mut Unit, city: CityId) -> Result<()> {
+    tribute::on_month(unit, city).await
+}
+
 /// Everything about the economy that this player may see, sent when connecting. The same as receiving every update since
 /// the beginning.
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
@@ -136,7 +141,7 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
 }
 
 /// `from` lost a siege against `to`, that wanted this resource: a part of what its land gives of it goes to `to` for some
-/// days. To be called in the unit that ends the siege. Whoever collected it before does not any more.
+/// years of `from`. To be called in the unit that ends the siege. Whoever collected it before does not any more.
 pub async fn start_tribute(unit: &mut Unit, from: CityId, to: CityId, resource: Resource) -> Result<()> {
     tribute::start(unit, from, to, resource).await
 }

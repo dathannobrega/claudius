@@ -24,6 +24,8 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     simulation.snapshot_interval = Duration::from_secs(1);
     simulation.confirm_interval = Duration::from_millis(200);
     simulation.join_snapshot_age = Duration::from_millis(300);
+    simulation.idle_grace = Duration::from_secs(600);
+    simulation.absence_time = Duration::ZERO;
     simulation.errand_grace = Duration::from_millis(500);
     simulation.control_grace = Duration::from_millis(300);
     simulation.parallel_starts = 3;

@@ -83,7 +83,7 @@ void buffer_write_i32(buffer *buf, int32_t value)
 
 void buffer_write_raw(buffer *buf, const void *value, size_t size)
 {
-    if (check_size(buf, size)) {
+    if (size && check_size(buf, size)) {
         memcpy(&buf->data[buf->index], value, size);
         buf->index += size;
     }
@@ -161,8 +161,10 @@ size_t buffer_read_raw(buffer *buf, void *value, size_t max_size)
     if (size > max_size) {
         size = max_size;
     }
-    memcpy(value, &buf->data[buf->index], size);
-    buf->index += size;
+    if (size) {
+        memcpy(value, &buf->data[buf->index], size);
+        buf->index += size;
+    }
     return size;
 }
 

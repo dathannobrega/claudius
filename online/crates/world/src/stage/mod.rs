@@ -8,6 +8,7 @@
 mod clock;
 pub mod effects;
 pub mod journal;
+mod presence;
 mod recovery;
 pub mod snapshot;
 mod turns;
@@ -20,6 +21,7 @@ use claudius_protocol::{kinds, BattleId, CloseReason, RequestError, SimEvent, Si
 use clock::Clock;
 use effects::{Effects, Job, Report};
 use journal::{Denied, JournalError, StageId};
+use presence::Presence;
 pub use recovery::simulate_again;
 use recovery::{Crash, Failures};
 use snapshot::Snapshot;
@@ -78,6 +80,8 @@ pub enum StartReason {
     Player,
     /// Something in the inbox, or a journal that was left without its effects.
     Errand,
+    /// It was running when the server stopped, or somebody else needed its place.
+    GoOn,
     /// Only to give a battle the last state of the city.
     Freeze(BattleId),
     Battle,
@@ -108,6 +112,8 @@ pub struct Ended {
 #[derive(Default)]
 pub struct Status {
     pub watchers: AtomicUsize,
+    /// It only goes on without its governor: others need the place more.
+    pub resting: AtomicBool,
     /// Set by the supervisor when there may be new rows in the inbox.
     pub inbox: AtomicBool,
 }
@@ -161,6 +167,9 @@ struct Stage {
     worker: Worker,
     effects: Effects,
     clock: Clock,
+    /// 1 is the normal speed.
+    pace: f64,
+    presence: Presence,
 
     /// Last tick that everybody may simulate. Its inputs are in the journal.
     allowed: u32,
@@ -219,9 +228,14 @@ pub async fn run(
         StreamKey::Battle(_) => &world.metrics().battles_active,
     };
     gauge.add(1);
-    let _active = scopeguard(|| gauge.add(-1));
+    let _active = scopeguard(|| {
+        gauge.add(-1);
+        if status.resting.swap(false, Ordering::Relaxed) {
+            world.metrics().cities_resting.add(-1);
+        }
+    });
 
-    let mut stage = match Stage::start(world.clone(), key, reason, &mut mailbox, status).await {
+    let mut stage = match Stage::start(world.clone(), key, reason, &mut mailbox, status.clone()).await {
         Ok(stage) => stage,
         Err((outcome, id)) => {
             report_end(&world, key, &outcome, id.as_ref()).await;
@@ -307,7 +321,14 @@ impl Stage {
             if let Some(outcome) = self.go_on_stopping() {
                 return outcome;
             }
-            self.status.watchers.store(self.watchers.len() + self.joining.len(), Ordering::Relaxed);
+            let watchers = self.watchers.len() + self.joining.len();
+            if self.status.watchers.swap(watchers, Ordering::Relaxed) != watchers {
+                self.presence.update(watchers > 0, Instant::now());
+            }
+            let resting = self.is_resting();
+            if self.status.resting.swap(resting, Ordering::Relaxed) != resting {
+                self.world.metrics().cities_resting.add(if resting { 1 } else { -1 });
+            }
         }
     }
 
@@ -476,12 +497,19 @@ impl Stage {
         self.inbox_waiting |= self.status.inbox.swap(false, Ordering::AcqRel);
         let grace = if self.had_players { config.idle_grace } else { config.errand_grace };
         // a legion that never arrives must not keep the city awake for ever
-        let errands = !self.walking.is_empty() && self.busy_at.elapsed() < config.idle_grace;
-        if self.is_idle() && !errands && self.busy_at.elapsed() >= grace {
+        let errands = !self.walking.is_empty() && self.busy_at.elapsed() < config.errand_limit;
+        let resting = self.is_resting();
+        let is_informed = self.news_of_governor(Instant::now()).is_none();
+        if self.is_idle() && !errands && !resting && is_informed && self.busy_at.elapsed() >= grace {
             self.begin_stop(Stop::Sleep);
             return Ok(());
         }
-        if self.last_stored.elapsed() >= config.snapshot_interval && self.saving.is_none() {
+        let pace = if resting && !errands { config.absence_speed } else { 1.0 };
+        if self.pace != pace {
+            self.pace = pace;
+            self.clock = Clock::new(config, pace, self.allowed, Instant::now());
+        }
+        if self.last_stored.elapsed() >= config.snapshot_interval.div_f64(pace) && self.saving.is_none() {
             self.last_stored = Instant::now();
             self.save(true, false);
         }

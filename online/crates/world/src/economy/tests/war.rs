@@ -132,10 +132,10 @@ async fn a_tribute_from_beginning_to_end() {
     economy::start_tribute(&mut unit, payer, first, IRON).await.unwrap();
     unit.commit().await.unwrap();
     assert_eq!(scene.inbox(payer).await, []);
-    let until = scene.now + 3 * DAY * 1000;
+    let until = scene.now + 14 * DAY * 1000;
     let updates = scene.outgoing();
     assert!(matches!(updates.last(), Some(Outgoing::World(WorldUpdate::Tribute(tribute)))
-        if tribute.id == old && tribute.until == until && tribute.to == first));
+        if tribute.id == old && tribute.until == until && tribute.months == 720 && tribute.to == first));
 
     // a few loads wait for others, and leave together
     let report = |tribute: i64, loads: i32| [tribute as i32, (tribute >> 32) as i32, IRON.into(), loads];
@@ -173,18 +173,55 @@ async fn a_tribute_from_beginning_to_end() {
     unit.commit().await.unwrap();
     assert_eq!(brief(&scene.inbox(payer).await), [(SYS_TRIBUTE, 1, 20), (SYS_TRIBUTE, 10, 0), (SYS_TRIBUTE, 6, 20)]);
 
+    // years go by in the life of the payer, and only then
+    let update = |outgoing: Vec<Outgoing>| -> Vec<(i64, i32)> {
+        let months = |outgoing| match outgoing {
+            Outgoing::World(WorldUpdate::Tribute(tribute)) => Some((tribute.id, tribute.months)),
+            _ => None,
+        };
+        outgoing.into_iter().filter_map(months).collect()
+    };
+    scene.outgoing();
+    scene.months(first, 5).await;
+    scene.months(payer, 11).await;
+    assert_eq!(update(scene.outgoing()), []);
+    scene.months(payer, 1).await;
+    let left = update(scene.outgoing());
+    assert_eq!(left.iter().map(|(_, months)| *months).collect::<Vec<_>>(), [708, 708]);
+
     // the payer wins, and then the term is over
     let mut unit = scene.unit().await;
     economy::end_tributes(&mut unit, payer, second).await.unwrap();
     unit.commit().await.unwrap();
     assert_eq!(scene.inbox(payer).await, []);
     scene.outgoing();
-    scene.after(3 * DAY).await;
+    scene.after(14 * DAY).await;
     let mut ends = brief(&scene.inbox(payer).await);
     ends.sort();
     assert_eq!(ends, [(SYS_TRIBUTE, 1, 0), (SYS_TRIBUTE, 6, 0)]);
     let gone = |outgoing: &&Outgoing| matches!(outgoing, Outgoing::World(WorldUpdate::TributeGone(_)));
     assert_eq!(scene.outgoing().iter().filter(gone).count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tribute_ends_after_its_years() {
+    let mut scene = Scene::new().await;
+    let (_, payer) = scene.city("Carthago", (300, 700), false).await;
+    let (_, collector) = scene.city("Roma", (437, 438), false).await;
+    let mut unit = scene.unit().await;
+    economy::start_tribute(&mut unit, payer, collector, IRON).await.unwrap();
+    unit.commit().await.unwrap();
+    scene.inbox(payer).await;
+    scene.client.batch_execute("update tributes set months_left = 2").await.unwrap();
+    scene.months(payer, 1).await;
+    assert_eq!(scene.inbox(payer).await, []);
+    scene.months(payer, 1).await;
+    assert_eq!(brief(&scene.inbox(payer).await), [(SYS_TRIBUTE, 10, 0)]);
+    let gone = |outgoing: &Outgoing| matches!(outgoing, Outgoing::World(WorldUpdate::TributeGone(_)));
+    assert!(scene.outgoing().iter().any(gone));
+    // nothing more to end
+    scene.months(payer, 1).await;
+    assert_eq!(scene.inbox(payer).await, []);
 }
 
 #[tokio::test(flavor = "multi_thread")]

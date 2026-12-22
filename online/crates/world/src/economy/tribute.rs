@@ -1,4 +1,4 @@
-//! What a war is for: a part of what the land of the loser gives of one resource, for some days.
+//! What a war is for: a part of what the land of the loser gives of one resource, for some years of that city.
 //!
 //! The simulation takes the loads at their source and tells how many every month. They always belong to whoever collected
 //! that tribute, however late the news arrive.
@@ -19,7 +19,9 @@ use tokio_postgres::Row;
 const MAX_ENDS: i64 = 50;
 const MAX_CONVOYS: i64 = 100;
 
-const COLUMNS: &str = "id, payer, collector, resource, percent, until";
+const COLUMNS: &str = "id, payer, collector, resource, percent, until, months_left";
+/// How often everybody hears how much is left.
+const MONTHS_BETWEEN_NEWS: i32 = 12;
 
 fn tribute(row: &Row) -> Result<Tribute> {
     Ok(Tribute {
@@ -29,6 +31,7 @@ fn tribute(row: &Row) -> Result<Tribute> {
         resource: resource_of(row, 3)?,
         percent: row.get(4),
         until: row.get(5),
+        months: row.get(6),
     })
 }
 
@@ -47,17 +50,17 @@ pub async fn start(unit: &mut Unit, from: CityId, to: CityId, resource: Resource
         return Ok(());
     }
     let config = &config().tribute;
-    let (now, until) = (unit.now(), unit.now() + millis(config.duration));
-    let sql = format!("select {COLUMNS} from tributes where payer = $1 and ended is null order by until, id");
+    let (now, until, months) = (unit.now(), unit.now() + millis(config.expires), config.months());
+    let sql = format!("select {COLUMNS} from tributes where payer = $1 and ended is null order by months_left, id");
     let rows = unit.db().query(&unit.prepare(&sql).await?, &[&from]).await?;
     let mut active = rows.iter().map(tribute).collect::<Result<Vec<_>>>()?;
 
     if let Some(index) = active.iter().position(|tribute| tribute.resource == resource) {
         let old = active.remove(index);
         if old.to == to {
-            let again = Tribute { percent: config.percent, until, ..old };
-            let sql = "update tributes set percent = $2, until = $3 where id = $1";
-            unit.db().execute(&unit.prepare(sql).await?, &[&old.id, &again.percent, &until]).await?;
+            let again = Tribute { percent: config.percent, until, months, ..old };
+            let sql = "update tributes set percent = $2, until = $3, months_left = $4 where id = $1";
+            unit.db().execute(&unit.prepare(sql).await?, &[&old.id, &again.percent, &until, &months]).await?;
             if again.percent != old.percent {
                 tell(unit, &again, again.percent).await?;
             }
@@ -73,12 +76,12 @@ pub async fn start(unit: &mut Unit, from: CityId, to: CityId, resource: Resource
     end(unit, active.iter().take(too_many).map(|tribute| tribute.id).collect()).await?;
 
     let sql = format!(
-        "insert into tributes (payer, collector, resource, percent, started, until) values ($1, $2, $3, $4, $5, $6)
-         returning {COLUMNS}"
+        "insert into tributes (payer, collector, resource, percent, started, until, months_left)
+         values ($1, $2, $3, $4, $5, $6, $7) returning {COLUMNS}"
     );
     let statement = unit.prepare(&sql).await?;
-    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 6] =
-        [&from, &to, &i16::from(resource), &config.percent, &now, &until];
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 7] =
+        [&from, &to, &i16::from(resource), &config.percent, &now, &until, &months];
     let new = tribute(&unit.db().query_one(&statement, &args).await?)?;
     tell(unit, &new, new.percent).await?;
     unit.publish(WorldUpdate::Tribute(new));
@@ -92,7 +95,21 @@ pub async fn end_all(unit: &mut Unit, from: CityId, to: CityId) -> Result<()> {
     end(unit, rows.iter().map(|row| row.get(0)).collect()).await
 }
 
-/// Their term is over.
+/// A month went by in the life of a city: what it owes is a little less.
+pub async fn on_month(unit: &mut Unit, city: CityId) -> Result<()> {
+    let sql = format!(
+        "update tributes set months_left = months_left - 1 where payer = $1 and ended is null returning {COLUMNS}"
+    );
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&city]).await?;
+    let tributes = rows.iter().map(tribute).collect::<Result<Vec<_>>>()?;
+    let (over, rest): (Vec<_>, Vec<_>) = tributes.into_iter().partition(|tribute| tribute.months <= 0);
+    for tribute in rest.into_iter().filter(|tribute| tribute.months % MONTHS_BETWEEN_NEWS == 0) {
+        unit.publish(WorldUpdate::Tribute(tribute));
+    }
+    end(unit, over.iter().map(|tribute| tribute.id).collect()).await
+}
+
+/// It took too long, because the city that pays slept.
 pub async fn end_old(unit: &mut Unit) -> Result<()> {
     let sql = "select id from tributes where ended is null and until <= $1 order by until, id limit $2";
     let rows = unit.db().query(&unit.prepare(sql).await?, &[&unit.now(), &MAX_ENDS]).await?;

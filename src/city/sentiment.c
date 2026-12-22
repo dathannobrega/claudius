@@ -15,6 +15,7 @@
 #include "game/settings.h"
 #include "game/time.h"
 #include "game/tutorial.h"
+#include "online/absence.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -592,12 +593,16 @@ void city_sentiment_update(int sentiment_cooldown_delta)
             }
 
             // Change sentiment gradually to the new value
+            int happiness = b->sentiment.house_happiness;
             if (update_house_advanced_sentiment_cooldown(b, sentiment_cooldown_delta) && apply_advanced_sentiment_change) {
                 b->sentiment.house_happiness +=
                     calculate_advanced_house_happiness_delta(b->sentiment.house_happiness, sentiment);
             } else {
                 b->sentiment.house_happiness +=
                     calculate_house_happiness_delta(b->sentiment.house_happiness, sentiment);
+            }
+            if (b->sentiment.house_happiness < happiness && absence_protects_city()) {
+                b->sentiment.house_happiness = happiness;
             }
 
             total_pop += b->house_population;
