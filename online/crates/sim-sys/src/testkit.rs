@@ -17,6 +17,7 @@ extern "C" {
     fn testkit_count_resting(formation_id: c_int) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_block_exit() -> c_int;
+    fn testkit_dig_moat(x_center: c_int, y_center: c_int, distance: c_int);
     fn testkit_get_map_points(points: *mut i32);
     fn war_get_battle(info: *mut BattleInfo) -> c_int;
     fn war_get_legions(faction: c_int, legions: *mut BattleLegion, max: c_int) -> c_int;
@@ -226,6 +227,12 @@ impl Sim {
     pub fn block_exit(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_block_exit() }
+    }
+
+    /// Water all around a place, as when the only bridge is gone.
+    pub fn dig_moat(&mut self, (x, y): (i32, i32), distance: i32) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_dig_moat(x, y, distance) }
     }
 
     /// Where the road enters and leaves the map.

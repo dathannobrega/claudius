@@ -2590,6 +2590,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_CHOSEN_LEGIONS, "Legions chosen: %1 of %2 at most. Soldiers: %3" },
     { TR_ONLINE_FEW_SOLDIERS, "Soldiers: %1. An army needs at least %2." },
     { TR_ONLINE_ARMY_TOO_SMALL, "The army against %1 turned back: only %2 soldiers, and it needs at least %3." },
+    { TR_ONLINE_ARMY_COULD_NOT_LEAVE, "No soldier could leave to attack %1. A legion needs a way on foot from its fort to the road out of the map: look for a river without a bridge, or buildings all around the fort." },
     { TR_ONLINE_ARMY_SENT, "The army against %1 is getting ready." },
     { TR_ONLINE_ARMY_APPROACHES, "An army approaches %1! It arrives in %2." },
     { TR_ONLINE_ARMY_OF, "Army of %1, soldiers: %2" },

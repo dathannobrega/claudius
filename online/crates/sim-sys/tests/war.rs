@@ -390,6 +390,44 @@ fn the_attacker_wins_by_capturing_the_objective() {
     });
 }
 
+/// Whoever cuts the bridge before the siege would never lose the city.
+#[test]
+fn a_center_that_nobody_can_reach_is_not_the_objective() {
+    with_city(|sim| {
+        sim.set_garrison(0, 0, false, 0);
+        let peace = sim.save().expect("save");
+        begin(sim, LONG, 30, AI, AI, &army(2));
+        let battle = info(sim);
+        let center = (battle.objective_x, battle.objective_y);
+        sim.load(&peace).expect("load");
+
+        sim.dig_moat(center, 12);
+        begin(sim, LONG, 30, AI, AI, &army(2));
+        let battle = info(sim);
+        let distance = (battle.objective_x - center.0).abs().max((battle.objective_y - center.1).abs());
+        assert!(distance > 12, "{center:?} is behind the water: {battle:?}");
+        let result = fight(sim);
+        assert_eq!((result.winner, result.reason), (2, CAPTURED));
+        finish(sim, 10, 10);
+    });
+}
+
+#[test]
+fn a_city_that_cuts_itself_off_loses_its_road() {
+    with_city(|sim| {
+        sim.set_garrison(0, 0, false, 0);
+        let [entry, _] = sim.map_points();
+        for distance in [10, 6, 2] {
+            sim.dig_moat(entry, distance);
+        }
+        begin(sim, LONG, 30, AI, AI, &army(1));
+        let battle = info(sim);
+        assert_eq!((battle.objective_x, battle.objective_y), entry);
+        let result = fight(sim);
+        assert_eq!((result.winner, result.reason), (2, CAPTURED));
+    });
+}
+
 #[test]
 fn the_city_wins_by_defeating_the_attackers() {
     with_city(|sim| {

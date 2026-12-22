@@ -102,6 +102,9 @@ int testkit_kill_soldiers(int is_invader);
 /** Walls around the exit point of the map: nobody can leave. @return Number of walls */
 int testkit_block_exit(void);
 
+/** Water all around a place, two tiles wide, at that distance. What stood there is gone */
+void testkit_dig_moat(int x_center, int y_center, int distance);
+
 /**
  * Call it before every tick, after testkit_before_tick(): one legion leaves and comes back, and then an army of another player
  * attacks, again and again. What it does only depends on the tick and on the city, so runs can be compared.

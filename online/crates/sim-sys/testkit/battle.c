@@ -205,6 +205,27 @@ int testkit_build_walls(int distance, int towers, int has_gates)
     return placed ? manned + 1 : 0;
 }
 
+void testkit_dig_moat(int x_center, int y_center, int distance)
+{
+    int x, y;
+    for (int is_empty = 0; is_empty < 2; is_empty++) {
+        for (int side = 0; side < 8; side++) {
+            for (int i = -distance - 1; i <= distance + 1; i++) {
+                get_place(x_center, y_center, distance, side, i, &x, &y);
+                if (!is_empty) {
+                    demolish(x, y);
+                } else if (map_grid_is_inside(x, y, 1) && !map_building_at(map_grid_offset(x, y))) {
+                    map_terrain_set(map_grid_offset(x, y), TERRAIN_WATER);
+                }
+            }
+        }
+        building_update_state();
+    }
+    map_tiles_update_all_roads();
+    map_routing_update_all();
+    map_road_network_update();
+}
+
 int testkit_delete_fort(int formation_id)
 {
     if (formation_id <= 0 || formation_id >= formation_count() || !is_city_legion(formation_id)) {

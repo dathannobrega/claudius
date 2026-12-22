@@ -143,8 +143,9 @@ as a whole.
   `advance_tick_of_siege()`. The siege costs the city what is destroyed and taken, not the months that it lasts.
 - **How it ends.** The invaders win when nobody has been defending the city for 30 seconds (10 when all are dead), or by
   holding the senate for one minute with four soldiers and no defender in 6 tiles. Without a senate it is the forum, the
-  house of the governor, or the building in the middle of the city. The city wins when no invader is left, dead or gone,
-  when the time is over, and also when everybody dies at once.
+  house of the governor, or the building in the middle of the city. Only places that the invaders can reach count, so
+  destroying the bridge to the senate saves nobody; a city that cuts itself off completely falls to whoever holds its road.
+  The city wins when no invader is left, dead or gone, when the time is over, and also when everybody dies at once.
 - **Damage.** Only buildings that cost something count: not walls, towers, gates, forts, roads, nor empty lots. At the limit
   the others cannot be broken nor burn any more, and the battle goes on around them.
 - **Loot** is a percentage of what the warehouses and granaries store and of the treasury, only if the invaders won. What

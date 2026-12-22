@@ -1,0 +1,37 @@
+# Livia, of Caralis, sees her city attacked. For test/online/server-siege.sh
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Livia
+press address
+erase 40
+text @SERVER@
+press connect
+wait_window empire 20000
+wait 1500
+press enter
+wait_window city 20000
+wait 2000
+signal @DIR@/defender-ready
+stats before
+wait_window siege 180000
+wait 300
+shot d1-siege
+press command battle
+wait_window battle 20000
+wait 4000
+shot d2-battle
+wait_window report 400000
+wait 700
+shot d3-report
+expect_stat desyncs = 0
+press close
+wait 3000
+shot d4-after
+stats end

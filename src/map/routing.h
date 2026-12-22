@@ -53,6 +53,9 @@ int map_routing_invader_can_travel(int src_x, int src_y, int dst_x, int dst_y, i
 /** @return 0 if the invaders have to destroy something to go from one place to the other. Fast */
 int map_routing_invader_has_open_way(int src_x, int src_y, int dst_x, int dst_y);
 
+/** @return 0 if the invaders can never get there, not even destroying all that they are allowed to destroy. Fast */
+int map_routing_invader_may_reach(int src_x, int src_y, int dst_x, int dst_y);
+
 void map_routing_block(int x, int y, int size);
 
 void map_routing_save_state(buffer *buf);

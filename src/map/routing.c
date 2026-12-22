@@ -820,6 +820,11 @@ int map_routing_invader_has_open_way(int src_x, int src_y, int dst_x, int dst_y)
     return may_be_connected(map_grid_offset(src_x, src_y), map_grid_offset(dst_x, dst_y), INVADER_ROUTE_AROUND);
 }
 
+int map_routing_invader_may_reach(int src_x, int src_y, int dst_x, int dst_y)
+{
+    return may_be_connected(map_grid_offset(src_x, src_y), map_grid_offset(dst_x, dst_y), INVADER_ROUTE_THROUGH);
+}
+
 void map_routing_block(int x, int y, int size)
 {
     if (!map_grid_is_inside(x, y, size)) {
