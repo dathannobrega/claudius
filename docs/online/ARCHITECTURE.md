@@ -300,7 +300,9 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
-- **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database.
+- **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database. `online/deploy/debian`
+  is the other way, without Docker: `package.sh` builds and packs the server for Debian 13 on Intel/AMD, and `install.sh` in the
+  package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night.
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
   regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
   the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Copy of the empire of Claudius Online
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/claudius/current/online/deploy/debian/claudius-backup.sh
+Nice=10
+IOSchedulingClass=idle

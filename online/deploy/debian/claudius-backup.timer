@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy of the empire of Claudius Online, every night
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=10m
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

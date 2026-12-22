@@ -1,0 +1,39 @@
+[Unit]
+Description=Claudius Online
+Wants=network-online.target
+After=network-online.target postgresql.service
+StartLimitIntervalSec=0
+
+[Service]
+User=claudius
+WorkingDirectory=/opt/claudius/current
+ExecStart=/opt/claudius/current/bin/claudius-world --config /etc/claudius/world.toml run
+Restart=always
+RestartSec=3
+# only the server is told to stop: it saves the cities with their simulations, and needs up to server.shutdown_timeout
+KillMode=mixed
+TimeoutStopSec=45
+# a simulation that is killed begins again by itself, that is no reason to stop the server
+OOMPolicy=continue
+LimitNOFILE=65536
+StateDirectory=claudius
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
