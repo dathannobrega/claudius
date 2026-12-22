@@ -722,5 +722,13 @@ fn notice_event(notice: Notice) -> Event {
             Event { city, resource: resource.into(), value: waiting, ..Event::new(EventType::WarehousesFull) }
         }
         Notice::ServerRestart { at } => Event { time: at, ..Event::new(EventType::ServerRestart) },
+        Notice::TradeFailed { city, side, resource, quantity, reason } => Event {
+            city,
+            value: ReplyCode::from(reason) as i32,
+            id: quantity.into(),
+            resource: resource.into(),
+            side: if side == Side::Buy { SIDE_BUY } else { SIDE_SELL },
+            ..Event::new(EventType::TradeFailed)
+        },
     }
 }

@@ -3,10 +3,13 @@
 //! What a player asks for begins with something that leaves the city, and nothing else happens until the city answers. All
 //! the state is in the tables of `migrations/0002_economy.sql`, and every change of it is one [`Unit`].
 
+mod audit;
 mod config;
 mod crossing;
 mod goods;
 mod ledger;
+mod orders;
+mod rome;
 mod shipments;
 #[cfg(test)]
 mod tests;
@@ -22,6 +25,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use tokio_postgres::Row;
 
+pub use audit::{audit, Audit};
 pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
 pub use shipments::{distance, travel_time};
 
@@ -41,11 +45,31 @@ pub fn config() -> &'static EconomyConfig {
 
 /// `PlaceOrder`, `CancelOrder` and `TradeWithRome`. On a refusal the caller drops the unit.
 pub async fn handle_request(
-    _unit: &mut Unit,
-    _account: AccountId,
-    _request: &ClientMessage,
+    unit: &mut Unit,
+    account: AccountId,
+    request: &ClientMessage,
 ) -> Result<Result<ReplyValue, RequestError>> {
-    Ok(Err(RequestError::Invalid))
+    match *request {
+        ClientMessage::PlaceOrder { city, side, resource, quantity, unit_price, .. } => {
+            orders::place(unit, account, city, side, resource, quantity, unit_price).await
+        }
+        ClientMessage::CancelOrder { order, .. } => orders::cancel(unit, account, order).await,
+        ClientMessage::TradeWithRome { city, side, resource, quantity, .. } => {
+            rome::trade(unit, account, city, side, resource, quantity).await
+        }
+        _ => Ok(Err(RequestError::Invalid)),
+    }
+}
+
+/// Whether this player may send something through the gates of the city now.
+async fn governed(unit: &Unit, account: AccountId, city: CityId) -> Result<Result<(), RequestError>> {
+    let statement = unit.prepare("select owner, battle is not null from cities where id = $1").await?;
+    Ok(match unit.db().query_opt(&statement, &[&city]).await? {
+        None => Err(RequestError::NotFound),
+        Some(row) if row.get::<_, AccountId>(0) != account => Err(RequestError::NotYours),
+        Some(row) if row.get(1) => Err(RequestError::Besieged),
+        Some(_) => Ok(()),
+    })
 }
 
 /// Events 0x100..0x200 of a city. Called once per event, in the same unit that marks it as seen. Nevertheless, an event
@@ -66,7 +90,8 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         crossing::Purpose::Gates => {
             shipments::on_answer(unit, reference, city, asked.resource, asked.amount, done).await
         }
-        crossing::Purpose::Order(_) | crossing::Purpose::Rome(_) => bail!("nobody asks for this yet"),
+        crossing::Purpose::Order(id) => orders::on_answer(unit, id, asked.amount, done).await,
+        crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
     }
 }
 
@@ -75,7 +100,9 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     let sql = "select exists (select 1 from shipments where not at_gates and arrives <= $1),
                    exists (select 1 from gates where next_try <= $1),
                    exists (select 1 from tributes where ended is null and until <= $1),
-                   exists (select 1 from tributes where convoy_at <= $1)";
+                   exists (select 1 from tributes where convoy_at <= $1),
+                   exists (select 1 from orders where is_open and expires <= $1),
+                   not exists (select 1 from rome_quotas where renews > $1)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     if row.get(0) {
         shipments::arrive(unit).await?;
@@ -89,13 +116,21 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     if row.get(3) {
         tribute::send_convoys(unit).await?;
     }
+    if row.get(4) {
+        orders::expire(unit).await?;
+    }
+    if row.get(5) {
+        rome::renew(unit).await?;
+    }
     Ok(())
 }
 
 /// Everything about the economy that this player may see, sent when connecting. The same as receiving every update since
 /// the beginning.
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
-    let mut updates = shipments::snapshot(unit, account).await?;
+    let mut updates = orders::snapshot(unit, account).await?;
+    updates.extend(rome::snapshot(unit).await?);
+    updates.extend(shipments::snapshot(unit, account).await?);
     updates.extend(tribute::snapshot(unit).await?);
     Ok(updates)
 }
