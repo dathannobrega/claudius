@@ -269,7 +269,7 @@ walls = false
 towers = 0
 loot_denarii = 2000
 loot_goods = 2000
-[[neighbours.strength]]      # 2: for two or three
+[[neighbours.strength]]      # 2: for two or three. One may try its luck
 population = 500
 legions = 2
 soldiers = 14
