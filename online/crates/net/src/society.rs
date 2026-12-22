@@ -186,12 +186,11 @@ impl Society {
 
     // ---------------------------------------------------------------- reading
 
-    /// The player sees this conversation now.
-    pub fn see(&mut self, with: Conversation) {
-        if let Some(room) = self.rooms.get_mut(&with) {
-            room.is_seen |= room.unread > 0 || !room.is_loaded;
-            room.unread = 0;
-        }
+    /// The player sees this conversation now. Returns whether there was something new in it.
+    pub fn see(&mut self, with: Conversation) -> bool {
+        let Some(room) = self.rooms.get_mut(&with) else { return false };
+        room.is_seen |= room.unread > 0 || !room.is_loaded;
+        std::mem::take(&mut room.unread) > 0
     }
 
     /// Conversations that the player has seen, with the last message that we have: what to ask the server now.

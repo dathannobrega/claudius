@@ -278,8 +278,9 @@ impl World {
 
     /// The player sees this conversation now.
     pub fn see(&mut self, with: Conversation) {
-        self.society.see(with);
-        self.governors = None;
+        if self.society.see(with) {
+            self.governors = None;
+        }
     }
 
     pub fn society_event(&mut self, notice: SocietyNotice) -> Event {
