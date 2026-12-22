@@ -11,6 +11,7 @@
  *   --events           with the script of events of testkit_before_tick()
  *   --every N          prints the hash every N ticks
  *   --reload-every N   saves and loads every N ticks. Must not change anything
+ *   --check            after every tick, sees if a snapshot of the city would be accepted, see online/state_check.h
  *   --explain DIR      if a reload changes something, writes what in DIR/before.txt and DIR/after.txt, and stops
  *   --rotate-every N   turns the camera every N ticks. Must not change anything
  *   --draw-every N     draws the city every N ticks, only in the client build. Must not change anything
@@ -35,6 +36,7 @@
 #include "game/orientation.h"
 #include "online/sim.h"
 #include "online/sim_hash.h"
+#include "online/state_check.h"
 #include "platform/log.h"
 
 #include <stdio.h>
@@ -268,6 +270,7 @@ int main(int count, char **values)
     unsigned int rotate_every = number("--rotate-every", 0);
     unsigned int draw_every = number("--draw-every", 0);
     int events = has_flag("--events");
+    int check = has_flag("--check");
     for (unsigned int i = 0; i < ticks; i++) {
         if (every && i % every == 0) {
             print_hash();
@@ -286,6 +289,10 @@ int main(int count, char **values)
         testkit_before_tick(sim_tick(), events);
         sim_step();
         ignore_events();
+        if (check && !state_check_city()) {
+            printf("the city after %u ticks could not be loaded\n", i + 1);
+            return 1;
+        }
     }
     print_hash();
     if (has_flag("--stats")) {

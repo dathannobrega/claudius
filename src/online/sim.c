@@ -170,6 +170,9 @@ static int found_city(const char *map_path, uint32_t seed)
     if (sim_rules_starting_treasury() >= 0) {
         city_finance_treasury_add(sim_rules_starting_treasury() - city_finance_treasury());
     }
+    if (!state_check_city()) {
+        return SIM_ERR_BAD_MAP; // it could never be loaded again
+    }
     data.tick = 0;
     data.has_city = 1;
     return SIM_OK;

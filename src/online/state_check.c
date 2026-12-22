@@ -4,7 +4,6 @@
 #include "building/storage.h"
 #include "building/type.h"
 #include "city/data_private.h"
-#include "core/direction.h"
 #include "core/log.h"
 #include "empire/city.h"
 #include "empire/trade_route.h"
@@ -19,7 +18,7 @@
 
 #include <stdlib.h>
 
-#define NUM_DIRECTIONS (DIR_FIGURE_ATTACK + 1)
+#define NUM_DIRECTIONS 16 // those of a missile, the others have less
 #define MAX_BUILDING_TILES 7
 #define MAX_SCENARIO_MAP_SIZE 160
 
