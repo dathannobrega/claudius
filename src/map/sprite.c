@@ -1,18 +1,26 @@
 #include "sprite.h"
 
 #include "map/grid.h"
+#include "online/sim.h"
 
 static grid_u8 sprite;
 static grid_u8 sprite_backup;
 
+/** Online the frames of the animations are not part of the city: every client draws at its own pace */
+static grid_u8 online_animation;
+
 int map_sprite_animation_at(int grid_offset)
 {
-    return sprite.items[grid_offset];
+    return sim_is_online() ? online_animation.items[grid_offset] : sprite.items[grid_offset];
 }
 
 void map_sprite_animation_set(int grid_offset, int value)
 {
-    sprite.items[grid_offset] = value;
+    if (sim_is_online()) {
+        online_animation.items[grid_offset] = value;
+    } else {
+        sprite.items[grid_offset] = value;
+    }
 }
 
 int map_sprite_bridge_at(int grid_offset)
@@ -48,7 +56,8 @@ void map_sprite_restore(void)
 void map_sprite_save_state(buffer *buf, buffer *backup)
 {
     map_grid_save_state_u8(sprite.items, buf);
-    map_grid_save_state_u8(sprite_backup.items, backup);
+    // there is no undo online, and the backup belongs to the preview of this player
+    map_grid_save_state_u8(sim_is_online() ? sprite.items : sprite_backup.items, backup);
 }
 
 void map_sprite_load_state(buffer *buf, buffer *backup)

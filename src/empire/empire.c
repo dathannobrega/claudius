@@ -19,6 +19,7 @@
 #include "empire/trade_route.h"
 #include "game/campaign.h"
 #include "game/save_version.h"
+#include "online/sim.h"
 #include "scenario/empire.h"
 
 #include <string.h>
@@ -445,9 +446,11 @@ void empire_clear(void)
 
 void empire_save_state(buffer *buf)
 {
-    buffer_write_i32(buf, data.scroll_x);
-    buffer_write_i32(buf, data.scroll_y);
-    buffer_write_i32(buf, data.selected_object);
+    // online what this player is looking at is not part of the city
+    int is_online = sim_is_online();
+    buffer_write_i32(buf, is_online ? 0 : data.scroll_x);
+    buffer_write_i32(buf, is_online ? 0 : data.scroll_y);
+    buffer_write_i32(buf, is_online ? 0 : data.selected_object);
 }
 
 void empire_load_state(buffer *buf)

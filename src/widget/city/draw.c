@@ -836,6 +836,11 @@ static void draw_figures(int x, int y, int grid_offset)
 static void draw_fumigation(building *b, int x, int y, color_t color_mask)
 {
     int image_id = image_group(GROUP_FIGURE_EXPLOSION); // smoke image_id
+    if (sim_is_online()) {
+        image_id += building_animation_advance_fumigation(b);
+        image_draw(image_id, x, y, color_mask, draw_context.scale);
+        return;
+    }
     image_id += b->fumigation_frame;
     image_draw(image_id, x, y, color_mask, draw_context.scale);
     if (image_id == image_group(GROUP_FIGURE_EXPLOSION) + 3) {
@@ -902,7 +907,9 @@ static void draw_plague(building *b, int x, int y, color_t color_mask)
         if (is_fumigating) {
             draw_fumigation(b, x_pos, y_pos, color_mask);
         } else {
-            b->fumigation_direction = 1;
+            if (!sim_is_online()) {
+                b->fumigation_direction = 1;
+            }
             image_draw(image_group(GROUP_PLAGUE_SKULL), x_pos, y_pos, color_mask, draw_context.scale);
         }
     }
