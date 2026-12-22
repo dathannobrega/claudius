@@ -9,7 +9,7 @@ use rand::random_range;
 use std::time::{Duration, Instant};
 
 async fn besiege(client: &mut TestClient, to: CityId) -> Result<BattleId> {
-    let march = |request| ClientMessage::SendMarch { request, from: 0, to, formations: vec![1, 2, 3] };
+    let march = |request| ClientMessage::SendMarch { request, from: 0, to, formations: vec![1, 2, 3], demand: None };
     match client.request(march).await? {
         Ok(ReplyValue::MarchSent(battle)) => Ok(battle),
         other => anyhow::bail!("{other:?}"),

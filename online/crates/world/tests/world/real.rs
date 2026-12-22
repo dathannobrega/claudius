@@ -66,7 +66,6 @@ async fn the_atlas_is_good() -> Result<()> {
 
 /// Server and player load the same snapshots and stay together, through crashes of the worker and of the server.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn a_real_city_lives() -> Result<()> {
     // everybody starts from the snapshot of the founding, see `loading_changes_nothing`
     live(|config| {
@@ -77,7 +76,6 @@ async fn a_real_city_lives() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn a_real_city_lives_with_new_snapshots() -> Result<()> {
     live(|_| {}).await
 }
@@ -137,7 +135,6 @@ fn report(what: &str, client: &TestClient) -> Result<()> {
 /// A city that is saved and loaded must go on like the one that was never interrupted. Otherwise whoever joins has another
 /// city than the server, which goes on after saving.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn loading_changes_nothing() -> Result<()> {
     let mut different = Vec::new();
     for map in maps()? {
@@ -160,7 +157,6 @@ async fn loading_changes_nothing() -> Result<()> {
 
 /// Only the server saves in the middle of a game.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a simulation with exact snapshots, 3761b174f of online-sim: remove this once it is merged"]
 async fn saving_changes_nothing() -> Result<()> {
     let mut different = Vec::new();
     for map in maps()? {
