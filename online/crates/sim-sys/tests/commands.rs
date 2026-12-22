@@ -22,7 +22,7 @@ unsafe impl Send for Engine {}
 fn engine() -> MutexGuard<'static, Engine> {
     static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
     let engine = ENGINE.get_or_init(|| {
-        let work_dir = std::env::temp_dir().join(format!("claudius-commands-{}", std::process::id()));
+        let work_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("commands-{}", std::process::id()));
         std::fs::create_dir_all(&work_dir).expect("work dir");
         Mutex::new(Engine(Sim::init(&work_dir).expect("engine")))
     });
@@ -39,22 +39,32 @@ fn step(sim: &mut Sim) {
     while sim.poll_event().is_some() {}
 }
 
-/// Runs the script of the city of these tests. `each_tick` is called before the commands of every tick.
+/// Runs the script of the city of these tests. `each_tick` is called before the commands of every tick. As any governor,
+/// it insists for some days when a herd rests where it wants to build.
 fn run_script(sim: &mut Sim, rules: &str, ticks: u32, mut each_tick: impl FnMut(&mut Sim)) -> Vec<u64> {
+    const PATIENCE: u32 = 500;
     new_city(sim, "Tripontium.map", rules);
     let mut commands = script::parse(SCRIPT, &sim.map()).expect("script").into_iter().peekable();
+    let mut waiting: Vec<(u32, RawInput)> = Vec::new();
     let mut hashes = Vec::new();
     while sim.tick() < ticks {
         each_tick(sim);
-        while let Some((tick, input)) = commands.next_if(|(tick, _)| *tick <= sim.tick() + 1) {
-            let result = sim.apply(&input);
-            assert_eq!(result, Ok(()), "tick {tick}: {:#x} {:?}", input.kind, &input.args[..input.argc.into()]);
+        let is_retry = sim.tick() % 10 == 0;
+        let mut now = if is_retry { std::mem::take(&mut waiting) } else { Vec::new() };
+        now.extend(std::iter::from_fn(|| commands.next_if(|(tick, _)| *tick <= sim.tick() + 1)));
+        for (tick, input) in now {
+            if let Err(error) = sim.apply(&input) {
+                let args = &input.args[..input.argc.into()];
+                assert!(sim.tick() < tick + PATIENCE, "tick {tick}: {:#x} {args:?}: {error}", input.kind);
+                waiting.push((tick, input));
+            }
         }
         step(sim);
         if sim.tick() % MONTH == 0 {
             hashes.push(sim.hash());
         }
     }
+    assert!(waiting.is_empty(), "never accepted: {waiting:?}");
     hashes
 }
 
@@ -94,18 +104,39 @@ fn city_on_the_map(sim: &mut Sim) -> (Vec<u32>, Vec<Building>, i64) {
     (tiles, sim.buildings(), sim.denarii())
 }
 
+/// Runs this very test in another process, which only prints the hashes of the city.
+fn hashes_of_another_process(test: &str) -> String {
+    let output = std::process::Command::new(std::env::current_exe().expect("this program"))
+        .args(["--exact", test, "--nocapture"])
+        .env(ONLY_HASHES, "1")
+        .output()
+        .expect("another process");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let line = text.lines().find_map(|line| line.split_once(ONLY_HASHES)).expect("hashes");
+    line.1.trim().to_string()
+}
+
+const ONLY_HASHES: &str = "HASHES_OF_THE_CITY";
+
 #[test]
 fn a_city_built_with_commands_works_and_repeats_itself() {
+    if std::env::var_os(ONLY_HASHES).is_some() {
+        let hashes = run_script(&mut engine().0, "", 12 * MONTH, |_| {});
+        println!("\n{ONLY_HASHES} {hashes:x?}");
+        return;
+    }
+    let one = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself");
+    let other = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself");
+    assert_eq!(one.split(',').count(), 12, "{one}");
+    assert_eq!(one, other);
+
     let mut engine = engine();
     let sim = &mut engine.0;
     let ids = Symbols::default();
     let (meat, fruit, oil) = (ids.id("MEAT") as usize, ids.id("FRUIT") as usize, ids.id("OIL") as usize);
     let (mut food_in_market, mut oil_in_warehouse, mut best_level) = (0, 0, 0);
 
-    new_city(sim, "Tripontium.map", "");
-    let last_command = script::parse(SCRIPT, &sim.map()).expect("script").last().expect("commands").0;
-    assert!(last_command < 12 * MONTH);
-    let first = run_script(sim, "", 12 * MONTH, |sim| {
+    run_script(sim, "", 12 * MONTH, |sim| {
         if sim.tick() % 100 == 0 {
             for building in sim.buildings() {
                 if building.kind == ids.id("MARKET") {
@@ -129,9 +160,6 @@ fn a_city_built_with_commands_works_and_repeats_itself() {
     assert!(food_in_market > 0, "the market never had food");
     assert!(oil_in_warehouse > 0, "the workshop never delivered oil");
     assert_eq!((sim.value("tax"), sim.value("wages")), (7, 34));
-
-    let second = run_script(sim, "", 12 * MONTH, |_| {});
-    assert_eq!(first, second);
 }
 
 #[test]
