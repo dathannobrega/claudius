@@ -269,6 +269,34 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
 - `claudius-world audit` checks that each closed port has its fleet, that it holds only what it may and not for ever, and that what
   it took is what the ledger says.
 
+## Governors with each other
+
+Pacts, alliances, messages and gifts are in `online/crates/world/src/society/`, their tables in `migrations/0009_society.sql` and
+their numbers in `[society]`. The simulation knows nothing about them. Only who has a city takes part, and Rome's cities never do.
+
+- **Peace** (`pacts::are_at_peace`) is a pact between two players, or being in the same alliance. The war asks for it when an
+  army or a fleet leaves and when it arrives. When peace is made, what is on its way turns back and a closed port is opened;
+  a siege that has begun goes on, and so do tributes and escorts.
+- **Nobody is stabbed in the back.** Ending a pact, leaving an alliance or being removed from it leaves a row in `pacts` with an
+  end, `notice` later. Until then it is peace like any other, and an offer that is accepted makes it last again.
+- **Proposals** are offers of peace and invitations. Two that cross are an agreement. They can be withdrawn, they get old, and
+  there is a limit for each day and for the same person.
+- **Alliances** have a founder, who can remove members; the oldest member takes the place of a founder that leaves, and the last
+  one closes it. Any member invites. Everybody sees who is in which. `society::are_allied` is for the rules that will come.
+- **Messages** are kept, some of the last ones of each conversation, for a time. Whoever is in a conversation reads it by asking
+  for it (`ReadMessages`), and until then only knows how many are new. Who joins an alliance does not see what was said
+  before. The chat of the empire is written down too, and comes before `SyncDone` to whoever connects.
+- **Silence** between two players works in both directions, and is told as it is: no messages, no proposals, no gifts.
+- **Gifts** (`economy/gifts.rs`) leave a city like the goods of an order (`Purpose::Gift`) and then are a shipment like any
+  other, blockades included. They are not trade: they do not count for the deeds of a player. The limits for each day of UTC
+  are for who sends and for who receives, from everybody together, so many accounts can not feed one city. Those between
+  allies are counted apart. What the city did not have does not count.
+- **Private is private**: what concerns somebody goes out with `Unit::publish_to`, and every request is checked against the
+  account of the connection. Whatever is asked with the number of something that belongs to others is `NotFound`.
+- `src/society/tests/everything.rs` does thousands of random things with the clock in the hand, and compares what each player was
+  told with what a new connection would tell. `tests/world/society.rs` does it through the protocol, with a spy, floods and huge
+  texts. `src/society/tests/old.rs` starts with a database of before.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives

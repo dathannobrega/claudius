@@ -19,14 +19,18 @@
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
+#include "online/client/society.h"
 #include "online/client/text.h"
 #include "window/city.h"
 #include "window/online/army.h"
 #include "window/online/connect.h"
+#include "window/online/diplomacy.h"
 #include "window/online/found_city.h"
+#include "window/online/governor.h"
 #include "window/online/market.h"
 #include "window/online/notices.h"
 #include "window/online/siege_window.h"
+#include "window/online/talk.h"
 #include "window/online/ui.h"
 #include "window/popup_dialog.h"
 
@@ -52,8 +56,8 @@
 #define ROME_X 400
 #define ROME_Y 512
 
-#define CHAT_LINES_HEIGHT 112
-#define CHAT_MAX_WIDTH 460
+#define CHAT_HEIGHT 236
+#define CHAT_MAX_WIDTH 468
 
 typedef enum {
     TAB_PLACE,
@@ -112,11 +116,6 @@ static struct {
     name_area areas[MAX_NAMES];
     int count;
 } names;
-
-static uint8_t chat_text[250];
-static input_box chat_box = {
-    .font = FONT_NORMAL_WHITE, .allow_punctuation = 1, .text = chat_text, .text_length = sizeof(chat_text)
-};
 
 static void load_images(void)
 {
@@ -745,15 +744,46 @@ static void layout_own_city(const online_city *city, const online_slot *slot, in
     }
 }
 
+/** What the player can do with whoever governs the city. @return 1 if the panel is no longer there */
+static int layout_dealings(const cn_governor *governor, int64_t city, int y)
+{
+    switch (window_online_governor_buttons(governor, city, panel_x(), y, PANEL_TEXT_WIDTH)) {
+        case ONLINE_GOVERNOR_WRITE:
+            window_online_talk_choose(governor->account);
+            data.is_chat_open = 1;
+            return 0;
+        case ONLINE_GOVERNOR_ELSEWHERE:
+            ui_release_keyboard();
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static void layout_foreign_city(const online_city *city, const online_slot *slot, int y)
 {
+    cn_governor governor;
+    int is_known = cn_governor_of_city(city->net.id, &governor);
+    int has_peace = is_known && governor.peace != CN_PEACE_NONE;
     y = row(TR_ONLINE_GOVERNOR, city->owner, y);
     y = row(TR_ONLINE_GOVERNOR_IS, translation_for(city->net.online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), y);
+    if (is_known && governor.alliance) {
+        y = row(TR_ONLINE_ALLIANCE, online_text_from_utf8(governor.alliance_name), y);
+    }
+    if (has_peace) {
+        y = row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(&governor), y);
+    }
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
     y = shield_and_siege_rows(city, y);
     y = port_state(city, y);
     y = products(slot, y + 6);
     y = city_tributes(city->net.id, y);
+    if (is_known) {
+        if (layout_dealings(&governor, city->net.id, y)) {
+            return;
+        }
+        y += WINDOW_ONLINE_GOVERNOR_HEIGHT + 4;
+    }
     if (city->battle) {
         cn_battle battle;
         if (online_empire_find_battle(city->battle, &battle) && battle.my_faction == SIM_FACTION_ATTACKER) {
@@ -767,7 +797,8 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
     }
     int has_shield = city->net.shield_until > cn_server_time();
     int has_city = online_empire_first_own_city() != 0;
-    if (panel_button("send army", TR_ONLINE_SEND_ARMY, y, has_shield || !has_city ? UI_DISABLED : UI_IMPORTANT)) {
+    int is_safe = has_shield || has_peace;
+    if (panel_button("send army", TR_ONLINE_SEND_ARMY, y, is_safe || !has_city ? UI_DISABLED : UI_IMPORTANT)) {
         window_online_army_show(city->net.id);
         return;
     }
@@ -775,7 +806,7 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
     if (slot->net.coastal) {
         cn_blockade blockade;
         int is_mine = online_empire_find_blockade(city->net.id, &blockade) && is_own_city(blockade.from);
-        int can_close = !has_shield && !is_mine && online_empire_first_own_port() &&
+        int can_close = !is_safe && !is_mine && online_empire_first_own_port() &&
             city->net.truce_until <= cn_server_time();
         if (panel_button("close port", TR_ONLINE_CLOSE_PORT, y, can_close ? UI_IMPORTANT : UI_DISABLED)) {
             window_online_army_show_fleet(city->net.id, CN_MISSION_BLOCKADE);
@@ -788,7 +819,9 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
         y += 31;
     }
     y += 3;
-    if (has_shield) {
+    if (has_peace) {
+        paragraph(translation_for(TR_ONLINE_PEACE_NO_WAR), y, FONT_NORMAL_BLACK);
+    } else if (has_shield) {
         paragraph(translation_for(TR_ONLINE_SHIELD_EXPLANATION), y, FONT_NORMAL_BLACK);
     } else if (!has_city) {
         paragraph(translation_for(TR_ONLINE_NEEDS_CITY), y, FONT_NORMAL_BLACK);
@@ -1064,6 +1097,12 @@ static void layout_bar(void)
         window_online_market_show(city_for_market());
         return;
     }
+    x -= 138;
+    if (ui_button("diplomacy", x, 7, 130, 26, online_society_title(), online_society_attention() ? UI_IMPORTANT : 0)) {
+        ui_release_keyboard();
+        window_online_diplomacy_show();
+        return;
+    }
     const uint8_t *server = online_text_from_utf8(cn_server_name());
     ui_text_fit(server, 14, 9, x - 24, FONT_LARGE_BLACK, 0);
     ui_block_mouse(0, 0, screen_width(), BAR_HEIGHT);
@@ -1111,29 +1150,13 @@ static void layout_filter(void)
     ui_block_mouse(0, y, data.width, FILTER_HEIGHT);
 }
 
-static void send_chat(void)
-{
-    char message[4 * sizeof(chat_text)];
-    encoding_to_utf8(chat_text, message, sizeof(message), 0);
-    int has_text = 0;
-    for (const char *c = message; *c; c++) {
-        has_text |= *c != ' ';
-    }
-    if (has_text) {
-        cn_send_chat(message);
-    }
-    chat_text[0] = 0;
-    ui_release_keyboard();
-    ui_focus_text_field(&chat_box);
-}
-
 static void layout_chat(void)
 {
     int width = data.width - 16 < CHAT_MAX_WIDTH ? data.width - 16 : CHAT_MAX_WIDTH;
     int x = 8;
     if (!data.is_chat_open) {
         int y = screen_height() - 34;
-        int unread = online_chat_unread();
+        int unread = window_online_talk_unread();
         const uint8_t *text = unread ? online_text(TR_ONLINE_CHAT_UNREAD, online_text_number(unread), 0, 0) :
             translation_for(TR_ONLINE_CHAT);
         if (ui_is_drawing()) {
@@ -1144,36 +1167,16 @@ static void layout_chat(void)
         }
         return;
     }
-    online_chat_mark_read();
-    int y = screen_height() - CHAT_LINES_HEIGHT - 48;
-    int height = CHAT_LINES_HEIGHT + 40;
-    ui_glass(x, y, width, height);
-    ui_glass(x, y, width, height);
-    if (ui_is_drawing()) {
-        int line_y = y + CHAT_LINES_HEIGHT;
-        for (int i = online_chat_count() - 1; i >= 0; i--) {
-            const online_chat_line *line = online_chat_get(i);
-            const uint8_t *text = online_text(TR_ONLINE_CHAT_LINE, line->name, line->text, 0);
-            int largest;
-            line_y -= text_measure_multiline(text, width - 44, FONT_NORMAL_WHITE, &largest) * 16;
-            if (line_y < y + 4) {
-                break;
-            }
-            text_draw_multiline(text, x + 8, line_y, width - 44, 0, FONT_NORMAL_WHITE, 0);
-        }
-        if (!online_chat_count()) {
-            text_draw(translation_for(TR_ONLINE_CHAT_EMPTY), x + 8, y + 10, FONT_NORMAL_WHITE, 0);
-        }
-    }
-    if (ui_button("close chat", x + width - 28, y + 4, 24, 22, string_from_ascii("x"), 0)) {
+    int y = screen_height() - CHAT_HEIGHT - 8;
+    ui_glass(x, y, width, CHAT_HEIGHT);
+    ui_glass(x, y, width, CHAT_HEIGHT);
+    if (ui_button("close chat", x + width - 30, y + 6, 24, 24, string_from_ascii("x"), UI_FILLED)) {
         data.is_chat_open = 0;
         ui_release_keyboard();
         return;
     }
-    if (ui_text_field("chat", &chat_box, x + 4, y + CHAT_LINES_HEIGHT + 4, (width - 8) / 16)) {
-        send_chat();
-    }
-    ui_block_mouse(x, y, width, height);
+    window_online_talk_layout(x + 6, y + 6, width - 12, CHAT_HEIGHT - 12, 32);
+    ui_block_mouse(x, y, width, CHAT_HEIGHT);
 }
 
 static void layout_panel(void)
@@ -1301,6 +1304,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 void window_online_empire_forget(void)
 {
     data.is_ready = 0;
+    window_online_talk_forget();
 }
 
 void window_online_empire_show(void)

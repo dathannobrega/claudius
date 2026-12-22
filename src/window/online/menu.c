@@ -5,6 +5,7 @@
 #include "input/input.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
+#include "online/client/society.h"
 #include "online/client/text.h"
 #include "window/config.h"
 #include "window/online/defence.h"
@@ -47,11 +48,16 @@ void window_online_menu_leave_city(void)
         TR_ONLINE_LEAVE_CITY_TEXT), 0, on_leave_confirmed);
 }
 
-static int entry(const char *name, translation_key text, int flags)
+static int entry_with_text(const char *name, const uint8_t *text, int flags)
 {
-    int is_clicked = ui_button(name, next.x, next.y, BUTTON_WIDTH, 27, translation_for(text), flags);
+    int is_clicked = ui_button(name, next.x, next.y, BUTTON_WIDTH, 27, text, flags);
     next.y += BUTTON_SPACING;
     return is_clicked;
+}
+
+static int entry(const char *name, translation_key text, int flags)
+{
+    return entry_with_text(name, translation_for(text), flags);
 }
 
 static void layout(void)
@@ -77,7 +83,8 @@ static void layout(void)
         window_online_goals_show();
         return;
     }
-    if (entry("diplomacy", TR_ONLINE_DIPLOMACY, is_battle ? UI_DISABLED : 0)) {
+    if (entry_with_text("diplomacy", online_society_title(),
+        is_battle ? UI_DISABLED : online_society_attention() ? UI_IMPORTANT : 0)) {
         window_online_diplomacy_show();
         return;
     }

@@ -1,6 +1,8 @@
 #ifndef TEST_ONLINE_FAKE_NET_H
 #define TEST_ONLINE_FAKE_NET_H
 
+#include "online/client/net.h"
+
 /**
  * Makes something happen in the invented empire: "army", "siege", "attack", "end won", "end lost", "drop 3000",
  * "resync", "full", "restart", "chat", "late 800", "refuse", "lost", "tribute", "away", "away quiet"; at sea: "port NAME",
@@ -8,8 +10,22 @@
  */
 void fake_net_command(const char *command);
 
-/** What comes after "goals " and after "society " */
+/**
+ * What comes after "goals " and after "society ": "busy" for a bit of everything, "own alliance", "removed", and with the
+ * name of a governor "offer", "invite", "accept", "end", "goods", "message NAME|text", "alliance NAME|text"
+ */
 void fake_goals_command(const char *command);
 void fake_society_command(const char *command);
+
+/** Another empire is invented */
+void fake_society_reset(void);
+
+/* What the other parts of the invented empire need */
+const char *fake_net_player(void);
+cn_event *fake_net_push_event(int type);
+int fake_net_reply(int code);
+/** @return 1 once after "refuse" */
+int fake_net_refuses(void);
+void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity);
 
 #endif // TEST_ONLINE_FAKE_NET_H

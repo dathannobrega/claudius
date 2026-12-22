@@ -65,7 +65,7 @@ static struct {
     cn_tribute tributes[16];
     int num_tributes;
     cn_away away;
-    cn_missed missed[16];
+    cn_missed missed[20];
     int num_missed;
     cn_blockade blockades[16];
     int num_blockades;
@@ -602,7 +602,9 @@ void fake_net_command(const char *command)
             { CN_MISSED_PORT_CLOSED, 0, own->id, 0, 2, 11, 0 },
             { CN_MISSED_CLOSED_PORT, 0, net.cities[8].id, 0, 1, 6, 0 },
             { CN_MISSED_CARGO_TAKEN, RESOURCE_MARBLE, own->id, 0, 3, 11, 0 },
-            { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 }
+            { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 },
+            { CN_MISSED_GOODS_RECEIVED, RESOURCE_WHEAT, foreign_city()->id, 0, 2, 35, 0 },
+            { CN_MISSED_PEACE_ENDING, 0, net.cities[8].id, 0, 1, 0, 0 }
         };
         if (strcmp(command, "away quiet") != 0) {
             net.num_missed = sizeof(missed) / sizeof(missed[0]);
@@ -627,6 +629,7 @@ void fake_net_command(const char *command)
         };
         for (int i = 0; i < 4; i++) {
             cn_event *event = push_event(CN_EVENT_CHAT);
+            event->time = cn_server_time() - (4 - i) * 14000000ll;
             snprintf(event->name, CN_NAME_SIZE, "%s", net.cities[i].owner);
             snprintf(event->text, CN_TEXT_SIZE, "%s", lines[i]);
         }
@@ -826,6 +829,7 @@ static void advance_connection(void)
         }
     } else if (net.state == CN_STATE_LOGGING_IN) {
         invent_empire();
+        fake_society_reset();
         set_state(CN_STATE_ONLINE, 0);
     }
 }
@@ -1172,6 +1176,38 @@ int cn_set_siege_window(int64_t city, int32_t start_minute)
 void cn_send_chat(const char *text)
 {
     cn_event *event = push_event(CN_EVENT_CHAT);
+    event->time = cn_server_time();
     snprintf(event->name, CN_NAME_SIZE, "%s", net.player);
     snprintf(event->text, CN_TEXT_SIZE, "%s", text);
+}
+
+/* ---- For the other parts ---- */
+
+const char *fake_net_player(void)
+{
+    return net.player;
+}
+
+cn_event *fake_net_push_event(int type)
+{
+    return push_event(type);
+}
+
+int fake_net_reply(int code)
+{
+    world_changed();
+    return reply_later(code, 0, 150);
+}
+
+int fake_net_refuses(void)
+{
+    int is_refused = net.refuse_next;
+    net.refuse_next = 0;
+    return is_refused;
+}
+
+void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity)
+{
+    add_shipment(from, to, resource, quantity, 0, 0, 1500);
+    world_changed();
 }

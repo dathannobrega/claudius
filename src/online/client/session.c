@@ -18,6 +18,7 @@
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/preferences.h"
+#include "online/client/society.h"
 #include "online/client/text.h"
 #include "online/command.h"
 #include "online/sim.h"
@@ -43,6 +44,7 @@
 typedef struct {
     int request;
     void (*on_reply)(int reply_code, int64_t id);
+    const uint8_t *(*explain)(int reply_code);
 } awaited_reply;
 
 typedef struct {
@@ -199,6 +201,7 @@ static int is_online_window_over_city(void)
         case WINDOW_ONLINE_AWAY:
         case WINDOW_ONLINE_GOALS:
         case WINDOW_ONLINE_DIPLOMACY:
+        case WINDOW_ONLINE_SEND_GOODS:
             return 1;
         default:
             return 0;
@@ -261,11 +264,19 @@ static void open_snapshot(const cn_event *event)
 
 void online_session_await(int request, void (*on_reply)(int reply_code, int64_t id))
 {
+    online_session_await_explained(request, on_reply, 0);
+}
+
+void online_session_await_explained(int request, void (*on_reply)(int reply_code, int64_t id),
+    const uint8_t *(*explain)(int reply_code))
+{
     if (request <= 0) {
         return;
     }
-    data.awaited[data.next_awaited].request = request;
-    data.awaited[data.next_awaited].on_reply = on_reply;
+    awaited_reply *awaited = &data.awaited[data.next_awaited];
+    awaited->request = request;
+    awaited->on_reply = on_reply;
+    awaited->explain = explain;
     data.next_awaited = (data.next_awaited + 1) % MAX_AWAITED;
 }
 
@@ -275,13 +286,14 @@ static void handle_reply(const cn_event *event)
         if (data.awaited[i].request != event->request) {
             continue;
         }
-        void (*on_reply)(int reply_code, int64_t id) = data.awaited[i].on_reply;
+        awaited_reply awaited = data.awaited[i];
         data.awaited[i].request = 0;
         if (event->value != CN_REPLY_OK) {
-            online_notices_add(ONLINE_NOTICE_BAD, online_text_reply(event->value));
+            const uint8_t *text = awaited.explain ? awaited.explain(event->value) : 0;
+            online_notices_add(ONLINE_NOTICE_BAD, text ? text : online_text_reply(event->value));
         }
-        if (on_reply) {
-            on_reply(event->value, event->id);
+        if (awaited.on_reply) {
+            awaited.on_reply(event->value, event->id);
         }
         return;
     }
@@ -290,11 +302,15 @@ static void handle_reply(const cn_event *event)
 static void handle_state(const cn_event *event)
 {
     switch (event->value) {
+        case CN_STATE_LOGGING_IN:
+            online_chat_clear();
+            break;
         case CN_STATE_ONLINE:
             online_empire_invalidate();
             if (!data.was_online) {
                 data.was_online = 1;
                 window_online_empire_show();
+                online_society_greet();
             } else {
                 online_notices_add(ONLINE_NOTICE_GOOD, translation_for(TR_ONLINE_CONNECTED_AGAIN));
             }
@@ -418,7 +434,7 @@ static void handle_event(const cn_event *event)
             handle_closed_stream(event);
             break;
         case CN_EVENT_CHAT:
-            online_chat_add(event->name, event->text);
+            online_chat_add(event->name, event->text, event->time, event->value);
             break;
         case CN_EVENT_ARMY_APPROACHING:
             sound_effect_play(SOUND_EFFECT_FANFARE_URGENT);
@@ -476,6 +492,9 @@ static void handle_event(const cn_event *event)
             break;
         case CN_EVENT_AWAY:
             data.away_from = event->city;
+            break;
+        case CN_EVENT_SOCIETY:
+            online_society_handle_event(event);
             break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),
