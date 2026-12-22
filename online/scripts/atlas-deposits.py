@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ATLAS = ROOT / "online/config/atlas.toml"
 SIMTOOL = ROOT / "online/target/release/examples/simtool"
 MAPS = ROOT / "res/maps"
+LAND_PREFIX = "land:"  # the others are files
 
 IRON, MARBLE, GOLD = 10, 11, 12
 NAMES = {IRON: "iron", MARBLE: "marble", GOLD: "gold"}
@@ -72,7 +73,8 @@ def wanted_deposits(places):
 
 def survey(land):
     name, seed = land
-    run = subprocess.run([SIMTOOL, MAPS / name, "0", "--seed", str(seed)], capture_output=True, text=True, timeout=120)
+    path = name if name.startswith(LAND_PREFIX) else MAPS / name
+    run = subprocess.run([SIMTOOL, path, "0", "--seed", str(seed)], capture_output=True, text=True, timeout=120)
     found = re.search(r"produces=\[(.*)\]", run.stdout)
     if not found:
         sys.exit(f"simtool cannot read {name}:\n{run.stderr[-500:]}")

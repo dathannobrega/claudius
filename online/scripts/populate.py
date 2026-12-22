@@ -24,7 +24,8 @@ SIMTOOL = ROOT / "online/target/release/examples/simtool"
 
 def build(city, months, garrison, directory):
     path = Path(directory) / f"{city[0]}.clsn"
-    command = [CITYGEN, ROOT / "res/maps" / city[1], path, "--seed", "3", "--months", str(months)]
+    land = city[1] if city[1].startswith("land:") else ROOT / "res/maps" / city[1]
+    command = [CITYGEN, land, path, "--seed", "3", "--months", str(months)]
     if garrison is not None:
         command += ["--garrison", str(garrison)]
     run = subprocess.run(command, capture_output=True, text=True)

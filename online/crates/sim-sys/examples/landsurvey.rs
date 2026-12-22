@@ -6,7 +6,7 @@
 //! without a bridge or that rocks cut off, grey rock, brown elevations, blue water, and red the road from the entry to the exit.
 
 use claudius_sim_sys::inspect::{terrain, PIECE_MAIN, PIECE_OTHER};
-use claudius_sim_sys::Sim;
+use claudius_sim_sys::{map_path, Sim};
 use std::path::Path;
 
 fn main() {
@@ -18,12 +18,7 @@ fn main() {
 
     let work_dir = std::env::temp_dir().join(format!("landsurvey-{}", std::process::id()));
     std::fs::create_dir_all(&work_dir).expect("work dir");
-    let lands: Vec<String> = lands
-        .map(|land| match std::fs::canonicalize(land) {
-            Ok(path) => path.to_str().expect("UTF-8").into(),
-            Err(_) => land.clone(),
-        })
-        .collect();
+    let lands: Vec<_> = lands.map(|land| map_path(land).unwrap_or_else(|error| panic!("{land}: {error}"))).collect();
     let pictures = pictures.map(|dir| std::path::absolute(dir).expect("directory"));
     let mut sim = Sim::init(&work_dir).expect("engine");
     println!(
@@ -32,14 +27,14 @@ fn main() {
     );
     for land in &lands {
         for seed in 1..=seeds {
-            if let Err(error) = sim.new_city(Path::new(land), "", seed) {
-                println!("{land} {seed}: {error}");
+            if let Err(error) = sim.new_city(land, "", seed) {
+                println!("{} {seed}: {error}", land.display());
                 continue;
             }
             let summary = sim.summary().expect("summary");
             let (survey, pieces) = sim.land_survey();
             let percent = |tiles: i32| format!("{:.1}", 100.0 * f64::from(tiles) / f64::from(survey.size));
-            let name = Path::new(land).file_stem().map_or(land.clone(), |name| name.to_string_lossy().into_owned());
+            let name = land.file_stem().map_or(String::new(), |name| name.to_string_lossy().into_owned());
             let produces: Vec<String> = (0..64).filter(|&r| summary.produces[r] != 0).map(|r| r.to_string()).collect();
             println!(
                 "{:<42} {:>5} {:>6} {:>6} {:>6} {:>6} {:>7} {:>6} {:>6} {:>6}  {:>4} {:>5} {:>7} {}",
