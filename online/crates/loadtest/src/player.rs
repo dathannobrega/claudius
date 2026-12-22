@@ -3,9 +3,10 @@
 use crate::governor::Governor;
 use crate::merchant::{Merchant, Trades};
 use crate::simulation::Simulation;
+use crate::warrior::{Warrior, Wars};
 use crate::Options;
 use anyhow::{bail, ensure, Context, Result};
-use claudius_net::abi::{EventType, ReplyCode, State};
+use claudius_net::abi::{CloseCode, EventType, ReplyCode, State};
 use claudius_net::{Client, Event, Settings, Timing};
 use claudius_protocol::{CityId, StreamKey, TICKS_PER_SECOND};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant};
 
 /// How long anything may take before the player gives up.
 const PATIENCE: Duration = Duration::from_secs(120);
+/// Before asking again to enter somewhere: a city closes and opens some moments before and after its siege.
+const BEFORE_ENTERING_AGAIN: Duration = Duration::from_millis(500);
 /// As often as the game draws.
 const FRAME: Duration = Duration::from_millis(16);
 /// Where the envelope of a snapshot has its tick, see `src/online/sim.c`.
@@ -40,6 +43,7 @@ pub struct Report {
     /// Commands of this player that came back in the turns, to be applied by every copy of the city.
     pub inputs: u64,
     pub trades: Trades,
+    pub wars: Wars,
 }
 
 pub struct Player {
@@ -56,6 +60,14 @@ pub struct Player {
     merchant: Merchant,
     trade_pause: Option<Duration>,
     last_trade: Instant,
+    warrior: Warrior,
+    march_pause: Option<Duration>,
+    last_march: Instant,
+    /// The city or the battle that this player is in.
+    place: Option<StreamKey>,
+    /// The place where he asked to go, and the request.
+    entering: Option<(i32, StreamKey)>,
+    last_entry: Option<Instant>,
     report: Report,
 }
 
@@ -79,6 +91,12 @@ impl Player {
             merchant: Merchant::new(number as u64 + 1),
             trade_pause: (options.orders > 0.0).then(|| Duration::from_secs_f64(1.0 / options.orders)),
             last_trade: Instant::now(),
+            warrior: Warrior::new(number as u64 + 1),
+            march_pause: (options.marches > 0.0).then(|| Duration::from_secs_f64(60.0 / options.marches)),
+            last_march: Instant::now(),
+            place: None,
+            entering: None,
+            last_entry: None,
             report: Report { is_mirror, ..Default::default() },
         })
     }
@@ -94,13 +112,15 @@ impl Player {
         self.report.founded_in = started.elapsed();
 
         let started = Instant::now();
-        let request = self.client.enter(StreamKey::City(city));
-        self.until("the snapshot of the city", |player, event| {
-            if let Some(event) = event.filter(|event| event.kind == EventType::Reply && event.request == request) {
-                ensure!(event.value == ReplyCode::Ok as i32, "the city stays closed: {}", event.value);
+        // it may be besieged at this moment, and then he plays the siege
+        while self.report.snapshots == 0 {
+            while let Some(event) = self.client.poll() {
+                self.on_event(&event)?;
             }
-            Ok(player.report.snapshots > 0)
-        })?;
+            self.go_where_needed(city);
+            ensure!(started.elapsed() < PATIENCE, "the city stays closed");
+            std::thread::sleep(Duration::from_millis(2));
+        }
         self.report.entered_in = started.elapsed();
         let _ = entered.send(());
         drop(entered);
@@ -111,8 +131,10 @@ impl Player {
             while let Some(event) = self.client.poll() {
                 self.on_event(&event)?;
             }
+            self.go_where_needed(city);
             self.govern();
             self.trade(city);
+            self.attack(city);
             self.step()?;
             std::thread::sleep(FRAME);
         }
@@ -124,6 +146,7 @@ impl Player {
         self.report.compared = self.client.hashes_compared().into();
         self.report.desyncs = stats.desyncs as u64;
         self.report.trades = self.merchant.trades;
+        self.report.wars = self.warrior.wars;
         Ok(self.report)
     }
 
@@ -190,15 +213,43 @@ impl Player {
                 self.client.snapshot_loaded(tick.is_ok(), tick.as_ref().copied().unwrap_or(0));
                 self.tick = tick.context("the snapshot is bad")?;
                 self.report.snapshots += 1;
+                // going from one place to another is no wait
+                self.last_step = Instant::now();
             }
             EventType::CommandRefused => self.report.refused += 1,
-            EventType::Reply => self.merchant.on_reply(event),
+            EventType::Reply if self.entering.is_some_and(|(request, _)| request == event.request) => {
+                let place =
+                    self.entering.take().map(|(_, place)| place).filter(|_| event.value == ReplyCode::Ok as i32);
+                place.into_iter().for_each(|place| self.warrior.entered(place));
+                self.place = place;
+            }
+            EventType::Reply => {
+                self.merchant.on_reply(event);
+                self.warrior.on_event(&mut self.client, event);
+            }
+            EventType::ArmyApproaching | EventType::SiegeStarted | EventType::BattleOver => {
+                self.warrior.on_event(&mut self.client, event);
+            }
             EventType::TradeDone => self.merchant.trades.done += 1,
             EventType::TradeFailed => self.merchant.trades.failed += 1,
-            EventType::StreamClosed => bail!("the city was closed: {}", event.value),
+            EventType::StreamClosed if event.value == CloseCode::ServerError as i32 => bail!("{:?} broke", self.place),
+            EventType::StreamClosed => self.place = None,
             _ => {}
         }
         Ok(())
+    }
+
+    /// To the siege of this player, if there is one, or else to his city.
+    fn go_where_needed(&mut self, city: CityId) {
+        let battle = self.warrior.battle(&mut self.client).map(|battle| StreamKey::Battle(battle.id));
+        let wanted = battle.unwrap_or(StreamKey::City(city));
+        let is_time = self.last_entry.is_none_or(|entry| entry.elapsed() >= BEFORE_ENTERING_AGAIN);
+        if self.place == Some(wanted) || self.entering.is_some() || !is_time || self.client.state() != State::Online {
+            return;
+        }
+        self.last_entry = Some(Instant::now());
+        self.place = None;
+        self.entering = Some((self.client.enter(wanted), wanted));
     }
 
     fn govern(&mut self) {
@@ -207,7 +258,14 @@ impl Player {
         if is_time && self.client.can_send_input() {
             self.last_command = Instant::now();
             self.report.commands += 1;
-            self.client.send_input(self.governor.next_command());
+            let command = match self.place {
+                Some(StreamKey::Battle(_)) => {
+                    let faction = self.warrior.battle(&mut self.client).map_or(0, |battle| battle.my_faction);
+                    self.warrior.next_order(faction as u8)
+                }
+                _ => self.governor.next_command(),
+            };
+            self.client.send_input(command);
         }
     }
 
@@ -216,6 +274,14 @@ impl Player {
         if is_time && self.client.can_send_input() {
             self.last_trade = Instant::now();
             self.merchant.trade(&mut self.client, city);
+        }
+    }
+
+    fn attack(&mut self, city: CityId) {
+        let is_time = self.march_pause.is_some_and(|pause| self.last_march.elapsed() >= pause);
+        if is_time && self.client.can_send_input() {
+            self.last_march = Instant::now();
+            self.warrior.attack(&mut self.client, city);
         }
     }
 
