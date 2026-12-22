@@ -12,6 +12,7 @@ mod operation;
 mod program;
 mod real;
 mod sieges;
+mod war;
 
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{CityId, SlotId, StreamKey};

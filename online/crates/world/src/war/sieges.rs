@@ -282,6 +282,7 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
         let denarii = siege.outcome.loot.iter().find(is_money).map_or(0, |entry| entry.1);
         let goods: Vec<_> = siege.outcome.loot.iter().filter(|entry| !is_money(entry)).copied().collect();
         economy::deliver_loot(unit, city, origin, &goods, denarii).await?;
+        economy::plunder(unit, city, origin, siege.goods_percent, siege.denarii_percent).await?;
         if cities::find(unit, origin).await?.is_some() {
             // the winner is free from the loser before the loser begins to pay
             economy::end_tributes(unit, origin, city).await?;

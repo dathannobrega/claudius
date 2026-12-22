@@ -4,7 +4,7 @@ use claudius_world::config::Config;
 use claudius_world::replay::replay;
 use claudius_world::rules::EmpireRules;
 use claudius_world::server::{identify, Server};
-use claudius_world::{db, economy};
+use claudius_world::{db, economy, war};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -16,7 +16,7 @@ const USAGE: &str = "usage: claudius-world [--config FILE] COMMAND
 
   run              runs the empire until SIGTERM or Ctrl-C
   check-config     reads the configuration and the atlas, founds a city as a test, and shows the result
-  audit            checks the books of the market, also while the empire is open
+  audit            checks the books of the market and the armies, also while the empire is open
   replay BATTLE    simulates a finished battle again and compares how it ends
 
 CLAUDIUS_DATABASE_URL replaces database.url. RUST_LOG chooses what is logged (default: info).
@@ -151,7 +151,12 @@ async fn audit(config: &Config) -> Result<ExitCode> {
         println!("PROBLEM: {problem}");
     }
     println!("{}", if audit.problems.is_empty() { "the books are right" } else { "THE BOOKS ARE WRONG" });
-    Ok(if audit.problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let problems = war::audit(&mut db::connect(&config.database.url).await?).await?;
+    for problem in &problems {
+        println!("PROBLEM: {problem}");
+    }
+    println!("{}", if problems.is_empty() { "the armies are right" } else { "THE ARMIES ARE WRONG" });
+    Ok(if audit.problems.is_empty() && problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 async fn show_replay(config: &Config, battle: i64) -> Result<ExitCode> {
