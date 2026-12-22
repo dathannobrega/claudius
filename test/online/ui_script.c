@@ -14,6 +14,7 @@
 #include "online/client/empire.h"
 #include "online/client/net.h"
 #include "online/client/session.h"
+#include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "window/online/ui.h"
 
@@ -175,7 +176,7 @@ static result click(int x, int y, int is_right)
     }
 }
 
-static result drag(void)
+static result drag(int is_released)
 {
     int step = data.step++;
     if (step == 0) {
@@ -187,6 +188,9 @@ static result drag(void)
         move_mouse(data.from_x + (data.to_x - data.from_x) * part / DRAG_STEPS,
             data.from_y + (data.to_y - data.from_y) * part / DRAG_STEPS);
     } else if (step == 4 + DRAG_STEPS) {
+        if (!is_released) {
+            return NEXT_FRAME;
+        }
         press_mouse(0, 0);
     } else if (step > 5 + DRAG_STEPS) {
         return NEXT_FRAME;
@@ -251,6 +255,29 @@ static int find_area(int width, int height, int *area_x, int *area_y)
                     return 1;
                 }
             }
+        }
+    }
+    return 0;
+}
+
+/** Rocks that can be cleared, wherever they are */
+static int find_rocks(int width, int height, int *area_x, int *area_y)
+{
+    for (int start = 0; start < map_grid_height() * map_grid_width(); start++) {
+        int num_rocks = 0;
+        for (int i = 0; i < width * height; i++) {
+            int x = start % map_grid_width() + i % width;
+            int y = start / map_grid_width() + i / width;
+            rock_clearing_info info;
+            if (map_grid_is_inside(x, y, 1)) {
+                rock_clearing_get_info(map_grid_offset(x, y), &info);
+                num_rocks += info.can_be_ordered;
+            }
+        }
+        if (num_rocks == width * height) {
+            *area_x = start % map_grid_width();
+            *area_y = start / map_grid_width();
+            return 1;
         }
     }
     return 0;
@@ -459,7 +486,7 @@ static result run_line(void)
         return NEXT_FRAME;
     } else if (strcmp(command, "drag") == 0) {
         sscanf(rest, "%d %d %d %d", &data.from_x, &data.from_y, &data.to_x, &data.to_y);
-        return drag();
+        return drag(1);
     } else if (strcmp(command, "wheel") == 0) {
         SDL_Event event;
         memset(&event, 0, sizeof(event));
@@ -540,10 +567,10 @@ static result run_line(void)
 #else
         return fail("only with ONLINE_FAKE_NET");
 #endif
-    } else if (strcmp(command, "go_to_area") == 0) {
+    } else if (strcmp(command, "go_to_area") == 0 || strcmp(command, "go_to_rocks") == 0) {
         // from now on the tiles are relative to a free area of this size
         sscanf(rest, "%d %d", &a, &b);
-        if (!find_area(a, b, &c, &d)) {
+        if (!(strcmp(command, "go_to_area") == 0 ? find_area(a, b, &c, &d) : find_rocks(a, b, &c, &d))) {
             return fail("there is no such area");
         }
         city_view_go_to_grid_offset(map_grid_offset(c + a / 2, d + b / 2));
@@ -555,14 +582,14 @@ static result run_line(void)
         sscanf(rest, "%d %d", &a, &b);
         city_view_go_to_grid_offset(map_grid_offset(data.area_x + a, data.area_y + b));
         return NEXT_FRAME;
-    } else if (strcmp(command, "tile_click") == 0) {
+    } else if (strcmp(command, "tile_click") == 0 || strcmp(command, "tile_rclick") == 0) {
         sscanf(rest, "%d %d", &a, &b);
         if (data.step == 0 && !find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.to_x,
             &data.to_y)) {
             return fail("the tile is not seen");
         }
-        return click(data.to_x, data.to_y, 0);
-    } else if (strcmp(command, "tile_drag") == 0) {
+        return click(data.to_x, data.to_y, strcmp(command, "tile_rclick") == 0);
+    } else if (strcmp(command, "tile_drag") == 0 || strcmp(command, "tile_hold") == 0) {
         if (data.step == 0) {
             sscanf(rest, "%d %d %d %d", &a, &b, &c, &d);
             if (!find_tile_in_window(map_grid_offset(data.area_x + a, data.area_y + b), &data.from_x, &data.from_y) ||
@@ -570,7 +597,10 @@ static result run_line(void)
                 return fail("the tile is not seen");
             }
         }
-        return drag();
+        return drag(strcmp(command, "tile_drag") == 0);
+    } else if (strcmp(command, "release") == 0) {
+        press_mouse(0, 0);
+        return NEXT_FRAME;
     } else if (strcmp(command, "remember_tick") == 0) {
         data.remembered_tick = sim_tick();
         return CONTINUE;

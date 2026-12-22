@@ -36,7 +36,8 @@ static const uint8_t *get_months(int days)
     return online_text(TR_ONLINE_ROCK_MONTHS, online_text_number(months), 0, 0);
 }
 
-static void draw_rock_clearing(const building_info_context *c)
+/** The original text says that rocks can never be cleared */
+static int draw_rock_clearing(const building_info_context *c)
 {
     rock_clearing_info info;
     rock_clearing_get_info(c->grid_offset, &info);
@@ -49,10 +50,11 @@ static void draw_rock_clearing(const building_info_context *c)
         text = online_text(TR_ONLINE_ROCK_CAN_BE_CLEARED, online_text_number(sim_rules_rock_clearing_cost()),
             get_months(sim_rules_rock_clearing_days()), online_text_number(sim_rules_rock_clearing_tiles()));
     } else {
-        return;
+        return 0;
     }
-    text_draw_multiline(text, c->x_offset + 40, c->y_offset + 60, BLOCK_SIZE * (c->width_blocks - 4), 0,
-        FONT_NORMAL_BLACK, 0);
+    text_draw_multiline(text, c->x_offset + 40, c->y_offset + BLOCK_SIZE * c->height_blocks - 125,
+        BLOCK_SIZE * (c->width_blocks - 4), 0, FONT_NORMAL_BLACK, 0);
+    return 1;
 }
 #endif
 
@@ -117,6 +119,11 @@ void window_building_draw_terrain(building_info_context *c)
                     c->x_offset, c->y_offset + 10, BLOCK_SIZE * c->width_blocks, FONT_LARGE_BLACK);
             }
         }
+#ifdef CLAUDIUS_ONLINE
+        if (c->figure.count == 0 && c->terrain_type == TERRAIN_INFO_ROCK && draw_rock_clearing(c)) {
+            // everything was said
+        } else
+#endif
         if (c->figure.count == 0 && c->terrain_type == TERRAIN_INFO_MARSHLAND) {
             lang_text_draw_multiline(CUSTOM_TRANSLATION, TR_TERRAIN_MARSHLAND_DESC,
                 c->x_offset + 40, c->y_offset + BLOCK_SIZE * c->height_blocks - 125,
@@ -133,11 +140,6 @@ void window_building_draw_terrain(building_info_context *c)
                 c->x_offset + 40, c->y_offset + BLOCK_SIZE * c->height_blocks - 125,
                 BLOCK_SIZE * (c->width_blocks - 4), FONT_NORMAL_BLACK);
         }
-#ifdef CLAUDIUS_ONLINE
-        if (c->figure.count == 0 && c->terrain_type == TERRAIN_INFO_ROCK) {
-            draw_rock_clearing(c);
-        }
-#endif
         window_building_draw_figure_list(c);
         // add roadblock buttons and roadblock functionality 
         // TODO: add to stairs later

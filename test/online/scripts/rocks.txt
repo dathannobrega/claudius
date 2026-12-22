@@ -1,0 +1,58 @@
+# Rocks: what clearing them costs, the order, how far the workers are, and the end. As land.txt
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 500
+go_to_rocks 3 3
+wait 300
+tile_rclick 1 1
+wait 500
+shot rock-info
+key Escape
+wait 300
+# clear land
+click 944 314
+wait_window build_menu
+click 705 426
+wait 300
+tile_hold 0 0 2 2
+shot rocks-cost
+release
+wait 1000
+shot rocks-ordered
+# put away the tool, and then the warning
+rclick 300 300
+wait 400
+rclick 300 300
+wait 400
+tile_rclick 0 1
+wait_window building_info
+shot rock-in-work
+key_until city Escape
+wait 300
+tile_rclick 2 2
+wait_window building_info
+shot rock-waiting
+key_until city Escape
+wait 65000
+shot rocks-half
+tile_rclick 0 1
+wait_window building_info
+shot rock-half
+key_until city Escape
+wait 75000
+shot rocks-gone
