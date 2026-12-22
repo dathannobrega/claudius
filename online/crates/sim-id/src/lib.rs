@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 const SIMULATION_DIRS: [&str; 10] =
     ["building", "city", "core", "empire", "figure", "figuretype", "game", "map", "online", "scenario"];
 
+/// Only the game of the player has it: it may change without changing what a city does.
+const CLIENT_DIR: &str = "src/online/client";
+
 /// Root of the C repository, given the manifest dir of a crate in `online/crates/*`.
 pub fn repository_root(manifest_dir: &Path) -> PathBuf {
     manifest_dir.ancestors().nth(3).expect("crate must live in online/crates").to_path_buf()
@@ -20,6 +23,7 @@ pub fn simulation_files(root: &Path) -> Vec<PathBuf> {
     for dir in SIMULATION_DIRS {
         collect(&root.join("src").join(dir), &mut files);
     }
+    files.retain(|path| !path.starts_with(root.join(CLIENT_DIR)));
     files.sort_by_key(|path| relative_name(root, path));
     files
 }
@@ -70,5 +74,21 @@ impl Fnv {
         for &byte in bytes {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_simulation_counts() {
+        let root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
+        let files: Vec<String> = simulation_files(&root).iter().map(|path| relative_name(&root, path)).collect();
+        assert!(files.contains(&"src/online/sim.c".into()) && files.contains(&"src/core/random.c".into()));
+        assert!(files.is_sorted() && !files.iter().any(|name| name.starts_with("src/online/client/")));
+        assert!(root.join(CLIENT_DIR).is_dir());
+        let id = simulation_id(&root);
+        assert!(id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()), "{id}");
     }
 }
