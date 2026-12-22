@@ -462,6 +462,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+  With `--garrison` it makes peace with the natives for 228 days: they may kill a soldier on his way to or from his fort, which is
+  a rule of the game, and the tests of wars count every soldier.
 - `cargo test -p claudius-world --lib goals` is about requests, rankings and seasons with a clock that is set. With `--nocapture`,
   `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers. `speed_with_a_thousand_cities`
   is a measurement: 15 to 25 ms for a month of a city, 6 to 13 ms for all the rankings, in a debug build.

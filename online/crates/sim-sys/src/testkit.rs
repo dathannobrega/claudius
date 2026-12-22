@@ -25,6 +25,8 @@ extern "C" {
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
     fn testkit_count_strikes() -> c_int;
+    fn testkit_count_natives_at_war() -> c_int;
+    fn testkit_pacify_natives();
     fn testkit_get_figures(kind: c_int, ids: *mut i32, max: c_int) -> c_int;
     fn testkit_block_exit() -> c_int;
     fn testkit_dig_moat(x_center: c_int, y_center: c_int, distance: c_int);
@@ -268,6 +270,18 @@ impl Sim {
     pub fn count_strikes(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_strikes() }
+    }
+
+    /// Natives that are on their way to attack, or that fight.
+    pub fn count_natives_at_war(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_natives_at_war() }
+    }
+
+    /// The natives do not mind the city for 228 days, whatever it built on their land.
+    pub fn pacify_natives(&mut self) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_pacify_natives() }
     }
 
     /// Ids of the figures of a type that are alive.

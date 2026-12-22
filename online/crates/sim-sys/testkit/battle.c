@@ -355,6 +355,43 @@ int testkit_strike(int days, int striker_id)
     return total;
 }
 
+/** With those that are in the middle of a fight */
+static int is_native_at_war(const figure *f)
+{
+    return f->type == FIGURE_INDIGENOUS_NATIVE && f->state == FIGURE_STATE_ALIVE &&
+        (f->action_state == FIGURE_ACTION_159_NATIVE_ATTACKING || (f->action_state == FIGURE_ACTION_150_ATTACK &&
+            f->action_state_before_attack == FIGURE_ACTION_159_NATIVE_ATTACKING));
+}
+
+int testkit_count_natives_at_war(void)
+{
+    int total = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        total += is_native_at_war(figure_get(id));
+    }
+    return total;
+}
+
+void testkit_pacify_natives(void)
+{
+    static const building_type HOMES[] = {
+        BUILDING_NATIVE_HUT, BUILDING_NATIVE_HUT_ALT, BUILDING_NATIVE_HUT_ALT_2, BUILDING_NATIVE_MEETING,
+        BUILDING_NATIVE_LARGE_HUT_ALT, BUILDING_NATIVE_LARGE_HUT_ALT_2, BUILDING_NATIVE_WATCHTOWER
+    };
+    for (size_t i = 0; i < sizeof(HOMES) / sizeof(HOMES[0]); i++) {
+        for (building *b = building_first_of_type(HOMES[i]); b; b = b->next_of_type) {
+            // one more every day, and with 100 they are angry
+            b->sentiment.native_anger = INT8_MIN;
+        }
+    }
+    city_data.military.native_attack_duration = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        if (is_native_at_war(figure_get(id))) {
+            figure_get(id)->state = FIGURE_STATE_DEAD;
+        }
+    }
+}
+
 int testkit_count_strikes(void)
 {
     int total = 0;

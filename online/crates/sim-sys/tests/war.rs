@@ -318,6 +318,24 @@ fn a_strike_takes_nobody_who_is_walking_home() {
     });
 }
 
+/// They kill soldiers on the way to their forts, and the cities of the wars of the server count on this peace.
+#[test]
+fn natives_can_be_at_peace_for_a_whole_war() {
+    with_city(|sim| {
+        let mut at_war = 0;
+        for _ in 0..200 {
+            sim.step();
+            at_war = at_war.max(sim.count_natives_at_war());
+        }
+        assert!(at_war > 0, "nobody minds this city");
+        sim.pacify_natives();
+        for tick in 0..10_000 {
+            sim.step();
+            assert_eq!(sim.count_natives_at_war(), 0, "after {tick} ticks");
+        }
+    });
+}
+
 #[test]
 fn a_return_cannot_create_soldiers() {
     with_city(|sim| {
