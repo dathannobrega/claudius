@@ -23,6 +23,8 @@ typedef struct {
 } games_type;
 
 int city_games_money_cost(int game_type_id);
+/** The savings of the governor, or online the treasury of the city */
+int city_games_available_money(void);
 int city_games_resource_cost(int game_type_id, resource_type resource);
 
 /** The games chosen in the window, not necessarily scheduled */

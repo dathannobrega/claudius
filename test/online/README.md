@@ -83,8 +83,14 @@ they are never in it.
 `first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
 `CLAUDIUS_FAKE_OWN_CITY=1`.
 
+`idle.txt` is what a player finds who left the game open without giving orders. It needs `CLAUDIUS_FAKE_KNOWN=1` too.
+
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
+
+`rome-advisor.txt` shows that a city has a single purse: the advisor about Rome, the finances, the games, the hippodrome and the
+mint. Its cities are made by `online/target/release/examples/economy savings <directory>`: `savings-rich` and `savings-poor`. It needs
+`CLAUDIUS_FAKE_KNOWN=1` too.
 
 `upkeep.txt` shows what legions and monuments need, and `upkeep-temples.txt` the windows of two temples. Their cities are made by
 `online/target/release/examples/upkeep snapshots <directory>`: `new`, `supplied`, `lacking` and `neglected` for the first one and

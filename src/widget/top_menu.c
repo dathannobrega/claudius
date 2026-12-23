@@ -381,13 +381,19 @@ static void reset_data_states(void)
     data.extra_space = 0;
 }
 
+/** Online the only money is that of the city */
+static int has_savings(void)
+{
+    return !sim_is_online();
+}
+
 static widget_layout_case_t widget_top_menu_measure_layout(int available_width, font_t font)
 {
     char tmp[32];
     sprintf(tmp, "%d(%d)", 999, 999); // max rating string
     int rating_one_block_w = text_get_width((const uint8_t *) tmp, font);
     int w_funds = get_black_panel_total_width_for_text_id(6, 0, 99999, font); //5 digit city treasury as base
-    int w_savings = get_black_panel_total_width_for_text_id(6, 0, 9999, font); //4 digit city treasury as base
+    int w_savings = has_savings() ? get_black_panel_total_width_for_text_id(6, 0, 9999, font) : 0; //4 digit city treasury as base
     int w_population = get_black_panel_total_width_for_text_id(6, 1, 99999, font); //5 digit city pop as base
     int w_date = DATE_FIELD_WIDTH + BLACK_PANEL_BLOCK_WIDTH; // returned block is longer
     int w_rating = get_black_panel_actual_width(rating_one_block_w * 4.5f);
@@ -420,7 +426,7 @@ static widget_layout_case_t widget_top_menu_measure_layout(int available_width, 
     data.funds.end = current_x + w_funds + data.extra_space;
     current_x += w_funds + data.basic_margin + data.extra_space;
 
-    if (layout == WIDGET_LAYOUT_FULL && !data.savings_on_right) {
+    if (layout == WIDGET_LAYOUT_FULL && has_savings() && !data.savings_on_right) {
         data.personal.start = current_x;
         data.personal.end = current_x + w_savings + data.extra_space;
         current_x += w_savings + data.basic_margin + data.extra_space;
@@ -434,7 +440,8 @@ static widget_layout_case_t widget_top_menu_measure_layout(int available_width, 
     // precompute some values
     float avail_w = (float) available_width;
     int group1_span = group1_end_x - data.menu_end;
-    int group3_min_w = w_rating + (data.savings_on_right ? (data.basic_margin + w_savings + data.extra_space) : data.basic_margin);
+    int savings_on_right = has_savings() && data.savings_on_right;
+    int group3_min_w = w_rating + (savings_on_right ? (data.basic_margin + w_savings + data.extra_space) : data.basic_margin);
     int bar_right_edge = data.menu_end + available_width - data.extra_space;
 
 
@@ -475,12 +482,12 @@ static widget_layout_case_t widget_top_menu_measure_layout(int available_width, 
         } else {
             // anchor to right edge
             group3_start_x = bar_right_edge - w_rating - PANEL_MARGIN - data.extra_space;
-            if (data.savings_on_right) {
+            if (savings_on_right) {
                 group3_start_x -= (data.basic_margin + w_savings);
             }
         }
         int x3 = group3_start_x;
-        if (data.savings_on_right) {
+        if (savings_on_right) {
             data.personal.start = x3;
             data.personal.end = x3 + w_savings + data.extra_space;
             x3 += w_savings + data.basic_margin + data.extra_space;
@@ -575,9 +582,7 @@ static int draw_health_panel(int offset, int box_width, font_t font)
 
 static color_t get_savings_color_mask(void)
 {
-    if (!sim_is_online()) {
-        city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
-    }
+    city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
     if (city_emperor_can_send_gift(GIFT_LAVISH)) {
         return COLOR_FONT_GREEN;
     }
@@ -698,11 +703,13 @@ void widget_top_menu_draw(int force)
     // --- Group 2: Ratings (if enabled and space allows) ---
     if (layout == WIDGET_LAYOUT_FULL) {
         // Draw Savings 
-        color_t savings_color = get_savings_color_mask();
-        int savings_w = data.personal.end - data.personal.start;
+        if (has_savings()) {
+            color_t savings_color = get_savings_color_mask();
+            int savings_w = data.personal.end - data.personal.start;
 
-        draw_panel_with_text_and_number(data.personal.start, 6, 0, city_emperor_personal_savings(), 3, savings_w,
-        font, savings_color, savings_color);
+            draw_panel_with_text_and_number(data.personal.start, 6, 0, city_emperor_personal_savings(), 3, savings_w,
+            font, savings_color, savings_color);
+        }
 
         char rating_buf[20];
         sprintf(rating_buf, "%d(%d)", 999, 999);
@@ -912,6 +919,10 @@ int widget_top_menu_get_tooltip_text(tooltip_context *c)
                 {
                     const uint8_t *original_text = lang_get_string(53, (city_rating_favor() <= 90)
                         ? 27 + city_rating_explanation_for(SELECTED_RATING_FAVOR) : 53);
+                    if (!has_savings()) { // nor gifts
+                        c->precomposed_text = original_text;
+                        return 1;
+                    }
                     if (button_id == INFO_PERSONAL) {
                         original_text = lang_get_string(CUSTOM_TRANSLATION, TR_TOOLTIP_PERSONAL_SAVINGS);
                     }

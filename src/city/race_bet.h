@@ -12,4 +12,7 @@ typedef enum {
 int has_bet_in_progress(void);
 void race_result_process(void);
 
+/** Nobody wins nor loses anything */
+void race_bet_cancel(void);
+
 #endif //CITY_RACE_BET_H

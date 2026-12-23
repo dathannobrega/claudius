@@ -8,6 +8,7 @@
 #include "city/buildings.h"
 #include "city/data_private.h"
 #include "city/culture.h"
+#include "city/emperor.h"
 #include "city/festival.h"
 #include "city/resource.h"
 #include "core/array.h"
@@ -374,7 +375,7 @@ static void pay_monthly_interest(void)
 
 static void pay_monthly_salary(void)
 {
-    if (!city_finance_out_of_money()) {
+    if (!sim_is_online() && !city_finance_out_of_money()) {
         city_data.finance.salary_so_far += city_data.emperor.salary_amount;
         city_data.emperor.personal_savings += city_data.emperor.salary_amount;
         city_data.finance.treasury -= city_data.emperor.salary_amount;
@@ -443,6 +444,9 @@ static void activate_monthly_tourism(void)
 
 void city_finance_handle_month_change(void)
 {
+    if (sim_is_online()) {
+        city_emperor_give_up_savings();
+    }
     int treasury = city_data.finance.treasury;
     collect_monthly_taxes();
     activate_monthly_tourism();

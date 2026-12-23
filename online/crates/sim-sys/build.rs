@@ -44,7 +44,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(file).display());
     }
     if std::env::var_os("CARGO_FEATURE_TESTKIT").is_some() {
-        build.file("testkit/battle.c").file("testkit/citygen.c").file("testkit/inspect.c").file("testkit/upkeep.c");
+        for file in ["battle", "citygen", "economy", "inspect", "upkeep"] {
+            build.file(format!("testkit/{file}.c"));
+        }
         println!("cargo:rerun-if-changed=testkit");
     }
     println!("cargo:rerun-if-changed={}", root.join("src").display());

@@ -54,6 +54,7 @@ pub enum StageMessage {
     Join(Watcher),
     Leave {
         connection: ConnectionId,
+        reason: CloseReason,
     },
     Resync {
         connection: ConnectionId,
@@ -335,10 +336,10 @@ impl Stage {
     fn on_message(&mut self, message: StageMessage) {
         match message {
             StageMessage::Join(watcher) => self.on_join(watcher),
-            StageMessage::Leave { connection } => {
+            StageMessage::Leave { connection, reason } => {
                 for list in [&mut self.watchers, &mut self.joining] {
                     if let Some(index) = list.iter().position(|w| w.connection == connection) {
-                        list.swap_remove(index).close_stream(self.id.key, CloseReason::Left);
+                        list.swap_remove(index).close_stream(self.id.key, reason);
                         self.busy_at = Instant::now();
                     }
                 }

@@ -8,7 +8,7 @@ use crate::stage::journal::Denied;
 use crate::stage::{self, ConnectionId, Ended, Outcome, StageMessage, StartReason, Status, Watcher};
 use crate::world::World;
 use anyhow::Result;
-use claudius_protocol::{BattleId, CityId, RequestError, StreamKey};
+use claudius_protocol::{BattleId, CityId, CloseReason, RequestError, StreamKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,6 +27,16 @@ struct Place {
     /// Changes whenever the player goes somewhere else.
     ticket: u64,
     stage: Option<mpsc::Sender<StageMessage>>,
+    is_city: bool,
+}
+
+impl Place {
+    fn leave(&mut self, connection: ConnectionId, reason: CloseReason) {
+        self.ticket += 1;
+        if let Some(stage) = self.stage.take() {
+            post(&stage, StageMessage::Leave { connection, reason });
+        }
+    }
 }
 
 impl Seat {
@@ -43,10 +53,11 @@ impl Seat {
     }
 
     /// `false` if the player changed their mind meanwhile.
-    fn assign(&self, ticket: u64, mailbox: &mpsc::Sender<StageMessage>) -> bool {
+    fn assign(&self, ticket: u64, key: StreamKey, mailbox: &mpsc::Sender<StageMessage>) -> bool {
         let mut place = self.place();
         if place.ticket == ticket {
             place.stage = Some(mailbox.clone());
+            place.is_city = matches!(key, StreamKey::City(_));
         }
         place.ticket == ticket
     }
@@ -58,10 +69,14 @@ impl Seat {
 
     /// The stage always hears about this, even if its mailbox is full.
     pub fn leave(&self, connection: ConnectionId) {
+        self.place().leave(connection, CloseReason::Left);
+    }
+
+    /// The same for a player who does nothing. Battles do not last long, and there it can be on purpose.
+    pub fn leave_idle(&self, connection: ConnectionId) {
         let mut place = self.place();
-        place.ticket += 1;
-        if let Some(stage) = place.stage.take() {
-            post(&stage, StageMessage::Leave { connection });
+        if place.is_city {
+            place.leave(connection, CloseReason::Idle);
         }
     }
 }
@@ -243,7 +258,7 @@ impl State {
             return watcher.refuse(RequestError::Internal);
         }
         if let Some(stage) = self.stages.get(&key) {
-            if !watcher.seat.assign(watcher.ticket, &stage.mailbox) {
+            if !watcher.seat.assign(watcher.ticket, key, &stage.mailbox) {
                 return watcher.refuse(RequestError::NotInCity);
             }
             match stage.mailbox.try_send(StageMessage::Join(watcher)) {
@@ -334,7 +349,7 @@ impl State {
             let _ = orders.send(Order::Ended(ended));
         });
         for watcher in self.late.remove(&key).unwrap_or_default() {
-            if watcher.seat.assign(watcher.ticket, &mailbox) {
+            if watcher.seat.assign(watcher.ticket, key, &mailbox) {
                 post(&mailbox, StageMessage::Join(watcher));
             } else {
                 watcher.refuse(RequestError::NotInCity);

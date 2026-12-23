@@ -30,6 +30,10 @@
 #include "window/resource_settings.h"
 #include "window/set_salary.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/rome_advisor.h"
+#endif
+
 #define ADVISOR_HEIGHT 27
 #define RESOURCE_INFO_MAX_TEXT 200
 
@@ -101,9 +105,7 @@ static void draw_request(int index, const scenario_request *request)
 
 static int draw_background(void)
 {
-    if (!sim_is_online()) {
-        city_emperor_calculate_gift_costs();
-    }
+    city_emperor_calculate_gift_costs();
 
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 2, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
@@ -318,10 +320,13 @@ static void get_tooltip_text(advisor_tooltip_result *r)
 
 const advisor_window_type *window_advisor_imperial(void)
 {
-    if (!sim_is_online()) {
-        city_resource_calculate_warehouse_stocks();
-        city_resource_calculate_food_stocks_and_supply_wheat();
+#ifdef CLAUDIUS_ONLINE
+    if (sim_is_online()) {
+        return window_online_rome_advisor();
     }
+#endif
+    city_resource_calculate_warehouse_stocks();
+    city_resource_calculate_food_stocks_and_supply_wheat();
     static const advisor_window_type window = {
         draw_background,
         draw_foreground,

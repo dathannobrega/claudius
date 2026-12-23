@@ -3,7 +3,10 @@ use crate::{Game, UNSAVED};
 use anyhow::Result;
 use claudius_ipc::Engine;
 use claudius_protocol::kinds::*;
-use claudius_protocol::{ClientMessage, Missed, MissedKind, Mission, Notice, RequestError, Side, SimInput, StreamKey};
+use claudius_protocol::{
+    ClientMessage, CloseReason, GoalRequest, Missed, MissedKind, Mission, Notice, RequestError, Side, SimInput,
+    StreamKey,
+};
 use claudius_world::empire::Delivery;
 use claudius_world::testing::{Player, RecordingRules};
 use std::time::Duration;
@@ -132,6 +135,57 @@ async fn a_city_goes_on_slowly_without_its_governor() -> Result<()> {
     client.enter(StreamKey::City(city)).await?;
     client.follow(500).await?;
     assert!(!client.mirror.fake().is_away());
+    assert!(client.mirror.mismatched.is_empty() && client.mirror.matched > 0);
+    game.eventually("select count(*) from cities where governor_present", 1).await
+}
+
+/// A game that was left open earns no more than a city without its governor.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_does_nothing_leaves_his_city() -> Result<()> {
+    let game = Game::start(|config| {
+        config.simulation.attention_time = Duration::from_millis(1500);
+        config.simulation.idle_grace = Duration::from_millis(300);
+        config.simulation.absence_time = Duration::from_secs(600);
+    })
+    .await;
+    let (_, mut client, city) = game.settle("Lucius", 1).await?;
+    let started = std::time::Instant::now();
+    // orders keep him there, whatever they are
+    for i in 0..6 {
+        client.follow(400).await?;
+        match i % 3 {
+            0 => drop(client.command(5, [100])),
+            1 => client.send(&ClientMessage::Chat { text: "ave".into() }),
+            _ => {
+                let request = |request| ClientMessage::CancelOrder { request, order: 1 };
+                assert_eq!(client.request(request).await?, Err(RequestError::Refused));
+            }
+        }
+    }
+    assert!(started.elapsed() > Duration::from_millis(2000));
+    assert!(client.closed.is_empty());
+
+    // what his program says by itself does not
+    let last_order = std::time::Instant::now();
+    let mut nonce = 0;
+    while client.closed.is_empty() {
+        assert!(last_order.elapsed() < Duration::from_secs(10), "he is still there");
+        nonce += 1;
+        client.send(&ClientMessage::Ping { nonce });
+        client.send(&ClientMessage::Goals { request: 1000 + nonce, what: GoalRequest::Rankings });
+        client.until("a pong", |client| client.pongs.contains(&nonce)).await?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(last_order.elapsed() > Duration::from_millis(1400));
+    assert_eq!(client.closed, [(StreamKey::City(city), CloseReason::Idle)]);
+    game.eventually(RESTING, 1).await?;
+
+    // on the map nothing happens to him, and his orders for the city are refused until he enters again
+    let seq = client.command(5, [100]);
+    client.until("the refusal", |client| !client.refused.is_empty()).await?;
+    assert_eq!(client.refused, [(seq, RequestError::NotInCity)]);
+    client.enter(StreamKey::City(city)).await?;
+    client.follow(300).await?;
     assert!(client.mirror.mismatched.is_empty() && client.mirror.matched > 0);
     game.eventually("select count(*) from cities where governor_present", 1).await
 }

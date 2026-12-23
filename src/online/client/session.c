@@ -35,6 +35,7 @@
 #include "window/online/report.h"
 #include "window/online/siege.h"
 #include "window/online/war_view.h"
+#include "window/plain_message_dialog.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +77,7 @@ static struct {
     int next_camera;
     int64_t siege_to_announce;
     int64_t report_to_show;
+    int was_idle;                 /**< To be told to a player who comes back */
     int64_t away_from;            /**< City that waits to tell how it was without him */
     time_millis refused_at;       /**< An order that this game has still to refuse, at the same tick as the server */
     uint8_t governor_name[CN_NAME_SIZE];
@@ -373,6 +375,9 @@ static void handle_closed_stream(const cn_event *event)
         case CN_CLOSE_SERVER_ERROR:
             online_notices_add(ONLINE_NOTICE_BAD, translation_for(TR_ONLINE_CLOSED_BY_ERROR));
             break;
+        case CN_CLOSE_IDLE:
+            data.was_idle = 1;
+            break;
         default:
             break;
     }
@@ -621,6 +626,10 @@ static void show_dialogs(void)
         data.report_to_show = 0;
         window_online_report_show(battle);
     }
+    if (data.was_idle) {
+        data.was_idle = 0;
+        window_plain_message_dialog_show(TR_ONLINE_CLOSED_IDLE_TITLE, TR_ONLINE_CLOSED_IDLE, 1);
+    }
     if (data.away_from && data.is_open && data.place == ONLINE_PLACE_CITY && data.place_id == data.away_from) {
         data.away_from = 0;
         window_online_away_show();
@@ -680,6 +689,7 @@ void online_session_connect(const char *address, const char *name)
     window_online_empire_forget();
     data.siege_to_announce = 0;
     data.report_to_show = 0;
+    data.was_idle = 0;
     data.away_from = 0;
     data.was_online = 0;
     data.is_active = 1;

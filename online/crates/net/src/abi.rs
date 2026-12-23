@@ -147,6 +147,7 @@ pub enum CloseCode {
     Besieged,
     BattleOver,
     ServerError,
+    Idle,
 }
 
 impl From<CloseReason> for CloseCode {
@@ -156,6 +157,7 @@ impl From<CloseReason> for CloseCode {
             CloseReason::Besieged(_) => CloseCode::Besieged,
             CloseReason::BattleOver => CloseCode::BattleOver,
             CloseReason::ServerError => CloseCode::ServerError,
+            CloseReason::Idle => CloseCode::Idle,
         }
     }
 }

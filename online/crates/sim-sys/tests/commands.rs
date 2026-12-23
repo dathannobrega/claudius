@@ -631,10 +631,13 @@ fn hostile_commands_do_no_harm() {
     build_everything(sim, &ids);
     try_city(sim, "city with neighbors", 3);
 
-    let never: Vec<_> = commands::ALL.iter().filter(|(_, kind)| !accepted.contains_key(kind)).map(|c| c.0).collect();
+    // what a governor did with a salary, that no city has online
+    let refused = [commands::SALARY, commands::DONATE, commands::GIFT, commands::RACE_BET];
+    let is_wrong = |kind| accepted.contains_key(kind) == refused.contains(kind);
+    let wrong: Vec<_> = commands::ALL.iter().filter(|(_, kind)| is_wrong(kind)).map(|c| c.0).collect();
     let times: Vec<_> = commands::ALL.iter().map(|(name, kind)| (name, accepted.get(kind).unwrap_or(&0))).collect();
     println!("accepted: {times:?}");
-    assert!(never.is_empty(), "no city accepted {never:?}");
+    assert!(wrong.is_empty(), "accepted, or never accepted: {wrong:?}");
 }
 
 #[test]
@@ -672,14 +675,12 @@ fn rules_that_the_windows_used_to_enforce() {
 
     // values out of range are never valid, and changes stay inside the range
     let bad = |sim: &mut Sim, kind, args: &[i32]| assert_eq!(sim.apply(&command(kind, args)), Err(SimError::BadArgs));
-    bad(sim, commands::SALARY, &[11]);
     bad(sim, commands::FESTIVAL, &[5, 1]);
     bad(sim, commands::FESTIVAL, &[0, 4]);
     bad(sim, commands::LABOR_PRIORITY, &[9, 1]);
     bad(sim, commands::STORAGE_RESOURCE, &[0, at(51, 54), ids.id("OIL"), 1, 32]);
     bad(sim, commands::STORAGE_RESOURCE, &[0, at(51, 54), ids.id("MEAT"), 1, 5]);
     bad(sim, commands::MINT_OUTPUT, &[0, at(51, 54), ids.id("GOLD")]);
-    bad(sim, commands::DONATE, &[-1]);
     sim.apply(&command(commands::TAX_RATE, &[1000, 1])).expect("tax");
     assert_eq!(sim.value("tax"), 25);
     sim.apply(&command(commands::WAGES, &[-1000, 1])).expect("wages");
@@ -697,11 +698,6 @@ fn rules_that_the_windows_used_to_enforce() {
     assert!(sim.denarii() < denarii);
     assert!(sim.value("festival_months") > 0);
     assert_eq!(sim.apply(&command(commands::FESTIVAL, &[1, 1])), Err(SimError::Rejected));
-
-    // the savings are the limit of what the governor gives away
-    let savings = sim.value("savings");
-    assert!(sim.apply(&command(commands::DONATE, &[savings + 1])).is_err());
-    assert_eq!(sim.value("savings"), savings);
 
     // nothing on top of anything else, and only where the terrain is right
     let place = |sim: &mut Sim, name: &str, tile| sim.apply(&construct(ids.id(name), tile, tile, 0, 0));

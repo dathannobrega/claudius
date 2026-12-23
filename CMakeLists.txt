@@ -644,6 +644,7 @@ if(ONLINE)
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
+        src/window/online/rome_advisor.c
         src/window/online/send_goods.c
         src/window/online/away.c
         src/window/online/siege.c

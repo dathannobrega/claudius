@@ -17,6 +17,8 @@ int64_t online_goals_city(void);
 int online_goals_next_request(int64_t city, cn_roman_request *request);
 
 int online_goals_percent(const cn_roman_request *request);
+/** @return the resource whose icon stands for it, 0 if none */
+int online_goals_icon(const cn_roman_request *request);
 
 /** For example: Sell 12 loads of wheat */
 const uint8_t *online_goals_request(int kind, int step, int resource, int target);

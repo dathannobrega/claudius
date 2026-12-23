@@ -1,0 +1,30 @@
+# Whoever gives no order for a long time is taken out of the city, and finds out why when coming back. Any city, with
+# CLAUDIUS_FAKE_KNOWN=1 and CLAUDIUS_FAKE_OWN_CITY=1
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 600
+fake idle
+wait 600
+shot idle
+expect_window message
+key Return
+wait 300
+wait_window empire
+press enter
+wait_window city 20000
+quit

@@ -12,8 +12,9 @@ use crate::supervisor::Seat;
 use crate::{atlas, empire, missed, society};
 use anyhow::Result;
 use claudius_protocol::{
-    auth_transcript, decode, encode, kinds, AccountId, CityId, ClientMessage, GoodbyeReason, Hello, ReplyValue,
-    RequestError, ServerMessage, StreamKey, Welcome, WorldUpdate, MAX_FRAME, PROTOCOL_VERSION,
+    auth_transcript, decode, encode, kinds, AccountId, CityId, ClientMessage, GoalRequest, GoodbyeReason, Hello,
+    ReplyValue, RequestError, ServerMessage, SocietyRequest, StreamKey, Welcome, WorldUpdate, MAX_FRAME,
+    PROTOCOL_VERSION,
 };
 use claudius_transport::{Connection, Incoming, Receiver, SendError, Sender};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -229,6 +230,7 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             request_limit: Bucket::new(limits.requests, now),
             chat_limit: Bucket::new(limits.chat, now),
             message_limit: Bucket::new(limits.messages, now),
+            active_at: now,
         };
         session.run(receiver, updates, talk, replies_rx, kicked).await
     };
@@ -306,6 +308,8 @@ struct Session<'a> {
     request_limit: Bucket,
     chat_limit: Bucket,
     message_limit: Bucket,
+    /// When he last did something that needs a person.
+    active_at: Instant,
 }
 
 impl Session<'_> {
@@ -319,6 +323,7 @@ impl Session<'_> {
     ) -> Result<(), End> {
         let mut stopping = self.server.stopping.subscribe();
         let idle_timeout = self.server.world.config.limits.idle_timeout;
+        let attention_time = self.server.world.config.simulation.attention_time;
         let mut heard_at = Instant::now();
         loop {
             tokio::select! {
@@ -344,6 +349,10 @@ impl Session<'_> {
                     self.on_message(message?)?;
                 }
                 _ = tokio::time::sleep_until((heard_at + idle_timeout).into()) => return Err(End::Closed),
+                _ = tokio::time::sleep_until((self.active_at + attention_time).into()), if !attention_time.is_zero() => {
+                    self.seat.leave_idle(self.id);
+                    self.active_at = Instant::now();
+                }
             }
         }
     }
@@ -373,6 +382,9 @@ impl Session<'_> {
         let now = Instant::now();
         if !self.message_limit.take(now) {
             return goodbye(GoodbyeReason::Misbehaving, "too many messages");
+        }
+        if !is_automatic(&message) {
+            self.active_at = now;
         }
         match message {
             ClientMessage::Hello(_) | ClientMessage::Auth { .. } => {
@@ -434,6 +446,18 @@ impl Session<'_> {
             }
         }
     }
+}
+
+/// What the program sends by itself, some of it only while a window is open.
+fn is_automatic(message: &ClientMessage) -> bool {
+    matches!(
+        message,
+        ClientMessage::Ping { .. }
+            | ClientMessage::Resync
+            | ClientMessage::HashReport { .. }
+            | ClientMessage::Goals { what: GoalRequest::Rankings | GoalRequest::HallOfFame, .. }
+            | ClientMessage::Society { what: SocietyRequest::ReadMessages { .. }, .. }
+    )
 }
 
 fn request_number(message: &ClientMessage) -> Option<u32> {

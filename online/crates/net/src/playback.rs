@@ -268,7 +268,8 @@ impl Playback {
     }
 
     pub fn stream_closed(&mut self, stream: StreamKey, reason: CloseReason) {
-        let is_old = reason == CloseReason::Left && self.stage == Stage::Asked;
+        // of the last visit, when the player is already on the way back. A resync does not go through `Asked`
+        let is_old = matches!(reason, CloseReason::Left | CloseReason::Idle) && self.stage == Stage::Asked;
         if self.stream == Some(stream) && !is_old {
             let battle = if let CloseReason::Besieged(battle) = reason { battle } else { 0 };
             self.close(reason.into(), battle);
@@ -639,6 +640,7 @@ mod tests {
         // back before the server has answered
         playback.enter(CITY, now);
         playback.stream_closed(CITY, CloseReason::Left);
+        playback.stream_closed(CITY, CloseReason::Idle);
         playback.snapshot_coming(CITY, 1, 1, now);
         playback.snapshot(1, Some(vec![]), now);
         assert_eq!(playback.news.len(), 1);

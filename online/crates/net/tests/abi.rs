@@ -268,6 +268,7 @@ fn types_are_those_of_the_headers() {
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,
         CN_CLOSE_SERVER_ERROR = CloseCode::ServerError,
+        CN_CLOSE_IDLE = CloseCode::Idle,
         CN_MARCH_MOBILIZING = MarchStateCode::Mobilizing,
         CN_MARCH_MARCHING = MarchStateCode::Marching,
         CN_MARCH_WAITING = MarchStateCode::Waiting,

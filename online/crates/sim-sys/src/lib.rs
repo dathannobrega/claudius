@@ -2,6 +2,8 @@
 
 pub mod commands;
 #[cfg(feature = "testkit")]
+pub mod economy;
+#[cfg(feature = "testkit")]
 pub mod inspect;
 #[cfg(feature = "testkit")]
 pub mod script;

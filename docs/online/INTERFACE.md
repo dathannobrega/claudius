@@ -23,7 +23,8 @@ looked at, "C:" is what was only read in the code.
 - **Scripts do not photograph tooltips of the mouse**, that are drawn after the picture is taken: they print them (`hint`). The hint
   beside the focus of the keyboard is in the pictures.
 - **The windows of the original game** (advisors, buildings, menu above, questions with ✓ and ✗) are as they were: they have their
-  own keys, and stay out of this list.
+  own keys, and stay out of this list. The advisor about Rome (`rome_advisor.c`) takes the place of the imperial one and works like
+  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map.
 - The letters of the game have no Cyrillic, Greek or Asian glyphs in the western versions: names and messages in them are shown as
   `?`.
 

@@ -783,6 +783,8 @@ void fake_net_command(const char *command)
     } else if (strcmp(command, "resync") == 0) {
         net.is_streaming = 0;
         net.has_dropped = 1;
+    } else if (strcmp(command, "idle") == 0) {
+        close_stream(CN_CLOSE_IDLE, 0);
     } else if (strcmp(command, "lost") == 0) {
         net.error = CN_ERROR_LOST;
         net.place = 0;

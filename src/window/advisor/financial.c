@@ -12,6 +12,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "online/city_command.h"
+#include "online/sim.h"
 #include "translation/translation.h"
 #include "widget/dropdown_button.h"
 
@@ -109,9 +110,13 @@ static int draw_background(void)
     draw_row(60, 13, 272, left_year->expenses.construction, right_year->expenses.construction);
     draw_tr_row(TR_ADVISOR_FINANCE_LEVIES, 287, left_year->expenses.levies, right_year->expenses.levies);
 
-    draw_row(60, 15, 302, left_year->expenses.salary, right_year->expenses.salary);
-    draw_row(60, 16, 317, left_year->expenses.sundries, right_year->expenses.sundries);
-    draw_tr_row(TR_WINDOW_ADVISOR_FINANCE_INTEREST_TRIBUTE, 332,
+    int y = 302;
+    if (!sim_is_online()) {
+        draw_row(60, 15, y, left_year->expenses.salary, right_year->expenses.salary);
+        y += 15;
+    }
+    draw_row(60, 16, y, left_year->expenses.sundries, right_year->expenses.sundries);
+    draw_tr_row(TR_WINDOW_ADVISOR_FINANCE_INTEREST_TRIBUTE, y + 15,
         left_year->expenses.tribute + left_year->expenses.interest,
         right_year->expenses.tribute + right_year->expenses.interest);
 
