@@ -115,7 +115,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Text | Loads on their way | Meets | "33 Vegetables, in 18 mi..." | Medium | Minutes without seconds. P at 800x600 |
 | Interaction | Found, attack, close or escort a port | Meets | Off, with a reason below that was not always the right one: none for a port at truce, for the own blockade nor for an escort without a coast | High | Each button has its own. `expect_explained` |
 | Actions with impact | Call an army back, send that of an ally home | Meets | "Call the army back?" without saying which; the button did not wait for the answer | Medium | Says whose soldiers and from where. P: `help-send-home`, `help-recall`, `keyboard-recall` |
-| Text | Soldiers of allies in the own city | Meets | "Naissus 24, in 2 min": 24 of what? And each one more pushed the buttons down, out of a small screen | Medium | "24 soldiers, in 2 min". As many rows as the screen has room for, and "More in Marches: 3". P: `help-own-city` at 800x600 |
+| Text | Soldiers of allies in the own city | Meets | "Naissus 24, in 2 min": 24 of what? And each one more pushed the buttons down, out of a small screen | Medium | "24 soldiers, in 2 min". As many rows as the screen has room for. P: `help-own-city` at 800x600. "More in Marches: 3" for the others. C |
 | Integrity | Population, soldiers, times | Meets | With units. What an army carries is not known until it leaves, and it is not shown | | C |
 | Accessibility | Choosing a place (2.1.1, 2.5.7) | Meets | Only with the mouse, and moving the map only by dragging or at its borders | Blocker | The map is one stop: arrows go to the next place, Page Up/Down closer and farther, Home to the own city. P: `keyboard-map*` |
 | Accessibility | Free places | Meets | Small squares, 24 across for the mouse | | C |
@@ -235,7 +235,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Integrity | Old notices | Meets | Appeared a year late | High | Fixed before this inspection |
 | Accessibility | | Meets | Each is a stop of the keyboard | | C |
 | Adaptation | | Meets | As many lines as needed | | P |
-| Adaptation | In a battle | Meets | Four of them, 44 of height each, hid a third of the field, and a refusal was there long after it mattered | High | The two newest, for 5 s; what was missed is there after the battle. One refusal at most, gone with the next order that is accepted. Help on its way takes one line. P: `help-battle-coming`, `help-battle-entered` |
+| Adaptation | In a battle | Meets | Four of them, 44 of height each, hid a third of the field, and a refusal was there long after it mattered | High | The two newest, for 5 s. The others end when they always did, and what they told is in the map, in diplomacy and in the report. One refusal at most, gone with the next order that is accepted. Help on its way takes one line. P: `help-battle-coming`, `help-battle-entered` |
 | Performance | | Meets | A fixed number of them | | C |
 
 ## Signs over the city: `hud.c`

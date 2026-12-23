@@ -51,7 +51,7 @@ void online_notices_add_with_button(online_notice_kind kind, const uint8_t *text
 /** The newest one is the last. Those that are too old are gone */
 int online_notices_count(void);
 const online_notice *online_notices_get(int index);
-/** @return 1 if it is one of the newest two and came a moment ago: more would hide a battle. Later it is still there */
+/** @return 1 if it is one of the newest two and came a moment ago: more would hide a battle */
 int online_notices_is_news(int index);
 void online_notices_dismiss(int index);
 /** Dismisses those with this button and this id, because the player saw it elsewhere. `id` 0: whatever it is */
