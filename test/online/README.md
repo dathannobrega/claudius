@@ -104,7 +104,7 @@ legions to an ally, calls them back and commands a siege. In each window they ch
 orders that travel. It needs neither the original game nor SDL:
 
 ```sh
-cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -o ui_test
+cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -lm -o ui_test
 ./ui_test
 ```
 
