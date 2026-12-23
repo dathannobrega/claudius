@@ -1,4 +1,5 @@
-//! The network of the desktop client, called from C. The contract is in `src/online/client/net.h`.
+//! The network of the desktop client, called from C. The contract is in `src/online/client/net.h`, and that of the
+//! updates of the game itself in `update.h`.
 //!
 //! ```text
 //!   main thread                                      network thread
@@ -22,5 +23,6 @@ mod world;
 pub mod abi;
 pub mod client;
 pub mod ffi;
+pub mod update;
 
 pub use client::{Client, Event, Settings, Timing};

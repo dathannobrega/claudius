@@ -629,3 +629,30 @@ pub struct RawInput {
 
 /// `const char *`
 pub type CStr = *const c_char;
+
+/// `cu_state`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    Latest,
+    Available,
+    Downloading,
+    Installing,
+    Ready,
+    Failed,
+}
+
+/// `cu_error`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateError {
+    None,
+    Network,
+    Damaged,
+    MoveTheGame,
+    DiskFull,
+    File,
+    NotPossible,
+}

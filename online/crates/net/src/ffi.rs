@@ -50,8 +50,13 @@ impl<const N: usize> StaticText<N> {
     }
 }
 
+/// Nothing may unwind into C.
+pub(crate) fn catch<R>(otherwise: R, action: impl FnOnce() -> R) -> R {
+    catch_unwind(AssertUnwindSafe(action)).unwrap_or(otherwise)
+}
+
 /// SAFETY: `text` is NULL or a NUL terminated string.
-unsafe fn string(text: *const c_char) -> String {
+pub(crate) unsafe fn string(text: *const c_char) -> String {
     if text.is_null() {
         return String::new();
     }

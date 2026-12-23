@@ -55,6 +55,7 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | season | temporada | temporada | Of the rankings |
 | ranking | clasificación | classificação | |
 | glory | gloria | glória | The points of the requests |
+| version of the game | versión del juego | versão do jogo | What the player updates |
 | advisor | asesor | conselheiro | |
 | entertainment | entretenimiento | entretenimento | |
 | great monument | gran monumento | grande monumento | |

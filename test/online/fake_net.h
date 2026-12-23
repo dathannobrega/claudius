@@ -8,19 +8,21 @@
  * "drop 3000", "resync", "full", "restart", "chat", "late 800", "hurry 1200" (ticks), "refuse", "refuse by the rules" (of
  * the game), "lost", "tribute", "away", "away quiet", "rome sold out" (to the others), "rome renews"; at sea:
  * "port NAME", "fleet", "closed", "open", "cargo", "close other", "escort", "truce"; among allies: "help coming",
- * "help here", "help there", "help siege", "help enters", "help news". See README.md
+ * "help here", "help there", "help siege", "help enters", "help news"; "old version" ends the connection. See README.md
  */
 void fake_net_command(const char *command);
 
 /**
- * What comes after "goals " and after "society ".
+ * What comes after "goals ", after "society " and after "update ".
  * Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome asks for, "first" and "first season" change the
  * rankings, "fulfil", "fulfil unpaid" and "season" are notices.
  * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
  * "end", "goods", "message NAME|text", "alliance NAME|text"
+ * Update: "new", "none", "checking", "installing" and "error N", see cu_error
  */
 void fake_goals_command(const char *command);
 void fake_society_command(const char *command);
+void fake_update_command(const char *command);
 
 /** Another empire is invented */
 void fake_society_reset(void);

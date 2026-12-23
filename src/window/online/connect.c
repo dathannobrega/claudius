@@ -13,9 +13,12 @@
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "online/client/update.h"
+#include "online/client/updater.h"
 #include "translation/language_choice.h"
 #include "window/main_menu.h"
 #include "window/online/ui.h"
+#include "window/online/update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -44,6 +47,7 @@ static struct {
     int y;
     int width;
     int is_name_missing;
+    int has_looked_for_update;
 } data;
 
 static void go_back(void)
@@ -68,6 +72,7 @@ static void connect(void)
         encoding_from_utf8(preferences->address, address, ONLINE_ADDRESS_SIZE);
     }
     online_preferences_save();
+    data.has_looked_for_update = 0;
     online_session_connect(preferences->address, preferences->name);
 }
 
@@ -150,6 +155,33 @@ static void layout_connecting(void)
     }
 }
 
+/** The server has another version. @return 0 if this game can not look for one, and only the usual text is left */
+static int layout_update(int x, int y, int width)
+{
+    if (!cu_is_release()) {
+        return 0;
+    }
+    if (!data.has_looked_for_update && !ui_is_drawing()) {
+        data.has_looked_for_update = 1;
+        updater_check_now();
+    }
+    cu_state state = cu_get_state();
+    if (cu_newer_number()) {
+        ui_text_lines(translation_for(TR_ONLINE_UPDATE_FOR_SERVER), x, y, width, FONT_NORMAL_WHITE, 0);
+        if (ui_button("update", x, y + 44, 200, 28, translation_for(TR_ONLINE_UPDATE_NOW), UI_FILLED)) {
+            ui_release_keyboard();
+            window_online_update_show();
+        }
+        return 1;
+    }
+    if (state == CU_STATE_CHECKING || state == CU_STATE_LATEST) {
+        ui_text_lines(translation_for(state == CU_STATE_CHECKING ? TR_ONLINE_UPDATE_CHECKING :
+            TR_ONLINE_UPDATE_SERVER_OLD), x, y, width, FONT_NORMAL_WHITE, 0);
+        return 1;
+    }
+    return 0;
+}
+
 static void layout_status(int y)
 {
     int width = data.width - 2 * MARGIN;
@@ -165,10 +197,13 @@ static void layout_status(int y)
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
     int is_dangerous = error == CN_ERROR_SERVER_CHANGED;
     int was_inside = error == CN_ERROR_REPLACED || error == CN_ERROR_KICKED || error == CN_ERROR_LOST;
-    ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
+    ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 7);
     translation_key title = is_dangerous ? TR_ONLINE_DANGER :
         was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
     ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
+    if (error == CN_ERROR_UPDATE_NEEDED && layout_update(data.x + MARGIN + 4, y + 26, width - 8)) {
+        return;
+    }
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 

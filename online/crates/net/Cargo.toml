@@ -10,6 +10,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 claudius-protocol.workspace = true
 claudius-transport = { path = "../transport", default-features = false }
+claudius-update.workspace = true
 ring = "0.17"
 tokio.workspace = true
 zstd = { version = "0.13", default-features = false }

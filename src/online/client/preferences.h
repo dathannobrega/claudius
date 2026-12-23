@@ -16,6 +16,7 @@ typedef struct {
     char name[132];                    /**< UTF-8 */
     int show_status;                   /**< The state of the connection, in the city */
     int show_goals;                    /**< What Rome asks for, in the city */
+    int look_for_updates;              /**< When the game opens */
 } online_preferences;
 
 /** Loaded the first time */

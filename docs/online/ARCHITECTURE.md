@@ -424,6 +424,10 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
   `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
+## New versions
+
+The game replaces itself with the last release: `RELEASES.md`. Nothing of it is part of the simulation.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives

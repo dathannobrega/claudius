@@ -60,6 +60,7 @@ hand, looking at each picture before the next step. The last one is `quit`.
 `screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-battle.txt` (the stages of a siege, from
 both sides), `screens-help.txt` (legions in the city of an ally, in the camp and in a siege, watched and commanded),
 `screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-society.txt` (other governors) and
+`screens-update.txt` (a new version of the game, without a city) and
 `screens-neighbours.txt` (cities that the server governs) go through all of them at 1024x768, and
 `screens-society-city.txt` through the last ones from inside of the city, at 1920x1080. They need a city with soldiers:
 

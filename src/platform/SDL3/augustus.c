@@ -33,6 +33,9 @@
 #include "platform/switch/switch.h"
 #include "platform/vita/vita.h"
 #include "window/asset_previewer.h"
+#ifdef CLAUDIUS_ONLINE
+#include "online/client/updater.h"
+#endif
 
 #include <signal.h>
 #include <stdio.h>
@@ -494,6 +497,9 @@ static void teardown(void)
     platform_screen_destroy();
     platform_log_teardown();
     SDL_Quit();
+#ifdef CLAUDIUS_ONLINE
+    updater_finish();
+#endif
 
 #ifdef __IOS__
     // iOS apps are not allowed to self-terminate. To avoid being stuck on a blank screen here, we start the game again.
@@ -772,6 +778,9 @@ static void setup(const augustus_args *args)
 int main(int argc, char **argv)
 {
     augustus_args args;
+#ifdef CLAUDIUS_ONLINE
+    updater_start();
+#endif
     if (!platform_parse_arguments(argc, argv, &args)) {
 #if !defined(_WIN32) && !defined(__vita__) && !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(__APPLE__)
         // Only exit on Linux platforms where we know the system will not throw any weird arguments our way
