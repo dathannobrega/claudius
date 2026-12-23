@@ -939,10 +939,15 @@ impl World {
                     Mission::Blockade if !foes.is_empty() => foes[self.random.random_range(0..foes.len())],
                     _ => to,
                 };
-                // most of them go where another fleet is
-                let mut busy: Vec<CityId> = self.views[&account].blockades.values().map(|known| known.port).collect();
-                let escorts = self.views.values().flat_map(|view| view.marches.values());
-                busy.extend(escorts.filter(|march| march.mission == Mission::Escort).map(|march| march.to));
+                // most of them go where a fleet of the other kind is, but nobody blockades a friend
+                let mut busy: Vec<CityId> = match mission {
+                    Mission::Blockade => {
+                        let fleets = self.views.values().flat_map(|view| view.marches.values());
+                        let escorts = fleets.filter(|march| march.mission == Mission::Escort).map(|march| march.to);
+                        escorts.filter(|port| foes.contains(port)).collect()
+                    }
+                    _ => self.views[&account].blockades.values().map(|known| known.port).collect(),
+                };
                 busy.sort();
                 let to = match busy.len() {
                     count if count > 0 && self.random.random_ratio(2, 3) => busy[self.random.random_range(0..count)],
@@ -968,14 +973,19 @@ impl World {
                 let to = match self.random.random_range(0..9) {
                     0..4 if !helped.is_empty() => helped[self.random.random_range(0..helped.len())],
                     // who repels its collector is free
-                    8 if !payers.is_empty() => payers[self.random.random_range(0..payers.len())],
-                    0..7 => others[self.random.random_range(0..others.len())],
+                    5..8 if !payers.is_empty() => payers[self.random.random_range(0..payers.len())],
+                    0..8 => others[self.random.random_range(0..others.len())],
                     _ => self.cities[to].id,
                 };
                 ClientMessage::SendMarch { request: 1, from: city, to, formations, demand }
             }
             12..15 => {
-                let known: Vec<MarchId> = self.views[&owner].marches.keys().copied().collect();
+                let view = &self.views[&owner];
+                let fleets = view.marches.values().filter(|march| matches!(march.state, MarchState::Stationed { .. }));
+                let mut known: Vec<MarchId> = fleets.map(|march| march.id).collect();
+                if known.is_empty() || self.random.random() {
+                    known = view.marches.keys().copied().collect();
+                }
                 let march = if known.is_empty() { 1 } else { known[self.random.random_range(0..known.len())] };
                 ClientMessage::RecallMarch { request: 1, march }
             }
@@ -1703,6 +1713,11 @@ impl World {
 
     async fn step(&mut self) {
         let index = self.any_city();
+        // the news of a siege make allies hurry
+        let is_siege = self.cities.iter().any(|city| city.siege.is_some());
+        if is_siege && self.random.random_ratio(1, 8) {
+            self.hurry_to_help().await;
+        }
         match self.random.random_range(0..155) {
             0..25 | 121..131 => self.request().await,
             25..35 => self.simulate(index).await,
