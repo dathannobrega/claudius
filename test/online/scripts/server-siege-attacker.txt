@@ -24,7 +24,7 @@ key_until menu Escape
 press empire
 wait_window empire
 wait 400
-click 195 272
+click 185 426
 wait 400
 shot a1-target
 press send army
@@ -40,7 +40,7 @@ wait 200
 wheel -1
 wait 200
 press legion 5
-press demand 10
+press demand 13
 wait 300
 shot a2-army
 press send it
