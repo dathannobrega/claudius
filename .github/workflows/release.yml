@@ -16,6 +16,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.event_name == 'pull_request' && github.ref || 'master' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SDL_VERSION: 2.32.10
