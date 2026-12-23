@@ -113,8 +113,10 @@ pub async fn turn(unit: &mut Unit) -> Result<()> {
     let sql = "select id from cities where neighbour > 0";
     let cities: Vec<i64> = unit.db().query(sql, &[]).await?.iter().map(|row| row.get(0)).collect();
     economy::withdraw_offers(unit, &cities).await?;
-    // but those that have not settled yet wait for their time
-    unit.db().execute(&unit.prepare("update neighbours set renews = $1 where renews <= $1").await?, &[&now]).await?;
+    // but those that have not settled yet wait for their time. In a realm of an older version each one has a time of its own
+    let settling = config().settling.as_millis() as Millis;
+    let sql = "update neighbours set renews = $1 where renews <= $1 or settled + $2 <= $1";
+    unit.db().execute(&unit.prepare(sql).await?, &[&now, &settling]).await?;
     Ok(())
 }
 

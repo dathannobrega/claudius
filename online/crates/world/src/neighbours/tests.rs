@@ -312,6 +312,34 @@ async fn next_period(scene: &mut Scene) {
     scene.after(60, 1).await;
 }
 
+/// Before the prices moved each neighbour had its own time to renew its offers.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_market_of_an_older_realm_is_not_empty_after_the_update() {
+    let mut scene = Scene::new(100).await;
+    scene.settle().await;
+    let offering = "select count(distinct city) from orders where is_open and city in (select city from neighbours)";
+    let before = scene.number(offering).await;
+    assert_eq!(before, i64::from(config().count));
+    let times = "delete from neighbour_prices; delete from price_history; delete from news;
+                 update neighbours n set renews = n.renews + 60000 * (select count(*) from neighbours o where o.city < n.city)";
+    scene.client.batch_execute(times).await.unwrap();
+    scene.after(15, 1).await;
+    assert_eq!(scene.number(offering).await, before);
+    assert_eq!(scene.numbers("select distinct renews from neighbours").await.len(), 1, "all at once from now on");
+
+    // but who has just arrived still has to settle
+    let city = scene.number("select min(city) from neighbours").await;
+    let settles = scene.now + config().settling.as_millis() as Millis;
+    scene.client.batch_execute("delete from neighbour_prices").await.unwrap();
+    let sql = "update neighbours set settled = $1, renews = $2 where city = $3";
+    scene.client.execute(sql, &[&scene.now, &settles, &city]).await.unwrap();
+    scene.after(15, 1).await;
+    assert_eq!(scene.number(offering).await, before - 1);
+    scene.after(config().settling.as_secs() as i64, 10).await;
+    assert_eq!(scene.number(offering).await, before);
+    scene.check().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn prices_follow_what_is_traded() {
     let mut scene = Scene::new(100).await;
