@@ -4,12 +4,12 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "online/client/empire.h"
+#include "online/client/goods.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
-#include "online/sim.h"
 #include "window/online/notices.h"
 #include "window/online/ui.h"
 
@@ -37,15 +37,10 @@ static int64_t own_city(void)
     return city ? city->net.id : 0;
 }
 
-/** Only known inside of the city. @return -1 if not */
+/** Outside of its walls too: those leave first. Only known inside of the city. @return -1 if not */
 static int stored_in_city(int resource)
 {
-    if (!online_session_is_open() || online_session_place() != ONLINE_PLACE_CITY) {
-        return -1;
-    }
-    sim_summary summary;
-    sim_get_summary(&summary);
-    return summary.stored[resource];
+    return online_goods_available(online_session_place_id(), resource);
 }
 
 static void on_reply(int reply_code, int64_t id)

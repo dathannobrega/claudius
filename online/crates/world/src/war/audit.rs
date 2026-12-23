@@ -108,6 +108,14 @@ const CHECKS: &[(&str, &str)] = &[
                     group by a.legion) f on f.legion = l.ref
          where l.departed - l.alive <> coalesce(f.fallen, 0)",
     ),
+    (
+        "goods that were outside went to somebody else than the winner of the siege, or were lost without one",
+        "select format('%s: from %s of the city %s to %s of the city %s', e.operation, e.from_kind, e.from_city, e.to_kind,
+                       e.to_city)
+         from ledger_entries e left join battles b on b.id = substr(e.operation, 6)::bigint
+         where e.operation like 'sack %' and (b.id is null or not b.attacker_won or e.from_city <> b.city
+             or e.from_kind not in (3, 4) or not (e.to_kind = 1 or (e.to_kind = 4 and e.to_city = b.origin)))",
+    ),
 ];
 
 /// Compares the armies with the battles, the cities and the simulations. Empty if everything is right.

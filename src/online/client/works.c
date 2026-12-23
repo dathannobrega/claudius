@@ -2,6 +2,7 @@
 
 #include "game/resource.h"
 #include "online/client/empire.h"
+#include "online/client/goods.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
@@ -123,16 +124,17 @@ int online_works_least(const cn_work *work, const cn_work_need *need)
 
 int online_works_stored(int resource)
 {
-    if (!online_session_is_open() || online_session_place() != ONLINE_PLACE_CITY || resource < 0 ||
-        resource >= RESOURCE_MAX) {
+    if (!online_session_is_open() || online_session_place() != ONLINE_PLACE_CITY) {
         return -1;
+    }
+    if (resource) {
+        return online_goods_available(online_session_place_id(), resource);
     }
     sim_summary summary;
     if (sim_get_summary(&summary) != SIM_OK) {
         return -1;
     }
-    int stored = resource ? summary.stored[resource] : summary.treasury;
-    return stored > 0 ? stored : 0;
+    return summary.treasury > 0 ? summary.treasury : 0;
 }
 
 static const uint8_t *explain_refusal(int reply_code)

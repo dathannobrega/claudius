@@ -7,9 +7,9 @@ use crate::economy::{self, config, goods};
 use crate::empire::{Outgoing, Unit};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, ref_from_args, AccountId, CityId, ClientMessage, Notice, Order, OrderId, Resource, RomeQuota, RomeUsed,
-    Shipment, ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey, Tribute, TributeId,
-    WorldUpdate,
+    ref_args, ref_from_args, AccountId, CityId, ClientMessage, LastTrade, Notice, Order, OrderId, Outside, Resource,
+    RomeQuota, RomeUsed, Shipment, ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey,
+    Tribute, TributeId, WorldUpdate,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -111,6 +111,9 @@ struct View {
     rome: BTreeMap<Resource, RomeQuota>,
     rome_used: BTreeMap<(CityId, Resource), RomeUsed>,
     tributes: BTreeMap<TributeId, Tribute>,
+    last_trades: BTreeMap<Resource, LastTrade>,
+    outside: BTreeMap<(CityId, Resource), Outside>,
+    outside_of: BTreeMap<CityId, i32>,
 }
 
 impl View {
@@ -135,6 +138,13 @@ impl View {
             WorldUpdate::TributeGone(id) => {
                 self.tributes.remove(&id).unwrap_or_else(|| panic!("nobody told about the tribute {id}"));
             }
+            WorldUpdate::LastTrade(last) => drop(self.last_trades.insert(last.resource, last)),
+            WorldUpdate::Outside(outside) => match outside.loads {
+                0 => drop(self.outside.remove(&(outside.city, outside.resource))),
+                _ => drop(self.outside.insert((outside.city, outside.resource), outside)),
+            },
+            WorldUpdate::OutsideTotal { city, loads: 0 } => drop(self.outside_of.remove(&city)),
+            WorldUpdate::OutsideTotal { city, loads } => drop(self.outside_of.insert(city, loads)),
             // what a player has given today, see src/society/tests
             WorldUpdate::Society(SocietyUpdate::GoodsSent { .. }) => {}
             other => panic!("the economy does not publish {other:?}"),
@@ -158,6 +168,9 @@ struct Count {
     held: u32,
     /// That left, and that arrived.
     gifts: [u32; 2],
+    /// Loads that waited outside: those that were lost, those of a siege, and those that the winner could carry.
+    spoiled: i32,
+    sacked: [i32; 2],
 }
 
 struct World {
@@ -288,6 +301,15 @@ impl World {
                             assert!(held >= 0 && captured >= 0 && held + captured > 0, "{notice:?}");
                             self.count.held += 1;
                         }
+                        Notice::CargoLost { lost, left, .. } => {
+                            assert!(lost > 0 && left >= 0, "{notice:?}");
+                            self.count.spoiled += lost;
+                        }
+                        Notice::CargoSacked { lost, taken, .. } => {
+                            assert!(lost > 0 && (0..=lost).contains(&taken), "{notice:?}");
+                            self.count.sacked[0] += lost;
+                            self.count.sacked[1] += taken;
+                        }
                         Notice::Society(SocietyNotice::GoodsLeft { .. }) => self.count.gifts[0] += 1,
                         Notice::Society(SocietyNotice::GoodsArrived { .. }) => self.count.gifts[1] += 1,
                         _ => {}
@@ -321,7 +343,11 @@ impl World {
                 side,
                 resource,
                 quantity: self.random.random_range(0..=60),
-                unit_price: price * self.random.random_range(70..=130) / 100,
+                unit_price: match self.random.random_range(0..12) {
+                    // more than Rome asks: whoever wins a siege knows what that means
+                    0 => price * 5,
+                    _ => price * self.random.random_range(70..=130) / 100,
+                },
             },
             6..8 => {
                 let is_mine = |city: CityId| self.cities.iter().any(|known| known.id == city && known.owner == account);
@@ -554,11 +580,13 @@ impl World {
         }
         let taken = loot.clone();
         let percent = self.random.random_range(0..=100);
+        let (battle, soldiers) = (i64::from(self.count.wars), self.random.random_range(0..40));
         let done = self
             .unit(&end, async |unit: &mut Unit| {
                 unit.db().execute("update cities set battle = null where id = $1", &[&loser]).await?;
                 if is_defeat {
                     economy::deliver_loot(unit, loser, winner, &taken, denarii).await?;
+                    economy::sack(unit, battle, loser, winner, soldiers, percent).await?;
                     economy::plunder(unit, loser, winner, percent, percent / 2).await?;
                     economy::start_tribute(unit, loser, winner, resource).await
                 } else {
@@ -651,6 +679,12 @@ impl World {
             }
             assert_eq!(fresh.shipments, view.shipments, "player {account}");
             assert_eq!(&fresh, view, "player {account}");
+            let owned = |city: &CityId| self.cities.iter().any(|known| known.id == *city && known.owner == account);
+            assert!(view.outside.keys().all(|(city, _)| owned(city)), "a secret of somebody else");
+            for (city, total) in view.outside_of.iter().filter(|(city, _)| owned(city)) {
+                let goods = view.outside.values().filter(|outside| outside.city == *city);
+                assert_eq!(goods.map(|outside| outside.loads).sum::<i32>(), *total, "outside of the city {city}");
+            }
             for city in self.cities.iter().filter(|city| city.owner != account) {
                 assert!(!view.escrow.contains_key(&city.id), "a secret of {}", city.id);
                 assert!(view.rome_used.values().all(|used| used.city != city.id), "a secret of {}", city.id);
@@ -677,7 +711,16 @@ impl World {
             94..96 => self.war().await,
             96..99 => self.blockade().await,
             99 if self.random.random_ratio(1, 2) => self.cities[index].capacity = self.random.random_range(0..1000),
-            _ => self.cities[index].asleep = self.random.random_ratio(1, 3),
+            _ => {
+                self.cities[index].asleep = self.random.random_ratio(1, 3);
+                let is_there = !self.cities[index].asleep && self.random.random_ratio(3, 4);
+                let sql = "update cities set governor_present = $2 where id = $1";
+                self.scene.client.execute(sql, &[&self.cities[index].id, &is_there]).await.unwrap();
+                // what waits outside is only lost while he is there, and a long pause does not count
+                for _ in 0..if is_there { 70 } else { 0 } {
+                    self.wait(60).await;
+                }
+            }
         }
         self.listen();
     }
@@ -764,6 +807,8 @@ async fn run(default_seed: u64) {
         let Count { blockades, late_trades, captured, held, gifts, .. } = world.count;
         assert!(blockades > 10 && late_trades > 0 && captured > 0 && held > 5, "the sea was calm");
         assert!(gifts[0] > 20 && gifts[1] > 20 && gifts[1] <= gifts[0], "nobody helps anybody");
+        let Count { spoiled, sacked, .. } = world.count;
+        assert!(spoiled > 20 && sacked[0] > sacked[1] && sacked[1] > 0, "everything fitted");
         assert!(config().max_orders < 100);
     }
 }

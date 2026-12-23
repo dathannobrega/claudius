@@ -17,6 +17,7 @@
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/goals.h"
+#include "online/client/goods.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/preferences.h"
@@ -587,6 +588,11 @@ static void handle_event(const cn_event *event)
         case CN_EVENT_CARGO_HELD:
         case CN_EVENT_SEA_BATTLE:
             handle_sea_event(event, city);
+            break;
+        case CN_EVENT_CARGO_LOST:
+        case CN_EVENT_CARGO_SACKED:
+        case CN_EVENT_NEWS:
+            online_goods_handle_event(event);
             break;
         case CN_EVENT_ARMY_TOO_SMALL:
             online_notices_add(ONLINE_NOTICE_BAD, event->value ? online_text(TR_ONLINE_ARMY_TOO_SMALL, city,

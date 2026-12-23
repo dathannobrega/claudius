@@ -80,6 +80,9 @@ pub enum EventType {
     Society,
     Help,
     Works,
+    CargoLost,
+    CargoSacked,
+    News,
 }
 
 #[repr(i32)]
@@ -322,6 +325,7 @@ pub struct CnCity {
     pub neighbour: i32,
     pub allied_legions: i32,
     pub allied_soldiers: i32,
+    pub outside: i32,
     pub name: Name,
     pub owner: Name,
 }
@@ -480,6 +484,45 @@ pub struct CnSociety {
     pub largest_shipment: i32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPrice {
+    pub resource: i32,
+    pub sells_at: i32,
+    pub buys_at: i32,
+    pub last_price: i32,
+    pub last_at: i64,
+    pub points: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPricePoint {
+    pub at: i64,
+    pub sells_at: i32,
+    pub buys_at: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnNews {
+    pub id: i64,
+    pub resource: i32,
+    pub percent: i32,
+    pub starts: i64,
+    pub ends: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnOutside {
+    pub city: i64,
+    pub resource: i32,
+    pub loads: i32,
+    pub loses: i32,
+    pub loses_at: i64,
+}
+
 /// `cn_missed_kind` is `MissedKind` of the protocol.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -543,6 +586,7 @@ pub struct CnRomeQuota {
     pub sells_left: i32,
     pub lowest_price: i32,
     pub highest_price: i32,
+    pub hidden_above: i32,
     pub renews: i64,
 }
 

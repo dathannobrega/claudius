@@ -290,6 +290,18 @@ list!(cn_rome_count, cn_rome_get, CnRomeQuota, rome);
 list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
 list!(cn_blockade_count, cn_blockade_get, CnBlockade, blockades);
 list!(cn_missed_count, cn_missed_get, CnMissed, missed);
+list!(cn_price_count, cn_price_get, CnPrice, prices);
+list!(cn_news_count, cn_news_get, CnNews, news);
+list!(cn_outside_count, cn_outside_get, CnOutside, outside);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_price_point_get(resource: i32, index: c_int, out: *mut CnPricePoint) -> c_int {
+    let index = usize::try_from(index).ok();
+    let point = with(None, |library| index.and_then(|index| library.client.price_point(resource, index)));
+    unsafe { write(out, point) }
+}
 
 #[no_mangle]
 pub extern "C" fn cn_helper_count(battle: i64) -> c_int {

@@ -279,6 +279,7 @@ impl Config {
         self.economy.check()?;
         self.war.check()?;
         self.neighbours.check()?;
+        self.neighbours.prices.check_with(&self.economy.rome)?;
         self.goals.check()?;
         self.society.check()?;
         self.works.check()?;
@@ -382,7 +383,9 @@ mod tests {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             if line.starts_with('[') {
                 let name = line.trim_start_matches('[');
-                is_new = ["neighbours", "goals", "society", "works"].iter().any(|new| name.starts_with(new));
+                is_new = ["neighbours", "goals", "society", "works", "economy.outside"]
+                    .iter()
+                    .any(|new| name.starts_with(new));
             }
             if !is_new {
                 old += line;

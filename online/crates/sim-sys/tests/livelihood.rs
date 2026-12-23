@@ -27,6 +27,17 @@ fn setting(name: &str, side: Option<&str>) -> i32 {
     value.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
 }
 
+/// What the next load costs, in percent: a third of all the loads has each price.
+fn percent(name: &str, steps: &str, done: i32, all: i32) -> i32 {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/world.toml");
+    let text = std::fs::read_to_string(path).unwrap();
+    let line = text.lines().find_map(|line| line.strip_prefix(&format!("{steps} = ["))).unwrap();
+    let list = line.split_once(']').unwrap().0;
+    let steps: Vec<i32> = list.split(", ").map(|step| step.parse().unwrap()).collect();
+    let step = steps[(done * 3 / all).min(2) as usize];
+    setting(name, None) + if name == "buys_at_percent" { -step } else { step }
+}
+
 fn stored(sim: &mut Sim, resource: usize) -> i32 {
     sim.summary().unwrap().stored[resource]
 }
@@ -51,18 +62,21 @@ fn two_goods_pay_the_wages() {
         // no fires nor curses, and somebody else cares for food and health: this is only about denarii
         system(sim, SET_ABSENCE, &[1]).unwrap();
         assert_eq!([114, 113].map(|workshop| sim.buildings_of(workshop).len()), [2, 2]);
-        let (buys_at, sells_at) = (setting("buys_at_percent", None), setting("sells_at_percent", None));
         let (mut income, mut spent, mut wages) = (0, 0, 0);
         let (mut bought, mut sold) = ([0; 32], [0; 32]);
         for month in 0..MONTHS {
             let reference = |number: usize| 100 * (month + 1) + number as i32;
             for [(raw, raw_id, raw_price), (good, good_id, good_price)] in TRADES {
-                let left = setting(raw, Some("sells")) - bought[raw_id];
+                let all = setting(raw, Some("sells"));
+                let left = all - bought[raw_id];
+                let sells_at = percent("sells_at_percent", "sells_steps", bought[raw_id], all);
                 let wanted = (8 - stored(sim, raw_id)).min(left);
                 let loads = trade(sim, reference(raw_id), IMPORT, raw_id, wanted);
                 bought[raw_id] += loads;
                 spent += loads * raw_price * sells_at / 100;
-                let offered = stored(sim, good_id).min(setting(good, Some("buys")) - sold[good_id]);
+                let all = setting(good, Some("buys"));
+                let buys_at = percent("buys_at_percent", "buys_steps", sold[good_id], all);
+                let offered = stored(sim, good_id).min(all - sold[good_id]);
                 let loads = trade(sim, reference(good_id), EXPORT, good_id, offered);
                 sold[good_id] += loads;
                 income += loads * good_price * buys_at / 100;

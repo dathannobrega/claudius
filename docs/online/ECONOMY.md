@@ -9,7 +9,7 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | Created | How much | Limit |
 | --- | --- | --- |
 | Taxes | 1,300 per hour in a city of 400 people, 24,000 with 2,000, 112,000 with 6,000 | the mood of the people |
-| Neighbours buy | up to 145,000 per hour, all 20 together, at 90 % of the price | their quota of each hour |
+| Neighbours buy | up to 118,000 per hour, all 20 together, at [80 to 106 % of the price](#prices), and up to 15 less for a large order | their quota of each hour |
 | Rome buys | at 50 % (80 % with a single city of players) | 2 to 60 loads per good and hour, twice as much for a single city |
 | The mint | 500 for a load of gold, that costs 350 | the gold: 33 loads per hour of two mines, 16,500 Dn |
 | Requests of Rome | 1,000 to 2,000 per day | 12,000 in 7 days |
@@ -21,7 +21,8 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | --- | --- |
 | Wages | 22.5 for each worker: 4,200, 20,600 and 58,300 in the three cities above |
 | Levies of buildings | 180, 1,440 and 8,600 |
-| Neighbours sell | at 125 %, raw materials and food only |
+| Neighbours sell | at [112 to 160 %](#prices), and up to 30 more for a large order, raw materials and food only |
+| Goods [outside of the walls](#what-does-not-fit) | 5 % of them every half an hour, 10 % of food, and what burns in a sack. Goods, not denarii |
 | Rome sells | at 200 % (150 % with a single city) |
 | Tribute to Rome | a quarter of the profit of each year, at least 50 to 500. Another quarter while there is an agreement to pay |
 | Interest | 10 % a year of the first 5,000 of a debt: 3,750 per hour at most |
@@ -79,22 +80,43 @@ city is a grown one, the second young, the third growing, and so on. One day, pe
 
 | Cities of players | More denarii per day | From its people | Neighbours | Rome | Tribute | Sold to other players |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 18,600 | 58,100 | -42,200 | 22,600 | -19,900 | 0 % |
-| 2 | 10,800 | 25,000 | -19,700 | 17,500 | -12,000 | 0 % |
-| 5 | 5,300 | 17,600 | -8,600 | 6,600 | -10,400 | 0 % |
-| 10 | 9,900 | 17,100 | 6,300 | -3,100 | -10,400 | 2 % |
-| 30 | 8,700 | 12,600 | 2,800 | 600 | -7,300 | 24 % |
-| 100 | 11,600 | 13,000 | 2,200 | 2,900 | -6,600 | 60 % |
+| 1 | 42,400 | 58,100 | -19,400 | 24,900 | -21,200 | 0 % |
+| 2 | 23,600 | 25,000 | -7,400 | 19,100 | -13,100 | 0 % |
+| 5 | 4,400 | 17,600 | -9,400 | 5,500 | -9,300 | 0 % |
+| 10 | 10,700 | 17,100 | 4,700 | -1,800 | -9,400 | 2 % |
+| 30 | 10,800 | 12,600 | 5,400 | 100 | -7,300 | 24 % |
+| 100 | 11,800 | 13,000 | 2,600 | 2,800 | -6,600 | 59 % |
 
 - **It works with one player and with a hundred.** Few players live from the neighbours and many from each other.
-- **There is always more money.** 5,000 to 19,000 per city and day at 8 %, and at 12 % 62,000 to 157,000: nearly all of it are taxes of
-  grown cities. Prices do not follow, because neighbours sell raw materials at 125 % and Rome everything at 200 %. So nobody is
-  harmed, but denarii are worth less and less to who has them, and what is missing is something to spend them on.
-- **Prices tell what is missing.** With 100 cities clay, timber and olives are sold at 130 to 173 % of their price, iron at 85 %, vines
-  and stone at 71 to 82 %, marble and gold at 60 %, and what workshops make at 60 to 74 %.
-- With taxes of 8 % one day leaves the grown cities between -29,600 and +78,700, half of them above 15,000, and the young ones between
-  -11,100 and +8,900, half of them above 4,100. The size of a city decides, not its land.
+- **There is always more money.** 4,000 to 42,000 per city and day at 8 %, and 62,000 to 157,000 at 12 % (measured before the prices
+  moved): nearly all of it are taxes of grown cities. Prices do not follow, because neighbours never ask for more than 160 %, or 250 %
+  with news and a large order, and Rome sells everything at 200 %. So nobody is harmed, but denarii are worth less and less to who
+  has them, and what is missing is something to spend them on.
+- **Prices tell what is missing.** With 100 cities clay, timber and olives are sold at 153 to 171 % of their price, iron at 88 %, vines
+  and stone at 73 to 82 %, marble and gold at 60 %, and what workshops make at 60 to 76 %.
+- With taxes of 8 % one day leaves the grown cities between -27,700 and +73,900, half of them above 16,500, and the young ones between
+  -10,700 and +8,500, half of them above 4,200. The size of a city decides, not its land.
 - It is a model: the engine is not there, nobody attacks, and nobody changes what the city makes during the day.
+
+### Prices
+
+[How they move](ARCHITECTURE.md#neighbours). Before that the neighbours sold at 125 % and bought at 90 %, always. What it changes, in
+the same model:
+
+- **One or two cities have twice as much left** as with the fixed prices (18,600 and 10,800 then): what they buy and sell is little
+  for 20 neighbours, so they buy near 112 % and sell near 106 %. From five cities on it is the same as before, within a fifth.
+- **The young cities hardly lose by it.** Half of them have more than 6,800 left with 5 cities, 2,600 with 10 and 4,200 with 100,
+  against 7,100, 1,200 and 4,100. The worst day is worse, -37,800 instead of -24,500 with 10 cities: a grown city that buys
+  everything at any price.
+- **Nobody earns by moving goods in a circle**, not even who makes a price go up and down: at the best moment it costs a seventh of what was
+  spent. The server checks its numbers for that when it starts.
+- To give single players less, raise `sells_at_least` and lower `buys_at_most` in `[neighbours.prices]`.
+
+### What does not fit
+
+136 loads of timber outside of the walls: 129 after an hour with the governor in his city, 105 after three and 77 after six. Of wheat
+122, 80 and 42. The first half an hour is there to sell them or to build a warehouse, and nothing is lost while he is away. A sack
+takes all of them: each soldier that is alive carries 4 loads home, so a full legion of 16 carries 64, and the rest burns.
 
 ## The great work
 

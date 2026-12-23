@@ -12,6 +12,7 @@ mod goods;
 mod ledger;
 mod offers;
 mod orders;
+mod outside;
 mod rome;
 mod shipments;
 #[cfg(test)]
@@ -23,17 +24,17 @@ use crate::works;
 use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, RequestId,
-    Resource, SimEvent, SocietyUpdate, WorldUpdate,
+    ref_from_args, AccountId, BattleId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError,
+    RequestId, Resource, SimEvent, SocietyUpdate, WorldUpdate,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 use tokio_postgres::Row;
 
 pub use audit::{audit, Audit};
-pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
-pub use goods::{worth as goods_worth, DENARII, GOODS};
-pub use offers::{keep as keep_offers, Offer};
+pub use config::{EconomyConfig, OutsideConfig, Quota, RomeConfig, TributeConfig};
+pub use goods::{part, worth as goods_worth, Good, DENARII, GOODS};
+pub use offers::{offer, withdraw as withdraw_offers, Offer};
 pub use shipments::{distance, travel_time};
 
 /// The most that the simulation moves at once, `MAX_AMOUNT` in `src/online/economy.c`.
@@ -101,14 +102,31 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Fleet(march) => blockades::on_paid(unit, march, city, asked.amount, done).await,
         crossing::Purpose::Gift(id) => gifts::on_answer(unit, id, done).await,
-        crossing::Purpose::Work(gift) => {
-            // Rome builds with it, and nobody sees it again
-            let posting = ledger::Posting::new(format!("work {gift}"));
-            let (from, to) = (ledger::Account::City(city), ledger::Account::Rome);
-            ledger::post(unit, &[posting.with(asked.resource, done.into(), from, to)]).await?;
-            works::on_answer(unit, gift, done).await
-        }
+        crossing::Purpose::Work(gift) => build(unit, gift, asked.resource, done, ledger::Account::City(city)).await,
     }
+}
+
+/// Rome builds with it, and nobody sees it again.
+async fn build(unit: &mut Unit, gift: i64, resource: Resource, amount: i32, from: ledger::Account) -> Result<()> {
+    let posting = ledger::Posting::new(format!("work {gift}"));
+    ledger::post(unit, &[posting.with(resource, amount.into(), from, ledger::Account::Rome)]).await?;
+    works::on_answer(unit, gift, amount).await
+}
+
+/// Gives loads that wait outside of a city to the great work, all of `amount`: see [`take_from_outside`].
+pub async fn build_from_outside(
+    unit: &mut Unit,
+    city: CityId,
+    gift: i64,
+    resource: Resource,
+    amount: i32,
+) -> Result<()> {
+    build(unit, gift, resource, amount, ledger::Account::Transit(city)).await
+}
+
+/// Up to so many loads that wait outside of the city. The caller has to give all of them to somebody.
+pub async fn take_from_outside(unit: &mut Unit, city: CityId, resource: Resource, most: i32) -> Result<i32> {
+    outside::take(unit, city, resource, most).await
 }
 
 /// Called about once per second.
@@ -119,7 +137,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
                    exists (select 1 from tributes where convoy_at <= $1),
                    exists (select 1 from orders where is_open and expires <= $1),
                    not exists (select 1 from rome_quotas where renews > $1),
-                   exists (select 1 from gifts where has_left and day < $1 / 86400000)";
+                   exists (select 1 from gifts where has_left and day < $1 / 86400000),
+                   exists (select 1 from gates where told > 0 and counted <= $1 - 60000)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     if row.get(0) {
         shipments::arrive(unit).await?;
@@ -142,6 +161,9 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     if row.get(6) {
         gifts::delete_old(unit).await?;
     }
+    if row.get(7) {
+        outside::count(unit).await?;
+    }
     Ok(())
 }
 
@@ -157,6 +179,7 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
     updates.extend(rome::snapshot(unit, account).await?);
     updates.extend(shipments::snapshot(unit, account).await?);
     updates.extend(tribute::snapshot(unit).await?);
+    updates.extend(outside::snapshot(unit, account).await?);
     Ok(updates)
 }
 
@@ -188,9 +211,23 @@ pub async fn deliver_loot(
     shipments::deliver_loot(unit, from, to, goods, denarii).await
 }
 
+/// Whatever did not fit in `from` when it lost a siege is lost, and so is what it offered for more than Rome asks: that is no
+/// offer, but another place to keep goods. So many soldiers of `to` carry a part home, and only `percent` of that if to win was
+/// no merit. To be called once, before [`plunder`].
+pub async fn sack(
+    unit: &mut Unit,
+    battle: BattleId,
+    from: CityId,
+    to: CityId,
+    soldiers: i32,
+    percent: i32,
+) -> Result<()> {
+    outside::sack(unit, battle, from, to, soldiers, percent).await
+}
+
 /// The winner of a siege also takes a share of what the loser has in the market, or it would be the place to hide everything
-/// from [`deliver_loot`]. To be called next to it, with the same percentages. What waits at the gates of the loser, or what
-/// it has not handed over yet for an order, stays his.
+/// from [`deliver_loot`]. To be called next to it, with the same percentages. What the loser has not handed over yet for an
+/// order, or was not asked to take in yet, stays his.
 pub async fn plunder(
     unit: &mut Unit,
     from: CityId,

@@ -434,6 +434,12 @@ int sim_get_summary(sim_summary *out)
     return SIM_OK;
 }
 
+int sim_get_room(int resource)
+{
+    int is_stored = resource >= RESOURCE_MIN && resource < RESOURCE_MAX && resource_is_storable(resource);
+    return data.has_city && is_stored ? economy_room_for(resource) : 0;
+}
+
 int sim_get_legions(sim_legion *out, int max)
 {
     int total = 0;

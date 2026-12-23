@@ -1,5 +1,5 @@
 use crate::config::seconds;
-use crate::economy::{Quota, GOODS};
+use crate::economy::{part, Quota, RomeConfig, GOODS};
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::kinds::{MAX_TOWN_LEGIONS, MAX_TOWN_POPULATION, MAX_TOWN_TOWERS};
 use serde::{Deserialize, Serialize};
@@ -22,9 +22,10 @@ pub struct NeighboursConfig {
     /// How often they offer everything again.
     #[serde(with = "seconds")]
     pub period: Duration,
-    /// Percentages of what the traders of the original game ask.
+    /// Percentages of what the traders of the original game ask, until the first period is over. Then `prices` move them.
     pub sells_at_percent: i32,
     pub buys_at_percent: i32,
+    pub prices: PricesConfig,
     /// So many of them buy each good.
     pub buyers: u32,
     /// After losing a siege.
@@ -34,6 +35,45 @@ pub struct NeighboursConfig {
     pub goods: BTreeMap<String, Quota>,
     /// What the strengths mean, from 1 on.
     pub strength: Vec<Strength>,
+}
+
+/// `[neighbours.prices]`: percentages of what the traders of the original game ask. In each period the prices go a part of the
+/// way to those that the trade of the last one deserves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PricesConfig {
+    /// What they ask if nobody buys, and if everything is sold.
+    pub sells_at_least: i32,
+    pub sells_at_most: i32,
+    /// What they pay if nobody sells to them, and if they buy all that they want.
+    pub buys_at_most: i32,
+    pub buys_at_least: i32,
+    /// Percentage of that way.
+    pub speed: i32,
+    /// A third of the loads costs this, the next one so much more, and the last one more again.
+    pub sells_steps: [i32; 3],
+    /// The same for what they buy, and so much less.
+    pub buys_steps: [i32; 3],
+    /// However much it is worth, they never ask for more.
+    pub highest: i32,
+    /// Days that the graph shows.
+    pub history_days: i64,
+    pub news: NewsConfig,
+}
+
+/// `[neighbours.prices.news]`: something that everybody hears before it changes a price.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NewsConfig {
+    /// Chance, in percent, that a period brings some, if there are none.
+    pub chance: i32,
+    /// Periods between hearing about it and the new price, and how many it lasts.
+    pub warning: i64,
+    pub duration: i64,
+    /// Percentages of the usual price, when something is missing and when there is too much of it. Nobody may starve.
+    pub shortage: i32,
+    pub shortage_of_food: i32,
+    pub glut: i32,
 }
 
 /// `[[neighbours.strength]]`
@@ -49,6 +89,75 @@ pub struct Strength {
     /// What whoever wins a siege takes: denarii, and goods of its land that are worth so many.
     pub loot_denarii: i32,
     pub loot_goods: i32,
+}
+
+impl Default for PricesConfig {
+    fn default() -> Self {
+        PricesConfig {
+            sells_at_least: 112,
+            sells_at_most: 160,
+            buys_at_most: 106,
+            buys_at_least: 80,
+            speed: 25,
+            sells_steps: [0, 10, 30],
+            buys_steps: [0, 5, 15],
+            highest: 250,
+            history_days: 7,
+            news: NewsConfig::default(),
+        }
+    }
+}
+
+impl Default for NewsConfig {
+    fn default() -> Self {
+        NewsConfig { chance: 33, warning: 2, duration: 6, shortage: 140, shortage_of_food: 120, glut: 70 }
+    }
+}
+
+impl PricesConfig {
+    fn check(&self) -> Result<()> {
+        let PricesConfig { sells_at_least, sells_at_most, buys_at_most, buys_at_least, .. } = *self;
+        let is_rising = |steps: &[i32; 3]| steps[0] >= 0 && steps.is_sorted();
+        ensure!(is_rising(&self.sells_steps) && is_rising(&self.buys_steps), "neighbours.prices: the steps");
+        ensure!(
+            buys_at_least > self.buys_steps[2] && buys_at_least <= buys_at_most,
+            "neighbours.prices: what they pay"
+        );
+        ensure!(buys_at_most < sells_at_least, "neighbours.prices: they would trade with each other");
+        ensure!(sells_at_least <= sells_at_most && sells_at_most <= self.highest, "neighbours.prices: what they ask");
+        ensure!(self.highest <= 1000, "neighbours.prices.highest");
+        ensure!((1..=100).contains(&self.speed), "neighbours.prices.speed is a percentage");
+        ensure!((1..=60).contains(&self.history_days), "neighbours.prices.history_days");
+        let news = &self.news;
+        ensure!((0..=100).contains(&news.chance), "neighbours.prices.news.chance is a percentage");
+        ensure!(news.warning >= 0 && news.duration > 0, "neighbours.prices.news: its time");
+        ensure!((1..=100).contains(&news.glut), "neighbours.prices.news.glut");
+        let rises = 100..=300;
+        ensure!(
+            rises.contains(&news.shortage) && rises.contains(&news.shortage_of_food),
+            "neighbours.prices.news.shortage"
+        );
+        Ok(())
+    }
+
+    /// The most that they ever pay, and the least that they ever ask, in percent.
+    fn extremes(&self) -> (i32, i32) {
+        let highest = self.news.shortage.max(self.news.shortage_of_food);
+        (self.buys_at_most * highest / 100, self.sells_at_least * self.news.glut / 100)
+    }
+
+    /// Buying from Rome to sell to them, or the other way around, must never pay.
+    pub fn check_with(&self, rome: &RomeConfig) -> Result<()> {
+        let (they_pay, they_ask) = self.extremes();
+        let rome_asks = rome.small_sells_at_percent.min(rome.sells_at_percent);
+        ensure!(they_pay < rome_asks, "neighbours.prices: they would pay {they_pay}%, and Rome sells at {rome_asks}%");
+        for good in &GOODS {
+            let rome_pays = part(good.price_paid, rome.small_buys_at_percent.max(rome.buys_at_percent));
+            let ask = good.at(they_ask);
+            ensure!(rome_pays < ask, "neighbours.prices: {} for {ask}, and Rome pays {rome_pays}", good.name);
+        }
+        Ok(())
+    }
 }
 
 impl Default for NeighboursConfig {
@@ -85,6 +194,7 @@ impl Default for NeighboursConfig {
             period: Duration::from_secs(3600),
             sells_at_percent: 125,
             buys_at_percent: 90,
+            prices: PricesConfig::default(),
             buyers: 4,
             shield: Duration::from_secs(8 * 3600),
             goods: GOODS.iter().map(|good| entry(good.name)).collect(),
@@ -110,6 +220,7 @@ impl NeighboursConfig {
         ensure!(self.buyers > 0, "neighbours.buyers must be at least 1");
         let prices = 0 < self.buys_at_percent && self.buys_at_percent < self.sells_at_percent;
         ensure!(prices && self.sells_at_percent <= 1000, "neighbours: they would trade with each other");
+        self.prices.check()?;
         for (name, quota) in &self.goods {
             GOODS
                 .iter()
@@ -157,10 +268,26 @@ mod tests {
         assert!(refuses(|config| config.strengths.push(4)).contains("strengths"));
         assert!(refuses(|config| config.strength.clear()).contains("strength"));
         assert!(refuses(|config| config.buys_at_percent = 125).contains("each other"));
+        assert!(refuses(|config| config.prices.buys_at_most = 112).contains("each other"));
+        assert!(refuses(|config| config.prices.sells_steps = [0, 20, 10]).contains("steps"));
+        assert!(refuses(|config| config.prices.buys_steps = [0, 30, 80]).contains("what they pay"));
+        assert!(refuses(|config| config.prices.news.glut = 101).contains("glut"));
         assert!(refuses(|config| config.goods.extend([("concrete".into(), Quota::default())])).contains("concrete"));
         assert!(refuses(|config| config.strength[0].soldiers = 17).contains("strength 1"));
         assert!(refuses(|config| config.strength[0].towers = 1).contains("walls"));
         let one = NeighboursConfig { strength: NeighboursConfig::default().strength[..1].into(), ..Default::default() };
         assert_eq!(one.strength(3), &one.strength[0]);
+    }
+
+    #[test]
+    fn nobody_carries_goods_between_rome_and_them() {
+        let (rome, prices) = (RomeConfig::default(), PricesConfig::default());
+        prices.check_with(&rome).unwrap();
+        let news = NewsConfig { shortage: 143, ..Default::default() };
+        let error = PricesConfig { news, ..prices.clone() }.check_with(&rome).unwrap_err().to_string();
+        assert!(error.contains("Rome sells at 150%"), "{error}");
+        let news = NewsConfig { glut: 50, ..Default::default() };
+        let error = PricesConfig { news, ..prices }.check_with(&rome).unwrap_err().to_string();
+        assert!(error.contains("Rome pays"), "{error}");
     }
 }

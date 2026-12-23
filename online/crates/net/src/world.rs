@@ -7,6 +7,7 @@ use crate::abi::{
 };
 use crate::client::Event;
 use crate::goals::Goals;
+use crate::market::Market;
 use crate::society::{Governors, Society};
 use crate::text::{shorten, to_c};
 use crate::works::Works;
@@ -67,6 +68,7 @@ pub struct World {
     fleet_costs: [i32; 2],
     /// Of the cities that the server governs, by strength from 1 on.
     garrisons: Vec<Garrison>,
+    pub market: Market,
     pub goals: Goals,
     pub society: Society,
     pub works: Works,
@@ -99,6 +101,7 @@ impl World {
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
             garrisons: Vec::new(),
+            market: Market::default(),
             goals: Goals::new(account),
             society: Society::new(account),
             works: Works::new(account),
@@ -167,6 +170,15 @@ impl World {
                 garrisons.shrink_to_fit();
                 self.garrisons = garrisons;
             }
+            WorldUpdate::Price(price) => self.market.price(price),
+            WorldUpdate::LastTrade(last) => self.market.last_trade(last),
+            WorldUpdate::News(news) => self.market.news_come(news),
+            WorldUpdate::NewsGone(id) => self.market.news_go(id),
+            WorldUpdate::Outside(outside) => self.market.outside(outside),
+            WorldUpdate::OutsideTotal { city, loads } => {
+                self.market.total(city, loads);
+                self.cities.list = None;
+            }
             WorldUpdate::Goals(update) => self.goals.apply(update),
             WorldUpdate::Works(update) => self.works.apply(update),
             WorldUpdate::Society(update) => {
@@ -200,11 +212,11 @@ impl World {
 
     /// Own cities first, then by name.
     pub fn cities(&mut self) -> &[CnCity] {
-        let (account, escrow) = (self.account, &self.escrow);
+        let (account, escrow, market) = (self.account, &self.escrow, &self.market);
         self.cities.list(|cities| {
             let mut sorted: Vec<&City> = cities.values().collect();
             sorted.sort_by_cached_key(|city| (city.owner != account, city.name.to_lowercase(), city.id));
-            sorted.into_iter().map(|city| c_city(city, account, escrow)).collect()
+            sorted.into_iter().map(|city| c_city(city, account, escrow, market.total_of(city.id))).collect()
         })
     }
 
@@ -370,7 +382,7 @@ fn c_slot(slot: &Slot) -> CnSlot {
     }
 }
 
-fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> CnCity {
+fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>, outside: i32) -> CnCity {
     let is_mine = city.owner == account;
     CnCity {
         id: city.id,
@@ -387,6 +399,7 @@ fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> Cn
         neighbour: city.neighbour.into(),
         allied_legions: city.allied_legions,
         allied_soldiers: city.allied_soldiers,
+        outside,
         name: to_c(&city.name),
         owner: to_c(&city.owner_name),
     }
@@ -540,6 +553,7 @@ fn c_quota(quota: &RomeQuota) -> CnRomeQuota {
         sells_left: quota.sells_left,
         lowest_price: quota.lowest_price,
         highest_price: quota.highest_price,
+        hidden_above: quota.hidden_above,
         renews: quota.renews,
     }
 }
@@ -746,6 +760,7 @@ mod tests {
                 city_sells: 2,
                 lowest_price: 25,
                 highest_price: 2500,
+                hidden_above: 500,
             })
         };
         let used =

@@ -36,7 +36,8 @@ int online_works_left(const cn_work *work, const cn_work_need *need);
 /** @return the least that the server takes at once */
 int online_works_least(const cn_work *work, const cn_work_need *need);
 
-/** Loads in the warehouses of the city where the player is, or its denarii. @return -1 if it is not one of the own cities */
+/** Loads in the warehouses of the city where the player is and outside of its walls, or its denarii. @return -1 if it is not
+ *  one of the own cities */
 int online_works_stored(int resource);
 
 /** @return the request */

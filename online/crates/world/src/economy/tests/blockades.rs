@@ -52,10 +52,6 @@ impl Scene {
         arrived.sort();
         arrived
     }
-
-    async fn check_books(&self) {
-        assert_eq!(self.audit().await.problems, [""; 0]);
-    }
 }
 
 fn held(shipments: &[Shipment]) -> Vec<(i32, Option<i64>)> {

@@ -80,7 +80,7 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnSlot = "cn_slot" { id, x, y, coastal, city, produces, name });
     compare!(all, CnCity = "cn_city" {
         id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, truce_until,
-        blockade_soldiers, neighbour, allied_legions, allied_soldiers, name, owner
+        blockade_soldiers, neighbour, allied_legions, allied_soldiers, outside, name, owner
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives, held_until });
@@ -97,9 +97,13 @@ fn types_are_those_of_the_headers() {
     });
     compare!(all, CnHelper = "cn_helper" { city, mine, first_legion, legions, soldiers, losses });
     compare!(all, CnRomeQuota = "cn_rome_quota" {
-        resource, buys_at, sells_at, buys_left, sells_left, lowest_price, highest_price, renews
+        resource, buys_at, sells_at, buys_left, sells_left, lowest_price, highest_price, hidden_above, renews
     });
     compare!(all, CnRomePart = "cn_rome_part" { buys, sells, buys_left, sells_left });
+    compare!(all, CnPrice = "cn_price" { resource, sells_at, buys_at, last_price, last_at, points });
+    compare!(all, CnPricePoint = "cn_price_point" { at, sells_at, buys_at });
+    compare!(all, CnNews = "cn_news" { id, resource, percent, starts, ends });
+    compare!(all, CnOutside = "cn_outside" { city, resource, loads, loses, loses_at });
     compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
     compare!(all, CnRomanRequest = "cn_roman_request" {
         id, city, kind, resource, target, progress, denarii, glory, step
@@ -196,6 +200,9 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_SOCIETY = EventType::Society,
         CN_EVENT_HELP = EventType::Help,
         CN_EVENT_WORKS = EventType::Works,
+        CN_EVENT_CARGO_LOST = EventType::CargoLost,
+        CN_EVENT_CARGO_SACKED = EventType::CargoSacked,
+        CN_EVENT_NEWS = EventType::News,
         CN_HELP_COMING = HelpEvent::Coming,
         CN_HELP_ARRIVED = HelpEvent::Arrived,
         CN_HELP_LEFT = HelpEvent::Left,
@@ -230,6 +237,8 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_HELP_WON = MissedKind::HelpWon,
         CN_MISSED_HELP_LOST = MissedKind::HelpLost,
         CN_MISSED_STAGE_BUILT = MissedKind::StageBuilt,
+        CN_MISSED_CARGO_SACKED = MissedKind::CargoSacked,
+        CN_MISSED_SACKED_CARGO = MissedKind::SackedCargo,
         CN_PEACE_NONE = PeaceCode::None,
         CN_PEACE_ENDING = PeaceCode::Ending,
         CN_PEACE_PACT = PeaceCode::Pact,

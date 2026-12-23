@@ -178,6 +178,10 @@ impl Scene {
         rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect()
     }
 
+    pub async fn check_books(&self) {
+        assert_eq!(self.audit().await.problems, [""; 0]);
+    }
+
     pub async fn audit(&self) -> Audit {
         economy::audit(&mut self.database.client().await).await.unwrap()
     }

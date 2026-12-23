@@ -4,6 +4,7 @@ mod blockades;
 mod books;
 mod everything;
 mod market;
+mod outside;
 mod rome;
 mod scene;
 mod speed;

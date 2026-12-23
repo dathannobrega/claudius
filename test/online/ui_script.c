@@ -4,6 +4,7 @@
 #include "building/properties.h"
 #include "city/finance.h"
 #include "city/population.h"
+#include "city/map.h"
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/encoding.h"
@@ -16,6 +17,7 @@
 #include "map/terrain.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
+#include "online/client/goods.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
@@ -353,6 +355,8 @@ static int64_t stat_value(const char *name)
         return count;
     } else if (sscanf(name, "cheapest_%d", &resource) == 1) {
         return online_empire_best_price(resource, 1);
+    } else if (sscanf(name, "fitting_%d", &resource) == 1) {
+        return online_goods_fitting(online_session_place_id(), resource);
     } else if (strcmp(name, "own_orders") == 0) {
         int count = 0;
         for (int i = 0; i < cn_order_count(); i++) {
@@ -728,6 +732,10 @@ static result run_line(void)
     } else if (strcmp(command, "go_to_tile") == 0) {
         sscanf(rest, "%d %d", &a, &b);
         city_view_go_to_grid_offset(map_grid_offset(data.area_x + a, data.area_y + b));
+        return NEXT_FRAME;
+    } else if (strcmp(command, "go_to_entry") == 0) {
+        const map_tile *entry = city_map_entry_point();
+        city_view_go_to_grid_offset(map_grid_offset(entry->x, entry->y));
         return NEXT_FRAME;
     } else if (strcmp(command, "tile_click") == 0 || strcmp(command, "tile_rclick") == 0) {
         sscanf(rest, "%d %d", &a, &b);

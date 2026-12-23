@@ -10,7 +10,7 @@ use super::goods::{self, Good, DENARII, GOODS};
 use super::ledger::{self, Account, Posting};
 use super::orders::side_of;
 use super::shipments::{self, Departure};
-use super::{config, governed, places, resource_of};
+use super::{config, governed, outside, places, resource_of};
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
@@ -53,7 +53,15 @@ fn quota(row: &Row) -> Result<RomeQuota> {
         city_sells,
         lowest_price,
         highest_price,
+        hidden_above: sells_at,
     })
+}
+
+/// What everybody was told in this period: see [`RomeQuota::hidden_above`].
+pub async fn hidden_above(unit: &Unit) -> Result<Vec<(Resource, i32)>> {
+    let sql = format!("select {COLUMNS} from rome_quotas");
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[]).await?;
+    rows.iter().map(quota).map(|quota| quota.map(|quota| (quota.resource, quota.hidden_above))).collect()
 }
 
 /// Begins the next period if the present one is over, or the first one.
@@ -149,6 +157,18 @@ pub async fn trade(
         return Ok(Err(if is_own { RequestError::QuotaExceeded } else { RequestError::EmpireQuotaExceeded }));
     }
     take(unit, Some(account), city, side, resource, quantity).await?;
+    let mut quantity = quantity;
+    let outside = if side == Side::Sell { outside::take(unit, city, resource, quantity).await? } else { 0 };
+    if outside > 0 {
+        // Rome takes what waits outside of the walls first
+        let id = unit.next_ref().await?;
+        let operation = format!("trade {id} with Rome from outside");
+        sell(unit, operation, city, Account::Transit(city), (resource, outside, unit_price)).await?;
+        quantity -= outside;
+        if quantity == 0 {
+            return Ok(Ok(ReplyValue::Done));
+        }
+    }
     let sql = "insert into rome_trades (city, is_sell, resource, quantity, unit_price, renews)
                values ($1, $2, $3, $4, $5, $6) returning id";
     let is_sell = side == Side::Sell;
@@ -162,6 +182,31 @@ pub async fn trade(
     };
     crossing::send(unit, &[crossing], Delivery::WakeUp).await?;
     Ok(Ok(ReplyValue::Done))
+}
+
+/// Rome pays for loads that have just left this account of the city.
+async fn sell(
+    unit: &mut Unit,
+    operation: String,
+    city: CityId,
+    from: Account,
+    (resource, quantity, unit_price): (Resource, i32, i32),
+) -> Result<()> {
+    let denarii = i64::from(quantity) * i64::from(unit_price);
+    let posting = Posting::new(operation).with(resource, quantity.into(), from, Account::Rome);
+    ledger::post(unit, &[posting.with(DENARII, denarii, Account::Rome, Account::City(city))]).await?;
+    let credits: Vec<Crossing> = Crossing::credits(city, denarii).collect();
+    crossing::send(unit, &credits, Delivery::WhenAwake).await?;
+    let trade = Trade { seller: Some(city), buyer: None, resource, quantity, unit_price };
+    tell(unit, city, Side::Sell, trade).await
+}
+
+/// It counts as trade for the governor, and he hears about it.
+async fn tell(unit: &mut Unit, city: CityId, side: Side, trade: Trade) -> Result<()> {
+    let Some(owner) = places(unit, &[city]).await?.get(&city).map(|place| place.owner) else { return Ok(()) };
+    let Trade { resource, quantity, unit_price, .. } = trade;
+    unit.notify(owner, Notice::TradeDone { city, side, resource, quantity, unit_price });
+    goals::on_deed(unit, Deed::Trades(&[trade])).await
 }
 
 /// The city delivered its goods, or a part of them, or paid, or did not.
@@ -185,48 +230,32 @@ pub async fn on_answer(unit: &mut Unit, id: i64, asked: i32, given: i32) -> Resu
             take(unit, owner, city, side, resource, done - quantity).await?;
         }
     }
-    let denarii = i64::from(done) * i64::from(unit_price);
-    // in case the simulation ever takes a part of the denarii
-    let mut credit = if side == Side::Buy { i64::from(given) - denarii } else { 0 };
     if done == 0 {
         if let Some(owner) = owner {
             let reason = if side == Side::Buy { RequestError::NoMoney } else { RequestError::NoGoods };
             unit.notify(owner, Notice::TradeFailed { city, side, resource, quantity, reason });
         }
-    } else {
-        let posting = Posting::new(format!("trade {id} with Rome"));
-        let posting = match side {
-            Side::Sell => {
-                credit = denarii;
-                posting.with(resource, done.into(), Account::City(city), Account::Rome).with(
-                    DENARII,
-                    denarii,
-                    Account::Rome,
-                    Account::City(city),
-                )
-            }
-            Side::Buy => posting.with(DENARII, denarii, Account::City(city), Account::Rome).with(
-                resource,
-                done.into(),
-                Account::Rome,
-                Account::Transit(city),
-            ),
+    }
+    let operation = format!("trade {id} with Rome");
+    if side == Side::Sell {
+        return match done {
+            0 => Ok(()),
+            _ => sell(unit, operation, city, Account::City(city), (resource, done, unit_price)).await,
         };
-        ledger::post(unit, &[posting]).await?;
-        if let Some(owner) = owner {
-            unit.notify(owner, Notice::TradeDone { city, side, resource, quantity: done, unit_price });
-            let (seller, buyer) = if side == Side::Sell { (Some(city), None) } else { (None, Some(city)) };
-            let trade = Trade { seller, buyer, resource, quantity: done, unit_price };
-            goals::on_deed(unit, Deed::Trades(&[trade])).await?;
-        }
     }
-    let credits: Vec<Crossing> = Crossing::credits(city, credit).collect();
+    let denarii = i64::from(done) * i64::from(unit_price);
+    // in case the simulation ever takes a part of the denarii
+    let credits: Vec<Crossing> = Crossing::credits(city, i64::from(given) - denarii).collect();
     crossing::send(unit, &credits, Delivery::WhenAwake).await?;
-    if side == Side::Buy && done > 0 {
-        let departure = Departure { origin: None, destination: city, resource, quantity: done };
-        shipments::depart(unit, &[departure], &places).await?;
+    if done == 0 {
+        return Ok(());
     }
-    Ok(())
+    let posting = Posting::new(operation).with(DENARII, denarii, Account::City(city), Account::Rome);
+    let posting = posting.with(resource, done.into(), Account::Rome, Account::Transit(city));
+    ledger::post(unit, &[posting]).await?;
+    tell(unit, city, side, Trade { seller: None, buyer: Some(city), resource, quantity: done, unit_price }).await?;
+    let departure = Departure { origin: None, destination: city, resource, quantity: done };
+    shipments::depart(unit, &[departure], &places).await
 }
 
 /// The same for everybody, and then what the cities of this player have used.

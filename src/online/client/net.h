@@ -81,7 +81,12 @@ typedef enum {
     CN_EVENT_GOALS,            /**< side: cn_goal_event */
     CN_EVENT_SOCIETY,          /**< pacts, alliances and messages. value: cn_society_notice */
     CN_EVENT_HELP,             /**< legions in the city of an ally. side: cn_help_event */
-    CN_EVENT_WORKS             /**< the great work. side: cn_work_event */
+    CN_EVENT_WORKS,            /**< the great work. side: cn_work_event */
+    CN_EVENT_CARGO_LOST,       /**< goods that waited outside of the own city. city, resource, value: loads that were lost,
+                                    extra: those that are still there */
+    CN_EVENT_CARGO_SACKED,     /**< somebody lost a siege, and all that waited outside. id: battle, city: the one that lost it,
+                                    value: loads, extra: those that the winner took. The others burned */
+    CN_EVENT_NEWS              /**< a price will change. id, resource, value: percent of the usual price, time: from then on */
 } cn_event_type;
 
 typedef enum {
@@ -157,6 +162,7 @@ typedef struct {
     int32_t blockade_soldiers; /**< that a fleet needs to close its port */
     int32_t neighbour;       /**< 0 for the city of a player. The others are governed by the server, and this is how strong they are */
     int32_t allied_legions, allied_soldiers; /**< of other governors, that camp in the city to defend it */
+    int32_t outside;         /**< loads that did not fit in it and wait outside: whoever wins a siege finds them there */
     char name[CN_NAME_SIZE];
     char owner[CN_NAME_SIZE];
 } cn_city;
@@ -263,8 +269,11 @@ typedef enum {
     CN_MISSED_PEACE_ENDING,     /**< the peace with the governor of this city is over, or will be soon */
     CN_MISSED_HELP_WON,         /**< own legions defended the city of an ally. battle, city, quantity: those that fell */
     CN_MISSED_HELP_LOST,
-    CN_MISSED_STAGE_BUILT       /**< no city. battle: season, resource: cn_work_kind, times: stages of the great work that the
+    CN_MISSED_STAGE_BUILT,      /**< no city. battle: season, resource: cn_work_kind, times: stages of the great work that the
                                      player helped to build, quantity: how much less time his goods take now, in percent */
+    CN_MISSED_CARGO_SACKED,     /**< whoever won a siege of the own city found these loads outside of it, or hidden in the market.
+                                     battle, city: the own one, quantity: loads */
+    CN_MISSED_SACKED_CARGO      /**< the own soldiers carried these loads home. battle, city: the other one, quantity: loads */
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -314,6 +323,7 @@ typedef struct {
     int32_t buys_at, sells_at;
     int32_t buys_left, sells_left; /**< for the whole empire */
     int32_t lowest_price, highest_price; /**< that an order of a city may have */
+    int32_t hidden_above;    /**< whoever wins a siege takes everything that the city offers for more than this */
     int64_t renews;
 } cn_rome_quota;
 
@@ -322,6 +332,39 @@ typedef struct {
     int32_t buys, sells;     /**< from one renewal to the next */
     int32_t buys_left, sells_left;
 } cn_rome_part;
+
+/** Of one load, in denarii */
+typedef struct {
+    int32_t resource;
+    int32_t sells_at, buys_at; /**< the best price of the cities that the server governs, 0 if they do not trade it. Of a large
+                                  order only the first loads cost this */
+    int32_t last_price;      /**< of the last deal between any two cities, 0 if there was none */
+    int64_t last_at;
+    int32_t points;          /**< of the graph: see cn_price_point_get() */
+} cn_price;
+
+/** From this moment to the next point, the last one is the present price */
+typedef struct {
+    int64_t at;
+    int32_t sells_at, buys_at;
+} cn_price_point;
+
+/** Always true, and everybody knows it before the price changes */
+typedef struct {
+    int64_t id;
+    int32_t resource;
+    int32_t percent;         /**< of the usual price */
+    int64_t starts, ends;
+} cn_news;
+
+/** Loads of the player that did not fit in his city. What he sells, gives away or builds with leaves from here first */
+typedef struct {
+    int64_t city;
+    int32_t resource;
+    int32_t loads;
+    int32_t loses;           /**< that are lost the next time */
+    int64_t loses_at;        /**< 0 while no time passes for them: without the governor in his city */
+} cn_outside;
 
 /** What defends the cities that the server governs, and what whoever takes one for the first time wins */
 typedef struct {
@@ -399,6 +442,15 @@ int cn_tribute_count(void);
 int cn_tribute_get(int index, cn_tribute *out);
 int cn_blockade_count(void);
 int cn_blockade_get(int index, cn_blockade *out);
+int cn_price_count(void);
+/** Sorted by resource */
+int cn_price_get(int index, cn_price *out);
+/** The oldest one is the first */
+int cn_price_point_get(int32_t resource, int index, cn_price_point *out);
+int cn_news_count(void);
+int cn_news_get(int index, cn_news *out);
+int cn_outside_count(void);
+int cn_outside_get(int index, cn_outside *out);
 /** @return denarii for each legion of a fleet with this cn_mission */
 int32_t cn_fleet_cost(int32_t mission);
 /** @param strength cn_city.neighbour. @return 0 for the city of a player */

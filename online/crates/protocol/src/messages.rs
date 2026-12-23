@@ -15,6 +15,7 @@ pub type MarchId = i64;
 pub type BattleId = i64;
 pub type TributeId = i64;
 pub type BlockadeId = i64;
+pub type NewsId = i64;
 /// Milliseconds since the Unix epoch, on the server's clock.
 pub type Millis = i64;
 
@@ -387,6 +388,66 @@ pub enum WorldUpdate {
     /// What a city of the player has taken from its part of a [`RomeQuota`], see there.
     RomeUsed(RomeUsed),
     Works(WorkUpdate),
+    /// More points for the end of the graph of a good. When connecting it is the whole graph.
+    Price(Price),
+    LastTrade(LastTrade),
+    News(News),
+    NewsGone(NewsId),
+    /// Goods that did not fit in a city, for its governor.
+    Outside(Outside),
+    /// All those goods together, for everybody: whoever wins a siege finds them outside of the walls.
+    OutsideTotal {
+        city: CityId,
+        loads: i32,
+    },
+}
+
+/// What the cities that the server governs ask and pay for a good.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Price {
+    pub resource: Resource,
+    /// The oldest first. The last one is the present price.
+    pub points: Vec<PricePoint>,
+}
+
+/// The best price of each kind in denarii: more loads at once cost more, or bring less. 0 if they do not trade it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PricePoint {
+    pub at: Millis,
+    pub sells_at: i32,
+    pub buys_at: i32,
+}
+
+/// Between any two cities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastTrade {
+    pub resource: Resource,
+    pub unit_price: i32,
+    pub at: Millis,
+}
+
+/// From `starts` to `ends` the cities that the server governs ask and pay this percentage of the usual price for a good. It is
+/// always true, and everybody hears it before it begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct News {
+    pub id: NewsId,
+    pub resource: Resource,
+    pub percent: i32,
+    pub starts: Millis,
+    pub ends: Millis,
+}
+
+/// Loads of one kind that wait outside of the walls because they did not fit. With 0 there are none any more. When something
+/// else leaves the city these leave first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outside {
+    pub city: CityId,
+    pub resource: Resource,
+    pub loads: i32,
+    /// How many of them are lost the next time, and when. `None` while the time does not count: without the governor in his city
+    /// nothing is lost, but whoever wins a siege finds everything.
+    pub loses: i32,
+    pub loses_at: Option<Millis>,
 }
 
 /// A place in the empire where a city can be founded.
@@ -599,6 +660,8 @@ pub struct RomeQuota {
     /// What an order of a city may ask or offer for a load.
     pub lowest_price: i32,
     pub highest_price: i32,
+    /// Nobody pays more than this, so whoever wins a siege takes everything that the city offers for more.
+    pub hidden_above: i32,
 }
 
 /// Only for the period of the [`RomeQuota`] that `renews` at the same time. A city that has none has used nothing.
@@ -639,7 +702,7 @@ pub enum Notice {
         quantity: i32,
         unit_price: i32,
     },
-    /// The goods arrived but the warehouses are full. They wait at the gates.
+    /// The goods arrived but the warehouses are full. They wait outside of the walls, see [`Outside`].
     WarehousesFull {
         city: CityId,
         resource: Resource,
@@ -744,6 +807,21 @@ pub enum Notice {
         losses: i32,
     },
     Works(WorkNotice),
+    /// Goods that waited outside for too long. `left` of them are still there.
+    CargoLost {
+        city: CityId,
+        resource: Resource,
+        lost: i32,
+        left: i32,
+    },
+    /// What was outside of the walls of `city` when it lost a siege, for both sides. The winner carries `taken` of them home, and
+    /// the others burn.
+    CargoSacked {
+        battle: BattleId,
+        city: CityId,
+        lost: i32,
+        taken: i32,
+    },
 }
 
 /// Why legions leave the city of an ally.
@@ -828,10 +906,14 @@ pub enum MissedKind {
     /// Stages of the great work were built, `times` of them: `battle` is the season, `resource` the
     /// [`WorkKind`](crate::WorkKind) and the quantity how much faster his goods travel since then, in percent. No city.
     StageBuilt,
+    /// Loads that were outside of the walls of `city`, his own one, when it lost the siege.
+    CargoSacked,
+    /// Loads that his soldiers found outside of the walls of `city` and carried home.
+    SackedCargo,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 25] = [
+    pub const ALL: [MissedKind; 27] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -857,6 +939,8 @@ impl MissedKind {
         MissedKind::HelpWon,
         MissedKind::HelpLost,
         MissedKind::StageBuilt,
+        MissedKind::CargoSacked,
+        MissedKind::SackedCargo,
     ];
 }
 

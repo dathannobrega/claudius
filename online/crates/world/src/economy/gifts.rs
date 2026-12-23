@@ -4,7 +4,7 @@
 use super::crossing::{self, Crossing, Move, Purpose};
 use super::ledger::{self, Account, Posting};
 use super::shipments::{self, Departure};
-use super::{config, goods, governed, orders, places, resource_of};
+use super::{config, goods, governed, orders, outside, places, resource_of};
 use crate::empire::{Delivery, Unit};
 use crate::society;
 use anyhow::{Context, Result};
@@ -67,19 +67,37 @@ pub async fn send(
         return Ok(Err(RequestError::LimitReached));
     }
 
-    let sql = "insert into gifts (sender, receiver, origin, destination, resource, quantity, is_allied, day)
-               values ($1, $2, $3, $4, $5, $6, $7, $8) returning id";
-    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 8] =
-        [&account, &receiver, &from, &to, &i16::from(resource), &quantity, &is_allied, &today];
-    let gift = unit.db().query_one(&unit.prepare(sql).await?, &args).await?.get(0);
-    let what = Move::Export(Purpose::Gift(gift), resource);
-    crossing::send(unit, &[Crossing { city: from, what, amount: quantity }], Delivery::WakeUp).await?;
+    // what waits outside of the city leaves first, and nobody has to ask the city for it
+    let outside = outside::take(unit, from, resource, quantity).await?;
+    for (quantity, is_outside) in [(outside, true), (quantity - outside, false)] {
+        if quantity == 0 {
+            continue;
+        }
+        let sql = "insert into gifts (sender, receiver, origin, destination, resource, quantity, is_allied, day)
+                   values ($1, $2, $3, $4, $5, $6, $7, $8) returning id";
+        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 8] =
+            [&account, &receiver, &from, &to, &i16::from(resource), &quantity, &is_allied, &today];
+        let gift = unit.db().query_one(&unit.prepare(sql).await?, &args).await?.get(0);
+        if is_outside {
+            leave(unit, gift, quantity, Account::Transit(from)).await?;
+            continue;
+        }
+        let what = Move::Export(Purpose::Gift(gift), resource);
+        crossing::send(unit, &[Crossing { city: from, what, amount: quantity }], Delivery::WakeUp).await?;
+    }
     show_sent(unit, account).await?;
     Ok(Ok(()))
 }
 
 /// The city gave what it had.
 pub async fn on_answer(unit: &mut Unit, id: i64, given: i32) -> Result<()> {
+    let sql = "select origin from gifts where id = $1";
+    let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&id]).await?.context("a gift of nobody")?;
+    leave(unit, id, given, Account::City(row.get(0))).await
+}
+
+/// The goods were in this account.
+async fn leave(unit: &mut Unit, id: i64, given: i32, account: Account) -> Result<()> {
     let sql = "select sender, receiver, origin, destination, resource, quantity from gifts where id = $1";
     let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&id]).await?.context("a gift of nobody")?;
     let (sender, receiver): (AccountId, AccountId) = (row.get(0), row.get(1));
@@ -91,7 +109,7 @@ pub async fn on_answer(unit: &mut Unit, id: i64, given: i32) -> Result<()> {
         return show_sent(unit, sender).await;
     }
     let posting = Posting::new(format!("gift {id}"));
-    let posting = posting.with(resource, given.into(), Account::City(from), Account::Transit(to));
+    let posting = posting.with(resource, given.into(), account, Account::Transit(to));
     ledger::post(unit, &[posting]).await?;
     let places = places(unit, &[from, to]).await?;
     let departure = Departure { origin: Some(from), destination: to, resource, quantity: given };

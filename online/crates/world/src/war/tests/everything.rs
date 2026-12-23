@@ -443,6 +443,7 @@ struct Count {
     /// Tributes that ended because the city repelled its collector.
     freed: u32,
     plundered: u32,
+    hidden: u32,
     without_winner: u32,
     given_up: u32,
     crashes: u32,
@@ -1368,21 +1369,29 @@ impl World {
         Some((row.get(0), row.get(1), row.get(2)))
     }
 
-    /// Loads for sale and denarii of the orders to buy.
-    async fn market_of(&self, city: CityId) -> [i64; 2] {
-        let sql = "select coalesce(sum(remaining) filter (where is_sell), 0)::bigint,
-                       coalesce(sum(remaining::bigint * unit_price) filter (where not is_sell), 0)::bigint
+    /// Loads for sale, denarii of the orders to buy, and loads that are not for sale because Rome asks less.
+    async fn market_of(&self, city: CityId) -> [i64; 3] {
+        let cities = self.scene.number("select count(*) from cities where neighbour = 0").await;
+        let wheat = economy::GOODS.iter().find(|good| good.id == 1).unwrap();
+        let (_, of_rome) = economy::config().rome.prices(wheat, cities);
+        let sql = "select coalesce(sum(remaining) filter (where is_sell and unit_price <= $2), 0)::bigint,
+                       coalesce(sum(remaining::bigint * unit_price) filter (where not is_sell), 0)::bigint,
+                       coalesce(sum(remaining) filter (where is_sell and unit_price > $2), 0)::bigint
                    from orders where city = $1 and is_open";
-        let row = self.scene.client.query_one(sql, &[&city]).await.unwrap();
-        [row.get(0), row.get(1)]
+        let row = self.scene.client.query_one(sql, &[&city, &of_rome]).await.unwrap();
+        [row.get(0), row.get(1), row.get(2)]
     }
 
-    /// The market of the loser gives the same part as its warehouses. The model trades one resource only.
-    async fn check_plunder(&mut self, city: CityId, battle: BattleId, [loads, denarii]: [i64; 2]) {
-        let sql = "select goods_percent, denarii_percent from battles where id = $1";
+    /// The market of the loser gives the same part as its warehouses, and everything that was only hidden there. The model
+    /// trades one resource only.
+    async fn check_plunder(&mut self, city: CityId, battle: BattleId, [loads, denarii, hidden]: [i64; 3]) {
+        let sql = "select goods_percent, denarii_percent, attacker_won from battles where id = $1";
         let row = self.scene.client.query_one(sql, &[&battle]).await.unwrap();
         let [goods_percent, denarii_percent] = [0, 1].map(|column| i64::from(row.get::<_, i32>(column)));
-        let [loads_left, denarii_left] = self.market_of(city).await;
+        let is_lost: Option<bool> = row.get(2);
+        let [loads_left, denarii_left, hidden_left] = self.market_of(city).await;
+        assert_eq!(hidden_left, if is_lost == Some(true) { 0 } else { hidden }, "{hidden} loads were hidden in {city}");
+        self.count.hidden += u32::from(hidden_left < hidden);
         assert_eq!(loads - loads_left, loads * goods_percent / 100, "{loads} loads were for sale in {city}");
         // of the denarii only what a whole load costs, sixty at the most
         let (taken, share) = (denarii - denarii_left, denarii * denarii_percent / 100);
@@ -1856,9 +1865,11 @@ impl World {
                 city.id
             );
         }
-        // the denarii of the ships are in Rome
-        let sql = "select coalesce(sum(balance), 0)::bigint from ledger_accounts where kind = 1 and commodity = 0";
-        *goods.entry(0).or_default() += self.scene.number(sql).await;
+        // the denarii of the ships are in Rome, and so are the goods that burned
+        let sql = "select commodity, sum(balance)::bigint from ledger_accounts where kind = 1 group by 1";
+        for row in self.scene.client.query(sql, &[]).await.unwrap() {
+            *goods.entry(row.get::<_, i16>(0) as Resource).or_default() += row.get::<_, i64>(1);
+        }
         assert_eq!(goods, self.goods_at_first);
         self.count.captured = self.scene.number("select coalesce(sum(captured), 0)::bigint from blockades").await;
         self.count.rewards = self.scene.number("select coalesce(sum(paid), 0)::bigint from goal_requests").await;
@@ -1902,6 +1913,7 @@ async fn run(default_seed: u64) {
         assert!(count.peaces > 20 && count.called_off > 2 && count.rewards > 0, "nobody talks to anybody");
         assert!(count.camped > 20 && count.came_late > 0 && count.helped > 5, "nobody helped anybody");
         assert!(count.forsaken > 5 && count.sent_home > 0 && count.warned > 5, "all help was welcome");
+        assert!(count.hidden > 0, "nobody hid anything in the market");
         assert!(count.held > 2 && count.captured > 0 && count.ends.len() > 2, "no fleet stopped anything");
         assert!(
             count.crashes > 100

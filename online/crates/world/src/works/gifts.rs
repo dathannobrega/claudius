@@ -49,11 +49,25 @@ pub async fn give(
         return Ok(Err(RequestError::Invalid));
     }
     let amount = left.min(quantity.into()).min(economy::largest_gift(good).into()) as i32;
-    let sql = "insert into work_gifts (season, stage, resource, account, city, quantity, at)
-               values ($1, $2, $3, $4, $5, $6, $7) returning id";
-    let args: [&(dyn ToSql + Sync); 7] = [&season, &stage, &i16::from(good), &account, &city, &amount, &unit.now()];
-    let gift = unit.db().query_one(&unit.prepare(sql).await?, &args).await?.get(0);
-    economy::ask_for_work(unit, city, gift, good, amount).await?;
+    let outside = match good {
+        economy::DENARII => 0,
+        _ => economy::take_from_outside(unit, city, good, amount).await?,
+    };
+    // first what the city has to give, because the rest may finish the stage
+    for (amount, is_outside) in [(amount - outside, false), (outside, true)] {
+        if amount == 0 {
+            continue;
+        }
+        let sql = "insert into work_gifts (season, stage, resource, account, city, quantity, at)
+                   values ($1, $2, $3, $4, $5, $6, $7) returning id";
+        let args: [&(dyn ToSql + Sync); 7] = [&season, &stage, &i16::from(good), &account, &city, &amount, &unit.now()];
+        let gift = unit.db().query_one(&unit.prepare(sql).await?, &args).await?.get(0);
+        if is_outside {
+            economy::build_from_outside(unit, city, gift, good, amount).await?;
+        } else {
+            economy::ask_for_work(unit, city, gift, good, amount).await?;
+        }
+    }
     publish_mine(unit, &[account]).await?;
     Ok(Ok(()))
 }

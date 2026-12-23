@@ -392,6 +392,20 @@ static void draw_strength(int strength, int x, int y, color_t color)
     }
 }
 
+/** Goods that did not fit in the city, for everybody to see: some boxes beside it */
+static void draw_boxes(int x, int y, color_t mask)
+{
+    static const int places[][2] = { { 0, 7 }, { 9, 7 }, { 4, 0 } };
+    int alpha = (int) (mask >> 24);
+    for (int i = 0; i < 3; i++) {
+        int left = x + places[i][0];
+        int top = y + places[i][1];
+        graphics_fill_rect(left, top, 9, 8, ((color_t) alpha << 24) | 0x3a2410);
+        graphics_fill_rect(left + 1, top + 1, 7, 6, ((color_t) alpha << 24) | 0xb07a38);
+        graphics_fill_rect(left + 1, top + 3, 7, 1, ((color_t) alpha << 24) | 0x6a4420);
+    }
+}
+
 static void draw_city(const online_city *city, int x, int y, int is_producer)
 {
     color_t color = data.resource && !is_producer && !city->net.mine ? 0x70ffffff : COLOR_MASK_NONE;
@@ -408,6 +422,9 @@ static void draw_city(const online_city *city, int x, int y, int is_producer)
         draw_strength(city->net.neighbour, left + img->original.width + 1, top + img->original.height - 7, color);
     } else {
         image_draw(images.flags[flag_of(city)][frame], left + flag_x, top + 6, color, SCALE_NONE);
+    }
+    if (city->net.outside) {
+        draw_boxes(left + img->original.width, top + img->original.height - 16, color);
     }
     if (city->net.shield_until > cn_server_time()) {
         // three times its size
@@ -927,6 +944,16 @@ static void enter_city(int64_t city)
     }
 }
 
+/** What whoever wins a siege finds before he comes to the walls */
+static int outside_row(const online_city *city, int y)
+{
+    if (!city->net.outside) {
+        return y;
+    }
+    ui_tooltip(panel_x(), y, PANEL_TEXT_WIDTH, ROW_HEIGHT, translation_for(TR_ONLINE_OUTSIDE_HELP));
+    return row(TR_ONLINE_OUTSIDE, online_text(TR_ONLINE_OUTSIDE_LOADS, online_text_number(city->net.outside), 0, 0), y);
+}
+
 static int shield_and_siege_rows(const online_city *city, int y)
 {
     if (city->net.shield_until > cn_server_time()) {
@@ -1055,6 +1082,7 @@ static void layout_own_city(const online_city *city, const online_slot *slot, in
 {
     y = title_row(city, y);
     y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
+    y = outside_row(city, y);
     y = shield_and_siege_rows(city, y);
     y = port_state(city, y);
     if (city->net.escrow) {
@@ -1185,6 +1213,7 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
             y = row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(&governor), y);
         }
         y = row(TR_ONLINE_POPULATION, online_text_number(city->net.population), y);
+        y = outside_row(city, y);
         y = allies_row(city, y);
     }
     y = shield_and_siege_rows(city, y);
@@ -1705,6 +1734,10 @@ static void layout_tooltip(void)
         const uint8_t *owner = city->title.place ? online_text(TR_ONLINE_GOALS_GOVERNOR_TITLE, city->owner,
             online_goals_title(city->title.ranking, city->title.place), 0) : city->owner;
         text = online_text(TR_ONLINE_TOOLTIP_CITY, city->name, owner, online_text_number(city->net.population));
+    }
+    if (city && city->net.outside) {
+        text = online_text(TR_ONLINE_WORK_SENTENCES, text,
+            online_text(TR_ONLINE_TOOLTIP_OUTSIDE, online_text_number(city->net.outside), 0, 0), 0);
     }
     const mouse *m = ui_mouse();
     ui_tooltip(m->x, m->y, 1, 1, text);

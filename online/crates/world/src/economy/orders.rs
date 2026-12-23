@@ -9,12 +9,12 @@ use super::crossing::{self, Crossing, Move, Purpose};
 use super::goods::{self, DENARII};
 use super::ledger::{self, Account, Posting};
 use super::shipments::{self, Departure};
-use super::{config, governed, places, resource_of, Places};
+use super::{config, governed, outside, places, resource_of, rome, Places};
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
 use claudius_protocol::{
-    AccountId, CityId, Notice, Order, OrderId, ReplyValue, RequestError, Resource, Side, WorldUpdate,
+    AccountId, CityId, LastTrade, Notice, Order, OrderId, ReplyValue, RequestError, Resource, Side, WorldUpdate,
 };
 use std::collections::BTreeMap;
 use tokio_postgres::Row;
@@ -70,6 +70,16 @@ pub async fn place(
     if unit.db().query_one(&statement, &[&city]).await?.get::<_, i64>(0) >= config.max_orders.into() {
         return Ok(Err(RequestError::LimitReached));
     }
+    let mut quantity = quantity;
+    if side == Side::Sell {
+        let sold = sell_from_outside(unit, account, city, (resource, quantity, unit_price)).await?;
+        if let Some((id, sold)) = sold {
+            quantity -= sold;
+            if quantity == 0 {
+                return Ok(Ok(ReplyValue::OrderPlaced(id)));
+            }
+        }
+    }
 
     let sql = format!(
         "insert into orders (city, is_sell, resource, remaining, unit_price, placed) values ($1, $2, $3, $4, $5, $6)
@@ -89,6 +99,65 @@ pub async fn place(
     // until the city answers only its governor sees it
     unit.publish_to(account, WorldUpdate::Order(new));
     Ok(Ok(ReplyValue::OrderPlaced(id)))
+}
+
+/// What waits outside of the city goes first, but only to those who want it now: in the market it would be safe for nothing.
+/// Returns the order and its loads.
+async fn sell_from_outside(
+    unit: &mut Unit,
+    account: AccountId,
+    city: CityId,
+    (resource, quantity, unit_price): (Resource, i32, i32),
+) -> Result<Option<(OrderId, i32)>> {
+    let sql = format!(
+        "select coalesce(sum(remaining), 0) from orders
+         where resource = $1 and is_open and not is_sell and unit_price >= $2 and city <> $3 and {}
+             and exists (select 1 from gates where city = $3 and resource = $1 and told > 0)",
+        open_route("city", "$3")
+    );
+    let row = unit.db().query_one(&unit.prepare(&sql).await?, &[&i16::from(resource), &unit_price, &city]).await?;
+    let wanted = row.get::<_, i64>(0).min(quantity.into()) as i32;
+    if wanted == 0 {
+        return Ok(None);
+    }
+    let sold = outside::take(unit, city, resource, wanted).await?;
+    if sold == 0 {
+        return Ok(None);
+    }
+    let sql = format!(
+        "insert into orders (city, is_sell, resource, remaining, unit_price, placed) values ($1, true, $2, $3, $4, $5)
+         returning {COLUMNS}"
+    );
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
+        [&city, &i16::from(resource), &sold, &unit_price, &unit.now()];
+    let order = order(&unit.db().query_one(&unit.prepare(&sql).await?, &args).await?)?;
+    let id = order.id;
+    let posting = Posting::new(format!("order {id}"));
+    let posting = posting.with(resource, sold.into(), Account::Transit(city), Account::Market(city));
+    // as if the city had answered at once
+    unit.publish_to(account, WorldUpdate::Order(order.clone()));
+    enter(unit, order, posting, true).await?;
+    Ok(Some((id, sold)))
+}
+
+/// What a city offers for more than Rome asks is not for sale: nobody buys it before the quota of Rome is used up. The orders
+/// disappear, and the goods are still in [`Account::Market`]: the caller says where they go.
+pub async fn take_hidden(unit: &mut Unit, city: CityId) -> Result<BTreeMap<Resource, i32>> {
+    let limits = rome::hidden_above(unit).await?;
+    let (resources, prices): (Vec<i16>, Vec<i32>) =
+        limits.iter().map(|&(good, price)| (i16::from(good), price)).unzip();
+    let sql = format!(
+        "delete from orders where city = $1 and is_open and is_sell and unit_price >
+             (select price from unnest($2::smallint[], $3::int[]) as u (good, price) where good = resource)
+         returning {COLUMNS}"
+    );
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&city, &resources, &prices]).await?;
+    let mut hidden: BTreeMap<Resource, i32> = BTreeMap::new();
+    for order in rows.iter().map(order).collect::<Result<Vec<_>>>()? {
+        *hidden.entry(order.resource).or_default() += order.remaining;
+        unit.publish(WorldUpdate::OrderGone(order.id));
+    }
+    Ok(hidden)
 }
 
 /// Not during a siege, or what is in the market would escape from [`plunder`].
@@ -433,6 +502,14 @@ pub async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, i
     )?;
     show_escrow(unit, if side == Side::Buy { vec![city] } else { others }, &places).await?;
 
+    if let Some(last) = waiting.last() {
+        let sql = "insert into last_trades (resource, unit_price, at) values ($1, $2, $3)
+                   on conflict (resource) do update set unit_price = excluded.unit_price, at = excluded.at";
+        let last = LastTrade { resource, unit_price: last.unit_price, at: unit.now() };
+        let statement = unit.prepare(sql).await?;
+        unit.db().execute(&statement, &[&i16::from(resource), &last.unit_price, &last.at]).await?;
+        unit.publish(WorldUpdate::LastTrade(last));
+    }
     let mut prices: BTreeMap<i32, i32> = BTreeMap::new();
     let mut trades = Vec::new();
     for ((other, unit_price), quantity) in deals {
@@ -475,6 +552,11 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
                where a.kind = $2 and a.commodity = 0 and a.balance > 0 and c.owner = $1 order by a.city";
     let rows = unit.db().query(&unit.prepare(sql).await?, &[&account, &kind]).await?;
     updates.extend(rows.iter().map(|row| WorldUpdate::Escrow { city: row.get(0), denarii: row.get(1) }));
+    let rows = unit.db().query("select resource, unit_price, at from last_trades order by resource", &[]).await?;
+    for row in &rows {
+        let last = LastTrade { resource: resource_of(row, 0)?, unit_price: row.get(1), at: row.get(2) };
+        updates.push(WorldUpdate::LastTrade(last));
+    }
     Ok(updates)
 }
 
