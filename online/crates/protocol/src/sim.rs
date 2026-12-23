@@ -85,6 +85,8 @@ pub mod kinds {
 
     pub const FACTION_CITY: u8 = 1;
     pub const FACTION_ATTACKER: u8 = 2;
+    /// On the side of the city.
+    pub const FACTION_ALLY: u8 = 3;
     pub const CONTROL_HUMAN: i32 = 0;
     pub const CONTROL_AI: i32 = 1;
     pub const MAX_TRIBUTE_PERCENT: i32 = 50;

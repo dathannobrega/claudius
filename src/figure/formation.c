@@ -124,9 +124,14 @@ int formation_is_invader(const formation *m)
     return m->is_legion && m->faction_id == FORMATION_FACTION_INVADER;
 }
 
+int formation_is_ally(const formation *m)
+{
+    return m->is_legion && m->faction_id == FORMATION_FACTION_ALLY;
+}
+
 int formation_is_city_legion(const formation *m)
 {
-    return m->is_legion && m->faction_id != FORMATION_FACTION_INVADER;
+    return m->is_legion && m->faction_id != FORMATION_FACTION_INVADER && m->faction_id != FORMATION_FACTION_ALLY;
 }
 
 formation *formation_create_legion(int building_id, figure_type type)
@@ -166,14 +171,14 @@ formation *formation_create_legion(int building_id, figure_type type)
     return m;
 }
 
-formation *formation_create_invader(figure_type type, int x, int y)
+formation *formation_create_foreign_legion(int faction_id, figure_type type, int x, int y)
 {
     formation *m;
     array_new_item_after_index(formations, 20, m);
     if (!m) {
         return 0;
     }
-    m->faction_id = FORMATION_FACTION_INVADER;
+    m->faction_id = faction_id;
     m->in_use = 1;
     m->is_legion = 1;
     m->figure_type = type;
@@ -553,7 +558,7 @@ static void change_all_morale(int legion, int enemy)
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *m = formation_get(i);
         if (m->in_use && !m->is_herd) {
-            if (formation_is_city_legion(m)) {
+            if (m->is_legion && !formation_is_invader(m)) {
                 formation_change_morale(m, legion);
             } else {
                 formation_change_morale(m, enemy);
@@ -598,30 +603,34 @@ void formation_update_monthly_morale_deployed(void)
     }
 }
 
+void formation_join_mess_hall(formation *m)
+{
+    int max_morale = 0;
+
+    // food types bonus
+    max_morale += calc_bound(((city_data.mess_hall.food_types - 1) * 5), 0, 10);
+
+    // well-fed bonus
+    if (city_data.mess_hall.food_stress_cumulative < 3) {
+        max_morale += 5;
+    }
+
+    // hungry soldiers morale penalty
+    if (city_data.mess_hall.food_stress_cumulative > 20) {
+        max_morale -= city_data.mess_hall.food_stress_cumulative / 3;
+    }
+
+    // apply
+    m->mess_hall_max_morale_modifier = calc_bound(max_morale, -30, 15);
+}
+
 static void update_morale_for_mess_hall(void)
 {
     for (unsigned int i = 1; i < formations.size; i++) {
         formation *f = formation_get(i);
-        int max_morale = 0;
-        if (f->in_use != 1 || !formation_is_city_legion(f)) {
-            continue;
+        if (f->in_use == 1 && formation_is_city_legion(f)) {
+            formation_join_mess_hall(f);
         }
-
-        // food types bonus
-        max_morale += calc_bound(((city_data.mess_hall.food_types - 1) * 5), 0, 10);
-
-        // well-fed bonus
-        if (city_data.mess_hall.food_stress_cumulative < 3) {
-            max_morale += 5;
-        }
-
-        // hungry soldiers morale penalty
-        if (city_data.mess_hall.food_stress_cumulative > 20) {
-            max_morale -= city_data.mess_hall.food_stress_cumulative / 3;
-        }
-
-        // apply
-        f->mess_hall_max_morale_modifier = calc_bound(max_morale, -30, 15);
     }
 }
 

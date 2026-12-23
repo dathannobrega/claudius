@@ -214,6 +214,15 @@ static int is_online_window_over_city(void)
     }
 }
 
+/** The soldiers would only stand there, and the player would not know why */
+static void explain_refused_order(const sim_input *input)
+{
+    if (input->type == SIM_CMD_LEGION_MOVE && input->faction == online_battle_info_my_faction() &&
+        !online_battle_info_is_watching() && online_battle_info_obeys(input->args[0])) {
+        online_notices_add(ONLINE_NOTICE_BAD, translation_for(TR_ONLINE_ORDER_NO_WAY));
+    }
+}
+
 static void open_snapshot(const cn_event *event)
 {
     online_place place = event->value ? ONLINE_PLACE_BATTLE : ONLINE_PLACE_CITY;
@@ -246,7 +255,7 @@ static void open_snapshot(const cn_event *event)
     if (!has_camera) {
         go_to_first_view();
     }
-    online_driver_start();
+    online_driver_start(explain_refused_order);
 
     if (is_same && !was_entering && is_online_window_over_city()) {
         // the same city again: what is over it shows nothing of the city and can stay
@@ -443,6 +452,55 @@ static void explain_refusal(void)
     data.refused_at = 0;
 }
 
+/** Legions that somebody sent to defend the city of an ally */
+static void handle_help(const cn_event *event, const uint8_t *city)
+{
+    const online_city *helped = online_empire_find_city(event->city);
+    int is_mine = helped && helped->net.mine;
+    const uint8_t *from = online_empire_city_name(event->id);
+    const uint8_t *soldiers = online_text_number(event->value);
+    const uint8_t *fallen = online_text_number(event->extra);
+    switch (event->side) {
+        case CN_HELP_COMING:
+            sound_effect_play(SOUND_EFFECT_FANFARE);
+            // inside the city, and in a battle in it, there is a countdown
+            if (data.place == ONLINE_PLACE_NONE) {
+                online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_HELP_COMING, from, soldiers,
+                    online_text_until(event->time)));
+            }
+            break;
+        case CN_HELP_ARRIVED:
+            if (event->extra) {
+                sound_effect_play(SOUND_EFFECT_FANFARE);
+            }
+            online_notices_add(ONLINE_NOTICE_GOOD, is_mine ?
+                online_text(event->extra ? TR_ONLINE_HELP_ENTERED_HERE : TR_ONLINE_HELP_ARRIVED_HERE, from, soldiers, 0) :
+                online_text(event->extra ? TR_ONLINE_HELP_ENTERED : TR_ONLINE_HELP_ARRIVED, city, 0, 0));
+            break;
+        case CN_HELP_LEFT:
+            if (event->extra == CN_HELP_END_NO_ALLIANCE) {
+                online_notices_add(ONLINE_NOTICE_BAD, is_mine ? online_text(TR_ONLINE_HELP_FORSAKEN_HERE, from, 0, 0) :
+                    online_text(TR_ONLINE_HELP_FORSAKEN, city, 0, 0));
+            } else {
+                online_notices_add(ONLINE_NOTICE_INFO, is_mine ? online_text(TR_ONLINE_HELP_LEFT, from, 0, 0) :
+                    online_text(TR_ONLINE_HELP_SENT_HOME, city, 0, 0));
+            }
+            break;
+        case CN_HELP_CHANGED:
+            online_notices_add(ONLINE_NOTICE_INFO, event->value ?
+                online_text(TR_ONLINE_HELP_CHANGED, city, soldiers, 0) : online_text(TR_ONLINE_HELP_GONE, city, 0, 0));
+            break;
+        case CN_HELP_WON:
+            online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_HELP_WON, city, soldiers, fallen));
+            break;
+        case CN_HELP_LOST:
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_HELP_LOST, city, soldiers, fallen));
+            break;
+        default:
+            break;
+    }
+}
+
 static void handle_event(const cn_event *event)
 {
     const uint8_t *city = online_empire_city_name(event->city);
@@ -535,6 +593,9 @@ static void handle_event(const cn_event *event)
             break;
         case CN_EVENT_SOCIETY:
             online_society_handle_event(event);
+            break;
+        case CN_EVENT_HELP:
+            handle_help(event, city);
             break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),

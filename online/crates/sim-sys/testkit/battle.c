@@ -268,15 +268,18 @@ int testkit_delete_fort(int formation_id)
     return 1;
 }
 
-int testkit_count_invaders(void)
+int testkit_count_foreigners(void)
 {
     int total = 0;
+    for (int id = 1; id < formation_count(); id++) {
+        const formation *m = formation_get(id);
+        total += m->in_use && (formation_is_invader(m) || formation_is_ally(m));
+    }
     for (unsigned int i = 1; i < figure_count(); i++) {
         const figure *f = figure_get(i);
-        total += f->state && f->faction_id == FIGURE_FACTION_INVADER;
-    }
-    for (int id = 1; id < formation_count(); id++) {
-        total += formation_get(id)->in_use && formation_is_invader(formation_get(id));
+        int is_military = figure_is_legion(f) || f->type == FIGURE_FORT_STANDARD;
+        // also a soldier whose legion is gone
+        total += f->state && (f->faction_id == FIGURE_FACTION_INVADER || (is_military && !is_city_legion(f->formation_id)));
     }
     return total;
 }
@@ -446,6 +449,14 @@ static int apply(int faction, int type, int argc, const int32_t *args)
     return sim_apply(&input);
 }
 
+static void add_ally(int number, int slot, int by_road)
+{
+    int32_t args[] = {
+        number, 8, slot, slot & 1 ? FIGURE_FORT_JAVELIN : FIGURE_FORT_LEGIONARY, 15, 16, 80, 1, SIM_FACTION_ALLY, by_road
+    };
+    apply(0, SIM_SYS_BATTLE_ADD_LEGION, 10, args);
+}
+
 static void begin_war(int number)
 {
     static const int TYPES[] = {
@@ -457,6 +468,9 @@ static void begin_war(int number)
     for (int i = 0; i < 3 + number % 5; i++) {
         int32_t args[] = { number, 8, i, TYPES[(number + i) % 5], 16 - i, 16, 90 - 3 * i, i & 1 };
         apply(0, SIM_SYS_BATTLE_ADD_LEGION, 8, args);
+    }
+    for (int i = 0; i < number % 3; i++) {
+        add_ally(number, i, 0);
     }
 }
 
@@ -532,6 +546,9 @@ void testkit_wars_before_tick(uint32_t tick)
             apply(0, SIM_SYS_BATTLE_FINISH, 4, (int32_t[]) { battle.battle_lo, battle.battle_hi, 20, 10 });
         } else if (battle.attacker_control == SIM_CONTROL_HUMAN && step % 100 == 0) {
             order_attack(&battle);
+        }
+        if (step == 1700) {
+            add_ally(battle.battle_lo, 5, 1);
         }
         return;
     }

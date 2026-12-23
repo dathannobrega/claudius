@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use claudius_sim_sys::testkit::BattleInfo;
-use claudius_sim_sys::{RawEvent, RawInput, Sim, SimError, FACTION_ATTACKER, FACTION_CITY, MAX_ARGS};
+use claudius_sim_sys::{RawEvent, RawInput, Sim, SimError, FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY, MAX_ARGS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
@@ -121,12 +121,21 @@ pub fn begin(sim: &mut Sim, duration: i32, damage_cap: i32, defender: i32, attac
     }
 }
 
+/// Legions of other governors who help the city, camped there or on their way in.
+pub fn add_allies(sim: &mut Sim, first_slot: i32, by_road: bool, army: &Army) {
+    for (slot, &(kind, alive, max, morale, training)) in (first_slot..).zip(army) {
+        let faction = FACTION_ALLY.into();
+        let args = [BATTLE, 0, slot, kind, alive, max, morale, training, faction, by_road.into()];
+        system(sim, ADD_LEGION, &args).expect("add ally");
+    }
+}
+
 pub fn finish(sim: &mut Sim, goods: i32, money: i32) -> Vec<RawEvent> {
     system(sim, FINISH, &[BATTLE, 0, goods, money]).expect("finish");
     let events = poll(sim);
     assert_eq!(events.last().map(|e| e.kind), Some(FINISHED), "FINISHED is always the last event");
     assert_eq!(of_kind(&events, FINISHED), [[BATTLE, 0]]);
-    assert_eq!(sim.count_invaders(), 0, "traces of the invaders");
+    assert_eq!(sim.count_foreigners(), 0, "traces of the other players");
     assert!(sim.battle().is_none());
     events
 }

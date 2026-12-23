@@ -1,9 +1,9 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnMarch, CnMessage, CnOrder, CnRomePart,
-    CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY,
-    FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnHelper, CnMarch, CnMessage, CnOrder,
+    CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ALLY,
+    FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::client::Event;
 use crate::goals::Goals;
@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 const MAX_PLACES: usize = 20_000;
 const MAX_MOVING: usize = 100_000;
 const MAX_STRENGTHS: usize = 8;
+const MAX_HELPERS: usize = 12;
 
 /// Things by id, and a sorted list that is made again when it is needed after a change.
 struct Table<K, V, C> {
@@ -131,6 +132,8 @@ impl World {
                     outcome.loot.truncate(MAX_RESOURCES);
                     outcome.loot.shrink_to_fit();
                 }
+                battle.helpers.truncate(MAX_HELPERS);
+                battle.helpers.shrink_to_fit();
                 self.battles.put(battle.id, battle);
             }
             WorldUpdate::BattleGone(id) => self.battles.remove(&id),
@@ -245,6 +248,16 @@ impl World {
         })
     }
 
+    /// Those who sent legions to the city that defends itself in this battle, in the order in which they fight.
+    pub fn helper(&self, battle: BattleId, index: usize) -> Option<CnHelper> {
+        let helper = self.battles.items.get(&battle)?.helpers.get(index)?;
+        Some(c_helper(helper, self.account))
+    }
+
+    pub fn helper_count(&self, battle: BattleId) -> usize {
+        self.battles.items.get(&battle).map_or(0, |battle| battle.helpers.len())
+    }
+
     pub fn rome(&mut self) -> &[CnRomeQuota] {
         self.rome.list(|quotas| quotas.values().map(c_quota).collect())
     }
@@ -325,10 +338,10 @@ impl World {
         self.society.event(notice, self.governors.as_ref().unwrap_or(&Governors::default()))
     }
 
-    /// For each legion. A siege costs nothing.
+    /// For each legion. By land it costs nothing.
     pub fn fleet_cost(&self, mission: Mission) -> i32 {
         match mission {
-            Mission::Siege => 0,
+            Mission::Siege | Mission::Reinforce => 0,
             Mission::Blockade => self.fleet_costs[0],
             Mission::Escort => self.fleet_costs[1],
         }
@@ -368,6 +381,8 @@ fn c_city(city: &City, account: AccountId, escrow: &BTreeMap<CityId, i64>) -> Cn
         truce_until: city.truce_until.unwrap_or(0),
         blockade_soldiers: city.blockade_soldiers,
         neighbour: city.neighbour.into(),
+        allied_legions: city.allied_legions,
+        allied_soldiers: city.allied_soldiers,
         name: to_c(&city.name),
         owner: to_c(&city.owner_name),
     }
@@ -417,6 +432,7 @@ fn c_march(march: &March, account: AccountId) -> CnMarch {
         MarchState::Fighting(battle) => (MarchStateCode::Fighting, battle),
         MarchState::Returning => (MarchStateCode::Returning, 0),
         MarchState::Stationed { .. } => (MarchStateCode::Stationed, 0),
+        MarchState::Camped => (MarchStateCode::Camped, 0),
     };
     let until = if let MarchState::Stationed { until } = march.state { until } else { 0 };
     CnMarch {
@@ -463,6 +479,8 @@ fn c_battle(battle: &Battle, account: AccountId) -> CnBattle {
         FACTION_CITY
     } else if battle.attacker == account {
         FACTION_ATTACKER
+    } else if battle.helpers.iter().any(|helper| helper.account == account) {
+        FACTION_ALLY
     } else {
         FACTION_NONE
     };
@@ -478,6 +496,7 @@ fn c_battle(battle: &Battle, account: AccountId) -> CnBattle {
         reason: 0,
         attacker_losses: 0,
         defender_losses: 0,
+        ally_losses: 0,
         buildings_destroyed: 0,
         loot: [0; MAX_RESOURCES],
     };
@@ -486,6 +505,7 @@ fn c_battle(battle: &Battle, account: AccountId) -> CnBattle {
         result.reason = outcome.reason;
         result.attacker_losses = outcome.attacker_losses;
         result.defender_losses = outcome.defender_losses;
+        result.ally_losses = outcome.ally_losses;
         result.buildings_destroyed = outcome.buildings_destroyed;
         for &(resource, amount) in &outcome.loot {
             if let Some(total) = result.loot.get_mut(usize::from(resource)) {
@@ -494,6 +514,17 @@ fn c_battle(battle: &Battle, account: AccountId) -> CnBattle {
         }
     }
     result
+}
+
+fn c_helper(helper: &Helper, account: AccountId) -> CnHelper {
+    CnHelper {
+        city: helper.from,
+        mine: (helper.account == account).into(),
+        first_legion: helper.first_slot,
+        legions: helper.legions,
+        soldiers: helper.soldiers,
+        losses: helper.losses,
+    }
 }
 
 fn c_quota(quota: &RomeQuota) -> CnRomeQuota {
@@ -528,6 +559,8 @@ mod tests {
             truce_until: Some(77),
             blockade_soldiers: 12,
             neighbour: 0,
+            allied_legions: 2,
+            allied_soldiers: 28,
         })
     }
 
@@ -580,6 +613,7 @@ mod tests {
                 started: id * 100,
                 ends: 1000,
                 outcome: None,
+                helpers: Vec::new(),
             })
         };
         world.apply(battle(1, 7, 8));
@@ -593,15 +627,38 @@ mod tests {
             reason: 3,
             attacker_losses: 1,
             defender_losses: 2,
+            ally_losses: 4,
             buildings_destroyed: 3,
             loot: vec![(0, 100), (5, 7), (200, 9)],
         };
         world.battle_over(3, &outcome);
         world.battle_over(99, &outcome);
         let last = world.battles()[2];
-        assert_eq!((last.id, last.is_over, last.loot[0], last.loot[5]), (3, 1, 100, 7));
+        assert_eq!((last.id, last.is_over, last.loot[0], last.loot[5], last.ally_losses), (3, 1, 100, 7, 4));
         assert_eq!(world.siege_of(10), Some(2));
         assert_eq!(world.siege_of(11), None);
+    }
+
+    #[test]
+    fn whoever_helps_is_on_the_side_of_the_city() {
+        let mut world = World::new(7);
+        let helper =
+            |account, from, first_slot| Helper { account, from, first_slot, legions: 2, soldiers: 30, losses: 1 };
+        let battle = |id, attacker, helpers| {
+            let (march, defender, city, started, ends) = (1, 8, 10, 1, 2);
+            let outcome = None;
+            WorldUpdate::Battle(Battle { id, march, attacker, defender, city, started, ends, outcome, helpers })
+        };
+        world.apply(battle(1, 9, vec![helper(6, 12, 0), helper(7, 11, 2)]));
+        world.apply(battle(2, 9, vec![helper(6, 12, 0); 1000]));
+        // he came into the alliance after he attacked
+        world.apply(battle(3, 7, vec![helper(7, 11, 0)]));
+        let sides: Vec<_> = world.battles().iter().map(|battle| (battle.id, battle.my_faction)).collect();
+        assert_eq!(sides, [(3, FACTION_ATTACKER), (2, FACTION_NONE), (1, FACTION_ALLY)]);
+        assert_eq!([1, 2, 99].map(|id| world.helper_count(id)), [2, MAX_HELPERS, 0]);
+        let expected = CnHelper { city: 11, mine: 1, first_legion: 2, legions: 2, soldiers: 30, losses: 1 };
+        assert_eq!((world.helper(1, 1), world.helper(1, 0).unwrap().mine), (Some(expected), 0));
+        assert_eq!((world.helper(1, 2), world.helper(99, 0)), (None, None));
     }
 
     #[test]
@@ -631,8 +688,9 @@ mod tests {
         world.apply(march(1, MarchState::Stationed { until: 900 }, Mission::Blockade));
         world.apply(march(2, MarchState::Marching, Mission::Escort));
         world.apply(march(3, MarchState::Marching, Mission::Siege));
+        world.apply(march(4, MarchState::Camped, Mission::Reinforce));
         let seen: Vec<_> = world.marches().iter().map(|march| (march.mission, march.state, march.until)).collect();
-        assert_eq!(seen, [(1, MarchStateCode::Stationed as i32, 900), (2, 1, 0), (0, 1, 0)]);
+        assert_eq!(seen, [(1, MarchStateCode::Stationed as i32, 900), (2, 1, 0), (0, 1, 0), (3, 6, 0)]);
 
         let blockade = |id, ends| Blockade { id, port: 11, from: 10, soldiers: 32, started: 5, ends };
         world.apply(WorldUpdate::Blockade(blockade(1, 900)));
@@ -653,6 +711,7 @@ mod tests {
         assert_eq!(world.shipments()[0].held_until, 900);
         world.apply(city(11, 8, "Capua"));
         assert_eq!((world.cities()[0].truce_until, world.cities()[0].blockade_soldiers), (77, 12));
+        assert_eq!((world.cities()[0].allied_legions, world.cities()[0].allied_soldiers), (2, 28));
 
         assert_eq!(world.fleet_cost(Mission::Blockade), 0, "before the server says so");
         world.apply(WorldUpdate::FleetCosts { blockade: 250, escort: 100 });

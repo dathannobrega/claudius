@@ -76,7 +76,37 @@ const CHECKS: &[(&str, &str)] = &[
         "the losses of a battle are not those of its legions",
         "select format('battle %s: %s instead of %s', b.id, b.attacker_losses, sum(r.initial - r.alive))
          from battles b join battle_legions r on r.battle = b.id and r.faction = 2 where b.state = 2
-         group by b.id having sum(r.initial - r.alive) <> b.attacker_losses",
+         group by b.id having sum(r.initial - r.alive) <> b.attacker_losses
+         union all
+         select format('battle %s: %s allies instead of %s', b.id, b.ally_losses, sum(h.losses))
+         from battles b join battle_helpers h on h.battle = b.id where b.state = 2
+         group by b.id having sum(h.losses) <> b.ally_losses",
+    ),
+    (
+        "allies fight without a battle, or the other way around",
+        "select format('march %s, battle %s', m.id, b.id)
+         from (select * from marches where helps is not null) m
+         full join (select distinct b.id, b.city, h.march from battles b join battle_helpers h on h.battle = b.id
+                    where b.state < 2) b on b.id = m.helps and b.city = m.target and b.march = m.id
+         where m.id is null or b.id is null",
+    ),
+    (
+        "soldiers in the city of somebody who is not an ally",
+        "select format('march %s of %s in the city %s', m.id, m.owner, m.target)
+         from marches m left join cities c on c.id = m.target
+         where m.mission = 3 and m.state in (0, 1, 7) and m.helps is null and not exists (
+             select 1 from alliance_members a join alliance_members b using (alliance)
+             where a.account = m.owner and b.account = c.owner and a.account <> b.account)",
+    ),
+    (
+        "soldiers of an ally were lost twice, or not at all",
+        "select format('legion %s: %s left, %s are alive, %s fell', l.ref, l.departed, l.alive, coalesce(f.fallen, 0))
+         from legions l join marches m on m.id = l.march and m.mission = 3
+         left join (select a.legion, sum(r.initial - r.alive) as fallen from battle_allies a
+                    join battles b on b.id = a.battle and b.state = 2
+                    join battle_legions r on r.battle = a.battle and r.faction = 3 and r.slot = a.slot
+                    group by a.legion) f on f.legion = l.ref
+         where l.departed - l.alive <> coalesce(f.fallen, 0)",
     ),
 ];
 

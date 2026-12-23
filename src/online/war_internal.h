@@ -16,6 +16,7 @@
 #define WAR_MAX_MARCHES 32
 #define WAR_MAX_RALLY_POINTS 32
 #define WAR_MAX_ATTACKERS 12
+#define WAR_MAX_ALLIES 12
 #define WAR_MAX_PARTICIPANTS 48
 #define WAR_NUM_REMEMBERED_REFS 128
 
@@ -150,6 +151,9 @@ typedef struct {
 } war_state;
 
 extern war_state war;
+
+/** @return The one of the two that fight: the allies of the city are on its side */
+int war_side(int faction);
 
 /** @return 0 if the formation is not a legion, of the city or of the invader */
 formation *war_get_legion(int formation_id);

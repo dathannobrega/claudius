@@ -194,6 +194,10 @@ state goes at its end, because an older snapshot is read as its beginning.
   those of the city and `FIGURE_FACTION_INVADER`, so what they are is asked with `figure_is_enemy()`, `figure_is_legion()`
   and `figure_get_category()`, never with the type. They are not in the totals of the city: wages, food, advisors, barracks,
   distant battles, rating of peace.
+- **Allies** (`SIM_FACTION_ALLY`) are formations like those of the invaders, on the side of the city: whoever commands the city
+  commands them, a player or the computer, and `formation_is_invader()` says who is an enemy. Those who were in
+  the city begin near its heart. Those who come while the siege goes on use the road that the invaders do not. Each faction has
+  slots and reports of its own. An order to a place that a legion cannot reach is refused with `SIM_ERR_REJECTED`, and the client says so.
 - **The city during a siege.** From `BEGIN` to `FINISH` the calendar stops: no months, taxes, food, production, houses,
   risks, gods nor scenario events. Figures go on walking, fires burn, prefects put them out, and towers shoot. See
   `advance_tick_of_siege()`. The siege costs the city what is destroyed and taken, not the months that it lasts.
@@ -257,6 +261,17 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   in the last days, or if it demanded a tribute, which is the prize then. The loser always keeps most of what it had.
 - **Freedom.** Whoever wins a siege does not pay the other one any more, as attacker or as defender. That needs a winner: a battle
   that ends without one, or is given up, changes no tribute.
+- **Reinforcements** (`war/reinforcements.rs`, `migrations/0010_reinforcements.sql`) are a march with `Mission::Reinforce` to the
+  city of an ally (`society::are_allied`), also while it is under siege. It costs nothing and does not touch the shield. The army
+  camps (state 7) until its owner calls it back, the host sends it home or they are allies no more. A city takes at most
+  `reinforcements.max_legions`, and one more than it had forts in its last monthly report, counting those on the way: checked when
+  they are sent, and refused with `CampFull`, which does not say how many legions the city has. Everybody sees in `City` how
+  many are there, and whoever marches against it is told when that changes.
+- **In a siege** those in the camp are in the battle from its beginning (`battle_allies`), and whoever comes later enters it with
+  one more input of its journal, so a replay has it too. If it is already decided, or there is no slot, he only camps. Allies of
+  the attacker, by a pact or an alliance, stay out of it. Nobody leaves before the end, even if the alliance ends. Then the
+  fallen are lost for their owner, the others camp again, and who won a defence has `goals.rankings.help_percent` of its points.
+  Their owners may watch: they enter the battle with the faction of the allies, whose commands are always refused.
 - **When something breaks.** A legion that does not answer is asked again three times, `answer_timeout` apart, but not while its
   city is besieged, stopped by a failure, or has not read its inbox. After that its soldiers count as lost, and if it answers
   later the record is corrected. A battle that does not advance is told once more to finish, and is given up after five looks,
@@ -373,7 +388,9 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - **Proposals** are offers of peace and invitations. Two that cross are an agreement. They can be withdrawn, they get old, and
   there is a limit for each day and for the same person.
 - **Alliances** have a founder, who can remove members; the oldest member takes the place of a founder that leaves, and the last
-  one closes it. Any member invites. Everybody sees who is in which. `society::are_allied` is for the rules that will come.
+  one closes it. Any member invites. Everybody sees who is in which. Members can send legions to each
+  other's cities ([reinforcements](#in-the-world-server)): when the alliance between two ends, in any of the three ways, those
+  legions go home in the same unit.
 - **Messages** are kept, some of the last ones of each conversation, for a time. Whoever is in a conversation reads it by asking
   for it (`ReadMessages`), and until then only knows how many are new. Who joins an alliance does not see what was said
   before. The chat of the empire is written down too, and comes before `SyncDone` to whoever connects.
@@ -465,7 +482,9 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   the script that visits another city before each load finds what was forgotten.
 - `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands,
   without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
-  and `--against` compare two engines, `--trace` tells one battle. What to expect of equal armies: ten minutes, the attacker
+  and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are
+  those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
+  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: ten minutes, the attacker
   wins half of the times without walls and one of five or six against eight towers. A battle is over in other places after a
   change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
   claudius-sim-sys --test war` has the rules of the war.
@@ -478,8 +497,8 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   and the governors make peace and end it whatever their armies are doing.
   What a blockade does to a full market is in `src/economy/tests/everything.rs`. `tests/world/war.rs` does the same with the whole
   server and fake cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that
-  dies three times. They need the programs of `economy.rs`. If a soldier is missing, `tests/world/war.rs` tells the history of
-  his city: its legions, and how it was when each siege began.
+  dies three times. `real_allies.rs` is the same with the legions of an ally. They need the programs of `economy.rs`. If a
+  soldier is missing, `tests/world/war.rs` tells the history of his city: its legions, and how it was when each siege began.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.

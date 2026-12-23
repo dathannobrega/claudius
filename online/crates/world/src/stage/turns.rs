@@ -280,6 +280,9 @@ impl Stage {
             Some(RequestError::Invalid)
         } else if is_battle && !input.is_military() {
             Some(RequestError::Besieged)
+        } else if input.faction == FACTION_ALLY {
+            // whose legions help the city only watches
+            Some(RequestError::Refused)
         } else if self.stop.is_some_and(|stop| stop != super::Stop::Sleep) {
             Some(RequestError::Internal)
         } else if self.commands.len() >= MAX_WAITING_COMMANDS {

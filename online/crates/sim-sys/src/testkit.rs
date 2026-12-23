@@ -19,7 +19,7 @@ extern "C" {
     ) -> c_int;
     fn testkit_build_walls(distance: c_int, towers: c_int, has_gates: c_int) -> c_int;
     fn testkit_delete_fort(formation_id: c_int) -> c_int;
-    fn testkit_count_invaders() -> c_int;
+    fn testkit_count_foreigners() -> c_int;
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
     fn testkit_count_resting(formation_id: c_int) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
@@ -106,6 +106,7 @@ pub struct BattleInfo {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BattleLegion {
     pub formation_id: i32,
+    pub faction: i32,
     pub slot: i32,
     pub figure_type: i32,
     pub initial: i32,
@@ -237,10 +238,10 @@ impl Sim {
         snapshot
     }
 
-    /// Figures and formations of an invading player.
-    pub fn count_invaders(&mut self) -> i32 {
+    /// Figures and formations of other players, invaders or allies.
+    pub fn count_foreigners(&mut self) -> i32 {
         // SAFETY: a city is loaded
-        unsafe { testkit_count_invaders() }
+        unsafe { testkit_count_foreigners() }
     }
 
     /// All the soldiers of one side die at once.

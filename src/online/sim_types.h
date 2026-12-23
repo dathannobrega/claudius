@@ -39,7 +39,8 @@ typedef struct {
 enum {
     SIM_FACTION_NONE = 0,
     SIM_FACTION_CITY = 1,      /**< The governor of the city, the defender in a battle */
-    SIM_FACTION_ATTACKER = 2   /**< The invading player in a battle */
+    SIM_FACTION_ATTACKER = 2,  /**< The invading player in a battle */
+    SIM_FACTION_ALLY = 3       /**< Of a legion that another player sent to help the city. The governor commands it: it never gives an order */
 };
 
 /* 64-bit references (shipment, order, march and battle ids) travel as two args: low, high. */
@@ -80,7 +81,9 @@ typedef enum {
     SIM_SYS_LEGION_DISPATCH = 0x8100,  /**< march_lo, march_hi, formation_id -> SIM_EVT_LEGION_DEPARTED */
     SIM_SYS_LEGION_RETURN,             /**< march_lo, march_hi, formation_id, alive, morale: the survivors come home */
     SIM_SYS_BATTLE_BEGIN,              /**< battle_lo, battle_hi, duration_ticks, damage_cap_percent, defender_control, attacker_control */
-    SIM_SYS_BATTLE_ADD_LEGION,         /**< battle_lo, battle_hi, slot, figure_type, alive, max, morale, has_military_training */
+    SIM_SYS_BATTLE_ADD_LEGION,         /**< battle_lo, battle_hi, slot, figure_type, alive, max, morale, has_military_training,
+                                            and if there is more: faction (SIM_FACTION_ATTACKER, or SIM_FACTION_ALLY with slots of their own),
+                                            by_road: it did not wait in the city, it arrives now */
     SIM_SYS_BATTLE_CONTROL,            /**< faction, control (SIM_CONTROL_*) */
     SIM_SYS_BATTLE_FINISH,             /**< battle_lo, battle_hi, loot_resources_percent, loot_treasury_percent: cleans up after SIM_EVT_BATTLE_ENDED */
     SIM_SYS_SET_SHIELD,                /**< shield_active: only informs the city, protection is enforced by the server */

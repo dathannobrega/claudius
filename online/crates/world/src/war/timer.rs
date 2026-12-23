@@ -5,7 +5,7 @@
 
 use super::config::millis;
 use super::marches::{self, State};
-use super::{cities, config, sea, sieges};
+use super::{cities, config, reinforcements, sea, sieges};
 use crate::db;
 use crate::empire::Unit;
 use anyhow::Result;
@@ -88,6 +88,7 @@ impl Task {
                     (Task::March, State::Marching | State::Waiting) if is_due(army.due) => match army.mission {
                         Mission::Siege => sieges::arrive(unit, &mut army).await,
                         Mission::Blockade | Mission::Escort => sea::arrive(unit, &mut army).await,
+                        Mission::Reinforce => reinforcements::arrive(unit, &mut army).await,
                     },
                     (Task::March, State::Stationed) if is_due(army.due) => {
                         sea::withdraw(unit, &mut army, BlockadeEnd::TimeOver).await

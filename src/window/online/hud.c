@@ -23,6 +23,7 @@
 #define ARMY_WIDTH 420
 #define ARMY_HEIGHT 44
 #define MAX_ARMIES 3
+#define COLOR_HELP 0xff40a860
 #define BANNER_WIDTH 380
 #define ALERT_HEIGHT 24
 #define GOAL_WIDTH 420
@@ -40,7 +41,7 @@ static struct {
 
 static int is_coming(const cn_march *march)
 {
-    if (march->mine || march->mission == CN_MISSION_ESCORT ||
+    if (march->mine || march->mission == CN_MISSION_ESCORT || march->mission == CN_MISSION_REINFORCE ||
         (march->state != CN_MARCH_MARCHING && march->state != CN_MARCH_WAITING)) {
         return 0;
     }
@@ -92,6 +93,30 @@ static int layout_armies(int x, int y, int width)
             button_width, 26, translation_for(TR_ONLINE_DEFENCE_ORDERS), UI_FILLED)) {
             window_online_defence_show();
         }
+        ui_block_mouse(x, y, width, ARMY_HEIGHT);
+        y += ARMY_HEIGHT + 4;
+        num_shown++;
+    }
+    return y;
+}
+
+/** Legions of allies on their way to the city, or to the battle in it */
+static int layout_help(int64_t city, int x, int y, int width)
+{
+    int num_shown = 0;
+    for (int i = 0; i < cn_march_count() && num_shown < MAX_ARMIES; i++) {
+        cn_march march;
+        if (!cn_march_get(i, &march) || march.to != city || march.mission != CN_MISSION_REINFORCE ||
+            march.state != CN_MARCH_MARCHING) {
+            continue;
+        }
+        ui_glass(x, y, width, ARMY_HEIGHT);
+        ui_glass(x, y, width, ARMY_HEIGHT);
+        ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_HELP);
+        ui_text_fit(online_text(TR_ONLINE_HELP_OF, online_empire_city_name(march.from),
+            online_text_number(march.soldiers), 0), x + 14, y + 8, width - 24, FONT_NORMAL_WHITE, 0);
+        ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
+            width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         ui_block_mouse(x, y, width, ARMY_HEIGHT);
         y += ARMY_HEIGHT + 4;
         num_shown++;
@@ -186,8 +211,13 @@ static void layout(void)
         y = bottom + 4 > y ? bottom + 4 : y;
         y = layout_blockade(x, y, width);
         y = layout_armies(x, y, width);
+        y = layout_help(online_session_place_id(), x, y, width);
     } else {
         y += WAR_STATUS_HEIGHT + 4;
+        cn_battle battle;
+        if (online_empire_find_battle(online_session_place_id(), &battle) && !battle.is_over) {
+            y = layout_help(battle.city, x, y, width);
+        }
     }
     window_online_notices_layout(x, y, width);
     layout_status();

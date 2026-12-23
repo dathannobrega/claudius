@@ -2,7 +2,7 @@
 
 use super::config::{millis, LootConfig};
 use super::marches::{self, Army, State};
-use super::{cities, config, sea};
+use super::{cities, config, reinforcements, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed};
@@ -11,7 +11,7 @@ use crate::society;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, AccountId, Battle, BattleId, BattleOutcome, CityId, MarchId, Millis, Missed, MissedKind, Notice,
+    ref_args, AccountId, Battle, BattleId, BattleOutcome, CityId, Helper, MarchId, Millis, Missed, MissedKind, Notice,
     Resource, SimInput, StreamKey, WorldUpdate,
 };
 use futures_util::future::try_join_all;
@@ -29,12 +29,12 @@ const FIGHTING: i16 = 0;
 const DECIDED: i16 = 1;
 const OVER: i16 = 2;
 
-struct Siege {
-    id: BattleId,
+pub struct Siege {
+    pub id: BattleId,
     march: MarchId,
-    city: CityId,
-    origin: CityId,
-    attacker: AccountId,
+    pub city: CityId,
+    pub origin: CityId,
+    pub attacker: AccountId,
     defender: AccountId,
     state: i16,
     started: Millis,
@@ -44,14 +44,17 @@ struct Siege {
     goods_percent: i32,
     denarii_percent: i32,
     finished: Option<Millis>,
-    outcome: BattleOutcome,
+    pub outcome: BattleOutcome,
+    helpers: Vec<Helper>,
 }
 
 const COLUMNS: &str = "b.id, b.march, b.city, b.origin, b.attacker, b.defender, b.state, b.started, b.ends, b.looks,
     b.seen_tick, b.goods_percent, b.denarii_percent, b.finished, b.attacker_won, b.reason, b.attacker_losses,
     b.defender_losses, b.buildings_destroyed,
     array(select l.resource from battle_loot l where l.battle = b.id order by l.resource),
-    array(select l.amount from battle_loot l where l.battle = b.id order by l.resource)";
+    array(select l.amount from battle_loot l where l.battle = b.id order by l.resource), b.ally_losses";
+
+const HELPERS: &str = "select battle, owner, origin, first_slot, legions, soldiers, losses from battle_helpers";
 
 fn siege(row: &Row) -> Result<Siege> {
     let resources = row.get::<_, Vec<i16>>(19).into_iter().map(Resource::try_from);
@@ -76,21 +79,59 @@ fn siege(row: &Row) -> Result<Siege> {
             reason: row.get(15),
             attacker_losses: row.get(16),
             defender_losses: row.get(17),
+            ally_losses: row.get(21),
             buildings_destroyed: row.get(18),
             loot: loot.collect::<Result<_>>()?,
         },
+        helpers: Vec::new(),
     })
 }
 
-async fn load(unit: &Unit, id: BattleId) -> Result<Option<Siege>> {
+fn helper(row: &Row) -> Helper {
+    Helper {
+        account: row.get(1),
+        from: row.get(2),
+        first_slot: row.get(3),
+        legions: row.get(4),
+        soldiers: row.get(5),
+        losses: row.get(6),
+    }
+}
+
+/// Those that this query finds, with whoever helps in them.
+async fn select(unit: &Unit, sql: &str, args: &[&(dyn tokio_postgres::types::ToSql + Sync)]) -> Result<Vec<Siege>> {
+    let rows = unit.db().query(&unit.prepare(sql).await?, args).await?;
+    let mut sieges = rows.iter().map(siege).collect::<Result<Vec<_>>>()?;
+    if !sieges.is_empty() {
+        let ids: Vec<BattleId> = sieges.iter().map(|siege| siege.id).collect();
+        let sql = format!("{HELPERS} where battle = any($1) order by first_slot");
+        for row in unit.db().query(&unit.prepare(&sql).await?, &[&ids]).await? {
+            let battle: BattleId = row.get(0);
+            let siege = sieges.iter_mut().find(|siege| siege.id == battle);
+            siege.context("the helpers of another battle")?.helpers.push(helper(&row));
+        }
+    }
+    Ok(sieges)
+}
+
+pub async fn load(unit: &Unit, id: BattleId) -> Result<Option<Siege>> {
     let sql = format!("select {COLUMNS} from battles b where b.id = $1");
-    let row = unit.db().query_opt(&unit.prepare(&sql).await?, &[&id]).await?;
-    row.as_ref().map(siege).transpose()
+    Ok(select(unit, &sql, &[&id]).await?.pop())
+}
+
+/// Tells everybody how a battle is now.
+pub async fn publish(unit: &mut Unit, id: BattleId) -> Result<()> {
+    let siege = load(unit, id).await?.context("a battle that does not exist")?;
+    unit.publish(siege.update());
+    Ok(())
 }
 
 impl Siege {
     /// Everybody sees the battles: they are the news of the empire.
     fn update(&self) -> WorldUpdate {
+        let is_over = self.state == OVER;
+        // the dead are counted before the end, when nobody is told yet
+        let losses = |helper: &Helper| if is_over { helper.losses } else { 0 };
         WorldUpdate::Battle(Battle {
             id: self.id,
             march: self.march,
@@ -99,11 +140,17 @@ impl Siege {
             city: self.city,
             started: self.started,
             ends: self.ends,
-            outcome: (self.state == OVER).then(|| self.outcome.clone()),
+            outcome: is_over.then(|| self.outcome.clone()),
+            helpers: self.helpers.iter().map(|helper| Helper { losses: losses(helper), ..helper.clone() }).collect(),
         })
     }
 
-    async fn push(&self, unit: &Unit, input: &SimInput) -> Result<()> {
+    /// Nobody has won yet.
+    pub fn goes_on(&self) -> bool {
+        self.state == FIGHTING
+    }
+
+    pub async fn push(&self, unit: &Unit, input: &SimInput) -> Result<()> {
         unit.push_input(StreamKey::Battle(self.id), input, Delivery::WakeUp).await
     }
 
@@ -167,6 +214,9 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
     army.save(unit, was_seen).await?;
     for account in [siege.defender, siege.attacker] {
         unit.notify(account, Notice::SiegeStarted { battle: id, city: siege.city });
+    }
+    if reinforcements::join_all(unit, &siege).await? {
+        publish(unit, id).await?;
     }
     if city.is_neighbour {
         return Ok(());
@@ -286,7 +336,10 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     let sql = "select coalesce(sum(initial - alive), 0)::int from battle_legions where battle = $1 and faction = $2";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&battle, &i16::from(FACTION_CITY)]).await?;
     siege.outcome.defender_losses = row.get(0);
+    siege.outcome.ally_losses = reinforcements::bury(unit, &siege).await?;
     close(unit, &mut siege).await?;
+    reinforcements::disband(unit, &siege).await?;
+    reinforcements::thank(unit, &siege, has_winner).await?;
 
     let Siege { city, origin, .. } = siege;
     let is_neighbour = cities::find(unit, city).await?.is_some_and(|city| city.is_neighbour);
@@ -335,9 +388,10 @@ async fn close(unit: &mut Unit, siege: &mut Siege) -> Result<()> {
     let now = unit.now();
     let sql =
         "update battles set state = 2, finished = $2, ends = least(ends, $2), look_at = null, attacker_losses = $3,
-                   defender_losses = $4 where id = $1 returning ends";
-    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
-        [&siege.id, &now, &siege.outcome.attacker_losses, &siege.outcome.defender_losses];
+                   defender_losses = $4, ally_losses = $5 where id = $1 returning ends";
+    let BattleOutcome { attacker_losses, defender_losses, ally_losses, .. } = siege.outcome;
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
+        [&siege.id, &now, &attacker_losses, &defender_losses, &ally_losses];
     siege.ends = unit.db().query_one(&unit.prepare(sql).await?, &args).await?.get(0);
     (siege.state, siege.finished) = (OVER, Some(now));
     unit.publish(siege.update());
@@ -415,10 +469,13 @@ async fn abandon(unit: &mut Unit, mut siege: Siege) -> Result<()> {
         reason: 2,
         attacker_losses: 0,
         defender_losses: 0,
+        ally_losses: 0,
         buildings_destroyed: 0,
         loot: Vec::new(),
     };
+    siege.helpers.iter_mut().for_each(|helper| helper.losses = 0);
     close(unit, &mut siege).await?;
+    reinforcements::disband(unit, &siege).await?;
     retreat(unit, &siege).await
 }
 
@@ -426,8 +483,8 @@ async fn abandon(unit: &mut Unit, mut siege: Siege) -> Result<()> {
 pub async fn postpone(unit: &mut Unit, time: Millis) -> Result<()> {
     let sql =
         format!("update battles b set ends = ends + $1, look_at = look_at + $1 where state < 2 returning {COLUMNS}");
-    for row in unit.db().query(&unit.prepare(&sql).await?, &[&time]).await? {
-        unit.publish(siege(&row)?.update());
+    for siege in select(unit, &sql, &[&time]).await? {
+        unit.publish(siege.update());
     }
     Ok(())
 }
@@ -446,14 +503,15 @@ pub async fn faction_of(unit: &Unit, battle: BattleId, account: AccountId) -> Re
     Ok(siege.and_then(|siege| match account {
         _ if account == siege.attacker => Some(FACTION_ATTACKER),
         _ if account == siege.defender => Some(FACTION_CITY),
+        // they only watch: the governor of the city commands their legions
+        _ if siege.helpers.iter().any(|helper| helper.account == account) => Some(FACTION_ALLY),
         _ => None,
     }))
 }
 
 pub async fn snapshot(unit: &Unit) -> Result<Vec<WorldUpdate>> {
     let sql = format!("select {COLUMNS} from battles b where b.is_news order by b.id");
-    let rows = unit.db().query(&unit.prepare(&sql).await?, &[]).await?;
-    rows.iter().map(|row| Ok(siege(row)?.update())).collect()
+    Ok(select(unit, &sql, &[]).await?.iter().map(Siege::update).collect())
 }
 
 #[cfg(test)]

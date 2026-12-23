@@ -4,11 +4,11 @@ use crate::{decode, kill, Game, PLACES, UNSAVED};
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{
     BattleId, BattleOutcome, CityId, ClientMessage, CloseReason, MarchId, MarchState, Notice, ReplyValue, RequestError,
-    SimInput, StreamKey, WorldUpdate,
+    SimInput, SocietyRequest, StreamKey, WorldUpdate,
 };
 use claudius_world::config::Config;
 use claudius_world::testing::{fake_places, Player, TestClient};
-use claudius_world::{economy, war};
+use claudius_world::{economy, society, war};
 use rand::random_range;
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,23 @@ pub fn outcome(client: &TestClient) -> Option<BattleOutcome> {
         Notice::BattleOver { outcome, .. } => Some(outcome.clone()),
         _ => None,
     })
+}
+
+/// All of them become members of the alliance of the first one.
+pub async fn ally(game: &Game, clients: &mut [&mut TestClient]) -> Result<()> {
+    async fn done(client: &mut TestClient, what: SocietyRequest) -> Result<()> {
+        let reply = client.request(|request| ClientMessage::Society { request, what: what.clone() }).await?;
+        ensure!(reply == Ok(ReplyValue::Done), "{what:?}: {reply:?}");
+        Ok(())
+    }
+    let [founder, others @ ..] = clients else { return Ok(()) };
+    done(founder, SocietyRequest::FoundAlliance { name: "Foedus".into() }).await?;
+    for member in others {
+        done(founder, SocietyRequest::Invite { to: member.account }).await?;
+        let sql = format!("select max(id) from proposals where receiver = {} and not closed", member.account);
+        done(member, SocietyRequest::Answer { proposal: game.count(&sql).await, accept: true }).await?;
+    }
+    Ok(())
 }
 
 /// The states of a march that this player has seen, without repetitions.
@@ -195,17 +212,40 @@ async fn wars_survive_crashes() -> Result<()> {
         cities.push((client.account, city));
         governors.push((player, city));
     }
+    // half of them help each other against the others
+    let allies = cities.len() / 2;
+    let mut friends = Vec::new();
+    for (player, _) in &governors[..allies] {
+        // without entering their cities: there is no place for all
+        friends.push(game.join(player).await);
+    }
+    ally(&game, &mut friends.iter_mut().collect::<Vec<_>>()).await?;
+    drop(friends);
     let started = Instant::now();
     let mut faults = [0, 0];
     let over = "select count(*) from battles where state = 2";
+    let helped = "select count(*) from battle_helpers where has_fought";
     while started.elapsed() < Duration::from_secs(20)
-        || (game.count(over).await < 8 && started.elapsed() < Duration::from_secs(120))
+        || ((game.count(over).await < 8 || game.count(helped).await < 2)
+            && started.elapsed() < Duration::from_secs(120))
     {
         let empire = game.world().await.empire.clone();
-        let (account, from) = cities[random_range(0..cities.len())];
-        let (_, to) = cities[random_range(0..cities.len())];
+        let is_help = random_range(0..5) < 2;
+        let known = if is_help { allies } else { cities.len() };
+        let (mut account, mut from) = cities[random_range(0..known)];
+        let (_, mut to) = cities[random_range(0..known)];
+        // half of the attacks are of those who have no allies, against a city with a camp
+        let camp = game.count("select coalesce(min(target), 0) from marches where state = 7").await;
+        if !is_help && camp > 0 && random_range(0..2) == 0 {
+            (account, from) = cities[random_range(allies..cities.len())];
+            to = camp;
+        }
         let formations = vec![random_range(1..=3)];
-        let request = ClientMessage::SendMarch { request: 1, from, to, formations, demand: None };
+        let request = if is_help {
+            ClientMessage::Reinforce { request: 1, from, to, formations }
+        } else {
+            ClientMessage::SendMarch { request: 1, from, to, formations, demand: None }
+        };
         let work = async {
             // the shields of the fast world are not faster than the others
             let mut unit = empire.begin().await?;
@@ -233,13 +273,31 @@ async fn wars_survive_crashes() -> Result<()> {
             _ => {}
         }
     }
+    // those who camp stay there as long as the alliance lasts
+    game.eventually("select count(*) from marches where state in (0, 1)", 0).await?;
+    let camped = game.count("select count(*) from marches where state = 7").await;
+    for &(account, _) in &cities[..allies] {
+        let mut unit = game.world().await.empire.begin().await?;
+        let left = society::handle_request(&mut unit, account, &SocietyRequest::LeaveAlliance).await?;
+        // the last one had nobody to leave
+        match left {
+            Ok(_) => unit.commit().await?,
+            Err(_) => unit.rollback().await?,
+        }
+    }
     game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
     collect(&game, &governors).await?;
     // the last server may stop before every city had a place, and then the snapshot is not the last that happened to it
     game.eventually(UNSAVED, 0).await?;
     check_books(&game).await?;
     let (battles, marches) = (game.count(over).await, game.count("select count(*) from marches").await);
-    println!("{marches} marches, {battles} battles, {} servers and {} workers killed", faults[0], faults[1]);
+    let sql = "select count(*) from marches where mission = 3 and exists (select 1 from legions where march = marches.id and departed > 0)";
+    let (reinforcements, helped) = (game.count(sql).await, game.count(helped).await);
+    println!(
+        "{marches} marches, {battles} battles, {reinforcements} reinforcements that fought {helped} times, {camped} \
+         camped at the end, {} servers and {} workers killed",
+        faults[0], faults[1]
+    );
     game.stop().await;
     for &(_, city) in &cities {
         let sql = format!(
@@ -251,6 +309,6 @@ async fn wars_survive_crashes() -> Result<()> {
         let soldiers = i64::from(game.saved(StreamKey::City(city)).await?.soldiers());
         ensure!(soldiers == expected, "{soldiers} soldiers instead of {expected}.{}", history(&game, city).await?);
     }
-    assert!(battles >= 5, "not much of a war");
+    assert!(battles >= 5 && helped > 0, "not much of a war");
     Ok(())
 }

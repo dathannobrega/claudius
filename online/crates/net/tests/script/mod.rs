@@ -297,6 +297,7 @@ impl Player {
             ReplyCode::Besieged,
             ReplyCode::Internal,
             ReplyCode::Truce,
+            ReplyCode::CampFull,
         ];
         (code.into_iter().find(|&code| code as i32 == event.value).expect("a code of these tests"), event.id)
     }
@@ -379,6 +380,8 @@ pub fn city(id: CityId, slot: SlotId, owner: AccountId) -> WorldUpdate {
         truce_until: None,
         blockade_soldiers: 10,
         neighbour: 0,
+        allied_legions: 0,
+        allied_soldiers: 0,
     })
 }
 
@@ -396,5 +399,6 @@ pub fn battle(id: BattleId, city: CityId) -> WorldUpdate {
         started: 1,
         ends: 2,
         outcome: None,
+        helpers: Vec::new(),
     })
 }

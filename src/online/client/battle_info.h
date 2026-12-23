@@ -15,7 +15,7 @@ typedef struct {
     int is_fighting;          /**< 0 before the first invader arrives and after the end */
     int has_ended;
     int attacker_won;
-    int my_faction;           /**< SIM_FACTION_* */
+    int my_faction;           /**< The side of the player: SIM_FACTION_CITY or SIM_FACTION_ATTACKER */
     int is_enemy_human;       /**< The other side has a player giving orders now */
     int64_t millis_left;
     int has_objective;        /**< What the invaders have to capture is known */
@@ -39,6 +39,7 @@ typedef struct {
 typedef struct {
     int formation_id;
     int number;               /**< 1 for the first legion of its side */
+    int64_t ally_city;        /**< Where it comes from if an ally of the city sent it, 0 for the others */
     int figure_type;
     int initial;
     int alive;
@@ -62,11 +63,15 @@ void online_battle_info_handle_event(const sim_event *event);
 
 /** @return 0 if there is no battle */
 int online_battle_info_get(online_battle_info *info);
-/** @param faction SIM_FACTION_* @return Number of legions written */
+/** @param faction SIM_FACTION_CITY, with those of its allies, or SIM_FACTION_ATTACKER @return Number of legions written */
 int online_battle_info_legions(int faction, online_battle_legion *legions, int max);
 int online_battle_info_my_faction(void);
+/** @return 1 if the own legions help to defend the city of an ally: its governor commands them, and the player watches */
+int online_battle_info_is_watching(void);
+/** @return 0 if the legion runs, or leaves: it does not listen to orders */
+int online_battle_info_obeys(int formation_id);
 
-/** @return the formation of the own legion with a soldier or with its standard in the tile, or 0 */
+/** @return the formation of the legion of the own side with a soldier or with its standard in the tile, or 0 */
 int online_battle_info_own_legion_at(int grid_offset);
 int online_battle_info_can_use_layout(int formation_id, int layout);
 void online_battle_info_go_to_own_legions(void);
