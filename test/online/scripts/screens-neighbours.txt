@@ -1,0 +1,64 @@
+# The cities that the server governs, with the player at home. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+key_until menu Escape
+press empire
+wait_window empire
+wait 400
+# the strongest ones
+move 375 192
+wait 900
+shot neighbour-on-map
+click 375 192
+wait 300
+expect_no_name close port
+expect_no_name escort port
+shot neighbour
+press send army
+wait_window army
+press legion 1
+expect_no_name demand 0
+wait 300
+shot neighbour-attack
+press send it
+wait_window empire
+wait 600
+# one without walls
+click 125 160
+wait 300
+shot neighbour-small
+press send army
+wait_window army
+wait 300
+shot neighbour-small-attack
+press cancel
+wait_window empire
+press market
+wait_window market
+press goods 1
+wait 300
+shot neighbour-offers
+hover buy offer 0
+wait 900
+shot neighbour-offer
+press close
+wait_window empire

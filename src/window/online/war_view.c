@@ -3,7 +3,6 @@
 #include "city/view.h"
 #include "core/calc.h"
 #include "core/image_group.h"
-#include "core/lang.h"
 #include "core/time.h"
 #include "figure/formation.h"
 #include "figure/type.h"
@@ -14,6 +13,7 @@
 #include "input/scroll.h"
 #include "input/zoom.h"
 #include "map/grid.h"
+#include "online/client/empire.h"
 #include "online/client/text.h"
 #include "sound/city.h"
 #include "widget/city/city.h"
@@ -33,6 +33,7 @@
 #define TILE_HEIGHT 30
 #define MAX_CACHED_TILES 64
 #define FORMATION_IMAGE_SIZE 46
+#define COLOR_ALLY 0xff40a860
 
 static struct {
     int was_sidebar_collapsed;
@@ -185,6 +186,19 @@ static color_t morale_color(int morale)
     return morale >= 60 ? 0xff3f9f3f : morale >= 30 ? 0xffd9a520 : 0xffc02a1a;
 }
 
+/** What it is doing, in a word. @return 0 if there is nothing to say */
+static const uint8_t *legion_state(const online_battle_legion *legion)
+{
+    if (legion->alive <= 0) {
+        return 0;
+    }
+    return legion->is_retreating ? translation_for(TR_ONLINE_LEGION_RETREATING) :
+        legion->can_rally ? translation_for(TR_ONLINE_LEGION_RALLYING) :
+        legion->is_broken ? translation_for(TR_ONLINE_LEGION_BROKEN) :
+        legion->is_fighting ? translation_for(TR_ONLINE_LEGION_FIGHTING) :
+        legion->is_under_fire ? translation_for(TR_ONLINE_LEGION_UNDER_FIRE) : 0;
+}
+
 int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y, int width, int is_selected)
 {
     int state = ui_area(ui_name("legion", legion->number), x, y, width, WAR_LEGION_ROW_HEIGHT - 3);
@@ -193,19 +207,28 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     if (is_selected || (ui_is_drawing() && (state & UI_HOVERED))) {
         ui_frame(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
     }
-    ui_image_in(legion->image_id, x + 3, y + 3, 28, 28);
+    if (legion->ally_city) {
+        ui_fill(x + 1, y + 1, 3, WAR_LEGION_ROW_HEIGHT - 5, is_gone ? 0xff5a4a38 : COLOR_ALLY);
+    }
+    ui_image_in(legion->image_id, x + 4, y + 3, 28, 28);
     const uint8_t *soldiers = online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->alive),
         online_text_number(legion->initial), 0);
-    if (legion->is_broken || legion->is_retreating) {
-        ui_text_fit(translation_for(legion->is_broken ? TR_ONLINE_LEGION_BROKEN : TR_ONLINE_LEGION_RETREATING),
-            x + 36, y + 6, width - 40, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
+    const uint8_t *legion_does = legion_state(legion);
+    const uint8_t *name = online_text_legion(legion->name_group, legion->name_id);
+    if (legion->ally_city) {
+        name = online_text(TR_ONLINE_HELP_LEGION_OF, name, online_empire_city_name(legion->ally_city), 0);
+    }
+    if (legion_does || (legion->ally_city && !is_gone)) {
+        ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
+        ui_text_fit(legion_does ? legion_does : online_empire_city_name(legion->ally_city), x + 58, y + 6, width - 60,
+            FONT_NORMAL_PLAIN, legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,
             is_gone ? 0xff9a8f80 : 0);
     }
     ui_bar(x + 36, y + 22, width - 42, 7, is_gone ? 0 : legion->morale, morale_color(legion->morale));
-    ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP,
-        lang_get_string(legion->name_group, legion->name_id), soldiers, online_text_number(legion->morale)));
+    ui_tooltip(x, y, width, WAR_LEGION_ROW_HEIGHT - 3, online_text(TR_ONLINE_LEGION_TOOLTIP, name,
+        soldiers, online_text_number(legion->morale)));
     return state & UI_CLICKED ? 1 : 0;
 }
 
@@ -219,7 +242,11 @@ void war_view_draw_banner(const online_battle_legion *legion, int is_enemy, int 
     clip_to_map();
     int left = x - BANNER_WIDTH / 2;
     int top = y - BANNER_HEIGHT - 46 * 100 / city_view_get_scale();
-    color_t color = is_enemy ? 0xffc02a1a : is_selected ? COLOR_FONT_YELLOW : 0xff4a78c8;
+    color_t color = is_enemy ? 0xffc02a1a : is_selected ? COLOR_FONT_YELLOW :
+        legion->ally_city ? COLOR_ALLY : 0xff4a78c8;
+    if (legion->is_broken && !is_selected) {
+        color = 0xff9a9a9a; // whoever runs is no danger now, and no help
+    }
     ui_fill(left, top, BANNER_WIDTH, BANNER_HEIGHT, 0xd0201810);
     ui_frame(left, top, BANNER_WIDTH, BANNER_HEIGHT, color);
     ui_frame(left + 1, top + 1, BANNER_WIDTH - 2, BANNER_HEIGHT - 2, color);
@@ -248,6 +275,13 @@ void war_view_draw_area(int x, int y, int radius, color_t color)
     graphics_reset_clip_rectangle();
 }
 
+static void draw_label(int left, int top, int width, const uint8_t *text, color_t color)
+{
+    ui_fill(left, top, width, 20, 0xe0201810);
+    ui_frame(left, top, width, 20, color);
+    text_draw(text, left + 6, top + 5, FONT_NORMAL_WHITE, 0);
+}
+
 void war_view_draw_flag(int x, int y, const uint8_t *text, color_t color)
 {
     int pixel_x, pixel_y;
@@ -255,12 +289,22 @@ void war_view_draw_flag(int x, int y, const uint8_t *text, color_t color)
         return;
     }
     clip_to_map();
-    int width = text_get_width(text, FONT_NORMAL_WHITE) + 12;
     int top = pixel_y - 44;
     ui_fill(pixel_x - 1, top, 2, 44, COLOR_BLACK);
-    ui_fill(pixel_x, top, width, 20, 0xe0201810);
-    ui_frame(pixel_x, top, width, 20, color);
-    text_draw(text, pixel_x + 6, top + 5, FONT_NORMAL_WHITE, 0);
+    draw_label(pixel_x, top, text_get_width(text, FONT_NORMAL_WHITE) + 12, text, color);
+    graphics_reset_clip_rectangle();
+}
+
+void war_view_draw_label_below(int x, int y, const uint8_t *text, color_t color)
+{
+    int pixel_x, pixel_y;
+    if (!ui_is_drawing() || !tile_to_pixels(x, y, &pixel_x, &pixel_y) || is_far_from_map(pixel_x, pixel_y)) {
+        return;
+    }
+    clip_to_map();
+    int width = text_get_width(text, FONT_NORMAL_WHITE) + 12;
+    ui_fill(pixel_x - 1, pixel_y, 2, 24, color);
+    draw_label(pixel_x - width / 2, pixel_y + 24, width, text, color);
     graphics_reset_clip_rectangle();
 }
 
@@ -285,7 +329,8 @@ void war_view_draw_order_mark(void)
     war_view_draw_area(data.order.x, data.order.y, age / 150 % 2, COLOR_FONT_YELLOW);
 }
 
-int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width)
+int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width,
+    const uint8_t *why_not)
 {
     // the images show the lines as they are seen, and they turn with the camera
     int is_turned = city_view_orientation() == DIR_2_RIGHT || city_view_orientation() == DIR_6_LEFT;
@@ -312,14 +357,17 @@ int war_view_layout_formations(const online_battle_legion *legion, int current, 
         }
         int left = x + num_shown % per_row * FORMATION_IMAGE_SIZE;
         int top = y + num_shown / per_row * FORMATION_IMAGE_SIZE;
-        if (ui_button(ui_name("formation", layout), left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2, 0,
-            UI_FILLED | (current == layout ? UI_SELECTED : 0))) {
+        if (ui_button_unless(ui_name("formation", layout), left, top, FORMATION_IMAGE_SIZE - 2,
+            FORMATION_IMAGE_SIZE - 2, 0, UI_FILLED | (current == layout ? UI_SELECTED : 0), why_not)) {
             clicked = layout;
         }
         ui_image_in(image_group(GROUP_FORT_FORMATIONS) +
             (is_turned ? formations[i].turned_image : formations[i].image), left + 3, top + 3,
             FORMATION_IMAGE_SIZE - 8, FORMATION_IMAGE_SIZE - 8);
-        ui_tooltip(left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2, translation_for(formations[i].name));
+        if (!why_not) {
+            ui_tooltip(left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2,
+                translation_for(formations[i].name));
+        }
         num_shown++;
     }
     return clicked;

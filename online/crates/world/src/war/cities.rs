@@ -25,12 +25,15 @@ pub struct City {
     pub battle: Option<BattleId>,
     /// Nobody can close its port until then.
     pub truce_until: Option<Millis>,
+    /// The server governs it. It can always be attacked, and whoever does it is no enemy of the players.
+    pub is_neighbour: bool,
 }
 
 /// `None` if it does not exist (any more).
 pub async fn find(unit: &Unit, id: CityId) -> Result<Option<City>> {
     let sql = "select c.owner, s.x, s.y, s.coastal, s.produces, c.population, c.has_attacked,
-                   (extract(epoch from c.shield_until) * 1000)::bigint, c.siege_window_start, c.battle, c.sea_truce_until
+                   (extract(epoch from c.shield_until) * 1000)::bigint, c.siege_window_start, c.battle, c.sea_truce_until,
+                   c.neighbour > 0
                from cities c join slots s on s.id = c.slot where c.id = $1";
     let row = unit.db().query_opt(&unit.prepare(sql).await?, &[&id]).await?;
     Ok(row.map(|row| City {
@@ -44,6 +47,7 @@ pub async fn find(unit: &Unit, id: CityId) -> Result<Option<City>> {
         window_start: row.get::<_, i16>(8) as u16,
         battle: row.get(9),
         truce_until: row.get(10),
+        is_neighbour: row.get(11),
     }))
 }
 
@@ -56,17 +60,26 @@ impl City {
     /// shield stops it.
     pub fn is_protected(&self, now: Millis) -> bool {
         let is_small = self.population < config().shield.min_population;
-        self.is_shielded(now) || (is_small && !self.has_attacked)
+        self.is_shielded(now) || (is_small && !self.has_attacked && !self.is_neighbour)
     }
 
     /// The first moment, from now on, when a siege or a blockade may begin, if nothing changes.
     pub fn next_opening(&self, now: Millis) -> Millis {
         let from = self.shield_until.map_or(now, |until| until.max(now));
-        next_opening(self.window_start, config().siege_window_minutes, from)
+        next_opening(self.window_start, window_minutes(self.is_neighbour), from)
     }
 
     pub fn makes(&self, resource: Resource) -> bool {
         self.produces.contains(&resource.into())
+    }
+}
+
+/// Of each day, in which a siege of a city may begin.
+pub fn window_minutes(is_neighbour: bool) -> u16 {
+    if is_neighbour {
+        MINUTES_OF_A_DAY
+    } else {
+        config().siege_window_minutes
     }
 }
 

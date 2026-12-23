@@ -15,6 +15,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("0004_world", include_str!("../migrations/0004_world.sql")),
     ("0005_sea", include_str!("../migrations/0005_sea.sql")),
     ("0006_absence", include_str!("../migrations/0006_absence.sql")),
+    ("0007_neighbours", include_str!("../migrations/0007_neighbours.sql")),
+    ("0008_goals", include_str!("../migrations/0008_goals.sql")),
+    ("0009_society", include_str!("../migrations/0009_society.sql")),
+    ("0010_reinforcements", include_str!("../migrations/0010_reinforcements.sql")),
 ];
 
 /// Nothing that the server does takes this long. Something is wrong and it is better to know.
@@ -51,13 +55,24 @@ pub fn pool(url: &str, size: usize) -> Result<Pool> {
 
 /// Brings the schema up to date. Safe to run from several processes at once.
 pub async fn migrate(client: &mut Client) -> Result<()> {
+    apply(client, MIGRATIONS).await
+}
+
+/// The schema of an old server, whose last migration was this one.
+#[cfg(test)]
+pub async fn migrate_until(client: &mut Client, last: &str) -> Result<()> {
+    let count = MIGRATIONS.iter().position(|(name, _)| *name == last).context("no such migration")? + 1;
+    apply(client, &MIGRATIONS[..count]).await
+}
+
+async fn apply(client: &mut Client, migrations: &[(&str, &str)]) -> Result<()> {
     let tx = client.transaction().await?;
     tx.batch_execute(
         "select pg_advisory_xact_lock(29073);
          create table if not exists migrations (name text primary key, applied_at timestamptz not null default now());",
     )
     .await?;
-    for (name, sql) in MIGRATIONS {
+    for (name, sql) in migrations {
         if tx.query_opt("select 1 from migrations where name = $1", &[name]).await?.is_none() {
             tx.batch_execute(sql).await.with_context(|| format!("migration {name}"))?;
             tx.execute("insert into migrations (name) values ($1)", &[name]).await?;

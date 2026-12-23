@@ -19,6 +19,9 @@ enum {
     RULE_ROCK_CLEARING_COST,
     RULE_ROCK_CLEARING_DAYS,
     RULE_ROCK_CLEARING_TILES,
+    RULE_LEGION_UPKEEP,
+    RULE_MONUMENT_UPKEEP,
+    RULE_UPKEEP_GRACE_YEARS,
     RULE_MAX
 };
 
@@ -36,6 +39,9 @@ static const struct {
     [RULE_ROCK_CLEARING_COST] = { "rock_clearing_cost", 60, 1, 10000 },
     [RULE_ROCK_CLEARING_DAYS] = { "rock_clearing_days", 48, 1, 10000 },
     [RULE_ROCK_CLEARING_TILES] = { "rock_clearing_tiles", 4, 0, 100 },
+    [RULE_LEGION_UPKEEP] = { "legion_upkeep", 25, 0, SIM_RULES_MAX_UPKEEP },
+    [RULE_MONUMENT_UPKEEP] = { "monument_upkeep", 25, 0, SIM_RULES_MAX_UPKEEP },
+    [RULE_UPKEEP_GRACE_YEARS] = { "upkeep_grace_years", 3, 0, 1000 },
 };
 
 static int rules[RULE_MAX];
@@ -153,4 +159,19 @@ int sim_rules_rock_clearing_days(void)
 int sim_rules_rock_clearing_tiles(void)
 {
     return rules[RULE_ROCK_CLEARING_TILES];
+}
+
+int sim_rules_legion_upkeep(void)
+{
+    return rules[RULE_LEGION_UPKEEP];
+}
+
+int sim_rules_monument_upkeep(void)
+{
+    return rules[RULE_MONUMENT_UPKEEP];
+}
+
+int sim_rules_upkeep_grace_years(void)
+{
+    return rules[RULE_UPKEEP_GRACE_YEARS];
 }

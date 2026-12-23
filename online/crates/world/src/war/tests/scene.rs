@@ -1,10 +1,10 @@
 use crate::empire::{Empire, Outgoing, Unit};
 use crate::testing::{self, TestDatabase};
-use crate::{economy, war};
+use crate::{economy, society, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, ref_from_args, AccountId, Battle, BattleId, Blockade, CityId, ClientMessage, March, MarchId, Millis,
-    Mission, Notice, ReplyValue, RequestError, Resource, SimEvent, SimInput, StreamKey, WorldUpdate,
+    Mission, Notice, ReplyValue, RequestError, Resource, SimEvent, SimInput, SocietyRequest, StreamKey, WorldUpdate,
 };
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -26,17 +26,23 @@ pub struct Scene {
     /// To look at the tables.
     pub client: tokio_postgres::Client,
     pub now: Millis,
+    /// The server dies before each commit, and does everything again.
+    pub crashes: bool,
+    has_died: bool,
     tick: u32,
     updates: broadcast::Receiver<Arc<Vec<Outgoing>>>,
 }
 
 impl Scene {
     pub async fn new() -> Scene {
-        let database = TestDatabase::create().await;
+        Scene::on(TestDatabase::create().await).await
+    }
+
+    pub async fn on(database: TestDatabase) -> Scene {
         let empire = database.empire().await;
         let updates = empire.subscribe();
         let client = database.client().await;
-        Scene { empire, client, database, now: NOON, tick: 0, updates }
+        Scene { empire, client, database, now: NOON, crashes: false, has_died: false, tick: 0, updates }
     }
 
     pub async fn unit(&self) -> Unit {
@@ -86,16 +92,42 @@ impl Scene {
     pub async fn event(&mut self, stage: StreamKey, kind: u16, args: &[i32]) {
         self.tick += 1;
         let event = SimEvent { tick: self.tick, seq: 0, kind, args: args.into() };
-        let mut unit = self.unit().await;
-        match stage {
-            StreamKey::City(city) if (0x100..0x200).contains(&kind) => economy::on_event(&mut unit, city, &event).await,
-            _ => war::on_event(&mut unit, stage, &event).await,
+        for _ in 0..self.times() {
+            // the one before was not committed
+            let mut unit = self.unit().await;
+            match stage {
+                StreamKey::City(city) if (0x100..0x200).contains(&kind) => {
+                    economy::on_event(&mut unit, city, &event).await
+                }
+                _ => war::on_event(&mut unit, stage, &event).await,
+            }
+            .unwrap();
+            self.end(unit).await;
         }
-        .unwrap();
+    }
+
+    fn times(&self) -> i32 {
+        if self.crashes {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The first of two units dies.
+    async fn end(&mut self, unit: Unit) {
+        if self.crashes && !std::mem::replace(&mut self.has_died, true) {
+            return drop(unit);
+        }
+        self.has_died = false;
         unit.commit().await.unwrap();
     }
 
     pub async fn request(&self, account: AccountId, request: ClientMessage) -> Result<ReplyValue, RequestError> {
+        if self.crashes {
+            let mut unit = self.unit().await;
+            let _ = war::handle_request(&mut unit, account, &request).await.unwrap();
+        }
         let mut unit = self.unit().await;
         let reply = war::handle_request(&mut unit, account, &request).await.unwrap();
         // as the server does
@@ -132,6 +164,65 @@ impl Scene {
             ReplyValue::MarchSent(march) => Ok(march),
             other => panic!("{other:?}"),
         }
+    }
+
+    pub async fn reinforce(
+        &self,
+        (account, from): Governor,
+        to: CityId,
+        formations: &[i32],
+    ) -> Result<MarchId, RequestError> {
+        let request = ClientMessage::Reinforce { request: 1, from, to, formations: formations.into() };
+        match self.request(account, request).await? {
+            ReplyValue::MarchSent(march) => Ok(march),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Legions with these soldiers are on their way to help an ally. The formations of a second army begin after `first`.
+    pub async fn help(&mut self, from: Governor, to: CityId, first: i32, soldiers: &[i32]) -> MarchId {
+        let formations: Vec<i32> = (first..).take(soldiers.len()).collect();
+        let march = self.reinforce(from, to, &formations).await.unwrap();
+        self.leave(from.1, soldiers).await;
+        march
+    }
+
+    pub async fn society(&self, account: AccountId, request: SocietyRequest) -> Result<(), RequestError> {
+        let mut unit = self.unit().await;
+        let reply = society::handle_request(&mut unit, account, &request).await.unwrap();
+        match reply {
+            Ok(_) => unit.commit().await.unwrap(),
+            Err(_) => unit.rollback().await.unwrap(),
+        }
+        reply.map(|_| ())
+    }
+
+    /// The alliance of the first one, with all the others in it.
+    pub async fn ally(&self, members: &[AccountId]) {
+        let name = format!("Pax {}", members[0]);
+        self.society(members[0], SocietyRequest::FoundAlliance { name }).await.unwrap();
+        for &member in &members[1..] {
+            self.society(members[0], SocietyRequest::Invite { to: member }).await.unwrap();
+            let sql = format!("select max(id) from proposals where receiver = {member} and not closed");
+            let proposal = self.number(&sql).await;
+            self.society(member, SocietyRequest::Answer { proposal, accept: true }).await.unwrap();
+        }
+    }
+
+    /// Between two players.
+    pub async fn pact(&self, one: AccountId, other: AccountId) {
+        self.society(one, SocietyRequest::OfferPact { to: other }).await.unwrap();
+        self.society(other, SocietyRequest::OfferPact { to: one }).await.unwrap();
+    }
+
+    /// A city says how many legions it has.
+    pub async fn report(&self, city: CityId, legions: i32) {
+        self.execute(&format!(
+            "insert into goal_cities (city, waits_for_report, population, best_population, legions)
+                 values ({city}, false, 1000, 1000, {legions})
+                 on conflict (city) do update set waits_for_report = false, legions = excluded.legions"
+        ))
+        .await;
     }
 
     /// A city with this treasury hears that it has to pay a fleet, and then its legions leave.
@@ -208,8 +299,18 @@ impl Scene {
 
     /// The simulation decides a battle: `(slot, alive)` of the attackers.
     pub async fn decide(&mut self, battle: BattleId, winner: u8, attackers: &[(i32, i32)]) {
+        self.decide_with(battle, winner, attackers, &[]).await;
+    }
+
+    /// The same, with those of the allies of the city.
+    pub async fn decide_with(&mut self, battle: BattleId, winner: u8, attackers: &[(i32, i32)], allies: &[(i32, i32)]) {
         let [low, high] = ref_args(battle);
         let stage = StreamKey::Battle(battle);
+        for &(slot, alive) in allies {
+            let sql = format!("select soldiers::bigint from battle_allies where battle = {battle} and slot = {slot}");
+            let came = self.number(&sql).await as i32;
+            self.event(stage, EVT_BATTLE_LEGION, &[low, high, 3, slot, 13, came, alive, 40]).await;
+        }
         self.event(stage, EVT_BATTLE_LEGION, &[low, high, 1, 5, 13, 16, 9, 50]).await;
         for &(slot, alive) in attackers {
             let sql = "select coalesce(max(l.departed), 16) from legions l join battles b on b.march = l.march
@@ -227,16 +328,22 @@ impl Scene {
         for &(resource, amount) in loot {
             self.event(StreamKey::Battle(battle), EVT_BATTLE_LOOT, &[low, high, resource, amount]).await;
         }
-        let mut unit = self.unit().await;
-        let event = SimEvent { tick: 1, seq: 0, kind: EVT_BATTLE_FINISHED, args: vec![low, high] };
-        war::on_event(&mut unit, StreamKey::Battle(battle), &event).await.unwrap();
-        unit.db().execute("update cities set battle = null where battle = $1", &[&battle]).await.unwrap();
-        unit.db().execute("delete from inbox where kind = 1 and stage = $1", &[&battle]).await.unwrap();
-        unit.db().execute("delete from stages where kind = 1 and id = $1", &[&battle]).await.unwrap();
-        unit.commit().await.unwrap();
+        for _ in 0..self.times() {
+            let mut unit = self.unit().await;
+            let event = SimEvent { tick: 1, seq: 0, kind: EVT_BATTLE_FINISHED, args: vec![low, high] };
+            war::on_event(&mut unit, StreamKey::Battle(battle), &event).await.unwrap();
+            unit.db().execute("update cities set battle = null where battle = $1", &[&battle]).await.unwrap();
+            unit.db().execute("delete from inbox where kind = 1 and stage = $1", &[&battle]).await.unwrap();
+            unit.db().execute("delete from stages where kind = 1 and id = $1", &[&battle]).await.unwrap();
+            self.end(unit).await;
+        }
     }
 
     pub async fn timer(&self) {
+        if self.crashes {
+            let mut unit = self.unit().await;
+            war::on_timer(&mut unit).await.unwrap();
+        }
         let mut unit = self.unit().await;
         war::on_timer(&mut unit).await.unwrap();
         economy::on_timer(&mut unit).await.unwrap();

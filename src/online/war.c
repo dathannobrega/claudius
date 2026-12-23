@@ -9,6 +9,7 @@
 #include "online/sim.h"
 #include "online/war_internal.h"
 
+#include <stddef.h>
 #include <string.h>
 
 war_state war;
@@ -17,8 +18,16 @@ typedef char assert_only_numbers_of_32_bits[sizeof(war_state) % sizeof(int32_t) 
 
 #define STATE_SIZE (sizeof(war_state) / sizeof(int32_t))
 
+/** Of the cities saved before the sieges became longer. One that was going on then ends with the rules of now */
+#define SIZE_WITHOUT_SIEGE offsetof(war_state, siege)
+
 // of the interface: not saved, and the simulation never looks at it
 static int player_faction = SIM_FACTION_CITY;
+
+int war_side(int faction)
+{
+    return faction == SIM_FACTION_ALLY ? SIM_FACTION_CITY : faction;
+}
 
 formation *war_get_legion(int formation_id)
 {
@@ -96,12 +105,18 @@ static int obeys(const formation *m)
         !(formation_is_invader(m) && war.battle.phase == WAR_PHASE_ENDED);
 }
 
+/** It obeys again once it has rallied. Until then the only order for an invader is to leave the city */
+static int is_broken_in_battle(const formation *m)
+{
+    return war_is_fighting() && formation_has_low_morale(m) && war_battle_get_participant(m->id);
+}
+
 int war_order_move(formation *m, int x, int y)
 {
     if (!map_grid_is_inside(x, y, 1)) {
         return SIM_ERR_BAD_ARGS;
     }
-    if (!obeys(m)) {
+    if (!obeys(m) || is_broken_in_battle(m)) {
         return SIM_ERR_REJECTED;
     }
     map_tile tile = { .x = x, .y = y, .grid_offset = map_grid_offset(x, y) };
@@ -113,6 +128,11 @@ int war_order_move(formation *m, int x, int y)
     } else if (formation_legion_at_building(tile.grid_offset) == (int) m->id) {
         formation_legion_return_home(m);
         return SIM_OK;
+    } else if (x != m->x_home || y != m->y_home) {
+        map_routing_calculate_distances(m->x_home, m->y_home);
+        if (map_routing_distance(tile.grid_offset) <= 0) {
+            return SIM_ERR_REJECTED;
+        }
     }
     formation_legion_move_to(m, &tile);
     return SIM_OK;
@@ -123,7 +143,7 @@ int war_order_layout(formation *m, int layout)
     if (!can_use_layout(m, layout)) {
         return SIM_ERR_BAD_ARGS;
     }
-    if (m->in_distant_battle || (formation_is_invader(m) && !obeys(m))) {
+    if (m->in_distant_battle || (formation_is_invader(m) && !obeys(m)) || is_broken_in_battle(m)) {
         return SIM_ERR_REJECTED;
     }
     formation_legion_change_layout(m, layout);
@@ -137,9 +157,17 @@ int war_order_return(formation *m)
     }
     if (formation_is_invader(m)) {
         war_battle_retreat(m);
-    } else {
-        formation_legion_return_home(m);
+        return SIM_OK;
     }
+    if (is_broken_in_battle(m)) {
+        return SIM_ERR_REJECTED;
+    }
+    if (formation_is_ally(m)) {
+        // no walls around its camp: there it stands ready to fight
+        formation_legion_restore_layout(m);
+        return war_order_move(m, m->x, m->y);
+    }
+    formation_legion_return_home(m);
     return SIM_OK;
 }
 
@@ -189,7 +217,7 @@ static int apply_order(const sim_input *input)
     if (!m) {
         return SIM_ERR_BAD_ARGS;
     }
-    if (m->faction_id != input->faction) {
+    if (war_side(m->faction_id) != input->faction) {
         return SIM_ERR_NOT_ALLOWED;
     }
     if (sim_is_online()) {
@@ -203,7 +231,7 @@ static int apply_order(const sim_input *input)
         case SIM_CMD_LEGION_RETURN:
             return war_order_return(m);
         default:
-            return formation_is_invader(m) ? SIM_ERR_NOT_ALLOWED : set_rally_point(m, args[1], args[2], args[3]);
+            return formation_is_city_legion(m) ? set_rally_point(m, args[1], args[2], args[3]) : SIM_ERR_NOT_ALLOWED;
     }
 }
 
@@ -264,6 +292,7 @@ void war_update(void)
 {
     war_march_update();
     war_battle_update();
+    war_rules_end_tick();
 }
 
 void war_legion_deleted(int formation_id)
@@ -359,7 +388,7 @@ static int is_valid_march(const war_march *march)
 
 static int is_valid_participant(const war_participant *participant)
 {
-    if (participant->faction != SIM_FACTION_CITY && participant->faction != SIM_FACTION_ATTACKER) {
+    if (!is_between(participant->faction, SIM_FACTION_CITY, SIM_FACTION_ALLY)) {
         return 0;
     }
     if (participant->formation_id) {
@@ -394,6 +423,22 @@ static int is_valid_battle(const war_battle *battle)
         is_between(battle->ai_defense_x, 0, GRID_SIZE - 1) && is_between(battle->ai_defense_y, 0, GRID_SIZE - 1));
 }
 
+static int is_valid_siege(const war_siege *siege)
+{
+    for (int i = 0; i < WAR_MAX_PARTICIPANTS; i++) {
+        if (!is_between(siege->refuge_x[i], 0, GRID_SIZE - 1) || !is_between(siege->refuge_y[i], 0, GRID_SIZE - 1)) {
+            return 0;
+        }
+    }
+    return is_between(siege->stage, WAR_STAGE_APPROACH, WAR_STAGE_MAX - 1) &&
+        is_between(siege->wall_x, 0, GRID_SIZE - 1) && is_between(siege->wall_y, 0, GRID_SIZE - 1) &&
+        is_between(siege->ai_breach_x, 0, GRID_SIZE - 1) && is_between(siege->ai_breach_y, 0, GRID_SIZE - 1) &&
+        is_between(siege->ai_inside_x, 0, GRID_SIZE - 1) && is_between(siege->ai_inside_y, 0, GRID_SIZE - 1) &&
+        is_between(siege->ai_is_assault, 0, 1) && is_between(siege->ai_is_charging, 0, 1) &&
+        siege->wall_ticks >= 0 && siege->ai_regroup_ticks >= 0 &&
+        siege->ai_num_regroups >= 0 && siege->ai_defense_ticks >= 0;
+}
+
 static int is_valid_state(void)
 {
     if (!is_between(war.shield, 0, 1) ||
@@ -413,7 +458,7 @@ static int is_valid_state(void)
             return 0;
         }
     }
-    return is_valid_battle(&war.battle);
+    return is_valid_battle(&war.battle) && is_valid_siege(&war.siege);
 }
 
 int war_load_state(buffer *buf)
@@ -423,11 +468,12 @@ int war_load_state(buffer *buf)
         war_reset(); // saved before there were wars
         return 1;
     }
-    if (size != sizeof(war_state)) {
+    if (size != sizeof(war_state) && size != SIZE_WITHOUT_SIEGE) {
         return 0;
     }
+    war_reset();
     int32_t *numbers = (int32_t *) &war;
-    for (unsigned int i = 0; i < STATE_SIZE; i++) {
+    for (unsigned int i = 0; i < size / sizeof(int32_t); i++) {
         numbers[i] = buffer_read_i32(buf);
     }
     if (!is_valid_state()) {

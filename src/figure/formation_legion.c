@@ -13,6 +13,7 @@
 #include "map/grid.h"
 #include "map/routing.h"
 #include "map/routing_terrain.h"
+#include "online/upkeep.h"
 #include "online/war.h"
 #include "scenario/distant_battle.h"
 
@@ -38,6 +39,7 @@ void formation_legion_delete_for_fort(building *fort)
         formation *m = formation_get(fort->formation_id);
         if (m->in_use) {
             war_legion_deleted(m->id);
+            upkeep_legion_deleted(m->id);
             if (m->standard_figure_id) {
                 figure_delete(figure_get(m->standard_figure_id));
             }
@@ -131,7 +133,7 @@ static int can_move_to(const formation *m, const map_tile *tile)
     if (map_routing_distance(tile->grid_offset) <= 0) {
         return 0; // unable to route there
     }
-    if (tile->x == m->x_home && tile->y == m->y_home) {
+    if (tile->x == m->x_home && tile->y == m->y_home && !formation_is_ally(m)) {
         return 0; // use formation_legion_return_home
     }
     return 1;

@@ -1,6 +1,6 @@
 //! Who is connected.
 
-use crate::empire::{now, Online};
+use crate::empire::Online;
 use crate::stage::ConnectionId;
 use claudius_protocol::{AccountId, GoodbyeReason, Notice, ServerMessage};
 use std::collections::HashMap;
@@ -53,15 +53,11 @@ impl Players {
         self.players.lock().expect("no panics while locked").len()
     }
 
-    pub fn say(&self, from: String, text: String) {
-        let _ = self.talk.send(Arc::new(ServerMessage::Chat { from, text, at: now() }));
-    }
-
     pub fn announce(&self, notice: Notice) {
         let _ = self.talk.send(Arc::new(ServerMessage::Notice(notice)));
     }
 
-    /// Chat and announcements. Missing some of them is not serious.
+    /// Announcements. Missing some of them is not serious.
     pub fn listen(&self) -> broadcast::Receiver<Arc<ServerMessage>> {
         self.talk.subscribe()
     }

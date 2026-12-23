@@ -2,7 +2,10 @@
 
 mod script;
 
-use claudius_net::abi::{BlockadeEndCode, CloseCode, ErrorCode, EventType, MissionCode, ReplyCode, State};
+use claudius_net::abi::{
+    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
+    ReplyCode, SocietyNoticeCode, State,
+};
 use claudius_net::Client;
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, Incoming, Limits};
@@ -181,6 +184,31 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     let event = player.until(EventType::ArmyTooSmall).await;
     assert_eq!((event.id, event.city, event.value, event.extra), (4, 10, 9, 40));
 
+    // allies
+    let (march, from, city, soldiers) = (4, 11, 10, 32);
+    let reason = HelpEnd::NoAlliance;
+    let (kind, no_alliance) = (|kind: HelpEvent| kind as i32, HelpEndCode::NoAlliance as i32);
+    for (notice, expected) in [
+        (Notice::HelpComing { march, from, city, soldiers, arrives: 77 }, (kind(HelpEvent::Coming), 11, 32, 0, 77)),
+        (Notice::HelpArrived { march, from, city, soldiers, battle: None }, (kind(HelpEvent::Arrived), 11, 32, 0, 0)),
+        (
+            Notice::HelpArrived { march, from, city, soldiers, battle: Some(9) },
+            (kind(HelpEvent::Arrived), 11, 32, 1, 0),
+        ),
+        (Notice::HelpLeft { march, from, city, soldiers, reason }, (kind(HelpEvent::Left), 11, 32, no_alliance, 0)),
+        (Notice::GarrisonChanged { march, city, allied_soldiers: 0 }, (kind(HelpEvent::Changed), 4, 0, 0, 0)),
+        (Notice::HelpFought { battle: 9, city, won: true, soldiers, losses: 3 }, (kind(HelpEvent::Won), 9, 32, 3, 0)),
+        (
+            Notice::HelpFought { battle: 9, city, won: false, soldiers: 0, losses: 3 },
+            (kind(HelpEvent::Lost), 9, 0, 3, 0),
+        ),
+    ] {
+        guest.send(ServerMessage::Notice(notice));
+        let event = player.until(EventType::Help).await;
+        assert_eq!((event.side, event.id, event.value, event.extra, event.time), expected);
+        assert_eq!(event.city, 10);
+    }
+
     // at sea
     guest.send(ServerMessage::Notice(Notice::FleetUnpaid { march: 4, city: 10, denarii: 500 }));
     let event = player.until(EventType::FleetUnpaid).await;
@@ -198,6 +226,86 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     guest.send(ServerMessage::Notice(Notice::SeaBattle { port: 10, won: true, losses: 5, enemy_losses: 24 }));
     let event = player.until(EventType::SeaBattle).await;
     assert_eq!((event.city, event.value, event.extra, event.id), (10, 1, 5, 24));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_rome_asks_for_and_who_is_the_first() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let request = RomanRequest {
+        id: 5,
+        kind: RequestKind::Sell,
+        resource: 7,
+        target: 9,
+        progress: 4,
+        denarii: 80,
+        glory: 3,
+        step: 0,
+    };
+    let title = |account, ranking, place| {
+        let name = format!("Player {account}");
+        Title { season: 2, ranking, place, account, name, value: 70 }
+    };
+    let titles = vec![title(99, Ranking::War, 2), title(99, Ranking::Trade, 1), title(ACCOUNT, Ranking::People, 3)];
+    let (city_of, requests) = (10, vec![request]);
+    assert_eq!(player.client.goals(), None);
+    guest.world(vec![
+        slot(1, Some(10)),
+        slot(2, Some(11)),
+        city(10, 1, ACCOUNT),
+        city(11, 2, 99),
+        WorldUpdate::Goals(GoalUpdate::Season { number: 3, ends: 77 }),
+        WorldUpdate::Goals(GoalUpdate::Titles(titles)),
+        WorldUpdate::Goals(GoalUpdate::Glory { season: 6, total: 60 }),
+        WorldUpdate::Goals(GoalUpdate::Requests { city: city_of, requests, next: None, exchange: 5, paid: 1, most: 2 }),
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let goals = player.client.goals().unwrap();
+    assert_eq!((goals.season, goals.ends, goals.season_glory, goals.total_glory), (3, 77, 6, 60));
+    let asked = player.client.roman_requests()[0];
+    assert_eq!((asked.id, asked.city, asked.kind, asked.resource), (5, 10, RequestKind::Sell as i32, 7));
+    assert_eq!((asked.target, asked.progress, asked.denarii, asked.glory, asked.step), (9, 4, 80, 3, 0));
+    let state = player.client.requests_state(10).unwrap();
+    assert_eq!((state.next, state.exchange, state.paid, state.most), (0, 5, 1, 2));
+    assert_eq!(player.client.requests_state(11), None);
+    // the best title of each governor is beside the names of all his cities
+    let best = player.client.title_of(11).unwrap();
+    assert_eq!((best.ranking, best.place, best.mine), (Ranking::Trade as i32, 1, 0));
+    assert_eq!(player.client.title_of(10).map(|title| title.mine), Some(1));
+    assert_eq!(player.client.title_of(12), None);
+
+    for (ask, expected) in [
+        (player.client.exchange_request(5), GoalRequest::Exchange { id: 5 }),
+        (player.client.ask_rankings(), GoalRequest::Rankings),
+        (player.client.ask_hall(), GoalRequest::HallOfFame),
+    ] {
+        assert_eq!(guest.next().await, ClientMessage::Goals { request: ask as u32, what: expected });
+        guest.reply(ask, Ok(ReplyValue::Done));
+        assert_eq!(player.reply(ask).await, (ReplyCode::Ok, 0));
+    }
+    let (ranking, top) = (Ranking::War, vec![Standing { account: 99, name: "Gaius".into(), value: 500 }]);
+    guest.world(vec![
+        WorldUpdate::Goals(GoalUpdate::Ranking { ranking, top, place: 12, value: 20 }),
+        WorldUpdate::Goals(GoalUpdate::HallOfFame(vec![title(99, Ranking::Glory, 1)])),
+    ]);
+    guest.send(ServerMessage::Notice(Notice::Goals(GoalNotice::Fulfilled { city: 10, request, paid: 60 })));
+    // it was said after the lists, so they are here too
+    let event = player.until(EventType::Goals).await;
+    assert_eq!((event.side, event.city, event.value, event.extra), (GoalEvent::Fulfilled as i32, 10, 60, 3));
+    assert_eq!((event.id, event.resource, event.time, event.request), (RequestKind::Sell as i64, 7, 9, 0));
+    let rows: Vec<_> = player.client.standings().iter().map(|row| (row.place, row.mine, row.value)).collect();
+    assert_eq!(rows, [(1, 0, 500), (12, 1, 20)]);
+    assert_eq!(player.client.hall().len(), 1);
+    let notice = GoalNotice::Title { season: 3, ranking: Ranking::Culture, place: 2 };
+    guest.send(ServerMessage::Notice(Notice::Goals(notice)));
+    let event = player.until(EventType::Goals).await;
+    let expected = (GoalEvent::Title as i32, 2, Ranking::Culture as i32, 3);
+    assert_eq!((event.side, event.value, event.extra, event.id), expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -249,7 +357,15 @@ async fn requests_are_answered_once() {
     guest.reply(fleet, Err(RequestError::Truce));
     assert_eq!(player.reply(fleet).await, (ReplyCode::Truce, 0));
 
+    let help = player.client.reinforce(10, 11, &[4, 5]);
+    let (request, formations) = (help as u32, vec![4, 5]);
+    assert_eq!(guest.next().await, ClientMessage::Reinforce { request, from: 10, to: 11, formations });
+    guest.reply(help, Err(RequestError::CampFull));
+    assert_eq!(player.reply(help).await, (ReplyCode::CampFull, 0));
+
     for request in [
+        player.client.reinforce(10, 11, &[]),
+        player.client.reinforce(10, 11, &[1; 21]),
         player.client.send_fleet(10, 11, &[], MissionCode::Escort as i32),
         player.client.send_fleet(10, 11, &[1], MissionCode::Siege as i32),
         player.client.send_fleet(10, 11, &[1], 3),
@@ -634,4 +750,100 @@ async fn news_of_the_old_city_do_not_reach_the_new_one() {
     player.play_until(second.sim.tick).await;
     assert_eq!((player.sim, player.place), (second.sim, Some(StreamKey::City(11))));
     assert!(!player.has(EventType::StreamClosed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn governors_alliances_and_messages() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let society = |updates: Vec<SocietyUpdate>| updates.into_iter().map(WorldUpdate::Society).collect::<Vec<_>>();
+    let alliance = |members: &[AccountId]| {
+        SocietyUpdate::Alliance(Alliance { id: 5, name: "Pax".into(), founder: 3, members: members.to_vec() })
+    };
+    let with = Conversation::Player(2);
+    let said = |id, author, text: &str| Message { id, with, author, text: text.into(), at: id * 10 };
+    let chat = |from: &str| ServerMessage::Chat { from: from.into(), text: "ave".into(), at: 7 };
+    guest.send(chat("Player 3"));
+    guest.world(vec![city(10, 1, ACCOUNT), city(11, 2, 2), city(12, 3, 3), city(13, 4, 3), city(14, 5, 4)]);
+    let mut updates = society(vec![
+        SocietyUpdate::Rules(SocietyRules { goods: 100, max_members: 10, ..SocietyRules::default() }),
+        alliance(&[3, 4]),
+        SocietyUpdate::Pact { with: 3, ends: Some(99) },
+        SocietyUpdate::Proposal(Proposal { id: 8, from: 4, to: ACCOUNT, alliance: Some(5), at: 1 }),
+        SocietyUpdate::Conversation { with, unread: 2, last: 20 },
+        SocietyUpdate::Silenced { account: 4, name: "Player 4".into(), silent: true },
+    ]);
+    updates.push(WorldUpdate::SyncDone);
+    guest.world(updates);
+    player.state(State::Online).await;
+    assert_eq!(player.until(EventType::Chat).await.value, 1, "said before");
+    guest.send(chat("Player 4"));
+    guest.send(chat("Player 3"));
+    assert_eq!(player.until(EventType::Chat).await.value, 0);
+    player.poll_for(50).await;
+    assert!(!player.has(EventType::Chat), "Player 4 is silenced");
+
+    let governors: Vec<_> =
+        player.client.governors().iter().map(|g| (g.account, g.city, g.peace, g.population)).collect();
+    let expected = [
+        (ACCOUNT, 10, PeaceCode::None as i32, 500),
+        (4, 14, PeaceCode::None as i32, 500),
+        (3, 12, PeaceCode::Ending as i32, 1000),
+        (2, 11, PeaceCode::None as i32, 500),
+    ];
+    assert_eq!(governors, expected, "who waits for an answer comes first");
+    assert_eq!(player.client.governor_of(13).unwrap().peace_ends, 99);
+    assert_eq!(player.client.governor(4).unwrap().invitation_to_me, 8);
+    let summary = player.client.society();
+    assert_eq!((summary.alliance, summary.waiting, summary.unread, summary.goods_left), (0, 1, 2, 100));
+
+    // the conversation is opened, and asked for once
+    for _ in 0..3 {
+        player.client.see_messages(2);
+        player.poll_for(20).await;
+    }
+    let ClientMessage::Society { request, what } = guest.next().await else { panic!("expected a question") };
+    assert_eq!(what, SocietyRequest::ReadMessages { with, known: 0 });
+    assert_eq!(player.client.society().unread, 0);
+    guest.world(society(vec![
+        SocietyUpdate::History(vec![said(1, 2, "ave"), said(2, 2, "are you there?")]),
+        SocietyUpdate::Conversation { with, unread: 0, last: 20 },
+    ]));
+    guest.reply(request as i32, Ok(ReplyValue::Done));
+    player.until(EventType::WorldChanged).await;
+    player.poll_for(50).await;
+    assert!(!player.has(EventType::Reply), "the game did not ask for it");
+    assert_eq!((player.client.message_count(2), player.client.message_count(0)), (2, 0));
+    let first = player.client.message_get(2, 0).unwrap();
+    assert!(first.text.starts_with(b"ave\0") && first.author_name.starts_with(b"Player 2\0") && first.mine == 0);
+
+    let request = player.client.send_message(2, " yes\n");
+    let what = SocietyRequest::SendMessage { to: with, text: "yes".into() };
+    assert_eq!(guest.next().await, ClientMessage::Society { request: request as u32, what });
+    guest.reply(request, Ok(ReplyValue::Done));
+    assert_eq!(player.reply(request).await, (ReplyCode::Ok, 0));
+    for (account, text) in [(-1, "ave"), (2, " \n")] {
+        let request = player.client.send_message(account, text);
+        assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    }
+
+    // it joins, and somebody writes
+    guest.world(society(vec![alliance(&[3, 4, ACCOUNT]), SocietyUpdate::ProposalGone(8)]));
+    let inside = Conversation::Alliance;
+    guest.world(society(vec![SocietyUpdate::Message(Message { with: inside, ..said(3, 3, "welcome") })]));
+    let notice = SocietyNotice::Message { with: inside, by: 3 };
+    guest.send(ServerMessage::Notice(Notice::Society(notice)));
+    let event = player.until(EventType::Society).await;
+    assert_eq!((event.value, event.id, event.extra), (SocietyNoticeCode::Message as i32, 3, 1));
+    assert_eq!((&event.name[..], &event.text[..]), ("Player 3", "welcome"));
+    let summary = player.client.society();
+    assert_eq!((summary.alliance, summary.is_founder, summary.waiting, summary.unread_alliance), (5, 0, 0, 1));
+    assert_eq!(player.client.governor(3).unwrap().peace, PeaceCode::Allied as i32);
+    let members: Vec<_> = (0..4).filter_map(|index| player.client.member(5, index)).map(|m| m.account).collect();
+    assert_eq!(members, [3, 4, ACCOUNT]);
+    let first = player.client.alliances()[0];
+    assert_eq!((first.mine, first.members, first.founder), (1, 3, 3));
 }

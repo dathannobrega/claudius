@@ -53,6 +53,7 @@ static struct {
     int num_arrows;
     key_modifier_type modifiers;
     build_menu_hotkeys build_menu_hotkeys;
+    int (*first_reader)(key_type key, key_modifier_type modifiers, int repeat);
 } data;
 
 static void set_definition_for_action(hotkey_action action, hotkey_definition *def)
@@ -656,6 +657,26 @@ void hotkey_reset_state(void)
 {
     memset(&data.hotkey_state, 0, sizeof(data.hotkey_state));
     memset(&data.global_hotkey_state, 0, sizeof(data.global_hotkey_state));
+}
+
+void hotkey_set_first_reader(int (*reader)(key_type key, key_modifier_type modifiers, int repeat))
+{
+    data.first_reader = reader;
+}
+
+int hotkey_read_first(key_type key, key_modifier_type modifiers, int repeat)
+{
+    return data.first_reader && data.first_reader(key, modifiers, repeat);
+}
+
+int hotkey_is_defined(key_type key, key_modifier_type modifiers)
+{
+    for (int i = 0; i < data.num_definitions; i++) {
+        if (data.definitions[i].key == key && data.definitions[i].modifiers == modifiers) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void hotkey_key_pressed(key_type key, key_modifier_type modifiers, int repeat)

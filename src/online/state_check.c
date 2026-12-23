@@ -139,7 +139,7 @@ static int check_figure(const figure *f)
     int is_missile = figure_properties_for_type(f->type)->category & FIGURE_CATEGORY_PROJECTILE;
     return is_tile(f->x, f->y, f->grid_offset) && f->direction >= 0 &&
         f->direction < (is_missile ? NUM_MISSILE_DIRECTIONS : NUM_DIRECTIONS) &&
-        f->resource_id < RESOURCE_ALL;
+        f->resource_id < RESOURCE_ALL && (!f->empire_city_id || f->empire_city_id < empire_city_get_array_size());
 }
 
 static int check_formation(const formation *m)

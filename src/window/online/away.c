@@ -7,6 +7,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "online/client/empire.h"
+#include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/text.h"
 #include "online/sim.h"
@@ -92,6 +93,12 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
         case CN_MISSED_DEFENCE_LOST:
             *details = online_text(TR_ONLINE_MISSED_FALLEN_LOST, quantity, denarii, 0);
             return online_text(TR_ONLINE_MISSED_DEFENCE_LOST, city, 0, 0);
+        case CN_MISSED_HELP_WON:
+            *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_HELP_WON, city, 0, 0);
+        case CN_MISSED_HELP_LOST:
+            *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
+            return online_text(TR_ONLINE_MISSED_HELP_LOST, city, 0, 0);
         case CN_MISSED_ARMY_TOO_SMALL:
             *details = online_text(TR_ONLINE_MISSED_TOO_FEW, quantity, 0, 0);
             return online_text(TR_ONLINE_MISSED_ARMY_BACK, city, 0, 0);
@@ -113,10 +120,31 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
         case CN_MISSED_SEA_BATTLE_LOST:
             *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
             return online_text(TR_ONLINE_MISSED_SEA_BATTLE_LOST, city, 0, 0);
+        case CN_MISSED_REQUEST_FULFILLED:
+            *details = online_text(TR_ONLINE_MISSED_REQUESTS_PAID, denarii, quantity, 0);
+            return online_text(TR_ONLINE_MISSED_REQUESTS, online_text_number(missed->times), 0, 0);
+        case CN_MISSED_TITLE:
+            *details = translation_for(TR_ONLINE_MISSED_TITLE_HELP);
+            return online_text(TR_ONLINE_MISSED_TITLE, online_text_number(missed->battle),
+                online_goals_title(missed->resource, missed->quantity), 0);
+        case CN_MISSED_GOODS_RECEIVED:
+            *details = online_text(TR_ONLINE_MISSED_GIFT_FROM, city, 0, 0);
+            return online_text(TR_ONLINE_MISSED_GIFT, quantity, resource, 0);
+        case CN_MISSED_PEACE_ENDING:
+            *details = translation_for(TR_ONLINE_MISSED_PEACE_ENDING_TEXT);
+            return online_text(TR_ONLINE_MISSED_PEACE_ENDING, city, 0, 0);
         default:
             *details = 0;
             return 0;
     }
+}
+
+static int icon_of(const cn_missed *missed)
+{
+    if (missed->kind == CN_MISSED_REQUEST_FULFILLED || missed->kind == CN_MISSED_TITLE) {
+        return RESOURCE_GOLD;
+    }
+    return missed->resource ? missed->resource : RESOURCE_WEAPONS; // or it is about soldiers
 }
 
 static int is_bad(int kind)
@@ -124,7 +152,7 @@ static int is_bad(int kind)
     return kind == CN_MISSED_NO_MONEY || kind == CN_MISSED_NO_GOODS || kind == CN_MISSED_WAREHOUSES_FULL ||
         kind == CN_MISSED_ATTACK_LOST || kind == CN_MISSED_DEFENCE_LOST || kind == CN_MISSED_ARMY_TOO_SMALL ||
         kind == CN_MISSED_FLEET_UNPAID || kind == CN_MISSED_PORT_CLOSED || kind == CN_MISSED_CARGO_TAKEN ||
-        kind == CN_MISSED_SEA_BATTLE_LOST;
+        kind == CN_MISSED_SEA_BATTLE_LOST || kind == CN_MISSED_PEACE_ENDING || kind == CN_MISSED_HELP_LOST;
 }
 
 static void layout_missed(int x, int y)
@@ -146,7 +174,7 @@ static void layout_missed(int x, int y)
             continue;
         }
         int top = y + 8 + (i - first) * ROW_HEIGHT;
-        ui_resource_icon(missed.resource ? missed.resource : RESOURCE_WEAPONS, x + 8, top + 4); // or it is about soldiers
+        ui_resource_icon(icon_of(&missed), x + 8, top + 4);
         ui_text_fit(text, x + 42, top + 2, TEXT_WIDTH - 80, FONT_NORMAL_PLAIN,
             is_bad(missed.kind) ? UI_COLOR_ALERT : COLOR_WHITE);
         ui_text_fit(details, x + 42, top + 18, TEXT_WIDTH - 80, FONT_NORMAL_PLAIN, UI_COLOR_DIM);

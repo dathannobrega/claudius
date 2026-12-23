@@ -1,0 +1,113 @@
+# What the market offers and what it does not, with the mouse and then with the keyboard only: see README.md for the city
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 1000
+key_until menu Escape
+press market
+wait_window market
+# of the 8 weapons that Rome sells to the empire each city gets 2
+press goods 19
+wait 200
+expect_on buy from rome
+expect_explained
+shot market-rome-part
+hover buy from rome
+hint limits of rome
+press rome quantity much more
+wait 200
+press buy from rome
+wait 100
+expect_off buy from rome
+wait 600
+expect_stat notices = 1
+expect_off buy from rome
+expect_explained
+hover buy from rome
+hint the part of the city is used
+shot market-rome-part-used
+# the others were faster
+press goods 11
+wait 200
+expect_on buy from rome
+fake rome sold out
+wait 200
+expect_off buy from rome
+expect_explained
+hover buy from rome
+hint the others were faster
+shot market-rome-sold-out
+press goods 19
+wait 200
+fake rome renews
+wait 200
+expect_on buy from rome
+expect_stat notices = 1
+# who has only a keyboard: the first thing is chosen at once, the goods are one stop, and the arrows go through them
+press close
+wait_window city
+key_until menu Escape
+tab_to market
+key Return
+wait_window market
+wait 200
+tab_to goods 19
+shot market-keyboard-goods
+key Up
+expect_focus goods 18
+key Down
+key Down
+key Up
+expect_focus goods 19
+key Up
+key Space
+wait 200
+tab_to tab offers
+key Right
+expect_focus tab own orders
+key Left
+tab_to side sell
+key Space
+tab_to quantity more
+key Space
+key Space
+key Shift+Tab
+expect_focus quantity less
+tab_to place order
+shot market-keyboard-order
+expect_explained
+key Escape
+wait_window city
+# a city does not trade with itself, so its own cheap marble is not what the marble costs it
+key_until menu Escape
+press market
+wait_window market
+press goods 11
+expect_stat cheapest_11 = 128
+press side sell
+press price more
+wait 100
+press place order
+wait 600
+expect_stat own_orders = 1
+expect_stat cheapest_11 = 128
+shot market-own-order
+press close
+expect_stat desyncs = 0

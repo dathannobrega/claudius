@@ -11,6 +11,7 @@ use super::ledger::{self, Account, Posting};
 use super::shipments::{self, Departure};
 use super::{config, governed, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
+use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
 use claudius_protocol::{
     AccountId, CityId, Notice, Order, OrderId, ReplyValue, RequestError, Resource, Side, WorldUpdate,
@@ -21,7 +22,7 @@ use tokio_postgres::Row;
 /// Of one unit.
 const MAX_EXPIRED: i64 = 50;
 
-const COLUMNS: &str = "id, city, is_sell, resource, remaining, unit_price";
+pub const COLUMNS: &str = "id, city, is_sell, resource, remaining, unit_price";
 
 pub fn side_of(is_sell: bool) -> Side {
     if is_sell {
@@ -31,7 +32,7 @@ pub fn side_of(is_sell: bool) -> Side {
     }
 }
 
-fn order(row: &Row) -> Result<Order> {
+pub fn order(row: &Row) -> Result<Order> {
     Ok(Order {
         id: row.get(0),
         city: row.get(1),
@@ -123,7 +124,7 @@ pub async fn expire(unit: &mut Unit) -> Result<()> {
 }
 
 /// Returns everything that the market holds for them.
-async fn close(unit: &mut Unit, orders: &[Order]) -> Result<()> {
+pub async fn close(unit: &mut Unit, orders: &[Order]) -> Result<()> {
     if orders.is_empty() {
         return Ok(());
     }
@@ -335,7 +336,7 @@ fn fill(wanted: i32, waiting: &[Order]) -> Vec<i32> {
 
 /// Trades with whoever is waiting, and waits with the rest. `posting` already has what the city gave. Without `is_new` the
 /// order was already in the market, and everybody knows it.
-async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_new: bool) -> Result<()> {
+pub async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_new: bool) -> Result<()> {
     let Order { id, city, side, resource, unit_price, .. } = incoming;
     // each one of them has at least one load, so there is no need to look at more
     let (others, sorting) = match side {
@@ -433,12 +434,19 @@ async fn enter(unit: &mut Unit, mut incoming: Order, mut posting: Posting, is_ne
     show_escrow(unit, if side == Side::Buy { vec![city] } else { others }, &places).await?;
 
     let mut prices: BTreeMap<i32, i32> = BTreeMap::new();
+    let mut trades = Vec::new();
     for ((other, unit_price), quantity) in deals {
         *prices.entry(unit_price).or_default() += quantity;
         if let Some(place) = places.get(&other) {
             let side = if side == Side::Buy { Side::Sell } else { Side::Buy };
             unit.notify(place.owner, Notice::TradeDone { city: other, side, resource, quantity, unit_price });
         }
+        let (seller, buyer) = if side == Side::Sell { (city, other) } else { (other, city) };
+        let (seller, buyer) = (Some(seller), Some(buyer));
+        trades.push(Trade { seller, buyer, resource, quantity, unit_price });
+    }
+    if !trades.is_empty() {
+        goals::on_deed(unit, Deed::Trades(&trades)).await?;
     }
     for (unit_price, quantity) in prices {
         if let Some(owner) = owner {

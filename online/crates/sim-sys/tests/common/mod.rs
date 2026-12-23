@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use claudius_sim_sys::testkit::BattleInfo;
-use claudius_sim_sys::{RawEvent, RawInput, Sim, SimError, FACTION_ATTACKER, FACTION_CITY, MAX_ARGS};
+use claudius_sim_sys::{RawEvent, RawInput, Sim, SimError, FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY, MAX_ARGS};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
@@ -21,6 +21,7 @@ pub const ADD_LEGION: u16 = 0x8103;
 pub const CONTROL: u16 = 0x8104;
 pub const FINISH: u16 = 0x8105;
 pub const SHIELD: u16 = 0x8106;
+pub const RAISE_TOWN: u16 = 0x8300;
 
 pub const DEPARTED: u16 = 0x200;
 pub const HOME: u16 = 0x201;
@@ -49,8 +50,8 @@ pub const MOP_UP: i32 = 6;
 pub const HUMAN: i32 = 0;
 pub const AI: i32 = 1;
 pub const BATTLE: i32 = 77;
-/// 15 minutes, what the server uses.
-pub const LONG: i32 = 18_000;
+/// 20 minutes, what the server uses.
+pub const LONG: i32 = 24_000;
 
 pub fn send(sim: &mut Sim, faction: u8, kind: u16, args: &[i32]) -> Result<(), SimError> {
     let mut input = RawInput { kind, faction, argc: args.len() as u8, args: [0; MAX_ARGS] };
@@ -120,12 +121,21 @@ pub fn begin(sim: &mut Sim, duration: i32, damage_cap: i32, defender: i32, attac
     }
 }
 
+/// Legions of other governors who help the city, camped there or on their way in.
+pub fn add_allies(sim: &mut Sim, first_slot: i32, by_road: bool, army: &Army) {
+    for (slot, &(kind, alive, max, morale, training)) in (first_slot..).zip(army) {
+        let faction = FACTION_ALLY.into();
+        let args = [BATTLE, 0, slot, kind, alive, max, morale, training, faction, by_road.into()];
+        system(sim, ADD_LEGION, &args).expect("add ally");
+    }
+}
+
 pub fn finish(sim: &mut Sim, goods: i32, money: i32) -> Vec<RawEvent> {
     system(sim, FINISH, &[BATTLE, 0, goods, money]).expect("finish");
     let events = poll(sim);
     assert_eq!(events.last().map(|e| e.kind), Some(FINISHED), "FINISHED is always the last event");
     assert_eq!(of_kind(&events, FINISHED), [[BATTLE, 0]]);
-    assert_eq!(sim.count_invaders(), 0, "traces of the invaders");
+    assert_eq!(sim.count_foreigners(), 0, "traces of the other players");
     assert!(sim.battle().is_none());
     events
 }

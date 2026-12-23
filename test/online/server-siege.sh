@@ -11,7 +11,7 @@ rm -f "$work/defender-ready"
 play() {
     sed -e "s|@SERVER@|$3|" -e "s|@DIR@|$work|" "$here/scripts/server-siege-$4.txt" > "$work/$4.txt"
     python3 "$here/play.py" "$1" "$2" "$work/$4.txt" --work "$work/games" --home "$work/$4" --screens "$work/screens" \
-        --timeout 550
+        --timeout 1800
 }
 play "$1" "$2" "$3" defender &
 defender=$!

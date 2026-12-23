@@ -10,10 +10,12 @@
 
 mod address;
 mod clock;
+mod goals;
 mod keys;
 mod network;
 mod playback;
 mod queue;
+mod society;
 mod text;
 mod world;
 

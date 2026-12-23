@@ -111,7 +111,7 @@ impl Town {
         summary(&mut worker).await
     }
 
-    async fn place(&mut self, side: Side, resource: Resource, quantity: i32, unit_price: i32) -> Result<OrderId> {
+    pub async fn place(&mut self, side: Side, resource: Resource, quantity: i32, unit_price: i32) -> Result<OrderId> {
         let city = self.city;
         let place = |request| ClientMessage::PlaceOrder { request, city, side, resource, quantity, unit_price };
         match self.client.request(place).await? {
@@ -139,7 +139,7 @@ impl Town {
     }
 
     /// Waits until everything of a shipment is in the warehouses.
-    async fn receive(&mut self, what: &str, is_it: impl Fn(&Shipment) -> bool) -> Result<()> {
+    pub async fn receive(&mut self, what: &str, is_it: impl Fn(&Shipment) -> bool) -> Result<()> {
         loop {
             if let Some(shipment) = self.arrived(&is_it) {
                 println!("{what}: {} loads of {}", shipment.quantity, shipment.resource);
@@ -155,6 +155,8 @@ impl Town {
 #[derive(Debug, Default)]
 pub struct Replay {
     pub denarii: i64,
+    /// Denarii of the books that the city gets when it goes on: Rome may pay for a request while the server stops.
+    pub waiting: i64,
     pub stored: BTreeMap<i16, i64>,
     /// Taken at their source, so they were never in the warehouses.
     pub tribute: BTreeMap<i16, i64>,
@@ -199,6 +201,10 @@ impl Replay {
         replay.run(&mut worker, row.get::<_, i64>(0) as u32).await?;
         let (mut saved, ..) = load(zstd::decode_all(row.get::<_, &[u8]>(1))?).await?;
         ensure!(summary(&mut saved).await? == summary(&mut worker).await?, "the replay is another city");
+        for row in game.db.query("select input from inbox where kind = 0 and stage = $1", &[&town.city]).await? {
+            let input: SimInput = postcard::from_bytes(row.get(0))?;
+            replay.waiting += if input.kind == SYS_TREASURY_CREDIT { i64::from(input.args[2]) } else { 0 };
+        }
         Ok(replay)
     }
 }
@@ -296,7 +302,7 @@ async fn two_real_cities_trade() -> Result<()> {
         let sql = "select commodity, balance from ledger_accounts where kind = 0 and city = $1";
         let rows = game.db.query(sql, &[&town.city]).await?;
         let mut books: BTreeMap<i16, i64> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-        assert_eq!(books.remove(&0).unwrap_or(0), replay.denarii);
+        assert_eq!(books.remove(&0).unwrap_or(0), replay.denarii + replay.waiting);
         for (resource, stored) in &replay.stored {
             let expected = stored - replay.tribute.get(resource).unwrap_or(&0);
             assert_eq!(books.remove(resource).unwrap_or(0), expected, "resource {resource}");

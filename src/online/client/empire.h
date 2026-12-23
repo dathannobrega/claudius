@@ -10,7 +10,6 @@
  */
 
 #define ONLINE_MAX_LEGIONS 20
-#define ONLINE_LEGION_NAME_SIZE 80
 
 typedef struct {
     cn_slot net;
@@ -26,13 +25,21 @@ typedef struct {
     uint8_t owner[CN_NAME_SIZE];
     int slot_index;                  /**< -1 if it is not known */
     int64_t battle;                  /**< The one that is being fought in the city, or 0 */
+    cn_title title;                  /**< The best one of its governor, with place = 0 if there is none */
 } online_city;
 
 typedef struct {
     sim_legion sim;
     int image_id;                    /**< Its standard */
-    uint8_t name[ONLINE_LEGION_NAME_SIZE];
+    int name_group;                  /**< For online_text_legion */
+    int name_id;
 } online_legion;
+
+/** Soldiers that are in the city of an ally to help him. Those on their way are not there yet */
+typedef struct {
+    int mine;                        /**< Those of the player in the other city */
+    int theirs;                      /**< Those of the other city in one of the player */
+} online_help;
 
 /** Something in the empire changed: everything is read again before it is used the next time */
 void online_empire_invalidate(void);
@@ -53,6 +60,10 @@ int online_empire_find_battle(int64_t id, cn_battle *battle);
 int online_empire_find_march(int64_t id, cn_march *march);
 /** @return 1 and fills `blockade` if somebody closes the port of this city */
 int online_empire_find_blockade(int64_t port, cn_blockade *blockade);
+
+/** @return 1 if these legions defend the city of an ally, or are on their way there */
+int online_empire_is_help(const cn_march *march);
+online_help online_empire_help_between(int64_t other_city);
 
 /** Rome for 0, a question mark if it is not known */
 const uint8_t *online_empire_city_name(int64_t id);

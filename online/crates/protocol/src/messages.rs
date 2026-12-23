@@ -1,6 +1,6 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
-use crate::Resource;
+use crate::{GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate};
 use serde::{Deserialize, Serialize};
 
 pub type AccountId = i64;
@@ -101,7 +101,8 @@ pub enum ClientMessage {
         /// time. It must be something that the land gives. `None` to be content with the loot.
         demand: Option<Resource>,
     },
-    /// Turns the march around while it is still on the road. A fleet leaves the port where it is.
+    /// Turns the march around while it is still on the road. A fleet leaves the port where it is, and legions the camp in the
+    /// city of an ally. The governor of that city can send them home in the same way.
     RecallMarch {
         request: u32,
         march: MarchId,
@@ -132,6 +133,22 @@ pub enum ClientMessage {
         formations: Vec<i32>,
         mission: Mission,
     },
+    Society {
+        request: u32,
+        what: SocietyRequest,
+    },
+    Goals {
+        request: u32,
+        what: GoalRequest,
+    },
+    /// Legions that camp in the city of an ally until somebody calls them back, and help to defend it. The answer is
+    /// `MarchSent`.
+    Reinforce {
+        request: u32,
+        from: CityId,
+        to: CityId,
+        formations: Vec<i32>,
+    },
 }
 
 /// What an army is for.
@@ -142,6 +159,8 @@ pub enum Mission {
     Blockade,
     /// A fleet that keeps a port open, the own one or that of a friend.
     Escort,
+    /// Legions that help to defend the city of an ally.
+    Reinforce,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -306,6 +325,17 @@ pub enum RequestError {
     NoCoast,
     #[error("the port was closed not long ago, nobody can close it again yet")]
     Truce,
+    #[error("there is peace between both players")]
+    AtPeace,
+    #[error("not with a city that Rome governs")]
+    Neighbour,
+    #[error("only for the city of an ally")]
+    NotAllied,
+    #[error("no more legions of allies fit in the city")]
+    CampFull,
+    /// Of Rome, for the whole empire. `QuotaExceeded` is about the part of one city.
+    #[error("the empire has used up what Rome trades")]
+    EmpireQuotaExceeded,
 }
 
 // ---------------------------------------------------------------- shared state of the empire
@@ -341,6 +371,12 @@ pub enum WorldUpdate {
         blockade: i32,
         escort: i32,
     },
+    Goals(GoalUpdate),
+    Society(SocietyUpdate),
+    /// What defends the cities of the server, by their strength from 1 on. They never change while the server runs.
+    Garrisons(Vec<Garrison>),
+    /// What a city of the player has taken from its part of a [`RomeQuota`], see there.
+    RomeUsed(RomeUsed),
 }
 
 /// A place in the empire where a city can be founded.
@@ -374,6 +410,24 @@ pub struct City {
     pub truce_until: Option<Millis>,
     /// Soldiers that a fleet needs to close its port. More people, more ships to stop.
     pub blockade_soldiers: i32,
+    /// 0 for the city of a player. The others are governed by the server, and this is how strong they are.
+    pub neighbour: u8,
+    /// Of its allies, in its camp: whoever attacks it fights against them too, unless he is at peace with their owner.
+    pub allied_legions: i32,
+    pub allied_soldiers: i32,
+}
+
+/// Of a city that the server governs, see [`City::neighbour`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Garrison {
+    pub legions: i32,
+    /// In all of them.
+    pub soldiers: i32,
+    /// Of its walls.
+    pub towers: i32,
+    pub has_walls: bool,
+    /// What the first victory of a player gives, in denarii.
+    pub loot: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -471,6 +525,8 @@ pub enum MarchState {
     Stationed {
         until: Millis,
     },
+    /// In the city of an ally, until somebody calls them back. During a siege in which they help it is `Fighting`.
+    Camped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +539,22 @@ pub struct Battle {
     pub started: Millis,
     pub ends: Millis,
     pub outcome: Option<BattleOutcome>,
+    /// Allies of the city who fight in it, in the order in which they came.
+    pub helpers: Vec<Helper>,
+}
+
+/// An army that helps to defend the city of an ally.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Helper {
+    pub account: AccountId,
+    pub from: CityId,
+    /// Its legions have the slots from this one on in the simulation, with [`FACTION_ALLY`](crate::kinds::FACTION_ALLY).
+    pub first_slot: i32,
+    pub legions: i32,
+    /// When it came to the battle.
+    pub soldiers: i32,
+    /// Known at the end.
+    pub losses: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -491,20 +563,43 @@ pub struct BattleOutcome {
     /// `SIM_BATTLE_END_*`
     pub reason: i32,
     pub attacker_losses: i32,
+    /// Of the legions of the city itself.
     pub defender_losses: i32,
+    /// Of its allies.
+    pub ally_losses: i32,
     pub buildings_destroyed: i32,
     /// Resource 0 is denarii.
     pub loot: Vec<(Resource, i32)>,
 }
 
-/// What Rome still buys and sells this month.
+/// What Rome still buys and sells until `renews`. There are two limits, one for the whole empire and one for each city,
+/// and a trade must fit in both of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RomeQuota {
     pub resource: Resource,
     pub buys_at: i32,
     pub sells_at: i32,
+    /// In the whole empire.
     pub buys_left: i32,
     pub sells_left: i32,
+    pub renews: Millis,
+    /// The part of each city, from one renewal to the next. What it has used of it, only its owner hears: [`RomeUsed`].
+    pub city_buys: i32,
+    pub city_sells: i32,
+    /// What an order of a city may ask or offer for a load.
+    pub lowest_price: i32,
+    pub highest_price: i32,
+}
+
+/// Only for the period of the [`RomeQuota`] that `renews` at the same time. A city that has none has used nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RomeUsed {
+    pub city: CityId,
+    pub resource: Resource,
+    /// By Rome, from the city.
+    pub bought: i32,
+    /// By Rome, to the city.
+    pub sold: i32,
     pub renews: Millis,
 }
 
@@ -598,6 +693,57 @@ pub enum Notice {
         losses: i32,
         enemy_losses: i32,
     },
+    Goals(GoalNotice),
+    Society(SocietyNotice),
+    /// Legions of an ally are on their way to help. For the governor of `city`.
+    HelpComing {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        arrives: Millis,
+    },
+    /// They are there, for both governors. If the city is under siege they fight in this battle.
+    HelpArrived {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        battle: Option<BattleId>,
+    },
+    /// They go home, for both governors but whoever wanted it.
+    HelpLeft {
+        march: MarchId,
+        from: CityId,
+        city: CityId,
+        soldiers: i32,
+        reason: HelpEnd,
+    },
+    /// For whoever has an army on its way to `city`: from now on so many soldiers of its allies are in there.
+    GarrisonChanged {
+        march: MarchId,
+        city: CityId,
+        allied_soldiers: i32,
+    },
+    /// A battle in which legions of the player helped to defend `city` is over. Those who are left are in its camp again.
+    HelpFought {
+        battle: BattleId,
+        city: CityId,
+        won: bool,
+        soldiers: i32,
+        losses: i32,
+    },
+}
+
+/// Why legions leave the city of an ally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpEnd {
+    /// By their own governor.
+    Recalled,
+    /// By the governor of the city.
+    SentHome,
+    /// They are not in the same alliance any more.
+    NoAlliance,
 }
 
 /// What a player finds when he comes back to a city.
@@ -656,10 +802,22 @@ pub enum MissedKind {
     /// In the port of `city`. Soldiers that fell on his side.
     SeaBattleWon,
     SeaBattleLost,
+    /// `city` is the own one. What Rome asked for was done: glory and denarii that it paid.
+    RequestFulfilled,
+    /// One of the first places in a season: `battle` is the number of the season, `resource` the [`Ranking`](crate::Ranking)
+    /// and the quantity the place. No city.
+    Title,
+    /// Loads that somebody sent for nothing from `city`.
+    GoodsReceived,
+    /// The governor of `city` announced the end of a pact, or that time is already over.
+    PeaceEnding,
+    /// His legions helped to defend `city`. Soldiers that fell.
+    HelpWon,
+    HelpLost,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 18] = [
+    pub const ALL: [MissedKind; 24] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -678,6 +836,12 @@ impl MissedKind {
         MissedKind::CargoTaken,
         MissedKind::SeaBattleWon,
         MissedKind::SeaBattleLost,
+        MissedKind::RequestFulfilled,
+        MissedKind::Title,
+        MissedKind::GoodsReceived,
+        MissedKind::PeaceEnding,
+        MissedKind::HelpWon,
+        MissedKind::HelpLost,
     ];
 }
 
@@ -699,10 +863,11 @@ impl Validate for ClientMessage {
             }
             ClientMessage::FoundCity { name, .. } => limits.at_most(name.len(), MAX_NAME * 4),
             ClientMessage::Command { input, .. } => limits.at_most(input.args.len(), crate::MAX_ARGS),
-            ClientMessage::SendMarch { formations, .. } | ClientMessage::SendFleet { formations, .. } => {
-                limits.at_most(formations.len(), 20)
-            }
+            ClientMessage::SendMarch { formations, .. }
+            | ClientMessage::SendFleet { formations, .. }
+            | ClientMessage::Reinforce { formations, .. } => limits.at_most(formations.len(), 20),
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
+            ClientMessage::Society { what, .. } => what.validate(limits),
             _ => {}
         }
     }

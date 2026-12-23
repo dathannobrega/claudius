@@ -1,0 +1,180 @@
+# Other governors: peace, alliances, messages and gifts. See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+wait 200
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+expect_no_name notice button 0
+fake society busy
+fake society offer Flávia
+wait 700
+shot society-map-notice
+# one click is enough
+press notice button 0
+wait 500
+shot society-map-peace-made
+press diplomacy
+wait_window diplomacy
+wait 500
+shot society-governors
+press accept 0
+wait 600
+shot society-joined
+press decline 0
+wait 500
+press governor 8
+wait 300
+shot society-governor
+press peace
+wait 300
+press governor 3
+wait 300
+shot society-friend
+# ending a pact asks first
+press peace
+wait_window popup
+wait 300
+shot society-end-peace
+key Escape
+wait_window diplomacy
+press tab alliances
+wait 400
+shot society-own-alliance
+press leave alliance
+wait_window popup
+wait 300
+shot society-leave-alliance
+key Return
+wait_window diplomacy
+wait 600
+shot society-no-alliance
+press found alliance
+wait 300
+shot society-name-missing
+press alliance name
+text Amici Romae
+press found alliance
+wait 700
+shot society-founded
+press alliance 1
+wait 400
+shot society-other-alliance
+press tab governors
+wait 300
+press governor 6
+wait 300
+press invite
+wait 500
+shot society-invited
+press governor 3
+wait 200
+press send goods
+wait_window send_goods
+wait 400
+shot society-send-goods-from-map
+press goods 3
+press quantity more
+press quantity much more
+wait 300
+press send
+wait_window diplomacy
+wait 500
+shot society-goods-sent
+press send goods
+wait_window send_goods
+fake refuse
+press send
+wait 500
+shot society-goods-refused
+press cancel
+wait_window diplomacy
+press governor 7
+wait 200
+press silence
+wait 500
+shot society-silenced
+press silence
+wait 300
+# the one who was invited comes, and is sent away
+fake society accept José da Conceição
+press tab alliances
+wait 500
+press alliance 0
+wait 400
+shot society-founder
+press remove 1
+wait_window popup
+wait 300
+shot society-remove
+key Return
+wait_window diplomacy
+wait 600
+press tab messages
+wait 400
+shot society-talk-empire
+press talk private
+wait 400
+shot society-conversations
+press conversation 0
+wait 400
+shot society-conversation
+press chat
+text Salve, amigo! Mando as cargas hoje
+key Return
+wait 500
+shot society-written
+press talk alliance
+wait 300
+shot society-talk-alliance
+press close
+wait_window empire
+wait 300
+expect_no_name notice button 0
+# the same on the map
+fake chat
+wait 300
+press open chat
+wait 400
+shot society-map-chat
+press talk private
+wait 300
+press conversation 1
+wait 300
+shot society-map-conversation
+fake society message Julia Domna|Vamos fechar o porto de Leptis Magna amanha a noite? Preciso de dois governadores com litoral e com pelo menos vinte soldados cada um, e de quem mande trigo
+wait 500
+shot society-map-message
+press close chat
+press diplomacy
+wait_window diplomacy
+press tab governors
+wait 300
+press governor 4
+wait 200
+press see on map
+wait_window empire
+wait 500
+shot society-map-friend
+# who is attacked and what is told while the player does not look
+fake society end Tiberius
+fake society goods Cornelia
+wait 500
+shot society-map-notices
+press write
+wait 400
+shot society-map-write

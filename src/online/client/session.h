@@ -51,5 +51,10 @@ void online_session_leave(void);
  * `on_reply` also after telling it: `id` is that of what was created.
  */
 void online_session_await(int request, void (*on_reply)(int reply_code, int64_t id));
+/** @return 1 until the answer to the request arrives */
+int online_session_is_awaited(int request);
+/** The same, if the usual text does not say well why it failed. `explain` returns 0 for the usual one */
+void online_session_await_explained(int request, void (*on_reply)(int reply_code, int64_t id),
+    const uint8_t *(*explain)(int reply_code));
 
 #endif // ONLINE_CLIENT_SESSION_H

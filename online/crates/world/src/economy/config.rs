@@ -1,4 +1,4 @@
-use super::goods::{self, GOODS};
+use super::goods::{self, part, GOODS};
 use super::MAX_AMOUNT;
 use crate::config::seconds;
 use anyhow::{ensure, Context, Result};
@@ -56,6 +56,13 @@ pub struct RomeConfig {
     pub cities_percent: i32,
     /// ...and at least for so many.
     pub min_cities: i32,
+    /// With a single city of a player, instead of the percentages above. Every other city brings them closer...
+    pub small_buys_at_percent: i32,
+    pub small_sells_at_percent: i32,
+    /// ...and this percentage of the quotas...
+    pub small_quota_percent: i32,
+    /// ...until there are so many cities of players, and Rome does not help more than that.
+    pub grown_at_cities: u32,
     /// Where it is, in thousandths of the map.
     pub x: i16,
     pub y: i16,
@@ -133,6 +140,10 @@ impl Default for RomeConfig {
             sells_at_percent: 200,
             cities_percent: 25,
             min_cities: 4,
+            small_buys_at_percent: 80,
+            small_sells_at_percent: 150,
+            small_quota_percent: 200,
+            grown_at_cities: 10,
             x: 437,
             y: 438,
             goods: GOODS.iter().map(|good| entry(good.name)).collect(),
@@ -151,10 +162,6 @@ impl Default for TributeConfig {
             convoy_loads: 20,
         }
     }
-}
-
-fn part(price: i32, percent: i32) -> i32 {
-    (i64::from(price) * i64::from(percent) / 100).clamp(1, i32::MAX.into()) as i32
 }
 
 pub fn millis(duration: Duration) -> Millis {
@@ -179,16 +186,26 @@ impl EconomyConfig {
         ensure!(self.first_retry >= Duration::from_secs(1), "economy.first_retry must be at least 1 second");
         ensure!(self.longest_retry >= self.first_retry, "economy.longest_retry is shorter than the first one");
         ensure!(rome.period >= Duration::from_secs(1), "economy.rome.period must be at least 1 second");
-        let prices = 0 < rome.buys_at_percent && rome.buys_at_percent <= rome.sells_at_percent;
-        ensure!(prices && rome.sells_at_percent <= 100_000, "economy.rome: buying from Rome to sell to Rome would pay");
+        // in between everything is between both ends
+        for (buys_at, sells_at) in
+            [(rome.buys_at_percent, rome.sells_at_percent), (rome.small_buys_at_percent, rome.small_sells_at_percent)]
+        {
+            let prices = 0 < buys_at && buys_at <= sells_at && sells_at <= 100_000;
+            ensure!(prices, "economy.rome: buying from Rome to sell to Rome would pay");
+        }
+        ensure!((1..=10_000).contains(&rome.small_quota_percent), "economy.rome.small_quota_percent");
+        ensure!(rome.grown_at_cities > 0, "economy.rome.grown_at_cities must be at least 1");
         ensure!(rome.cities_percent >= 0 && rome.min_cities > 0, "economy.rome: the empire would have no quota");
         for (name, quota) in &rome.goods {
             let good = GOODS.iter().find(|good| good.name == name);
             let good = good.with_context(|| format!("economy.rome.goods: `{name}` cannot be traded"))?;
-            let most = i64::from(rome.prices(good).1) * i64::from(quota.sells);
-            ensure!(most <= MAX_AMOUNT.into(), "economy.rome.goods.{name}: it could be worth {most} denarii");
-            let allowed = 0..=self.max_quantity;
-            ensure!(allowed.contains(&quota.buys) && allowed.contains(&quota.sells), "economy.rome.goods.{name}");
+            for cities in [1, rome.grown_at_cities.into()] {
+                let quota = rome.quota(quota, cities);
+                let most = i64::from(rome.prices(good, cities).1) * i64::from(quota.sells);
+                ensure!(most <= MAX_AMOUNT.into(), "economy.rome.goods.{name}: it could be worth {most} denarii");
+                let allowed = 0..=self.max_quantity;
+                ensure!(allowed.contains(&quota.buys) && allowed.contains(&quota.sells), "economy.rome.goods.{name}");
+            }
         }
         ensure!((1..=MAX_TRIBUTE_PERCENT).contains(&tribute.percent), "economy.tribute.percent: the most is 50");
         ensure!(tribute.months() > 0, "economy.tribute.duration: a month of the game lasts 40 seconds");
@@ -199,7 +216,7 @@ impl EconomyConfig {
 
     /// The lowest and the highest price that an order may have.
     pub fn prices(&self, good: &goods::Good) -> (i32, i32) {
-        (part(good.price, self.min_price_percent), part(good.price, self.max_price_percent))
+        (good.at(self.min_price_percent), good.at(self.max_price_percent))
     }
 }
 
@@ -212,9 +229,28 @@ impl TributeConfig {
 }
 
 impl RomeConfig {
-    /// What Rome pays for a load, and what it asks.
-    pub fn prices(&self, good: &goods::Good) -> (i32, i32) {
-        (part(good.price_paid, self.buys_at_percent), part(good.price, self.sells_at_percent))
+    /// Goes in even steps from `small`, with one city of a player, to `grown`.
+    fn between(&self, small: i32, grown: i32, cities: i64) -> i32 {
+        let steps = i64::from(self.grown_at_cities) - 1;
+        let done = (cities - 1).clamp(0, steps);
+        if steps == 0 {
+            return grown;
+        }
+        small + (i64::from(grown - small) * done / steps) as i32
+    }
+
+    /// What Rome pays for a load, and what it asks, with so many cities of players.
+    pub fn prices(&self, good: &goods::Good, cities: i64) -> (i32, i32) {
+        let buys_at = self.between(self.small_buys_at_percent, self.buys_at_percent, cities);
+        let sells_at = self.between(self.small_sells_at_percent, self.sells_at_percent, cities);
+        (part(good.price_paid, buys_at), good.at(sells_at))
+    }
+
+    /// Of one city.
+    pub fn quota(&self, quota: &Quota, cities: i64) -> Quota {
+        let percent = i64::from(self.between(self.small_quota_percent, 100, cities));
+        let part = |loads: i32| (i64::from(loads) * percent / 100) as i32;
+        Quota { buys: part(quota.buys), sells: part(quota.sells) }
     }
 }
 
@@ -236,6 +272,8 @@ mod tests {
             refuses(|config| config.rome.goods.extend([("concrete".into(), Quota::default())])).contains("concrete")
         );
         assert!(refuses(|config| config.rome.buys_at_percent = 300).contains("would pay"));
+        assert!(refuses(|config| config.rome.small_buys_at_percent = 151).contains("would pay"));
+        assert!(refuses(|config| config.rome.small_quota_percent = 300).contains("economy.rome.goods"));
         assert!(refuses(|config| config.tribute.percent = 51).contains("percent"));
         assert!(refuses(|config| config.longest_retry = Duration::from_secs(1)).contains("longest_retry"));
     }

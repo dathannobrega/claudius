@@ -80,7 +80,7 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnSlot = "cn_slot" { id, x, y, coastal, city, produces, name });
     compare!(all, CnCity = "cn_city" {
         id, slot, mine, online, population, shield_until, siege_window_start, siege_window_minutes, escrow, truce_until,
-        blockade_soldiers, name, owner
+        blockade_soldiers, neighbour, allied_legions, allied_soldiers, name, owner
     });
     compare!(all, CnOrder = "cn_order" { id, city, mine, side, resource, remaining, unit_price });
     compare!(all, CnShipment = "cn_shipment" { id, from, to, resource, quantity, by_sea, departed, arrives, held_until });
@@ -93,20 +93,44 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnAway = "cn_away" { city, since, tick, population, treasury });
     compare!(all, CnBattle = "cn_battle" {
         id, city, march, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
-        buildings_destroyed, loot
+        ally_losses, buildings_destroyed, loot
     });
-    compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
+    compare!(all, CnHelper = "cn_helper" { city, mine, first_legion, legions, soldiers, losses });
+    compare!(all, CnRomeQuota = "cn_rome_quota" {
+        resource, buys_at, sells_at, buys_left, sells_left, lowest_price, highest_price, renews
+    });
+    compare!(all, CnRomePart = "cn_rome_part" { buys, sells, buys_left, sells_left });
+    compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
+    compare!(all, CnRomanRequest = "cn_roman_request" {
+        id, city, kind, resource, target, progress, denarii, glory, step
+    });
+    compare!(all, CnRequestsState = "cn_requests_state" { city, next, exchange, paid, most });
+    compare!(all, CnStanding = "cn_standing" { ranking, place, mine, value, name });
+    compare!(all, CnTitle = "cn_title" { season, ranking, place, mine, value, name });
+    compare!(all, CnGovernor = "cn_governor" {
+        account, city, alliance, peace_ends, last_message, offer_to_me, offer_by_me, invitation_to_me, invitation_by_me,
+        is_me, peace, online, population, silenced, unread, name, alliance_name
+    });
+    compare!(all, CnAlliance = "cn_alliance" { id, founder, mine, members, name, founder_name });
+    compare!(all, CnMessage = "cn_message" { id, author, time, mine, author_name, text });
+    compare!(all, CnSociety = "cn_society" {
+        alliance, peace_notice, last_alliance_message, is_founder, waiting, unread, unread_alliance, max_members,
+        goods_left, goods_left_to_allies, largest_shipment
+    });
+    compare!(all, CnGarrison = "cn_garrison" { legions, soldiers, towers, has_walls, loot });
     compare!(all, CnStats = "cn_stats" { rtt_ms, is_quic, buffered_ticks, desyncs });
     compare!(all, RawInput = "sim_input" { kind as type, faction, argc, args });
     compare_values!(
         all,
         CN_NAME_SIZE = NAME_SIZE,
+        CN_FIRST_STEPS = FIRST_STEPS,
         CN_TEXT_SIZE = TEXT_SIZE,
         CN_MIN_ARMY_SOLDIERS = MIN_ARMY_SOLDIERS,
         SIM_MAX_ARGS = claudius_net::abi::SIM_MAX_ARGS,
         SIM_FACTION_NONE = FACTION_NONE,
         SIM_FACTION_CITY = FACTION_CITY,
         SIM_FACTION_ATTACKER = FACTION_ATTACKER,
+        SIM_FACTION_ALLY = FACTION_ALLY,
         CN_STATE_OFFLINE = State::Offline,
         CN_STATE_CONNECTING = State::Connecting,
         CN_STATE_CONFIRM_SERVER = State::ConfirmServer,
@@ -147,6 +171,18 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_CARGO_HELD = EventType::CargoHeld,
         CN_EVENT_SEA_BATTLE = EventType::SeaBattle,
         CN_EVENT_AWAY = EventType::Away,
+        CN_EVENT_GOALS = EventType::Goals,
+        CN_EVENT_SOCIETY = EventType::Society,
+        CN_EVENT_HELP = EventType::Help,
+        CN_HELP_COMING = HelpEvent::Coming,
+        CN_HELP_ARRIVED = HelpEvent::Arrived,
+        CN_HELP_LEFT = HelpEvent::Left,
+        CN_HELP_CHANGED = HelpEvent::Changed,
+        CN_HELP_WON = HelpEvent::Won,
+        CN_HELP_LOST = HelpEvent::Lost,
+        CN_HELP_END_RECALLED = HelpEndCode::Recalled,
+        CN_HELP_END_SENT_HOME = HelpEndCode::SentHome,
+        CN_HELP_END_NO_ALLIANCE = HelpEndCode::NoAlliance,
         CN_MISSED_BOUGHT = MissedKind::Bought,
         CN_MISSED_SOLD = MissedKind::Sold,
         CN_MISSED_NO_MONEY = MissedKind::NoMoney,
@@ -165,6 +201,30 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_CARGO_TAKEN = MissedKind::CargoTaken,
         CN_MISSED_SEA_BATTLE_WON = MissedKind::SeaBattleWon,
         CN_MISSED_SEA_BATTLE_LOST = MissedKind::SeaBattleLost,
+        CN_MISSED_REQUEST_FULFILLED = MissedKind::RequestFulfilled,
+        CN_MISSED_TITLE = MissedKind::Title,
+        CN_MISSED_GOODS_RECEIVED = MissedKind::GoodsReceived,
+        CN_MISSED_PEACE_ENDING = MissedKind::PeaceEnding,
+        CN_MISSED_HELP_WON = MissedKind::HelpWon,
+        CN_MISSED_HELP_LOST = MissedKind::HelpLost,
+        CN_PEACE_NONE = PeaceCode::None,
+        CN_PEACE_ENDING = PeaceCode::Ending,
+        CN_PEACE_PACT = PeaceCode::Pact,
+        CN_PEACE_ALLIED = PeaceCode::Allied,
+        CN_SOCIETY_PACT_OFFERED = SocietyNoticeCode::PactOffered,
+        CN_SOCIETY_PACT_MADE = SocietyNoticeCode::PactMade,
+        CN_SOCIETY_PACT_ENDING = SocietyNoticeCode::PactEnding,
+        CN_SOCIETY_PACT_OVER = SocietyNoticeCode::PactOver,
+        CN_SOCIETY_INVITED = SocietyNoticeCode::Invited,
+        CN_SOCIETY_DECLINED = SocietyNoticeCode::Declined,
+        CN_SOCIETY_MEMBER_JOINED = SocietyNoticeCode::MemberJoined,
+        CN_SOCIETY_MEMBER_LEFT = SocietyNoticeCode::MemberLeft,
+        CN_SOCIETY_REMOVED = SocietyNoticeCode::Removed,
+        CN_SOCIETY_FOUNDER = SocietyNoticeCode::Founder,
+        CN_SOCIETY_MESSAGE = SocietyNoticeCode::Message,
+        CN_SOCIETY_GOODS_LEFT = SocietyNoticeCode::GoodsLeft,
+        CN_SOCIETY_GOODS_ARRIVED = SocietyNoticeCode::GoodsArrived,
+        CN_SOCIETY_GOODS_MISSING = SocietyNoticeCode::GoodsMissing,
         CN_REPLY_OK = ReplyCode::Ok,
         CN_REPLY_NOT_FOUND = ReplyCode::NotFound,
         CN_REPLY_NOT_YOURS = ReplyCode::NotYours,
@@ -184,6 +244,11 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_INTERNAL = ReplyCode::Internal,
         CN_REPLY_NO_COAST = ReplyCode::NoCoast,
         CN_REPLY_TRUCE = ReplyCode::Truce,
+        CN_REPLY_AT_PEACE = ReplyCode::AtPeace,
+        CN_REPLY_NEIGHBOUR = ReplyCode::Neighbour,
+        CN_REPLY_NOT_ALLIED = ReplyCode::NotAllied,
+        CN_REPLY_CAMP_FULL = ReplyCode::CampFull,
+        CN_REPLY_EMPIRE_QUOTA_EXCEEDED = ReplyCode::EmpireQuotaExceeded,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,
@@ -194,14 +259,34 @@ fn types_are_those_of_the_headers() {
         CN_MARCH_FIGHTING = MarchStateCode::Fighting,
         CN_MARCH_RETURNING = MarchStateCode::Returning,
         CN_MARCH_STATIONED = MarchStateCode::Stationed,
+        CN_MARCH_CAMPED = MarchStateCode::Camped,
         CN_MISSION_SIEGE = MissionCode::Siege,
         CN_MISSION_BLOCKADE = MissionCode::Blockade,
         CN_MISSION_ESCORT = MissionCode::Escort,
+        CN_MISSION_REINFORCE = MissionCode::Reinforce,
         CN_BLOCKADE_TIME_OVER = BlockadeEndCode::TimeOver,
         CN_BLOCKADE_RECALLED = BlockadeEndCode::Recalled,
         CN_BLOCKADE_BROKEN = BlockadeEndCode::Broken,
         CN_BLOCKADE_DEFEATED = BlockadeEndCode::Defeated,
         CN_BLOCKADE_SHIELDED = BlockadeEndCode::Shielded,
+        CN_GOAL_SEASON_OVER = GoalEvent::SeasonOver,
+        CN_GOAL_FULFILLED = GoalEvent::Fulfilled,
+        CN_GOAL_TITLE = GoalEvent::Title,
+        CN_REQUEST_PEOPLE = RequestKind::People,
+        CN_REQUEST_FOOD = RequestKind::Food,
+        CN_REQUEST_SELL = RequestKind::Sell,
+        CN_REQUEST_BUY = RequestKind::Buy,
+        CN_REQUEST_LEGIONS = RequestKind::Legions,
+        CN_REQUEST_CULTURE = RequestKind::Culture,
+        CN_REQUEST_PROSPERITY = RequestKind::Prosperity,
+        CN_REQUEST_PARTNERS = RequestKind::Partners,
+        CN_REQUEST_VICTORY = RequestKind::Victory,
+        CN_RANKING_PEOPLE = Ranking::People,
+        CN_RANKING_TRADE = Ranking::Trade,
+        CN_RANKING_CULTURE = Ranking::Culture,
+        CN_RANKING_WAR = Ranking::War,
+        CN_RANKING_GLORY = Ranking::Glory,
+        CN_RANKING_MAX = Ranking::ALL.len(),
     );
     let dir = TempDir::new();
     let (source, program) = (dir.0.join("abi.c"), dir.0.join("abi"));

@@ -3,7 +3,8 @@
 mod everything;
 mod hours;
 mod marches;
-mod scene;
+mod reinforcements;
+pub mod scene;
 mod sea;
 mod sieges;
 mod speed;

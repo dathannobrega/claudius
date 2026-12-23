@@ -5,7 +5,8 @@
 use crate::empire::Unit;
 use crate::world::World;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, Away, CityId, Missed, MissedKind, Notice, RequestError, Side};
+use claudius_protocol::{AccountId, Away, CityId, GoalNotice, Missed, MissedKind, Notice, RequestError, Side};
+use std::collections::BTreeMap;
 
 /// More would not fit in a window anyway.
 const MOST: i64 = 60;
@@ -39,29 +40,85 @@ pub fn of(notice: &Notice) -> Option<Missed> {
             let kind = if won { MissedKind::SeaBattleWon } else { MissedKind::SeaBattleLost };
             missed(kind, port, 0, losses, 0)
         }
+        Notice::HelpFought { battle, city, won, losses, .. } => {
+            let kind = if won { MissedKind::HelpWon } else { MissedKind::HelpLost };
+            let (resource, times, quantity, denarii) = (0, 1, losses.into(), 0);
+            Some(Missed { kind, city, resource, battle, times, quantity, denarii })
+        }
+        Notice::Goals(GoalNotice::Fulfilled { city, request, paid }) => {
+            missed(MissedKind::RequestFulfilled, city, 0, request.glory, paid.into())
+        }
+        Notice::Goals(GoalNotice::Title { season, ranking, place }) => Some(Missed {
+            kind: MissedKind::Title,
+            city: 0,
+            resource: ranking as u8,
+            battle: season.into(),
+            times: 1,
+            quantity: place.into(),
+            denarii: 0,
+        }),
         Notice::ArmyApproaching { .. }
         | Notice::SiegeStarted { .. }
         | Notice::BattleOver { .. }
         | Notice::CargoHeld { .. }
         | Notice::BlockadeStarted { .. }
         | Notice::BlockadeOver { .. }
-        | Notice::ServerRestart { .. } => None,
+        | Notice::ServerRestart { .. }
+        | Notice::HelpComing { .. }
+        | Notice::HelpArrived { .. }
+        | Notice::HelpLeft { .. }
+        | Notice::GarrisonChanged { .. }
+        | Notice::Goals(GoalNotice::SeasonOver { .. })
+        | Notice::Society(_) => None,
     }
 }
 
-pub async fn store(unit: &Unit, account: AccountId, missed: &Missed) -> Result<()> {
+/// What was missed: the key of the table without the account.
+type Subject = (i16, CityId, i16, i64);
+
+/// All of them at once: everybody else waits meanwhile, and an order may trade with hundreds of cities.
+pub async fn store(unit: &Unit, missed: &[(AccountId, Missed)]) -> Result<()> {
+    if missed.is_empty() {
+        return Ok(());
+    }
+    let is_last = |kind| kind == MissedKind::WarehousesFull;
+    // times, quantity and denarii
+    let mut sums: BTreeMap<(AccountId, Subject), (i32, i64, i64)> = BTreeMap::new();
+    for (account, missed) in missed {
+        let Missed { kind, city, resource, battle, times, quantity, denarii } = *missed;
+        let sum = sums.entry((*account, (kind as i16, city, resource.into(), battle))).or_default();
+        *sum = (sum.0 + times, if is_last(kind) { quantity } else { sum.1 + quantity }, sum.2 + denarii);
+    }
     let sql = "insert into missed (account, kind, city, resource, battle, times, quantity, denarii)
-               values ($1, $2, $3, $4, $5, $6, $7, $8)
+               select a.id, u.kind, u.city, u.resource, u.battle, u.times, u.quantity, u.denarii
+               from unnest($1::bigint[], $2::smallint[], $3::bigint[], $4::smallint[], $5::bigint[], $6::int[],
+                   $7::bigint[], $8::bigint[]) as u (account, kind, city, resource, battle, times, quantity, denarii)
+               -- nobody comes back to the cities of the server
+               join accounts a on a.id = u.account and a.public_key <> ''
                on conflict (account, kind, city, resource, battle) do update set
                    times = missed.times + excluded.times,
                    quantity = excluded.quantity + case when missed.kind = $9 then 0 else missed.quantity end,
                    denarii = missed.denarii + excluded.denarii";
-    let Missed { kind, city, resource, battle, times, quantity, denarii } = *missed;
-    let (kind, resource, last) = (kind as i16, i16::from(resource), MissedKind::WarehousesFull as i16);
-    let statement = unit.prepare(sql).await?;
-    unit.db()
-        .execute(&statement, &[&account, &kind, &city, &resource, &battle, &times, &quantity, &denarii, &last])
-        .await?;
+    let accounts: Vec<AccountId> = sums.keys().map(|(account, _)| *account).collect();
+    let kinds: Vec<i16> = sums.keys().map(|(_, (kind, ..))| *kind).collect();
+    let cities: Vec<CityId> = sums.keys().map(|(_, (_, city, ..))| *city).collect();
+    let resources: Vec<i16> = sums.keys().map(|(_, (_, _, resource, _))| *resource).collect();
+    let battles: Vec<i64> = sums.keys().map(|(_, (.., battle))| *battle).collect();
+    let times: Vec<i32> = sums.values().map(|sum| sum.0).collect();
+    let quantities: Vec<i64> = sums.values().map(|sum| sum.1).collect();
+    let denarii: Vec<i64> = sums.values().map(|sum| sum.2).collect();
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 9] = [
+        &accounts,
+        &kinds,
+        &cities,
+        &resources,
+        &battles,
+        &times,
+        &quantities,
+        &denarii,
+        &(MissedKind::WarehousesFull as i16),
+    ];
+    unit.db().execute(&unit.prepare(sql).await?, &args).await?;
     Ok(())
 }
 

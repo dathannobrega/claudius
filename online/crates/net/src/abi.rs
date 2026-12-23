@@ -1,6 +1,6 @@
 //! The types of `net.h` and `sim_types.h`, field by field. `tests/abi.rs` compares them with the headers.
 
-use claudius_protocol::{BlockadeEnd, CloseReason, GoodbyeReason, Mission, RequestError};
+use claudius_protocol::{BlockadeEnd, CloseReason, GoodbyeReason, HelpEnd, Mission, RequestError};
 use std::ffi::c_char;
 
 pub const NAME_SIZE: usize = 132;
@@ -76,6 +76,9 @@ pub enum EventType {
     CargoHeld,
     SeaBattle,
     Away,
+    Goals,
+    Society,
+    Help,
 }
 
 #[repr(i32)]
@@ -100,6 +103,11 @@ pub enum ReplyCode {
     Internal,
     NoCoast,
     Truce,
+    AtPeace,
+    Neighbour,
+    NotAllied,
+    CampFull,
+    EmpireQuotaExceeded,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -123,6 +131,11 @@ impl From<RequestError> for ReplyCode {
             RequestError::Internal => ReplyCode::Internal,
             RequestError::NoCoast => ReplyCode::NoCoast,
             RequestError::Truce => ReplyCode::Truce,
+            RequestError::AtPeace => ReplyCode::AtPeace,
+            RequestError::Neighbour => ReplyCode::Neighbour,
+            RequestError::NotAllied => ReplyCode::NotAllied,
+            RequestError::CampFull => ReplyCode::CampFull,
+            RequestError::EmpireQuotaExceeded => ReplyCode::EmpireQuotaExceeded,
         }
     }
 }
@@ -156,6 +169,7 @@ pub enum MarchStateCode {
     Fighting,
     Returning,
     Stationed,
+    Camped,
 }
 
 #[repr(i32)]
@@ -164,6 +178,7 @@ pub enum MissionCode {
     Siege = 0,
     Blockade,
     Escort,
+    Reinforce,
 }
 
 impl From<Mission> for MissionCode {
@@ -172,6 +187,7 @@ impl From<Mission> for MissionCode {
             Mission::Siege => MissionCode::Siege,
             Mission::Blockade => MissionCode::Blockade,
             Mission::Escort => MissionCode::Escort,
+            Mission::Reinforce => MissionCode::Reinforce,
         }
     }
 }
@@ -198,12 +214,53 @@ impl From<BlockadeEnd> for BlockadeEndCode {
     }
 }
 
+/// `cn_help_event`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpEvent {
+    Coming = 0,
+    Arrived,
+    Left,
+    Changed,
+    Won,
+    Lost,
+}
+
+/// `cn_help_end`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpEndCode {
+    Recalled = 0,
+    SentHome,
+    NoAlliance,
+}
+
+impl From<HelpEnd> for HelpEndCode {
+    fn from(reason: HelpEnd) -> Self {
+        match reason {
+            HelpEnd::Recalled => HelpEndCode::Recalled,
+            HelpEnd::SentHome => HelpEndCode::SentHome,
+            HelpEnd::NoAlliance => HelpEndCode::NoAlliance,
+        }
+    }
+}
+
+/// `cn_goal_event`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalEvent {
+    SeasonOver = 0,
+    Fulfilled,
+    Title,
+}
+
 pub const SIDE_BUY: i32 = 0;
 pub const SIDE_SELL: i32 = 1;
 
 pub const FACTION_NONE: i32 = 0;
 pub const FACTION_CITY: i32 = 1;
 pub const FACTION_ATTACKER: i32 = 2;
+pub const FACTION_ALLY: i32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -249,6 +306,9 @@ pub struct CnCity {
     pub escrow: i64,
     pub truce_until: i64,
     pub blockade_soldiers: i32,
+    pub neighbour: i32,
+    pub allied_legions: i32,
+    pub allied_soldiers: i32,
     pub name: Name,
     pub owner: Name,
 }
@@ -319,6 +379,94 @@ pub struct CnTribute {
     pub until: i64,
 }
 
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeaceCode {
+    None = 0,
+    Ending,
+    Pact,
+    Allied,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocietyNoticeCode {
+    PactOffered = 0,
+    PactMade,
+    PactEnding,
+    PactOver,
+    Invited,
+    Declined,
+    MemberJoined,
+    MemberLeft,
+    Removed,
+    Founder,
+    Message,
+    GoodsLeft,
+    GoodsArrived,
+    GoodsMissing,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnGovernor {
+    pub account: i64,
+    pub city: i64,
+    pub alliance: i64,
+    pub peace_ends: i64,
+    pub last_message: i64,
+    pub offer_to_me: i64,
+    pub offer_by_me: i64,
+    pub invitation_to_me: i64,
+    pub invitation_by_me: i64,
+    pub is_me: i32,
+    pub peace: i32,
+    pub online: i32,
+    pub population: i32,
+    pub silenced: i32,
+    pub unread: i32,
+    pub name: Name,
+    pub alliance_name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnAlliance {
+    pub id: i64,
+    pub founder: i64,
+    pub mine: i32,
+    pub members: i32,
+    pub name: Name,
+    pub founder_name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnMessage {
+    pub id: i64,
+    pub author: i64,
+    pub time: i64,
+    pub mine: i32,
+    pub author_name: Name,
+    pub text: [u8; TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnSociety {
+    pub alliance: i64,
+    pub peace_notice: i64,
+    pub last_alliance_message: i64,
+    pub is_founder: i32,
+    pub waiting: i32,
+    pub unread: i32,
+    pub unread_alliance: i32,
+    pub max_members: i32,
+    pub goods_left: i32,
+    pub goods_left_to_allies: i32,
+    pub largest_shipment: i32,
+}
+
 /// `cn_missed_kind` is `MissedKind` of the protocol.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,8 +504,20 @@ pub struct CnBattle {
     pub reason: i32,
     pub attacker_losses: i32,
     pub defender_losses: i32,
+    pub ally_losses: i32,
     pub buildings_destroyed: i32,
     pub loot: [i32; claudius_protocol::MAX_RESOURCES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnHelper {
+    pub city: i64,
+    pub mine: i32,
+    pub first_legion: i32,
+    pub legions: i32,
+    pub soldiers: i32,
+    pub losses: i32,
 }
 
 #[repr(C)]
@@ -368,7 +528,18 @@ pub struct CnRomeQuota {
     pub sells_at: i32,
     pub buys_left: i32,
     pub sells_left: i32,
+    pub lowest_price: i32,
+    pub highest_price: i32,
     pub renews: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnRomePart {
+    pub buys: i32,
+    pub sells: i32,
+    pub buys_left: i32,
+    pub sells_left: i32,
 }
 
 #[repr(C)]
@@ -378,6 +549,72 @@ pub struct CnStats {
     pub is_quic: i32,
     pub buffered_ticks: i32,
     pub desyncs: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnGoals {
+    pub season: i32,
+    pub ends: i64,
+    pub season_glory: i64,
+    pub total_glory: i64,
+}
+
+/// `cn_request_kind` is `RequestKind` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRomanRequest {
+    pub id: i64,
+    pub city: i64,
+    pub kind: i32,
+    pub resource: i32,
+    pub target: i32,
+    pub progress: i32,
+    pub denarii: i32,
+    pub glory: i32,
+    pub step: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRequestsState {
+    pub city: i64,
+    pub next: i64,
+    pub exchange: i64,
+    pub paid: i32,
+    pub most: i32,
+}
+
+/// `cn_ranking` is `Ranking` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnStanding {
+    pub ranking: i32,
+    pub place: i32,
+    pub mine: i32,
+    pub value: i64,
+    pub name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnTitle {
+    pub season: i32,
+    pub ranking: i32,
+    pub place: i32,
+    pub mine: i32,
+    pub value: i64,
+    pub name: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnGarrison {
+    pub legions: i32,
+    pub soldiers: i32,
+    pub towers: i32,
+    pub has_walls: i32,
+    pub loot: i32,
 }
 
 /// `sim_input`

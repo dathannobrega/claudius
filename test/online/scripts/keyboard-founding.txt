@@ -1,0 +1,52 @@
+# A governor without a city founds one with the keyboard only. It has to be played without CLAUDIUS_FAKE_OWN_CITY
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+# the error is beside the name, and what was typed stays
+tab_to address
+erase 40
+text example.org
+tab_to name
+erase 30
+tab_to connect
+key Return
+wait 300
+shot founding-name-missing
+expect_focus name
+text Quintus
+key Return
+wait_name accept
+tab_to accept
+key Return
+wait_window empire
+wait 800
+shot founding-welcome
+key Right
+key Left
+key Down
+wait 200
+expect_explained
+shot founding-place
+# only who governs can write, send goods or go to war, and each button says so
+tab_to found
+key Return
+wait_window found_city
+wait 300
+shot founding-window
+tab_to city name
+erase 40
+tab_to found it
+key Return
+wait 200
+shot founding-city-name-missing
+expect_focus city name
+text Vila Nova
+tab_to found it
+shot founding-ready
+key Escape
+wait_window empire
+expect_stat desyncs = 0

@@ -5,15 +5,18 @@ pub mod config;
 pub mod db;
 pub mod economy;
 pub mod empire;
+pub mod goals;
 mod http;
 mod limits;
 pub mod metrics;
 mod missed;
+pub mod neighbours;
 mod players;
 pub mod replay;
 pub mod rules;
 pub mod server;
 mod session;
+pub mod society;
 pub mod stage;
 mod supervisor;
 #[cfg(any(test, feature = "testing"))]

@@ -86,6 +86,13 @@ const CHECKS: &[(&str, &str)] = &[
          from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
     ),
     (
+        "a gift waits for an answer that nobody was asked for, or the other way around",
+        "with waiting as (select id from gifts where not has_left),
+              asked as (select subject as id from crossings where purpose = 4)
+         select format('gift %s: %s waiting, %s asked', id, count(w.id), count(a.id))
+         from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
+    ),
+    (
         "goods at the gates that the city was not asked to take, or the other way around",
         "with goods as (select destination as city, resource, sum(quantity) as amount from shipments
                         where at_gates group by 1, 2),
@@ -139,6 +146,15 @@ const CHECKS: &[(&str, &str)] = &[
                        union all select subject from crossings where purpose = 3)
          select format('march %s: %s times', march, count(*)) from paid p left join marches m on m.id = p.march
          group by march having count(*) > 1 or count(m.id) = 0 or bool_or(m.mission = 0)",
+    ),
+    (
+        "Rome has not paid what it says for a request, or nobody asked for it",
+        "with paid as (
+             select substr(operation, 9)::bigint as id, to_city as city, sum(amount) as amount from ledger_entries
+             where operation like 'request %' group by 1, 2)
+         select format('request %s of the city %s: %s instead of %s', id, city, p.amount, r.paid)
+         from (select id, city, paid from goal_requests where paid > 0) r full join paid p using (id, city)
+         where r.paid is distinct from p.amount",
     ),
     (
         "the quota of Rome is not what the cities used",

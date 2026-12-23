@@ -50,6 +50,7 @@ pub struct WarConfig {
     pub shield: ShieldConfig,
     pub loot: LootConfig,
     pub sea: SeaConfig,
+    pub reinforcements: ReinforcementsConfig,
 }
 
 /// `[war.shield]`: when a city cannot be attacked. Whoever sends an army loses it.
@@ -116,6 +117,14 @@ pub struct SeaConfig {
     pub defeat_percent: i32,
 }
 
+/// `[war.reinforcements]`: legions that help to defend the city of an ally.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReinforcementsConfig {
+    /// In one city, from all its allies, and never more than one above those that the city has itself. With 0 nobody helps.
+    pub max_legions: i32,
+}
+
 const DAY: u64 = 24 * 3600;
 
 impl Default for WarConfig {
@@ -132,7 +141,7 @@ impl Default for WarConfig {
             warning: seconds(900),
             max_marches: 3,
             longest_wait: seconds(DAY + DAY / 2),
-            battle_duration: seconds(900),
+            battle_duration: seconds(1200),
             damage_cap_percent: 20,
             news: seconds(DAY),
             answer_timeout: seconds(600),
@@ -140,7 +149,14 @@ impl Default for WarConfig {
             shield: ShieldConfig::default(),
             loot: LootConfig::default(),
             sea: SeaConfig::default(),
+            reinforcements: ReinforcementsConfig::default(),
         }
+    }
+}
+
+impl Default for ReinforcementsConfig {
+    fn default() -> Self {
+        ReinforcementsConfig { max_legions: 3 }
     }
 }
 
@@ -196,6 +212,8 @@ pub fn millis(duration: Duration) -> Millis {
 const MAX_TICKS: f64 = 1_000_000.0;
 /// Of one army, see `WAR_MAX_ATTACKERS` in `src/online/war_internal.h`: the engine takes twice as many.
 pub const MAX_LEGIONS: usize = 6;
+/// Legions of allies in one battle, `WAR_MAX_ALLIES` in the same file.
+pub const MAX_ALLIES: usize = 12;
 /// Of a legion, `MAX_FORMATION_FIGURES` in `src/figure/formation.h`.
 const MAX_SOLDIERS: i32 = 16;
 /// Legions of one city that can be out, `WAR_MAX_MARCHES` in `src/online/war_internal.h`.
@@ -242,6 +260,10 @@ impl WarConfig {
         {
             ensure!((0..=50).contains(&percent), "{name}: the most is 50");
         }
+        ensure!(
+            (0..=MAX_ALLIES as i32).contains(&self.reinforcements.max_legions),
+            "war.reinforcements.max_legions must be from 0 to {MAX_ALLIES}"
+        );
         self.sea.check()
     }
 }
@@ -300,6 +322,7 @@ mod tests {
         assert!(refuses(|config| config.sea.most_soldiers = 97).contains("from 10 to 96"));
         assert!(refuses(|config| config.sea.capture_percent = 51).contains("the most is 50"));
         assert!(refuses(|config| config.sea.blockade_duration = Duration::ZERO).contains("a minute"));
+        assert!(refuses(|config| config.reinforcements.max_legions = 13).contains("from 0 to 12"));
         // a demonstration: always open, marches of seconds
         let fast = WarConfig {
             siege_window_minutes: 1440,

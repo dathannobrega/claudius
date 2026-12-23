@@ -30,6 +30,7 @@
 #include "graphics/text.h"
 #include "online/city_command.h"
 #include "online/sim.h"
+#include "online/sim_rules.h"
 #include "scenario/criteria.h"
 #include "scenario/invasion.h"
 #include "scenario/property.h"
@@ -145,6 +146,13 @@ static sidebar_extra_display calculate_displayable_info(sidebar_extra_display in
     }
     if (sim_is_online()) {
         info_to_display &= ~SIDEBAR_EXTRA_DISPLAY_GAME_SPEED; // it is the same for everybody
+        // enemies are other cities, and Rome asks on its own sign: "none" next to them would not be true
+        if (!sim_rules_scenario_invasions()) {
+            info_to_display &= ~SIDEBAR_EXTRA_DISPLAY_INVASIONS;
+        }
+        if (!count_active_requests()) {
+            info_to_display &= ~SIDEBAR_EXTRA_DISPLAY_REQUESTS;
+        }
     }
     sidebar_extra_display result = SIDEBAR_EXTRA_DISPLAY_NONE;
     if (available_height >= EXTRA_INFO_HEIGHT_GAME_SPEED) {

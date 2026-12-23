@@ -54,6 +54,7 @@
 #include "online/economy.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
+#include "online/upkeep.h"
 #include "online/war.h"
 #include "scenario/demand_change.h"
 #include "scenario/distant_battle.h"
@@ -97,6 +98,7 @@ static void advance_month(void)
     scenario_demand_change_process();
     scenario_price_change_process();
     city_victory_update_months_to_govern();
+    upkeep_advance_month();
     formation_update_monthly_morale_at_rest();
     city_message_decrease_delays();
     city_sentiment_decrement_blessing_boost();
@@ -178,7 +180,7 @@ static void advance_tick(void)
         case 23: house_population_update_migration(); break;
         case 24: house_population_evict_overcrowded(); break;
         case 25: city_labor_update(); break;
-        case 26: rock_clearing_advance_day(); break;
+        case 26: rock_clearing_advance_day(); upkeep_advance_day(); break;
         case 27: map_water_supply_update_reservoir_fountain(); break;
         case 28: map_water_supply_update_buildings(); break;
         case 29: formation_update_all(1); break;

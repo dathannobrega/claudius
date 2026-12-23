@@ -883,7 +883,7 @@ void scenario_invasion_load_state(buffer *buf)
         invasion->repeat.interval.max = buffer_read_u16(buf);
     }
     array_trim(data.invasions);
-    if (!invasion_in_use(array_item(data.invasions, 0))) {
+    if (data.invasions.size && !invasion_in_use(array_item(data.invasions, 0))) {
         array_remove_item(data.invasions, 0);
     }
 }

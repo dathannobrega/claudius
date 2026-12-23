@@ -55,6 +55,10 @@
 #include "window/building/highway_station.h"
 #include "window/building/utility.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/upkeep.h"
+#endif
+
 enum {
     HEIGHT_0_22_BLOCKS = 0,
     HEIGHT_1_16_BLOCKS = 1,
@@ -570,6 +574,17 @@ static void init(int grid_offset)
         (screen_height() <= 720 && b->type == BUILDING_GRAND_TEMPLE_MARS)) { // longest window is mars grand temple at 736px height
         context.height_blocks = calc_bound(context.height_blocks, 0, 26);
     }
+    int extra_height_blocks = 0; // below the window
+#ifdef CLAUDIUS_ONLINE
+    if (context.type == BUILDING_INFO_BUILDING) {
+        extra_height_blocks = window_online_upkeep_monument_blocks(building_get(context.building_id));
+        if (BLOCK_SIZE * (context.height_blocks + extra_height_blocks) > screen_height() - 2 * MARGIN_POSITION) {
+            context.height_blocks = calc_bound(context.height_blocks, 0, 26); // without the banner
+        }
+    } else if (context.type == BUILDING_INFO_LEGION && window_online_upkeep_has_legions()) {
+        context.height_blocks += 4;
+    }
+#endif
     // dialog placement
     int s_width = screen_width();
     int s_height = screen_height();
@@ -578,9 +593,9 @@ static void init(int grid_offset)
         context.x_offset = mouse_get()->x;
         context.y_offset = mouse_get()->y;
         window_building_set_possible_position(&context.x_offset, &context.y_offset,
-            context.width_blocks, context.height_blocks);
+            context.width_blocks, context.height_blocks + extra_height_blocks);
     } else if (s_height >= 600 && mouse_get()->y <= (s_height - 24) / 2 + 24) {
-        context.y_offset = s_height - BLOCK_SIZE * context.height_blocks - MARGIN_POSITION;
+        context.y_offset = s_height - BLOCK_SIZE * (context.height_blocks + extra_height_blocks) - MARGIN_POSITION;
     } else {
         context.y_offset = MIN_Y_POSITION;
     }
@@ -875,6 +890,9 @@ static void draw_background(void)
         } else if (btype == BUILDING_LATRINES) {
             window_building_draw_latrines(&context);
         }
+#ifdef CLAUDIUS_ONLINE
+        window_online_upkeep_draw_monument(&context);
+#endif
     } else if (context.type == BUILDING_INFO_LEGION) {
         window_building_draw_legion_info(&context);
     }

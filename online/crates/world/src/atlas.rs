@@ -1,6 +1,8 @@
 //! The places of the empire, and the cities that are founded there.
 
 use crate::config::Config;
+use crate::empire::{self, Unit};
+use crate::neighbours;
 use crate::stage::snapshot::Snapshot;
 use crate::worker::{Worker, WorkerError};
 use crate::world::World;
@@ -17,7 +19,7 @@ use std::time::Duration;
 use tokio_postgres::error::SqlState;
 
 /// Loading a map the first time may be slow on a busy machine.
-const FOUNDING_TIMEOUT: Duration = Duration::from_secs(60);
+pub const FOUNDING_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Before the name of a land that the simulation makes for the city, see `src/online/land.h`. Any other `map` is a file.
 const LAND_PREFIX: &str = "land:";
@@ -176,7 +178,7 @@ async fn look_at(world: Arc<World>, lands: Vec<(String, i32)>) -> Result<Vec<((S
 }
 
 /// Returns the version of the simulation.
-async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i32) -> Result<String> {
+pub async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i32) -> Result<String> {
     let map_path = if map.starts_with(LAND_PREFIX) {
         map.to_owned()
     } else {
@@ -190,7 +192,7 @@ async fn found_with(config: &Config, worker: &mut Worker, map: &str, seed: i32) 
     }
 }
 
-async fn summary(worker: &mut Worker) -> Result<Summary> {
+pub(crate) async fn summary(worker: &mut Worker) -> Result<Summary> {
     match worker.call(&Request::Summary, FOUNDING_TIMEOUT).await? {
         Response::Summary(summary) => Ok(summary),
         _ => bail!(WorkerError::Unexpected),
@@ -200,7 +202,7 @@ async fn summary(worker: &mut Worker) -> Result<Summary> {
 const SLOTS: &str = "select s.id, s.name, s.x, s.y, s.produces, s.coastal, c.id
                      from slots s left join cities c on c.slot = s.id";
 
-fn slot(row: &tokio_postgres::Row) -> Slot {
+fn read_slot(row: &tokio_postgres::Row) -> Slot {
     Slot {
         id: row.get(0),
         name: row.get(1),
@@ -212,9 +214,14 @@ fn slot(row: &tokio_postgres::Row) -> Slot {
     }
 }
 
-pub async fn slots(unit: &crate::empire::Unit) -> Result<Vec<Slot>> {
+pub async fn slots(unit: &Unit) -> Result<Vec<Slot>> {
     let statement = unit.prepare(&format!("{SLOTS} order by s.id")).await?;
-    Ok(unit.db().query(&statement, &[]).await?.iter().map(slot).collect())
+    Ok(unit.db().query(&statement, &[]).await?.iter().map(read_slot).collect())
+}
+
+pub async fn slot(unit: &Unit, id: SlotId) -> Result<Slot> {
+    let statement = unit.prepare(&format!("{SLOTS} where s.id = $1")).await?;
+    Ok(read_slot(&unit.db().query_one(&statement, &[&id]).await?))
 }
 
 /// Letters of any alphabet, digits, and what real names have between them. Nothing that cannot be seen.
@@ -222,7 +229,13 @@ pub fn is_good_name(name: &str) -> bool {
     claudius_protocol::is_valid_name(name)
         && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '.' | '_'))
         && name.chars().any(char::is_alphanumeric)
+        && !name.chars().any(is_filler)
         && !name.contains("  ")
+}
+
+/// Letters for Unicode, but there is nothing to see: with one of them anybody could have the name of somebody else.
+pub fn is_filler(c: char) -> bool {
+    matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
 }
 
 /// The city exists only when its first snapshot is stored, all at once: a crash leaves nothing.
@@ -237,10 +250,11 @@ pub async fn found_city(
     }
     let (map, seed) = {
         let client = world.pool.get().await?;
-        let sql = "select s.map, s.seed, exists (select 1 from cities where slot = s.id),
-                       (select count(*) from cities where owner = $2)
-                   from slots s where s.id = $1";
-        let Some(row) = client.query_opt(sql, &[&slot_id, &account]).await? else {
+        let sql = format!(
+            "select s.map, s.seed, {}, (select count(*) from cities where owner = $3) from slots s where s.id = $1",
+            neighbours::is_taken()
+        );
+        let Some(row) = client.query_opt(&sql, &[&slot_id, &empire::now(), &account]).await? else {
             return Ok(Err(RequestError::NotFound));
         };
         if row.get(2) {
@@ -268,6 +282,7 @@ pub async fn found_city(
     };
 
     let mut unit = world.empire.begin().await?;
+    neighbours::make_way(&mut unit, slot_id).await?;
     // somebody may have been faster, and the atlas may have changed
     let sql = "insert into cities (slot, owner, name, population, treasury)
                select s.id, $2, $3, $4, $5 from slots s
@@ -293,10 +308,11 @@ pub async fn found_city(
             &[&city, &tick, &snapshot.sim_build, &&snapshot.data[..]],
         )
         .await?;
-    let row = unit.db().query_one(&format!("{SLOTS} where s.id = $1"), &[&slot_id]).await?;
     crate::war::protect_new_city(&unit, city).await?;
+    world.rules.on_founding(&mut unit, account, city).await?;
     unit.publish_city(city).await?;
-    unit.publish(WorldUpdate::Slot(slot(&row)));
+    let slot = slot(&unit, slot_id).await?;
+    unit.publish(WorldUpdate::Slot(slot));
     unit.commit().await?;
     tracing::info!(city, slot = slot_id, account, "city founded");
     Ok(Ok(city))
@@ -315,6 +331,9 @@ mod tests {
             assert!(!is_good_name(bad), "{bad}");
         }
         assert!(!is_good_name(&"a".repeat(33)));
+        for filler in ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'] {
+            assert!(!is_good_name(&format!("Lucius{filler}")), "a letter that nobody sees: {filler:?}");
+        }
     }
 
     #[test]

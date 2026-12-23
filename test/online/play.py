@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SHOWN = ("script ", "screenshot ", "stats ", "names in ", "free area", "fake net", " is ", "FAILED", "runtime error",
+SHOWN = ("script ", "screenshot ", "cut text ", "stats ", "hint ", "measured ", "the focus ", "names in ", "free area",
+         "fake net", " is ", "FAILED", "runtime error",
          "AddressSanitizer", "SUMMARY", "Assertion")
 
 

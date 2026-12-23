@@ -45,7 +45,9 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/land_survey.{c,h}` | Measures how much room a land leaves for a city |
 | `src/online/founding.{c,h}` | Turns a scenario map or a land into an online city: no goals nor events, raw materials given by the land and the seed |
 | `src/online/rock_clearing.{c,h}` | Rocks that the governor ordered to be cleared, and the work of every day |
+| `src/online/upkeep.{c,h}` | What legions and great monuments use for as long as they stand, and what they lose without it |
 | `src/online/war*.{c,h}` | Legions on the march and sieges: factions, control, objectives, outcome, computer commander |
+| `src/online/town.{c,h}` | Fills a land with the town of a [neighbour](#neighbours), for a siege |
 | `src/online/extra_state.{c,h}` | What the save format does not keep and the future depends on |
 | `src/online/sim_fields.h` | The fields of buildings, figures and formations that the simulation reads. A new one goes here too |
 | `src/online/state_check.{c,h}` | Refuses a snapshot whose ids or positions are out of range |
@@ -54,14 +56,15 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
-| `src/window/online/` | Screens of the online game |
+| `src/window/online/` | Screens of the online game. All are made with `ui.c`, which also gives them the keyboard: a layout only names its parts, and `ui_button_unless()` says why a button is off |
+| `src/translation/language_choice.{c,h}` | [Which language](#languages) our texts are in |
 | `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
 | `online/crates/protocol` | Messages between client and world, limits, framing |
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
-| `online/crates/world` | `claudius-world`, the server |
+| `online/crates/world` | `claudius-world`, the server. `src/goals.rs`: seasons, rankings and what Rome asks for |
 | `online/crates/net` | `libclaudius_net`, implements `src/online/client/net.h` |
 | `online/crates/loadtest` | Simulated players, fault injection |
 
@@ -129,9 +132,22 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   collected that tribute, however late the city tells about them. Its term is counted in months of the city that pays: a
   sleeping city gives nothing and its term does not pass, so nobody gets rid of a tribute by staying away. `expires` is the
   limit in real time.
+- What stands needs goods for ever, a little of each: `src/online/upkeep.c`. A complete legion uses a load of weapons, or two of
+  iron, every 4 years (32 minutes), and a grand temple, the pantheon, the colosseum or the hippodrome one of marble, but not the
+  temple of Neptune, which gives water. The goods leave the warehouses by themselves; what the governor ordered to keep is not
+  taken. Without them a legion loses up to 20 of its best morale in two years, which is how `war_battle.c` hears of it, and a
+  monument gives less after a year: a list of effects that ask `upkeep_is_neglected()`. None of them touches the mood of a
+  house, which brings thieves, nor its level. Both end when the goods arrive. Nothing is used in the first 3 years of a city,
+  while its governor is away, nor during a siege. `legion_upkeep`, `monument_upkeep` and `upkeep_grace_years` in `[rules]`; a
+  city of before these rules has their defaults. `examples/upkeep` measures all this: `costs`, `battles`, `neglect` and `seeds`,
+  and `snapshots` makes cities for the scripts of the screens.
 - Rome trades at bad prices with a quota per resource, renewed every hour, one for each city and one for the empire. Nobody gets
-  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. Rome is the only source and sink of
-  denarii besides the cities' own economy.
+  stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. While there are few cities of
+  players it helps more: the `small_...` numbers of `[economy.rome]` are for a single city, and go evenly to the normal ones at
+  `grown_at_cities`. Besides the cities' own economy, only Rome and the [neighbours](#neighbours) are a source and a sink of denarii.
+  Players must never be offered what will be refused: `RomeQuota` has both limits and the prices that an order may have, and
+  `RomeUsed` tells only the owner what a city has used of its part. It counts only with the quota that `renews` at the same time,
+  so a new hour needs no message. A refusal says whose limit it was: `QuotaExceeded` of the city, `EmpireQuotaExceeded` of all.
 
 Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0002_economy.sql` and its numbers in `[economy]` of
 `online/config/world.toml`. Three rules keep it right:
@@ -164,33 +180,58 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 ### In the engine
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
-`war_ai.c` the computer as commander. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated
-as a whole.
+`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, and `war_path.c` the way in
+through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
+state goes at its end, because an older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
   Those who come back while their city is under siege wait outside until it finishes.
+- **Ids of figures are given again**, and a legion that comes home takes up to 16 of them at once. Whoever keeps the id of a
+  figure must look who that is before touching it. Upstream does not when a strike ends, and that took soldiers out of their
+  forts: see `remove_striker()` in `building/industry.c`.
 - **Invaders** are formations of legions with `FORMATION_FACTION_INVADER` and no fort. Their soldiers have the same types as
   those of the city and `FIGURE_FACTION_INVADER`, so what they are is asked with `figure_is_enemy()`, `figure_is_legion()`
   and `figure_get_category()`, never with the type. They are not in the totals of the city: wages, food, advisors, barracks,
   distant battles, rating of peace.
+- **Allies** (`SIM_FACTION_ALLY`) are formations like those of the invaders, on the side of the city: whoever commands the city
+  commands them, a player or the computer, and `formation_is_invader()` says who is an enemy. Those who were in
+  the city begin near its heart. Those who come while the siege goes on use the road that the invaders do not. Each faction has
+  slots and reports of its own. An order to a place that a legion cannot reach is refused with `SIM_ERR_REJECTED`, and the client says so.
 - **The city during a siege.** From `BEGIN` to `FINISH` the calendar stops: no months, taxes, food, production, houses,
   risks, gods nor scenario events. Figures go on walking, fires burn, prefects put them out, and towers shoot. See
   `advance_tick_of_siege()`. The siege costs the city what is destroyed and taken, not the months that it lasts.
-- **How it ends.** The invaders win when nobody has been defending the city for 30 seconds (10 when all are dead), or by
-  holding the senate for one minute with four soldiers and no defender in 6 tiles. Without a senate it is the forum, the
-  house of the governor, or the building in the middle of the city. Only places that the invaders can reach count, so
-  destroying the bridge to the senate saves nobody; a city that cuts itself off completely falls to whoever holds its road.
-  The city wins when no invader is left, dead or gone, when the time is over, and also when everybody dies at once.
+- **The rules of the fights** (`war_rules.c`) are for sieges only: single player, scenario invasions and the wolves of an
+  online city in peace have those of upstream. Soldiers march at half of their speed and a blow takes about a fifth, a
+  little more from those of the city, who have all the advantages of the place. Nobody but the cavalry stops a legion that
+  runs. Walls, gates and towers fall in minutes under heavy infantry, and in twice that under the others. A bolt of a tower
+  hurts but does not kill at once, so towers without soldiers only win time. All these numbers are constants with a comment.
+  Measure with `battles` after touching one.
+- **The truce.** In the first minute no soldier nor tower fights (`war_is_truce()`): a camp may be beside a fort, and
+  whoever has just been told of the siege needs time to look and to give orders. Everybody can march, and the attackers can
+  dig.
+- **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes
+  back to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost
+  battle.
+- **The stage** (`war_stage`: approach, walls, streets, heart) is what the screens explain, together with the wall that the
+  attackers dig. The officers of the city also use it, to look again at where the attack comes from.
+- **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can
+  come back), or by holding the senate for two minutes with four soldiers and no defender in 6 tiles. Without a senate it is
+  the forum, the house of the governor, or the building in the middle of the city. Only places that the invaders can reach
+  count, so destroying the bridge to the senate saves nobody; a city that cuts itself off completely falls to whoever holds
+  its road. The city wins when no invader is left, dead or gone, when the time is over, and also when everybody dies at
+  once.
 - **Damage.** Only buildings that cost something count: not walls, towers, gates, forts, roads, nor empty lots. At the limit
   the others cannot be broken nor burn any more, and the battle goes on around them.
 - **Loot** is a percentage of what the warehouses and granaries store and of the treasury, only if the invaders won. What
   the event tells is exactly what was taken.
 - **The computer** decides every 50 ticks for each side with the same orders that a player has, and `BATTLE_CONTROL` can
-  give or take it the command at any tick. To attack, it advances together, breaks what is in the way if there is no way
-  around, fights the legions that come close and goes for the senate. It retreats when a quarter of its army is left against
-  a stronger one. To defend, it goes to the rally points, or where the doctrine says, and does not go out through its own
-  walls unless told to.
+  give or take it the command at any tick. To attack, it stays in its camp for the first minute, advances together, looks
+  for the way in that costs least counting walls, towers and defenders, gathers in front of it, and goes for one enemy
+  legion at a time and then for the senate. It waits for its broken legions twice, and retreats when a quarter of its army
+  is left against a stronger one. To defend, it goes to the rally points, or where the doctrine says, and waits behind the
+  wall that is being dug. The legions help each other, and do not go out through their own walls unless told to, or unless
+  they are half as many again as those outside.
 - **Cost.** What cannot be reached is known without looking for a way (`may_be_connected()` in `map/routing.c`), and whoever
   found no way waits before trying again.
 
@@ -220,6 +261,17 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
   in the last days, or if it demanded a tribute, which is the prize then. The loser always keeps most of what it had.
 - **Freedom.** Whoever wins a siege does not pay the other one any more, as attacker or as defender. That needs a winner: a battle
   that ends without one, or is given up, changes no tribute.
+- **Reinforcements** (`war/reinforcements.rs`, `migrations/0010_reinforcements.sql`) are a march with `Mission::Reinforce` to the
+  city of an ally (`society::are_allied`), also while it is under siege. It costs nothing and does not touch the shield. The army
+  camps (state 7) until its owner calls it back, the host sends it home or they are allies no more. A city takes at most
+  `reinforcements.max_legions`, and one more than it had forts in its last monthly report, counting those on the way: checked when
+  they are sent, and refused with `CampFull`, which does not say how many legions the city has. Everybody sees in `City` how
+  many are there, and whoever marches against it is told when that changes.
+- **In a siege** those in the camp are in the battle from its beginning (`battle_allies`), and whoever comes later enters it with
+  one more input of its journal, so a replay has it too. If it is already decided, or there is no slot, he only camps. Allies of
+  the attacker, by a pact or an alliance, stay out of it. Nobody leaves before the end, even if the alliance ends. Then the
+  fallen are lost for their owner, the others camp again, and who won a defence has `goals.rankings.help_percent` of its points.
+  Their owners may watch: they enter the battle with the faction of the allies, whose commands are always refused.
 - **When something breaks.** A legion that does not answer is asked again three times, `answer_timeout` apart, but not while its
   city is besieged, stopped by a failure, or has not read its inbox. After that its soldiers count as lost, and if it answers
   later the record is corrected. A battle that does not advance is told once more to finish, and is given up after five looks,
@@ -260,14 +312,117 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   the escorts of a port count together. The loser loses half of its soldiers and goes home, the winner fewer, the more so the
   larger it is. So there is never an escort and a blockade in the same port. The own escorts do not fight the own blockade: they
   go home.
-- **How it ends.** Its time is over, it is called back, an escort breaks it, the port gets a shield, or the city of the fleet
-  loses a siege against the governor of the port. Then nobody can close that port for three times as long as it was closed: a
-  port is open at least three quarters of the time. Time goes on while the server is stopped, but what it needs to notice the
-  end does not count for this.
+- **How it ends.** Its time is over, it is called back, an escort breaks it, the port gets a shield, or the city of the
+  fleet loses a siege against the governor of the port. Then nobody can close that port for three times as long as it was
+  closed: a port is open at least three quarters of the time. Time goes on while the server is stopped, but what it needs to
+  notice the end does not count for this.
 - **Who knows.** The fleet that comes is as secret as an army. A closed port is seen by everybody on the map. Its governor, that
   of the fleet and whoever waits for goods hear how it begins and ends.
 - `claudius-world audit` checks that each closed port has its fleet, that it holds only what it may and not for ever, and that what
   it took is what the ledger says.
+
+## Neighbours
+
+Some cities are governed by the server, so that whoever plays alone finds somebody to trade with and somebody to beat. For
+the players they are cities as any other, with a sign on the map. Everything is in `src/neighbours.rs`, the tables in
+`migrations/0007_neighbours.sql` and the numbers in `[neighbours]` of `world.toml`.
+
+- **Only rows.** `cities.neighbour` is the strength, 0 for a city of a player. All belong to one account that has no key, so
+  nobody can log in as it, and whose name no player may have. They have no stage, no snapshot and no worker. Nobody asks their
+  simulation for goods nor denarii: the account of the city in the ledger gives them in the same unit, however far below 0 it
+  goes, and what arrives at its gates is always taken in.
+- **Where.** They settle one per second until there are `count`, but never when only `min_free_places` are left for players. First
+  those that sell what fewer than two others sell, then those near the cities of players. Until one has settled
+  (`settling`) its place counts as free: if a player founds a city there, the neighbour goes to another place in the same unit.
+  They are never taken away.
+- **Trade.** Their orders are in the market like those of others. Every `period` they are filled up again
+  (`economy/offers.rs`): each one sells what its land gives, and `buyers` of those that lack a good buy it. The amounts are of
+  all of them together, so more neighbours do not mean more goods. They sell dearer and buy cheaper than two players would
+  agree on, and pay more than Rome.
+- **War.** They can be besieged at any hour, and nobody needs permission: it is no act of war, so the attacker keeps his
+  shield, and there is no tribute (`RequestError::Neighbour`), blockade nor escort. When a battle opens, `raise_town` founds the
+  land with its own seed, and `SIM_SYS_RAISE_TOWN` fills it with streets, houses, a garrison and walls, always the same ones.
+  From there on it is a siege as any other, with replay and recovery, but the town is thrown away afterwards.
+- **Loot** is fixed: denarii, and goods of its land, both from the account of the city. It is less each time for the same
+  player, as `war.loot.repeated_percent` says. Whoever loses has a shield, and is whole again after it.
+- Everybody knows the garrisons (`WorldUpdate::Garrisons`), one for each strength. The numbers of the towns were measured with the
+  computer on both sides: run `tests/towns.rs` again after changing the war or `town.c`.
+- They do not count as players: not for the quotas of Rome, nor for `populate.py`.
+
+## Goals
+
+Why to go on after the first hour: what Rome asks for, rankings, and seasons with winners. Nothing here punishes anybody, and glory
+buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migrations/0008_goals.sql`, its numbers in `[goals]` of
+`online/config/world.toml`, and the screen in `src/window/online/goals.c`.
+
+- It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a founding, a month of a city, the trades of
+  an order, a siege with a winner) in the unit where it happened, so it counts once like the event itself. No city is asked for
+  anything. If the counting fails, its part of the unit is undone and logged, and the trade or the siege goes on.
+- **Requests.** Every city has three open ones. A new city begins with six first steps, in order; one that existed before skips
+  those it has already done, which its next monthly report and the ledger tell. The others are chosen in `choice.rs`, a pure
+  function of what the city is: goods that its land gives or lacks, a bit more people, culture or prosperity than ever, some
+  trading partners. Winning a siege is only for cities of 1500 people, and never chosen as the only thing to do. Nothing expires.
+- A fulfilled request pays by itself: glory, and denarii from Rome in the ledger with the name `request <id>`. After five in
+  24 hours the next ones wait, and a city gets at most 12,000 Dn in 7 days, then only glory. One request can be exchanged
+  every 12 hours. A city of 1000 people that does what it always does gets some 1000 to 2000 Dn a day, and pays 8000 Dn of
+  wages in one hour.
+- **Rankings** are of governors: people, trade, culture with prosperity, war and glory. Trade counts what the goods are worth and not
+  what was paid, 5000 Dn a day for each pair of cities at most, and nothing between own cities. A siege counts by its merit
+  (`war::merit`), half as much each time that the same city loses again. What is done with a neighbour counts half, and neighbours
+  are never in a ranking. The first ten and the own place are sent to who asks, never to everybody.
+- **Seasons** last 28 days. When one ends (or when the server starts, if it was stopped) the first three of each ranking get a title
+  that everybody sees on the map during the next one, and that `titles` keeps for ever. Of two with the same points the first is
+  who had them before. Only the points of trade, war and glory begin again: cities go on.
+- `claudius-world audit` checks that Rome paid what each request says and nothing else.
+
+## Governors with each other
+
+Pacts, alliances, messages and gifts are in `online/crates/world/src/society/`, their tables in `migrations/0009_society.sql` and
+their numbers in `[society]`. The simulation knows nothing about them. Only who has a city takes part, and Rome's cities never do.
+
+- **Peace** (`society::are_at_peace`) is a pact between two players, or being in the same alliance. The war asks for it when an
+  army or a fleet leaves and when it arrives. When peace is made, what is on its way turns back and a closed port is opened;
+  a siege that has begun goes on, and so do tributes and escorts.
+- **Nobody is stabbed in the back.** Ending a pact, leaving an alliance or being removed from it leaves a row in `pacts` with an
+  end, `notice` later. Until then it is peace like any other, and an offer that is accepted makes it last again.
+- **Proposals** are offers of peace and invitations. Two that cross are an agreement. They can be withdrawn, they get old, and
+  there is a limit for each day and for the same person.
+- **Alliances** have a founder, who can remove members; the oldest member takes the place of a founder that leaves, and the last
+  one closes it. Any member invites. Everybody sees who is in which. Members can send legions to each
+  other's cities ([reinforcements](#in-the-world-server)): when the alliance between two ends, in any of the three ways, those
+  legions go home in the same unit.
+- **Messages** are kept, some of the last ones of each conversation, for a time. Whoever is in a conversation reads it by asking
+  for it (`ReadMessages`), and until then only knows how many are new. Who joins an alliance does not see what was said
+  before. The chat of the empire is written down too, and comes before `SyncDone` to whoever connects.
+- **Silence** between two players works in both directions, and is told as it is: no messages, no proposals, no gifts.
+- **Gifts** (`economy/gifts.rs`) leave a city like the goods of an order (`Purpose::Gift`) and then are a shipment like any
+  other, blockades included. They are not trade: they do not count for the deeds of a player. The limits for each day of UTC
+  are for who sends and for who receives, from everybody together, so many accounts can not feed one city. Those between
+  allies are counted apart. What the city did not have does not count.
+- **Private is private**: what concerns somebody goes out with `Unit::publish_to`, and every request is checked against the
+  account of the connection. Whatever is asked with the number of something that belongs to others is `NotFound`.
+- `src/society/tests/everything.rs` does thousands of random things with the clock in the hand, and compares what each player was
+  told with what a new connection would tell. `tests/world/society.rs` does it through the protocol, with a spy, floods and huge
+  texts. `src/society/tests/old.rs` starts with a database of before.
+
+## Languages
+
+`TR_ONLINE_*` are complete in English, Spanish and Portuguese. Words and rules for whoever writes them: `GLOSSARY.md`. For players:
+`LANGUAGES.md`.
+
+- The texts of the original game have the language of its files, and `locale_last_determined_language()` tells it: what corrects those
+  files goes on asking that. The setting `ui_text_language` (empty, `en`, `es` or `pt`) only decides which table `translation_load()`
+  takes, and `translation_language()` tells it. Without a choice nothing is different from Augustus. The choice is only offered when
+  the original texts have the western encoding, because the fonts have the letters of one encoding.
+- `game_choose_text_language()` changes it at once, also in a city that is being played: it loads the texts and what points to them,
+  and never what the simulation reads.
+- Goods and legions have names in `c3.eng`. The online windows ask `online_text_resource()` and `online_text_legion()`, which use our
+  own names (`TR_ONLINE_RESOURCE_*`, `TR_ONLINE_LEGION_NAME_*`) when the chosen language is not that of the original game.
+- `online_text()` puts the arguments in a text and chooses between one and many, `online_text_number()` writes a number as the language
+  does. The server sends numbers, ids and what players wrote: the sentences are in the tables.
+- `test/translation/check.sh` compiles the tables and names every text that is missing, that lacks or adds an argument, or that has a
+  letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
+  `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
 ## The world server
 
@@ -294,15 +449,17 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
 - A city without its governor sleeps after a time, see Time: snapshot, no worker. An input pushed with `Delivery::WakeUp` wakes
   it up for a moment, any other waits.
 - **Updates**: stop the server with SIGTERM and wait for it. It saves every city, so the new version starts from snapshots
-  only. After a crash the journal would be simulated by another version of the engine and could end differently: the server
-  does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
+  only. Shortly after a crash some cities may still wait for a place (`stages_waiting`), and those stay with their journal: let
+  them have their turn before an update. After a crash the journal would be simulated by another version of the engine and
+  could end differently: the server does it, with a warning. The engine has to load the snapshots of older versions: a new `SNAPSHOT_VERSION` or
   `EXTRA_STATE_VERSION` needs code that reads the previous ones. A new section at the end of `SECTIONS` in `sim.c` does not:
   where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
 - **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database. `online/deploy/debian`
   is the other way, without Docker: `package.sh` builds and packs the server for Debian 13 on Intel/AMD, and `install.sh` in the
-  package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night.
+  package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night. It keeps
+  the settings of the server and shows where they differ from those of the new version.
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
   regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
   the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.
@@ -323,17 +480,25 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
-- `online/target/release/examples/battles` prints who wins between armies of several sizes, with and without walls, and the time of
-  each tick. With `--trace` it tells one battle. `cargo test --release -p claudius-sim-sys --test war` has the rules of the war.
+- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands,
+  without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
+  and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are
+  those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
+  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: ten minutes, the attacker
+  wins half of the times without walls and one of five or six against eight towers. A battle is over in other places after a
+  change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
+  claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
 - `src/war/tests/everything.rs` makes eight cities with a model of the engine fight for some weeks, with crashes in the middle
   of the units, events that come twice, lost inputs, broken battles and hours without a server. At the end every soldier is at
   home or in the list of the fallen, no load is missing, and only the tributes of those who won have ended. `CLAUDIUS_FUZZ_SEED`
-  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel.
+  repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer. Fleets close ports and escort them there too, while goods travel,
+  and the governors make peace and end it whatever their armies are doing.
   What a blockade does to a full market is in `src/economy/tests/everything.rs`. `tests/world/war.rs` does the same with the whole
   server and fake cities, and `tests/world/real_war.rs` has two wars between cities of the real engine, one with a server that
-  dies three times. They need the programs of `economy.rs`.
+  dies three times. `real_allies.rs` is the same with the legions of an ally. They need the programs of `economy.rs`. If a
+  soldier is missing, `tests/world/war.rs` tells the history of his city: its legions, and how it was when each siege began.
 - `cargo test --release -p claudius-world --lib war::tests::speed -- --ignored --nocapture` measures 500 cities after 100,000 wars.
   With 0.5 ms for each trip to the database: 3 ms for the timer with nothing to do, 17 ms to send three legions, 111 ms for ten
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
@@ -341,12 +506,30 @@ as always, and the server decides the rest with numbers. The rules are in `war/s
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
   `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
+  With `--garrison` it makes peace with the natives for 228 days: they may kill a soldier on his way to or from his fort, which is
+  a rule of the game, and the tests of wars count every soldier.
+- `cargo test -p claudius-world --lib goals` is about requests, rankings and seasons with a clock that is set. With `--nocapture`,
+  `what_a_normal_city_gets` prints the denarii of each day: look at it after changing the numbers. `speed_with_a_thousand_cities`
+  is a measurement: 15 to 25 ms for a month of a city, 6 to 13 ms for all the rankings, in a debug build.
+- What takes long in one unit makes everybody wait, and nearly all of it are trips to the database. So whatever happens to many
+  cities at once asks for all of them together: the deals of one order (`Deed::Trades`), the glory of everybody when a season
+  ends. `Empire::questions` counts what a unit asks in the tests, which is the same on every computer.
+- `src/rules/tests.rs` takes a database of version 6 with two cities, orders, goods on the road and a tribute through its first
+  ten minutes with all the timers of the server, which crash now and then, and then through a week and two months without a
+  server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
+  orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
+  second for the end of a season. It also says which tables were read without an index.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms.
+- `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
+  `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
+  neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
+  which goods are sold out. Run it after changing the numbers of `[neighbours.goods]` or of Rome.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.
 - `cargo test --release -p claudius-world --lib economy::tests::speed -- --ignored --nocapture` measures a market of 9000 orders. On
   2026-12-22, with the database in Docker on a busy Mac (0.4 ms for each trip to it), placing an order took 3.4 ms, a trade 5 ms,
-  a trade with 100 orders at once 39 ms, and the timer with nothing to do 1.7 ms (medians).
+  and the timer with nothing to do 1.7 ms (medians). A trade with 100 orders at once takes 51 ms.
 - `claudius-bots` (`online/crates/loadtest`) are players without a screen: the network library of the game against a real
   server. The mirrors among them also run the simulation and compare hashes, so a server on Linux and the bots on another
   system are the test of determinism that matters. `online/scripts/populate.py` turns the cities of a test server into grown

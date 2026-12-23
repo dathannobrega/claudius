@@ -89,6 +89,10 @@ impl Rules for RecordingRules {
         })
     }
 
+    fn on_founding<'a>(&'a self, _unit: &'a mut Unit, _account: AccountId, _city: CityId) -> RuleFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn on_event<'a>(
         &'a self,
         unit: &'a mut Unit,

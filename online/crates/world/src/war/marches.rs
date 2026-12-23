@@ -1,14 +1,15 @@
-//! Armies on the road and fleets at sea. An army is some legions of one city, and each legion is followed on its own:
+//! Armies on the road, fleets at sea and legions in the city of an ally. An army is some legions of one city, and each legion is followed on its own:
 //! whatever leaves a city comes back to it once, with those who are still alive.
 
 use super::config::{millis, MAX_LEGIONS};
-use super::{cities, config, sea};
+use super::{cities, config, reinforcements, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
+use crate::society;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, AccountId, BattleId, BlockadeEnd, CityId, March, MarchId, MarchState, Millis, Mission, Notice,
+    ref_args, AccountId, BattleId, BlockadeEnd, CityId, HelpEnd, March, MarchId, MarchState, Millis, Mission, Notice,
     ReplyValue, RequestError, Resource, SimInput, StreamKey, WorldUpdate, MIN_ARMY_SOLDIERS,
 };
 use tokio_postgres::Row;
@@ -26,6 +27,8 @@ pub enum State {
     Over,
     /// A fleet in its port.
     Stationed,
+    /// In the city of an ally.
+    Camped,
 }
 
 /// What a legion is doing, `legions.state`.
@@ -52,14 +55,18 @@ pub struct Army {
     pub detect_at: Option<Millis>,
     pub waiting_since: Option<Millis>,
     pub soldiers: i32,
+    /// Its own, or the one in which it helps an ally.
     pub battle: Option<BattleId>,
     /// `None` if the target does not exist any more, or if it is of the same player: his own port.
-    defender: Option<AccountId>,
+    pub defender: Option<AccountId>,
+    /// The server governs the target.
+    is_against_neighbour: bool,
 }
 
 const COLUMNS: &str = "m.id, m.owner, m.origin, m.target, m.demand, m.state, m.journey, m.departed, m.arrives, m.due,
-    m.detect_at, m.waiting_since, soldiers_of(m), (select b.id from battles b where b.march = m.id),
-    (select c.owner from cities c where c.id = m.target and c.owner <> m.owner), m.mission, m.needed";
+    m.detect_at, m.waiting_since, soldiers_of(m), coalesce(m.helps, (select b.id from battles b where b.march = m.id)),
+    (select c.owner from cities c where c.id = m.target and c.owner <> m.owner), m.mission, m.needed,
+    exists (select 1 from cities c where c.id = m.target and c.neighbour > 0)";
 
 fn army(row: &Row) -> Result<Army> {
     let state = match row.get::<_, i16>(5) {
@@ -70,12 +77,14 @@ fn army(row: &Row) -> Result<Army> {
         4 => State::Returning,
         5 => State::Over,
         6 => State::Stationed,
+        7 => State::Camped,
         other => bail!("a march in the state {other}"),
     };
     let mission = match row.get::<_, i16>(15) {
         0 => Mission::Siege,
         1 => Mission::Blockade,
         2 => Mission::Escort,
+        3 => Mission::Reinforce,
         other => bail!("a march with the mission {other}"),
     };
     let demand = row.get::<_, Option<i16>>(4).map(Resource::try_from).transpose()?;
@@ -97,6 +106,7 @@ fn army(row: &Row) -> Result<Army> {
         soldiers: row.get(12),
         battle: row.get(13),
         defender: row.get(14),
+        is_against_neighbour: row.get(17),
     })
 }
 
@@ -115,6 +125,7 @@ impl Army {
             State::Fighting => MarchState::Fighting(self.battle.context("an army that fights without a battle")?),
             State::Returning | State::Over => MarchState::Returning,
             State::Stationed => MarchState::Stationed { until: self.due.context("a fleet that stays for ever")? },
+            State::Camped => self.battle.map_or(MarchState::Camped, MarchState::Fighting),
         };
         Ok(WorldUpdate::March(March {
             id: self.id,
@@ -132,18 +143,19 @@ impl Army {
 
     /// Whether the governor of the target knows about it.
     pub fn is_seen(&self) -> bool {
-        matches!(self.state, State::Marching | State::Waiting | State::Fighting | State::Stationed)
-            && self.detect_at.is_none()
+        let is_there = matches!(self.state, State::Waiting | State::Fighting | State::Stationed | State::Camped);
+        (is_there || self.state == State::Marching) && self.detect_at.is_none()
     }
 
     /// Writes how the army is now and tells whoever may know. `was_seen` is how it was before.
     pub async fn save(&mut self, unit: &mut Unit, was_seen: bool) -> Result<()> {
         let sql = "update marches m set state = $2, departed = $3, arrives = $4, due = $5, detect_at = $6,
-                       waiting_since = $7 where id = $1 returning soldiers_of(m)";
+                       waiting_since = $7, helps = $8 where id = $1 returning soldiers_of(m)";
         let statement = unit.prepare(sql).await?;
         let state = self.state as i16;
-        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 7] =
-            [&self.id, &state, &self.departed, &self.arrives, &self.due, &self.detect_at, &self.waiting_since];
+        let helps = self.battle.filter(|_| self.state == State::Camped);
+        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 8] =
+            [&self.id, &state, &self.departed, &self.arrives, &self.due, &self.detect_at, &self.waiting_since, &helps];
         self.soldiers = unit.db().query_one(&statement, &args).await?.get(0);
         match self.state {
             State::Over => unit.publish_to(self.owner, WorldUpdate::MarchGone(self.id)),
@@ -188,12 +200,18 @@ impl Army {
         Ok(())
     }
 
-    /// The survivors begin the way back. For the dead there is only a message.
-    pub async fn retreat(&mut self, unit: &mut Unit) -> Result<()> {
+    /// There is only a message, so that their city can fill the fort again.
+    pub async fn send_dead_home(&self, unit: &Unit) -> Result<()> {
         let sql = "select ref from legions where march = $1 and state = 1 and alive = 0 order by slot";
         for row in unit.db().query(&unit.prepare(sql).await?, &[&self.id]).await? {
             send_home(unit, row.get(0)).await?;
         }
+        Ok(())
+    }
+
+    /// The survivors begin the way back.
+    pub async fn retreat(&mut self, unit: &mut Unit) -> Result<()> {
+        self.send_dead_home(unit).await?;
         match self.soldiers {
             0 => self.finish(unit).await,
             _ => self.go_home(unit, self.journey).await,
@@ -264,27 +282,36 @@ impl Army {
         self.departed = now;
         self.arrives = now + self.journey;
         self.due = Some(self.arrives);
-        if self.mission == Mission::Escort {
+        if matches!(self.mission, Mission::Escort | Mission::Reinforce) {
             // a friend, or oneself: no secret, and no attack
-            return self.save(unit, false).await;
+            self.save(unit, false).await?;
+            if self.mission == Mission::Reinforce {
+                reinforcements::announce(unit, self);
+            }
+            return Ok(());
         }
         self.detect_at = Some((self.arrives - millis(config().warning)).max(now + self.journey / 2));
         self.save(unit, false).await?;
+        if self.is_against_neighbour {
+            // no player has a reason to answer
+            return Ok(());
+        }
         cities::unprotect(unit, self.origin).await
     }
 
     /// `false` if it cannot be called back any more.
-    async fn turn_back(&mut self, unit: &mut Unit) -> Result<bool> {
+    pub async fn turn_back(&mut self, unit: &mut Unit) -> Result<bool> {
         let time = match self.state {
             // those who are still inside turn back as soon as they are out
             State::Mobilizing => 0,
             State::Marching => (unit.now() - self.departed).clamp(0, self.journey),
             State::Waiting => self.journey,
+            State::Camped if self.battle.is_none() => self.journey,
             State::Stationed => {
                 sea::withdraw(unit, self, BlockadeEnd::Recalled).await?;
                 return Ok(true);
             }
-            State::Fighting | State::Returning | State::Over => return Ok(false),
+            State::Camped | State::Fighting | State::Returning | State::Over => return Ok(false),
         };
         self.go_home(unit, time).await?;
         if time == 0 {
@@ -324,7 +351,10 @@ pub async fn send(
         Ok(ends) => ends,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let is_fair = demand.is_none_or(|resource| target.makes(resource) && economy::can_be_tribute(resource));
+    if target.is_neighbour && demand.is_some() {
+        return Ok(Err(RequestError::Neighbour));
+    }
+    let is_fair = demand.is_none_or(|resource| target.makes(resource) && economy::is_from_land(resource));
     if target.owner == account || !is_army(formations) || !is_fair {
         return Ok(Err(RequestError::Invalid));
     }
@@ -333,6 +363,9 @@ pub async fn send(
     }
     if target.is_protected(unit.now()) {
         return Ok(Err(RequestError::Shielded));
+    }
+    if society::are_at_peace(unit, account, target.owner).await? {
+        return Ok(Err(RequestError::AtPeace));
     }
     let journey = journey(&origin, &target);
     let plan = Plan { mission: Mission::Siege, demand, needed: MIN_ARMY_SOLDIERS, cost: 0, journey };
@@ -352,10 +385,14 @@ pub async fn send_fleet(
         Ok(ends) => ends,
         Err(refusal) => return Ok(Err(refusal)),
     };
+    if target.is_neighbour {
+        // it closes no ports, and nobody closes its own
+        return Ok(Err(RequestError::Neighbour));
+    }
     let sea = &config().sea;
     let legions = formations.len() as i32;
     let (needed, cost) = match mission {
-        Mission::Siege => return Ok(Err(RequestError::Invalid)),
+        Mission::Siege | Mission::Reinforce => return Ok(Err(RequestError::Invalid)),
         Mission::Blockade if target.owner == account => return Ok(Err(RequestError::Invalid)),
         Mission::Blockade => (sea.soldiers_to_close(target.population), sea.blockade_cost * legions),
         Mission::Escort => (MIN_ARMY_SOLDIERS, sea.escort_cost * legions),
@@ -376,8 +413,43 @@ pub async fn send_fleet(
         if target.truce_until.is_some_and(|until| until > unit.now()) {
             return Ok(Err(RequestError::Truce));
         }
+        if society::are_at_peace(unit, account, target.owner).await? {
+            return Ok(Err(RequestError::AtPeace));
+        }
     }
     let plan = Plan { mission, demand: None, needed, cost, journey: journey(&origin, &target) };
+    call(unit, account, from, to, formations, plan).await
+}
+
+/// `Reinforce`. A shield is no obstacle, and nobody loses his own. The city may be under siege: that is when it matters most.
+pub async fn reinforce(
+    unit: &mut Unit,
+    account: AccountId,
+    from: CityId,
+    to: CityId,
+    formations: &[i32],
+) -> Result<Result<ReplyValue, RequestError>> {
+    let (origin, target) = match ends(unit, account, from, to).await? {
+        Ok(ends) => ends,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    if target.is_neighbour {
+        return Ok(Err(RequestError::Neighbour));
+    }
+    if target.owner == account || !is_army(formations) {
+        return Ok(Err(RequestError::Invalid));
+    }
+    if !society::are_allied(unit, account, target.owner).await? {
+        return Ok(Err(RequestError::NotAllied));
+    }
+    if origin.battle.is_some() {
+        return Ok(Err(RequestError::Besieged));
+    }
+    if !reinforcements::has_room(unit, to, formations.len()).await? {
+        return Ok(Err(RequestError::CampFull));
+    }
+    let mission = Mission::Reinforce;
+    let plan = Plan { mission, demand: None, needed: MIN_ARMY_SOLDIERS, cost: 0, journey: journey(&origin, &target) };
     call(unit, account, from, to, formations, plan).await
 }
 
@@ -446,14 +518,39 @@ async fn call(
     Ok(Ok(ReplyValue::MarchSent(id)))
 }
 
-/// `RecallMarch`
+/// `RecallMarch`. Whoever governs the city that is helped may send the others home as soon as he sees them.
 pub async fn recall(unit: &mut Unit, account: AccountId, id: MarchId) -> Result<Result<ReplyValue, RequestError>> {
-    let mine = load(unit, id).await?.filter(|army| army.owner == account && army.state != State::Over);
-    let Some(mut army) = mine else { return Ok(Err(RequestError::NotFound)) };
-    Ok(match army.turn_back(unit).await? {
+    let Some(mut army) = load(unit, id).await?.filter(|army| army.state != State::Over) else {
+        return Ok(Err(RequestError::NotFound));
+    };
+    let is_help = army.mission == Mission::Reinforce;
+    let is_host = is_help && army.defender == Some(account) && army.is_seen();
+    if army.owner != account && !is_host {
+        return Ok(Err(RequestError::NotFound));
+    }
+    let has_turned = if is_help {
+        let reason = if is_host { HelpEnd::SentHome } else { HelpEnd::Recalled };
+        reinforcements::call_back(unit, &mut army, reason).await?
+    } else {
+        army.turn_back(unit).await?
+    };
+    Ok(match has_turned {
         true => Ok(ReplyValue::Done),
         false => Err(RequestError::Refused),
     })
+}
+
+/// Between these players there is peace from now on.
+pub async fn on_peace(unit: &mut Unit, one: AccountId, other: AccountId) -> Result<()> {
+    let sql = "select m.id from marches m join cities c on c.id = m.target
+               where m.state in (0, 1, 2, 6) and m.mission in (0, 1)
+                   and ((m.owner = $1 and c.owner = $2) or (m.owner = $2 and c.owner = $1))
+               order by m.id";
+    for row in unit.db().query(&unit.prepare(sql).await?, &[&one, &other]).await? {
+        let mut army = load(unit, row.get(0)).await?.context("an army that has just been there")?;
+        army.turn_back(unit).await?;
+    }
+    Ok(())
 }
 
 /// The city could not pay the ships.
@@ -683,7 +780,7 @@ pub async fn remind(unit: &mut Unit, reference: i64) -> Result<()> {
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let sql = format!(
         "select {COLUMNS} from marches m where m.state <> 5 and (m.owner = $1
-             or (m.state in (1, 2, 3, 6) and m.detect_at is null
+             or (m.state in (1, 2, 3, 6, 7) and m.detect_at is null
                  and m.target in (select id from cities where owner = $1)))
          order by m.id"
     );

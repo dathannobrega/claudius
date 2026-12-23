@@ -7,8 +7,9 @@ use crate::economy::{self, config, goods};
 use crate::empire::{Outgoing, Unit};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, ref_from_args, AccountId, CityId, ClientMessage, Notice, Order, OrderId, Resource, RomeQuota, Shipment,
-    ShipmentId, Side, SimEvent, SimInput, StreamKey, Tribute, TributeId, WorldUpdate,
+    ref_args, ref_from_args, AccountId, CityId, ClientMessage, Notice, Order, OrderId, Resource, RomeQuota, RomeUsed,
+    Shipment, ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey, Tribute, TributeId,
+    WorldUpdate,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -108,6 +109,7 @@ struct View {
     escrow: BTreeMap<CityId, i64>,
     shipments: BTreeMap<ShipmentId, Shipment>,
     rome: BTreeMap<Resource, RomeQuota>,
+    rome_used: BTreeMap<(CityId, Resource), RomeUsed>,
     tributes: BTreeMap<TributeId, Tribute>,
 }
 
@@ -124,11 +126,17 @@ impl View {
             WorldUpdate::ShipmentGone(id) => {
                 self.shipments.remove(&id).unwrap_or_else(|| panic!("nobody told about the shipment {id}"));
             }
-            WorldUpdate::Rome(quota) => drop(self.rome.insert(quota.resource, quota)),
+            WorldUpdate::Rome(quota) => {
+                self.rome_used.retain(|_, used| used.resource != quota.resource || used.renews == quota.renews);
+                self.rome.insert(quota.resource, quota);
+            }
+            WorldUpdate::RomeUsed(used) => drop(self.rome_used.insert((used.city, used.resource), used)),
             WorldUpdate::Tribute(tribute) => drop(self.tributes.insert(tribute.id, tribute)),
             WorldUpdate::TributeGone(id) => {
                 self.tributes.remove(&id).unwrap_or_else(|| panic!("nobody told about the tribute {id}"));
             }
+            // what a player has given today, see src/society/tests
+            WorldUpdate::Society(SocietyUpdate::GoodsSent { .. }) => {}
             other => panic!("the economy does not publish {other:?}"),
         }
     }
@@ -148,6 +156,8 @@ struct Count {
     late_trades: u32,
     captured: i64,
     held: u32,
+    /// That left, and that arrived.
+    gifts: [u32; 2],
 }
 
 struct World {
@@ -278,10 +288,13 @@ impl World {
                             assert!(held >= 0 && captured >= 0 && held + captured > 0, "{notice:?}");
                             self.count.held += 1;
                         }
+                        Notice::Society(SocietyNotice::GoodsLeft { .. }) => self.count.gifts[0] += 1,
+                        Notice::Society(SocietyNotice::GoodsArrived { .. }) => self.count.gifts[1] += 1,
                         _ => {}
                     }
                     notices.push((account, notice));
                 }
+                Outgoing::Chat(line) => panic!("nobody said {line:?}"),
                 Outgoing::Unknown => panic!("the connection broke"),
             }
         }
@@ -335,6 +348,20 @@ impl World {
             Ok(_) if matches!(end, End::Commit) => unit.commit().await.unwrap(),
             Ok(_) => {}
             Err(_) => self.count.refused += 1,
+        }
+    }
+
+    /// Somebody helps somebody else.
+    async fn give(&mut self) {
+        let (from, to) = (self.any_city(), self.any_city());
+        let (account, from, to) = (self.cities[from].owner, self.cities[from].id, self.cities[to].id);
+        let resource = TRADED[self.random.random_range(0..TRADED.len())];
+        let quantity = self.random.random_range(1..=30);
+        let end = self.fate();
+        let mut unit = self.scene.unit().await;
+        let is_given = economy::send_gift(&mut unit, account, from, to, resource, quantity).await.unwrap().is_ok();
+        if is_given && matches!(end, End::Commit) {
+            unit.commit().await.unwrap();
         }
     }
 
@@ -626,6 +653,7 @@ impl World {
             assert_eq!(&fresh, view, "player {account}");
             for city in self.cities.iter().filter(|city| city.owner != account) {
                 assert!(!view.escrow.contains_key(&city.id), "a secret of {}", city.id);
+                assert!(view.rome_used.values().all(|used| used.city != city.id), "a secret of {}", city.id);
             }
         }
     }
@@ -634,7 +662,8 @@ impl World {
         let index = self.any_city();
         match self.random.random_range(0..100) {
             0..30 => self.request().await,
-            30..55 => self.simulate(index).await,
+            30..33 => self.give().await,
+            33..55 => self.simulate(index).await,
             55..85 => {
                 for _ in 0..self.random.random_range(1..4) {
                     self.hear(index).await;
@@ -732,8 +761,9 @@ async fn run(default_seed: u64) {
         let Count { requests, refused, trades, failed, crashes, repeated, wars, .. } = world.count;
         assert!(requests > 1000 && refused < requests / 2 && trades > 300, "nothing happened");
         assert!(failed > 5 && crashes > 100 && repeated > 50 && wars > 30, "everything went well");
-        let Count { blockades, late_trades, captured, held, .. } = world.count;
+        let Count { blockades, late_trades, captured, held, gifts, .. } = world.count;
         assert!(blockades > 10 && late_trades > 0 && captured > 0 && held > 5, "the sea was calm");
+        assert!(gifts[0] > 20 && gifts[1] > 20 && gifts[1] <= gifts[0], "nobody helps anybody");
         assert!(config().max_orders < 100);
     }
 }

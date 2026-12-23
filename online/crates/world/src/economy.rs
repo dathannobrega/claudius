@@ -7,8 +7,10 @@ mod audit;
 mod blockades;
 mod config;
 mod crossing;
+mod gifts;
 mod goods;
 mod ledger;
+mod offers;
 mod orders;
 mod rome;
 mod shipments;
@@ -16,12 +18,12 @@ mod shipments;
 mod tests;
 mod tribute;
 
-use crate::empire::Unit;
+use crate::empire::{Delivery, Unit};
 use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, Resource,
-    SimEvent, WorldUpdate,
+    ref_from_args, AccountId, BlockadeId, CityId, ClientMessage, MarchId, Millis, ReplyValue, RequestError, RequestId,
+    Resource, SimEvent, SocietyUpdate, WorldUpdate,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
@@ -29,6 +31,8 @@ use tokio_postgres::Row;
 
 pub use audit::{audit, Audit};
 pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
+pub use goods::{worth as goods_worth, GOODS};
+pub use offers::{keep as keep_offers, Offer};
 pub use shipments::{distance, travel_time};
 
 /// The most that the simulation moves at once, `MAX_AMOUNT` in `src/online/economy.c`.
@@ -95,6 +99,7 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         crossing::Purpose::Order(id) => orders::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Fleet(march) => blockades::on_paid(unit, march, city, asked.amount, done).await,
+        crossing::Purpose::Gift(id) => gifts::on_answer(unit, id, done).await,
     }
 }
 
@@ -105,7 +110,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
                    exists (select 1 from tributes where ended is null and until <= $1),
                    exists (select 1 from tributes where convoy_at <= $1),
                    exists (select 1 from orders where is_open and expires <= $1),
-                   not exists (select 1 from rome_quotas where renews > $1)";
+                   not exists (select 1 from rome_quotas where renews > $1),
+                   exists (select 1 from gifts where has_left and day < $1 / 86400000)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     if row.get(0) {
         shipments::arrive(unit).await?;
@@ -125,6 +131,9 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     if row.get(5) {
         rome::renew(unit).await?;
     }
+    if row.get(6) {
+        gifts::delete_old(unit).await?;
+    }
     Ok(())
 }
 
@@ -137,7 +146,7 @@ pub async fn on_month(unit: &mut Unit, city: CityId) -> Result<()> {
 /// the beginning.
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let mut updates = orders::snapshot(unit, account).await?;
-    updates.extend(rome::snapshot(unit).await?);
+    updates.extend(rome::snapshot(unit, account).await?);
     updates.extend(shipments::snapshot(unit, account).await?);
     updates.extend(tribute::snapshot(unit).await?);
     Ok(updates)
@@ -149,8 +158,8 @@ pub async fn start_tribute(unit: &mut Unit, from: CityId, to: CityId, resource: 
     tribute::start(unit, from, to, resource).await
 }
 
-/// Whether a war can be about this resource: the land gives it.
-pub fn can_be_tribute(resource: Resource) -> bool {
+/// A food or a raw material. Only about these there can be a war.
+pub fn is_from_land(resource: Resource) -> bool {
     goods::find(resource).is_some_and(|good| good.from_land)
 }
 
@@ -184,9 +193,40 @@ pub async fn plunder(
     orders::plunder(unit, from, to, goods_percent, denarii_percent).await
 }
 
+/// `SendGoods`: loads for the city of somebody else, for nothing. The caller drops the unit on a refusal.
+pub async fn send_gift(
+    unit: &mut Unit,
+    account: AccountId,
+    from: CityId,
+    to: CityId,
+    resource: Resource,
+    quantity: i32,
+) -> Result<Result<(), RequestError>> {
+    gifts::send(unit, account, from, to, resource, quantity).await
+}
+
+/// What a player has sent for nothing today.
+pub async fn gifts_sent(unit: &Unit, account: AccountId) -> Result<SocietyUpdate> {
+    gifts::sent(unit, account).await
+}
+
 /// Asks a city for the denarii that the ships of a fleet cost. If it does not have them [`crate::war::on_unpaid`] hears it.
 pub async fn charge_fleet(unit: &Unit, city: CityId, march: MarchId, denarii: i32) -> Result<()> {
     blockades::charge(unit, city, march, denarii).await
+}
+
+/// Rome pays a city for one of the requests of [`crate::goals`]. Paying twice for the same one is an error.
+pub async fn reward(unit: &Unit, city: CityId, request: RequestId, denarii: i32) -> Result<()> {
+    let posting = ledger::Posting::new(format!("request {request}"));
+    let posting = posting.with(goods::DENARII, denarii.into(), ledger::Account::Rome, ledger::Account::City(city));
+    ledger::post(unit, &[posting]).await?;
+    let credits: Vec<_> = crossing::Crossing::credits(city, denarii.into()).collect();
+    crossing::send(unit, &credits, Delivery::WhenAwake).await
+}
+
+/// What the traders of the original game ask for a load. `None` if it cannot be traded.
+pub fn price(resource: Resource) -> Option<i32> {
+    goods::find(resource).map(|good| good.price)
 }
 
 /// This blockade is over, and its row says so: the goods that it held go on, and the orders of the city meet those of the

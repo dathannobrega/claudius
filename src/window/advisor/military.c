@@ -20,6 +20,10 @@
 #include "translation/translation.h"
 #include "window/city.h"
 
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/upkeep.h"
+#endif
+
 #define ADVISOR_HEIGHT 27
 
 #define MAX_BUTTONS 18
@@ -74,7 +78,15 @@ static void init(void)
 
 static int draw_background(void)
 {
-    outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
+    int height = ADVISOR_HEIGHT;
+    int has_upkeep = 0;
+#ifdef CLAUDIUS_ONLINE
+    has_upkeep = num_legions > 0 && window_online_upkeep_has_legions();
+    if (has_upkeep) {
+        height += 3;
+    }
+#endif
+    outer_panel_draw(0, 0, 40, height);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 1, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
     lang_text_draw(51, 0, 60, 12, FONT_LARGE_BLACK);                  // Legion status
 
@@ -147,12 +159,18 @@ static int draw_background(void)
         if (food_text == TR_ADVISOR_LEGION_MONTHS_FOOD_STORED) {
             text_draw_number(city_mess_hall_months_food_stored(), '@', " ", text_x + width, 409, FONT_NORMAL_BLACK, 0);
         }
+#ifdef CLAUDIUS_ONLINE
+        if (has_upkeep) {
+            image_draw(image_group(GROUP_BULLET), bullet_x, 429, COLOR_MASK_NONE, SCALE_NONE);
+            window_online_upkeep_draw_legion_supplies(text_x, 429, 520);
+        }
+#endif
     }
 
     inner_panel_draw(16, 70, 36, 17);
     if (num_legions <= 0) {
         lang_text_draw_multiline(51, 16, 64, 200, 496, FONT_NORMAL_GREEN);
-        return ADVISOR_HEIGHT;
+        return height;
     }
     for (unsigned int i = 0; i < 6 && i < num_legions; i++) {
         const formation *m = formation_get(formation_for_legion(i + 1 + scrollbar.scroll_position));
@@ -182,7 +200,12 @@ static int draw_background(void)
         if (morale_offset > 20) {
             morale_offset = 20;
         }
-        lang_text_draw_centered(138, 37 + morale_offset, 224, 91 + 44 * i, 150, FONT_NORMAL_GREEN);
+        lang_text_draw_centered(138, 37 + morale_offset, 224, (has_upkeep ? 83 : 91) + 44 * i, 150, FONT_NORMAL_GREEN);
+#ifdef CLAUDIUS_ONLINE
+        if (has_upkeep) {
+            window_online_upkeep_draw_condition(m, 224, 100 + 44 * i, 150, FONT_NORMAL_GREEN);
+        }
+#endif
 
         int image_id = image_group(GROUP_FORT_ICONS);
         button_border_draw(384, 83 + 44 * i, 30, 30, 0);
@@ -206,7 +229,7 @@ static int draw_background(void)
         }
     }
 
-    return ADVISOR_HEIGHT;
+    return height;
 }
 
 static unsigned int get_num_legions_not_at_fort(void)

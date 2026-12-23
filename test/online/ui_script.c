@@ -1,8 +1,12 @@
 #include "ui_script.h"
 
+#include "building/construction.h"
+#include "building/properties.h"
 #include "city/finance.h"
 #include "city/population.h"
 #include "city/view.h"
+#include "city/warning.h"
+#include "core/encoding.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/renderer.h"
@@ -13,6 +17,7 @@
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/net.h"
+#include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
@@ -32,7 +37,10 @@
 #define MAX_LINE 400
 #define DEFAULT_TIMEOUT 8000
 #define FRAMES_PER_KEY 20
+#define FRAMES_PER_TAB 4
 #define DRAG_STEPS 12
+#define MAX_MEASURED_FRAMES 1000
+#define MAX_CUT_TEXTS 200
 
 typedef enum {
     CONTINUE,    /* the next line in the same frame */
@@ -56,6 +64,10 @@ static struct {
     int mouse_x, mouse_y;
     int num_failures;
     uint32_t remembered_tick;
+    uint64_t frame_started;
+    double frame_millis[MAX_MEASURED_FRAMES];
+    int num_measured;            /* of the frames that "measure" waits for */
+    int is_measuring;
 } data;
 
 static const struct {
@@ -66,7 +78,9 @@ static const struct {
     { "battle", WINDOW_ONLINE_BATTLE }, { "defence", WINDOW_ONLINE_DEFENCE }, { "connect", WINDOW_ONLINE_CONNECT },
     { "empire", WINDOW_ONLINE_EMPIRE }, { "found_city", WINDOW_ONLINE_FOUND_CITY }, { "army", WINDOW_ONLINE_ARMY },
     { "siege_window", WINDOW_ONLINE_SIEGE_WINDOW }, { "market", WINDOW_ONLINE_MARKET }, { "menu", WINDOW_ONLINE_MENU },
-    { "siege", WINDOW_ONLINE_SIEGE }, { "report", WINDOW_ONLINE_REPORT }, { "away", WINDOW_ONLINE_AWAY }, { "popup", WINDOW_POPUP_DIALOG },
+    { "siege", WINDOW_ONLINE_SIEGE }, { "report", WINDOW_ONLINE_REPORT }, { "away", WINDOW_ONLINE_AWAY },
+    { "goals", WINDOW_ONLINE_GOALS }, { "diplomacy", WINDOW_ONLINE_DIPLOMACY }, { "popup", WINDOW_POPUP_DIALOG },
+    { "send_goods", WINDOW_ONLINE_SEND_GOODS },
     { "top_menu", WINDOW_TOP_MENU }, { "config", WINDOW_CONFIG }, { "advisors", WINDOW_ADVISORS },
     { "building_info", WINDOW_BUILDING_INFO }, { "build_menu", WINDOW_BUILD_MENU },
     { "message", WINDOW_MESSAGE_DIALOG }, { "message_list", WINDOW_MESSAGE_LIST }, { "logo", WINDOW_LOGO },
@@ -132,10 +146,15 @@ static void press_mouse(int is_right, int is_down)
     SDL_PushEvent(&event);
 }
 
+/** Also "Shift+Tab" */
 static void press_key(const char *name, int is_down)
 {
     SDL_Event event;
     memset(&event, 0, sizeof(event));
+    if (strncmp(name, "Shift+", 6) == 0) {
+        event.key.keysym.mod = KMOD_LSHIFT;
+        name += 6;
+    }
     event.type = is_down ? SDL_KEYDOWN : SDL_KEYUP;
     event.key.state = is_down ? SDL_PRESSED : SDL_RELEASED;
     event.key.keysym.scancode = SDL_GetScancodeFromName(name);
@@ -287,6 +306,7 @@ static int find_rocks(int width, int height, int *area_x, int *area_y)
 
 static int64_t stat_value(const char *name)
 {
+    int resource;
     cn_stats stats;
     cn_get_stats(&stats);
     const online_driver_stats *driver = online_driver_get_stats();
@@ -329,6 +349,23 @@ static int64_t stat_value(const char *name)
             count += cn_march_get(i, &march) && march.to == own->net.id && march.state == CN_MARCH_MARCHING;
         }
         return count;
+    } else if (sscanf(name, "cheapest_%d", &resource) == 1) {
+        return online_empire_best_price(resource, 1);
+    } else if (strcmp(name, "own_orders") == 0) {
+        int count = 0;
+        for (int i = 0; i < cn_order_count(); i++) {
+            cn_order order;
+            count += cn_order_get(i, &order) && order.mine;
+        }
+        return count;
+    } else if (strcmp(name, "notices") == 0) {
+        return online_notices_count();
+    } else if (strcmp(name, "warnings") == 0) {
+        int count = 0;
+        for (int i = 0; i < 5; i++) {
+            count += city_has_warning_at(i);
+        }
+        return count;
     } else if (strcmp(name, "open") == 0) {
         return online_session_is_open();
     } else if (strcmp(name, "place") == 0) {
@@ -362,6 +399,42 @@ static int compare(int64_t value, const char *operation, int64_t expected)
         default:
             return 0;
     }
+}
+
+static struct {
+    char prefix[64];
+    char name[64];
+} search;
+
+static void compare_name(const char *name)
+{
+    if (!search.name[0] && strncmp(name, search.prefix, strlen(search.prefix)) == 0) {
+        snprintf(search.name, sizeof(search.name), "%s", name);
+    }
+}
+
+/** "recall *" is the first one that begins like this: nobody knows the numbers of marches and orders before */
+static int find_name(const char *name, int *x, int *y)
+{
+    size_t length = strlen(name);
+    if (!length || name[length - 1] != '*' || length > sizeof(search.prefix)) {
+        return ui_find(name, x, y);
+    }
+    search.name[0] = 0;
+    snprintf(search.prefix, sizeof(search.prefix), "%.*s", (int) length - 1, name);
+    ui_list_names(compare_name);
+    return search.name[0] && ui_find(search.name, x, y);
+}
+
+/** @return the name as it is on the screen, also of one that ends in * */
+static const char *full_name(const char *name)
+{
+    int x, y;
+    size_t length = strlen(name);
+    if (!length || name[length - 1] != '*') {
+        return name;
+    }
+    return find_name(name, &x, &y) ? search.name : name;
 }
 
 static void print_name(const char *name)
@@ -423,11 +496,56 @@ static result press_named(const char *text, int is_right)
     char name[MAX_LINE];
     int timeout = split_timeout(text, name);
     if (data.step == 0) {
-        if (!ui_find(name, &data.from_x, &data.from_y)) {
+        if (!find_name(name, &data.from_x, &data.from_y)) {
             return line_age() > (uint64_t) timeout ? fail("there is nothing with this name") : REPEAT;
         }
     }
     return click(data.from_x, data.from_y, is_right);
+}
+
+/** Tab until it has the focus, as somebody without a mouse does */
+static result go_with_tab(const char *text)
+{
+    char name[MAX_LINE];
+    int timeout = split_timeout(text, name);
+    if (data.step % FRAMES_PER_TAB == 0) {
+        if (strcmp(ui_focus_name(), full_name(name)) == 0) {
+            return CONTINUE;
+        }
+        if (line_age() > (uint64_t) timeout) {
+            printf("the focus is on \"%s\"\n", ui_focus_name());
+            return fail("the Tab key does not go there");
+        }
+    }
+    if (data.step % FRAMES_PER_TAB < 2) {
+        press_key("Tab", data.step % FRAMES_PER_TAB == 0);
+    }
+    data.step++;
+    return REPEAT;
+}
+
+static int compare_millis(const void *a, const void *b)
+{
+    double difference = *(const double *) a - *(const double *) b;
+    return (difference > 0) - (difference < 0);
+}
+
+/** How long the game takes for the input and the drawing of each frame, without waiting for the screen */
+static result measure_frames(int count, const char *note)
+{
+    count = count < 1 ? 1 : count > MAX_MEASURED_FRAMES ? MAX_MEASURED_FRAMES : count;
+    if (data.step++ == 0) {
+        data.num_measured = 0;
+        data.is_measuring = 1;
+    }
+    if (data.num_measured < count) {
+        return REPEAT;
+    }
+    data.is_measuring = 0;
+    qsort(data.frame_millis, count, sizeof(double), compare_millis);
+    printf("measured %s: %d frames, median %.2f ms, 95%% %.2f ms, worst %.2f ms\n", note, count,
+        data.frame_millis[count / 2], data.frame_millis[count * 95 / 100], data.frame_millis[count - 1]);
+    return CONTINUE;
 }
 
 static result run_line(void)
@@ -449,7 +567,7 @@ static result run_line(void)
         return wait_or_fail(strcmp(window_name(), word) == 0, a, "the window did not appear");
     } else if (strcmp(command, "wait_name") == 0) {
         a = split_timeout(rest, word);
-        return wait_or_fail(ui_find(word, &x, &y), a, "there is nothing with this name");
+        return wait_or_fail(find_name(word, &x, &y), a, "there is nothing with this name");
     } else if (strcmp(command, "wait_stat") == 0) {
         a = DEFAULT_TIMEOUT;
         sscanf(rest, "%s %7s %lld %d", word, operation, &number, &a);
@@ -464,7 +582,34 @@ static result run_line(void)
     } else if (strcmp(command, "expect_window") == 0) {
         return strcmp(window_name(), rest) == 0 ? CONTINUE : fail("it is another window");
     } else if (strcmp(command, "expect_no_name") == 0) {
-        return ui_find(rest, &x, &y) ? fail("it is there") : CONTINUE;
+        return find_name(rest, &x, &y) ? fail("it is there") : CONTINUE;
+    } else if (strcmp(command, "expect_on") == 0 || strcmp(command, "expect_off") == 0) {
+        a = ui_is_off(full_name(rest));
+        return a < 0 ? fail("there is nothing with this name") :
+            a == (strcmp(command, "expect_off") == 0) ? CONTINUE : fail(a ? "it is off" : "it is on");
+    } else if (strcmp(command, "expect_explained") == 0) {
+        const char *name = ui_find_unexplained();
+        if (!name) {
+            return CONTINUE;
+        }
+        printf("\"%s\" is off\n", name);
+        return fail("a button does not say why it is off");
+    } else if (strcmp(command, "expect_focus") == 0) {
+        if (strcmp(ui_focus_name(), full_name(rest)) == 0) {
+            return CONTINUE;
+        }
+        printf("the focus is on \"%s\"\n", ui_focus_name());
+        return fail("the focus is somewhere else");
+    } else if (strcmp(command, "tab_to") == 0) {
+        return go_with_tab(rest);
+    } else if (strcmp(command, "hint") == 0) {
+        // the renderer draws it after the pictures are taken
+        if (data.step++ < 3) {
+            return REPEAT;
+        }
+        encoding_to_utf8(ui_hint(), word, MAX_LINE, 0);
+        printf("hint %s: %s\n", rest, word);
+        return ui_hint()[0] ? CONTINUE : fail("there is no tooltip");
     } else if (strcmp(command, "click") == 0 || strcmp(command, "rclick") == 0) {
         sscanf(rest, "%d %d", &a, &b);
         // from the right or from the bottom, as what is drawn there
@@ -479,7 +624,7 @@ static result run_line(void)
         move_mouse(a < 0 ? screen_width() + a : a, b < 0 ? screen_height() + b : b);
         return NEXT_FRAME;
     } else if (strcmp(command, "hover") == 0) {
-        if (!ui_find(rest, &x, &y)) {
+        if (!find_name(rest, &x, &y)) {
             return fail("there is nothing with this name");
         }
         move_mouse(x, y);
@@ -601,6 +746,17 @@ static result run_line(void)
     } else if (strcmp(command, "release") == 0) {
         press_mouse(0, 0);
         return NEXT_FRAME;
+    } else if (strcmp(command, "tool") == 0) {
+        for (building_type type = BUILDING_ANY + 1; type < BUILDING_TYPE_MAX; type++) {
+            // some have several names: "vacant_lot|house_small_tent|housing"
+            const char *name = building_properties_for_type(type)->event_data.attr;
+            size_t length = strlen(rest);
+            if (name && length && strncmp(name, rest, length) == 0 && (!name[length] || name[length] == '|')) {
+                building_construction_set_type(type, 1);
+                return NEXT_FRAME;
+            }
+        }
+        return fail("no building has this name");
     } else if (strcmp(command, "remember_tick") == 0) {
         data.remembered_tick = sim_tick();
         return CONTINUE;
@@ -615,6 +771,11 @@ static result run_line(void)
         }
         printf(" frames=%llu\n", (unsigned long long) data.frames);
         return CONTINUE;
+    } else if (strcmp(command, "measure") == 0) {
+        a = 100;
+        length = 0;
+        sscanf(rest, "%d %n", &a, &length);
+        return measure_frames(a, rest + length);
     } else if (strcmp(command, "names") == 0) {
         printf("names in %s:", window_name());
         ui_list_names(print_name);
@@ -660,6 +821,34 @@ static int read_line(void)
     return 0;
 }
 
+/** For whoever plays by hand, adding lines to the script while the game runs. It ends with "quit" */
+static int is_followed(void)
+{
+    if (!getenv("CLAUDIUS_UI_FOLLOW")) {
+        return 0;
+    }
+    clearerr(data.file);
+    return 1;
+}
+
+/** Tells once about each text that does not fit, for whoever translates */
+static void report_cut_text(const uint8_t *text, int missing_width)
+{
+    static char reported[MAX_CUT_TEXTS][MAX_LINE];
+    static int num_reported;
+    char utf8[MAX_LINE];
+    encoding_to_utf8(text, utf8, MAX_LINE, 0);
+    for (int i = 0; i < num_reported; i++) {
+        if (strcmp(reported[i], utf8) == 0) {
+            return;
+        }
+    }
+    if (num_reported < MAX_CUT_TEXTS) {
+        snprintf(reported[num_reported++], MAX_LINE, "%s", utf8);
+        printf("cut text in %s, %d pixels too long: %s\n", window_name(), missing_width, utf8);
+    }
+}
+
 static void finish(void)
 {
     printf("script finished: %d failures\n", data.num_failures);
@@ -683,12 +872,15 @@ void ui_script_before_frame(void)
             printf("script %s not found\n", filename);
             exit(1);
         }
+        ui_watch_cut_texts(report_cut_text);
     }
     while (data.file) {
         if (!data.has_line) {
             data.has_line = read_line();
             if (!data.has_line) {
-                finish();
+                if (!is_followed()) {
+                    finish();
+                }
                 break;
             }
         }
@@ -698,7 +890,7 @@ void ui_script_before_frame(void)
             break;
         }
         data.has_line = 0;
-        if (line_result == FAILED && !getenv("CLAUDIUS_UI_KEEP_GOING")) {
+        if (line_result == FAILED && !getenv("CLAUDIUS_UI_KEEP_GOING") && !getenv("CLAUDIUS_UI_FOLLOW")) {
             write_screenshot("failure.png");
             finish();
         }
@@ -707,10 +899,15 @@ void ui_script_before_frame(void)
         }
     }
     ui_forget_names();
+    data.frame_started = SDL_GetPerformanceCounter();
 }
 
 void ui_script_after_frame(void)
 {
+    if (data.is_measuring && data.num_measured < MAX_MEASURED_FRAMES) {
+        data.frame_millis[data.num_measured++] =
+            1000.0 * (SDL_GetPerformanceCounter() - data.frame_started) / SDL_GetPerformanceFrequency();
+    }
     if (data.screenshot[0]) {
         write_screenshot(data.screenshot);
         printf("screenshot %s\n", data.screenshot);

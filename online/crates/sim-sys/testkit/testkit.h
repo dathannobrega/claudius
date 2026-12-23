@@ -77,6 +77,9 @@ void testkit_print_stats(void);
  */
 int testkit_set_garrison(int legions, int soldiers, int training, int morale);
 
+/** The same with soldiers of these types, one for each legion, whatever their forts were built for */
+int testkit_set_garrison_of(const int32_t *types, int legions, int soldiers, int training, int morale);
+
 /**
  * Surrounds the senate with a square of walls, and towers with their crew. What is in the way is demolished.
  * @param has_gates 0 = the roads end at the wall
@@ -87,8 +90,8 @@ int testkit_build_walls(int distance, int towers, int has_gates);
 /** The governor removes the fort of a legion. It is gone in the next day of the game */
 int testkit_delete_fort(int formation_id);
 
-/** @return Figures and formations of an invading player */
-int testkit_count_invaders(void);
+/** @return Figures and formations of other players, invaders or allies */
+int testkit_count_foreigners(void);
 
 /** @return Soldiers of the legion that rest in its fort */
 int testkit_count_resting(int formation_id);
@@ -98,6 +101,36 @@ int testkit_count_manned_towers(void);
 
 /** All the soldiers of one side die at once. @return How many */
 int testkit_kill_soldiers(int is_invader);
+
+/**
+ * Mines and workshops go on strike, all those that are not yet
+ * @param striker_id The figure that they have as their striker, whoever it is, as in a snapshot of a version that forgot
+ *        them there. 0: what they have
+ * @return How many
+ */
+int testkit_strike(int days, int striker_id);
+
+/** @return Buildings on strike */
+int testkit_count_strikes(void);
+
+/**
+ * The soldiers of a legion that stands next to the border of the map flee, all at once
+ * @param num_outside Receives how many of them go to a place that is not on the map
+ * @return How many fled
+ */
+int testkit_flee_at_border(int formation_id, int32_t *num_outside);
+
+/** What the city thinks of its governor, 0 to 100, until the game calculates it again */
+void testkit_set_sentiment(int value);
+
+/** @return Natives that are on their way to attack, or that fight */
+int testkit_count_natives_at_war(void);
+
+/** The natives do not mind the city for 228 days, as if missionaries had been there. Those that attack are gone */
+void testkit_pacify_natives(void);
+
+/** @param ids Receives the figures of a type that are alive. @return How many */
+int testkit_get_figures(int type, int32_t *ids, int max);
 
 /** Walls around the exit point of the map: nobody can leave. @return Number of walls */
 int testkit_block_exit(void);
@@ -117,6 +150,13 @@ void testkit_wars_before_tick(uint32_t tick);
  * @return The new size
  */
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
+
+/**
+ * Makes a snapshot like those of the versions in which a siege took two minutes: the war did not have the last part of its
+ * state, war_siege.
+ * @return The new size
+ */
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size);
 
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);

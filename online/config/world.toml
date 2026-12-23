@@ -65,6 +65,16 @@ scenario_invasions = false
 rock_clearing_cost = 60
 rock_clearing_days = 48
 rock_clearing_tiles = 4
+# What a city needs for as long as it stands, in hundredths of a load per year (8 minutes). It leaves the warehouses by itself.
+# A complete legion uses weapons, or twice as much iron: with 25 a city with 2 legions uses 3.75 weapons or 7.5 iron per hour,
+# what Rome alone sells to it, and one with 6 legions 11 weapons or 22 iron, a third of what a mine gives. Without them the
+# legions lose up to 20 of morale in two years, and get it back in some months. Nobody dies nor leaves.
+legion_upkeep = 25
+# A grand temple, but the one of Neptune, the pantheon, the colosseum or the hippodrome uses marble: 1.9 loads per hour each.
+# After a year without it a monument gives less, until there is marble again. It never falls down. With 0 nothing is used, here
+# and above.
+monument_upkeep = 25
+upkeep_grace_years = 3       # of a new city, without any of this
 
 # Trade between the cities. Percentages of prices are of those of the traders of the original game.
 [economy]
@@ -82,7 +92,7 @@ first_retry = 30
 longest_retry = 300
 
 # Rome buys cheap, sells dear and never much. It is the last resort, so that cities need each other. It is also the only place
-# where denarii come from or go to, besides the cities themselves.
+# where denarii come from or go to, besides the cities themselves and those of the server.
 [economy.rome]
 period = 3600                # the quotas begin again
 buys_at_percent = 50
@@ -90,6 +100,12 @@ sells_at_percent = 200
 # The quota of the empire is that of one city, below, for this percentage of the cities and at least for so many
 cities_percent = 25
 min_cities = 4
+# While there are few cities of players Rome helps more: with a single one these percentages are the prices, and its quotas are
+# this percentage of those below. Every new city brings them a step closer to the normal ones, which begin with so many cities
+small_buys_at_percent = 80
+small_sells_at_percent = 150
+small_quota_percent = 200
+grown_at_cities = 10
 # Thousandths of the map
 x = 437
 y = 438
@@ -147,7 +163,7 @@ shortest_march = 300
 warning = 900
 max_marches = 3                  # armies of one city that are out at once
 longest_wait = 129600            # 36 hours. An army that could not begin its siege in this time goes home
-battle_duration = 900            # at the most. If nobody has won by then, the city has
+battle_duration = 1200           # 20 minutes at the most. If nobody has won by then, the city has
 damage_cap_percent = 20          # buildings that a siege may destroy
 news = 86400                     # everybody sees the outcome of a battle for one day
 # Without an answer from a city, or from a battle once its time is over, somebody looks what happened
@@ -192,3 +208,166 @@ capture_percent = 20
 weakest_percent = 25
 # Soldiers that the loser loses when two fleets meet. The winner loses fewer, the more so the larger it is
 defeat_percent = 50
+
+# Legions that camp in the city of an ally and help to defend it. It costs nothing, and lasts until somebody calls them back
+[war.reinforcements]
+# In one city, from all its allies together. Never more than one above those that the city has itself, so that nobody hides a
+# fortress in a village. 0: nobody helps
+max_legions = 3
+
+# Cities that the server governs. For the players they are cities like the others: they trade in the market, and can be besieged.
+# They have no simulation, except during a battle, so they cost nothing.
+[neighbours]
+# They come until there are so many, one per second, but not when so few places are free for players. A lower number does not
+# take away those that exist
+count = 20
+min_free_places = 40
+# Before a new one trades and can be attacked. If a player was founding a city in the same place, it goes to another one
+settling = 300
+# The strength of each one, in the order in which they come, again and again. See the end of this section
+strengths = [1, 1, 2, 1, 2, 3]
+# How often they offer everything again
+period = 3600
+# Percentages of the prices of the traders of the original game. Between both prices a deal between two players is better for
+# both of them, and what Rome asks and pays is always worse
+sells_at_percent = 125
+buys_at_percent = 90
+# So many of them buy each good. It is sold by all those whose land gives it
+buyers = 4
+# After losing a siege. Then it is whole again
+shield = 28800               # 8 hours
+
+# Loads of all of them together in each period, however many they are. With few players a city can live from this, and with many
+# it is only a complement.
+[neighbours.goods]
+# What is worth a war
+iron = { buys = 40, sells = 20 }
+marble = { buys = 12, sells = 10 }
+gold = { buys = 8, sells = 6 }
+weapons = { buys = 10, sells = 0 }
+# Workshops. They buy these from the players and sell none
+pottery = { buys = 80, sells = 0 }
+furniture = { buys = 80, sells = 0 }
+oil = { buys = 80, sells = 0 }
+wine = { buys = 80, sells = 0 }
+bricks = { buys = 80, sells = 0 }
+# Raw materials
+clay = { buys = 160, sells = 240 }
+timber = { buys = 160, sells = 240 }
+olives = { buys = 160, sells = 240 }
+vines = { buys = 160, sells = 240 }
+sand = { buys = 160, sells = 240 }
+stone = { buys = 160, sells = 240 }
+# Food
+wheat = { buys = 200, sells = 300 }
+vegetables = { buys = 200, sells = 300 }
+fruit = { buys = 200, sells = 300 }
+meat = { buys = 200, sells = 300 }
+fish = { buys = 200, sells = 300 }
+
+# What defends a city of each strength, from 1 on, and what whoever beats it takes: denarii, and goods of its land that are worth
+# so many. For the next victories of the same player `war.loot.repeated_percent` applies. A legion has 16 soldiers at the most.
+[[neighbours.strength]]      # 1: for one good legion of a beginner
+population = 300
+legions = 1
+soldiers = 10
+walls = false
+towers = 0
+loot_denarii = 2000
+loot_goods = 2000
+[[neighbours.strength]]      # 2: for two or three. One may try its luck
+population = 500
+legions = 2
+soldiers = 14
+walls = true
+towers = 2
+loot_denarii = 5000
+loot_goods = 5000
+[[neighbours.strength]]      # 3: for four or five
+population = 800
+legions = 4
+soldiers = 16
+walls = true
+towers = 6
+loot_denarii = 12000
+loot_goods = 12000
+
+# Why to go on: what Rome asks for, the rankings and the seasons. Nothing here punishes anybody.
+[goals]
+season = 2419200                 # 28 days. The one that is being played keeps its end
+# Every city has so many requests of Rome at once, and nobody has to hurry. 0: Rome asks for nothing
+requests = 3
+daily_requests = 5               # after so many in 24 hours the next ones have to wait, so that nobody has to grind
+exchange_every = 43200           # 12 hours between one exchange of a request for another one and the next
+# The most that Rome pays to a city in 7 days. The wages of 1000 people are some 8000 in one hour: this is pocket money, and
+# only somebody who does every request reaches the limit. The glory has none
+weekly_denarii = 12000
+
+# The guide of the first hour: people, food, a sale, a purchase, more people, a fort
+[goals.first_steps]
+settlers = 50
+people = 500
+denarii = 150                    # for each of the six
+glory = 5
+
+# What Rome pays for the others: so much for any city, and so much for each 1000 people up to a maximum
+[goals.rewards]
+denarii = 150
+denarii_per_1000 = 100
+most = 400
+glory = 10
+# Percentages of the above, for what is easier or harder
+sell = 100
+buy = 120
+people = 100
+culture = 100
+prosperity = 120
+partners = 150
+victory = 300
+
+# How much Rome asks for
+[goals.sizes]
+# Denarii of what has to be sold, for any city and for each 1000 people. Of what is worth more it takes fewer loads
+sell = 300
+sell_per_1000 = 500
+buy_percent = 50                 # of the same, for what has to be bought from other cities
+most_loads = 60
+growth_percent = 15              # more people than the city has ever had
+rating = 5                       # points of culture or prosperity more than ever
+partners = 4                     # the most cities to trade with
+siege_population = 1500          # nobody asks a smaller city for a victory
+
+# Points of a season. Cities that the server governs are in no ranking.
+[goals.rankings]
+pair_denarii = 5000              # the most that counts between two cities in a day: going back and forth is no way to win
+# For a siege that is won against a city with as many people or more. Fewer people, fewer points
+conquest = 100
+defence = 60
+help_percent = 50                # of the points of a defence, for each ally whose legions helped to win it
+repeated_percent = 50            # for each time that the same player beat the same city in the season
+neighbour_percent = 50           # what a trade with a city that the server governs counts, or a victory over it
+
+# What players are to each other: peace, alliances, messages and help
+[society]
+# Peace still holds for so long after somebody ends a pact or leaves an alliance: nobody is stabbed in the back
+notice = 86400                   # 24 hours
+max_members = 10                 # of an alliance. They are at peace with each other, so with many there is nobody left to fight
+proposal_lifetime = 604800       # 7 days. Then an offer or an invitation that nobody answered disappears
+proposals_per_day = 20           # offers and invitations of one player...
+proposals_to_one = 3             # ...and those of them that may be for the same person
+
+[society.messages]
+per_minute = 20                  # of one player. The chat of the empire has its own limit, `limits.chat`
+kept = 200                       # of each conversation
+lifetime = 5184000               # 60 days
+chat_kept = 50                   # lines of the chat of the empire, for whoever comes later
+
+# Loads that a player may send to the city of somebody else for nothing, in a day of UTC. It is meant as help: a mine gives some 70
+# loads in an hour, and a warehouse stores 32
+[society.goods]
+per_sender = 100
+per_receiver = 200               # from everybody together: many accounts cannot feed one city
+# The same between allies, counted apart
+per_sender_allied = 300
+per_receiver_allied = 600
+shipments_per_day = 20           # of one player, however small they are

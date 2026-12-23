@@ -3,7 +3,7 @@
 use super::config::millis;
 use super::crossing::{self, Crossing, Move, Purpose};
 use super::ledger::{self, Account, Posting};
-use super::{blockades, config, goods, place_of, places, resource_of, Places};
+use super::{blockades, config, gifts, goods, place_of, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, Millis, Notice, Resource, Shipment, WorldUpdate};
@@ -92,8 +92,13 @@ impl Travelling {
 /// `places` has the cities of both ends, as they are now. Rome trades by sea with whoever has a coast. What leaves a closed
 /// port waits in it, unless it is for whoever closed it.
 pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) -> Result<()> {
+    leave(unit, departures, places).await.map(drop)
+}
+
+/// The same, for whoever wants to know what became of them.
+pub async fn leave(unit: &mut Unit, departures: &[Departure], places: &Places) -> Result<Vec<Shipment>> {
     if departures.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let now = unit.now();
     let rome = place_of(&config().rome);
@@ -156,14 +161,17 @@ pub async fn depart(unit: &mut Unit, departures: &[Departure], places: &Places) 
         )
         .await?;
     let mut waiting = Vec::new();
+    let mut shipments = Vec::new();
     for row in &rows {
         let shipment = travelling(row)?;
         shipment.publish(unit, places);
         if shipment.at_gates {
             waiting.push((shipment.destination, shipment.shipment.resource));
         }
+        shipments.push(shipment.shipment);
     }
-    knock(unit, &waiting).await
+    knock(unit, &waiting).await?;
+    Ok(shipments)
 }
 
 /// Shipments whose time has come.
@@ -187,6 +195,7 @@ pub async fn arrive(unit: &mut Unit) -> Result<()> {
     ends.extend(arrived.iter().filter_map(|(shipment, _)| shipment.shipment.from));
     let places = places(unit, &ends).await?;
     let mut waiting = Vec::new();
+    let mut at_gates = Vec::new();
     for (shipment, was_held) in arrived {
         if !places.contains_key(&shipment.destination) {
             turn_back(unit, &shipment, &places).await?;
@@ -200,7 +209,9 @@ pub async fn arrive(unit: &mut Unit) -> Result<()> {
             shipment.publish(unit, &places);
         }
         waiting.push((shipment.destination, shipment.shipment.resource));
+        at_gates.push((shipment.shipment.id, shipment.shipment.quantity));
     }
+    gifts::on_arrival(unit, &at_gates).await?;
     knock(unit, &waiting).await
 }
 
@@ -242,7 +253,8 @@ async fn knock(unit: &mut Unit, gates: &[(CityId, Resource)]) -> Result<()> {
     ask(unit).await
 }
 
-/// Asks the cities to take what waits at their gates, where it is time to do it.
+/// Asks the cities to take what waits at their gates, where it is time to do it. Those of the server have room for
+/// everything.
 pub async fn ask(unit: &mut Unit) -> Result<()> {
     let sql = "with due as (
                    select city, resource from gates where next_try <= $1 order by next_try, city, resource limit $2)
@@ -252,13 +264,20 @@ pub async fn ask(unit: &mut Unit) -> Result<()> {
                    (select least(sum(s.quantity), $3) from shipments s
                     where s.destination = g.city and s.resource = g.resource and s.at_gates)::int,
                    (select bool_and(s.by_sea) from shipments s
-                    where s.destination = g.city and s.resource = g.resource and s.at_gates)";
+                    where s.destination = g.city and s.resource = g.resource and s.at_gates),
+                   exists (select 1 from cities c where c.id = g.city and c.neighbour > 0)";
     let statement = unit.prepare(sql).await?;
     let rows = unit.db().query(&statement, &[&unit.now(), &MAX_IMPORTS, &MAX_IMPORT]).await?;
     let mut imports = Vec::new();
     for row in &rows {
-        let what = Move::Import(Purpose::Gates, resource_of(row, 1)?, row.get(3));
-        imports.push(Crossing { city: row.get(0), what, amount: row.get(2) });
+        let (city, resource, amount) = (row.get(0), resource_of(row, 1)?, row.get(2));
+        if row.get(4) {
+            let reference = unit.next_ref().await?;
+            // boxed, because it comes back here if there is more
+            Box::pin(on_answer(unit, reference, city, resource, amount, amount)).await?;
+            continue;
+        }
+        imports.push(Crossing { city, what: Move::Import(Purpose::Gates, resource, row.get(3)), amount });
     }
     // they wait at the gates of a city that sleeps or is besieged
     crossing::send(unit, &imports, Delivery::WhenAwake).await

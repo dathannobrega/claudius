@@ -71,7 +71,7 @@ async fn a_dropped_unit_never_happened() -> Result<()> {
     let unit = empire.begin().await?;
     add_account(&unit, "Gaius").await?;
     unit.commit().await?;
-    let rows = database.client().await.query("select name from accounts", &[]).await?;
+    let rows = database.client().await.query("select name from accounts where not banned", &[]).await?;
     let names: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
     assert_eq!(names, ["Gaius"]);
     Ok(())

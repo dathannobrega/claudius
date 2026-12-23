@@ -47,7 +47,9 @@ def main():
     parser.add_argument("--only", type=int, metavar="CITY", help="only this one, by its number in the table of cities")
     parser.add_argument("--yes", metavar="DATABASE", help="the name of the database, instead of asking for it")
     options = parser.parse_args()
-    which = "true" if options.only is None else f"c.id = {options.only}"
+    which = "c.neighbour = 0"  # those that the server governs have no simulation
+    if options.only is not None:
+        which += f" and c.id = {options.only}"
 
     def sql(text):
         command = shlex.split(options.psql) + ["-q", "-At", "-v", "ON_ERROR_STOP=1"]

@@ -1,8 +1,10 @@
 #include "connect.h"
 
+#include "core/config.h"
 #include "core/encoding.h"
 #include "core/image_group.h"
 #include "core/string.h"
+#include "game/game.h"
 #include "graphics/image.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
@@ -11,6 +13,7 @@
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "translation/language_choice.h"
 #include "window/main_menu.h"
 #include "window/online/ui.h"
 
@@ -18,8 +21,9 @@
 #include <string.h>
 
 #define WIDTH_BLOCKS 32
-#define HEIGHT_BLOCKS 24
+#define HEIGHT_BLOCKS 28
 #define MARGIN 24
+#define LANGUAGE_GAP 8
 #define FINGERPRINT_GROUPS_PER_LINE 4
 #define FINGERPRINT_BLOCKS 4
 #define MAX_FINGERPRINT 200
@@ -149,8 +153,13 @@ static void layout_connecting(void)
 static void layout_status(int y)
 {
     int width = data.width - 2 * MARGIN;
+    char utf8[CN_NAME_SIZE];
+    data.is_name_missing = data.is_name_missing && !online_text_name_to_utf8(name, utf8);
     if (cn_get_state() != CN_STATE_FAILED && !data.is_name_missing) {
-        ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
+        y += ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
+        if (language_choice_is_possible() && language_choice_get() != LANGUAGE_CHOICE_AUTOMATIC) {
+            ui_text_lines(translation_for(TR_ONLINE_LANGUAGE_HELP), data.x + MARGIN, y + 12, width, FONT_NORMAL_BROWN, 0);
+        }
         return;
     }
     int error = data.is_name_missing ? CN_ERROR_NAME_INVALID : cn_error();
@@ -159,8 +168,30 @@ static void layout_status(int y)
     ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
     translation_key title = is_dangerous ? TR_ONLINE_DANGER :
         was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
-    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_RED, 0);
+    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
+}
+
+/** Whoever does not understand the game yet has to find it: no list to open, and each language written in itself */
+static int layout_languages(int y)
+{
+    if (!language_choice_is_possible()) {
+        return y;
+    }
+    int width = (data.width - 2 * MARGIN - (LANGUAGE_CHOICE_MAX - 1) * LANGUAGE_GAP) / LANGUAGE_CHOICE_MAX;
+    language_choice current = language_choice_get();
+    ui_text(translation_for(TR_ONLINE_LANGUAGE), data.x + MARGIN, y, FONT_NORMAL_BLACK, 0);
+    ui_group(data.x + MARGIN, y + 16, data.width - 2 * MARGIN, 26);
+    for (int i = 0; i < LANGUAGE_CHOICE_MAX; i++) {
+        if (ui_button(ui_name("language", i), data.x + MARGIN + i * (width + LANGUAGE_GAP), y + 16, width, 26,
+            language_choice_name(i), i == current ? UI_SELECTED : 0) && i != current) {
+            game_choose_text_language(i);
+            config_save();
+            window_invalidate();
+        }
+    }
+    ui_tooltip(data.x + MARGIN, y, data.width - 2 * MARGIN, 42, translation_for(TR_ONLINE_LANGUAGE_HELP));
+    return y + 60;
 }
 
 static void layout_form(void)
@@ -171,7 +202,7 @@ static void layout_form(void)
     int is_accepted = ui_text_field("address", &address_box, data.x + MARGIN, y + 16, blocks);
     ui_text(translation_for(TR_ONLINE_GOVERNOR_NAME), data.x + MARGIN, y + 60, FONT_NORMAL_BLACK, 0);
     is_accepted |= ui_text_field("name", &name_box, data.x + MARGIN, y + 76, blocks);
-    layout_status(y + 122);
+    layout_status(layout_languages(y + 122));
     int is_connecting;
     int is_leaving;
     draw_two_buttons("connect", TR_ONLINE_CONNECT, &is_connecting, "back", TR_ONLINE_MAIN_MENU, &is_leaving);

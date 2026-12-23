@@ -9,7 +9,9 @@
 use crate::metrics::Metrics;
 use crate::missed;
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, BattleId, City, CityId, Millis, Missed, Notice, SimInput, StreamKey, WorldUpdate};
+use claudius_protocol::{
+    AccountId, BattleId, City, CityId, Millis, Missed, Notice, ServerMessage, SimInput, StreamKey, WorldUpdate,
+};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -25,6 +27,8 @@ pub enum Outgoing {
     /// For one player only: escrow, own marches...
     Private(AccountId, WorldUpdate),
     Notice(AccountId, Notice),
+    /// A line in the chat of the empire, for everybody.
+    Chat(ServerMessage),
     /// The connection broke during a commit and nobody knows if it happened: every player must read the world again.
     Unknown,
 }
@@ -76,6 +80,8 @@ pub struct Empire {
     outgoing: broadcast::Sender<Arc<Vec<Outgoing>>>,
     online: Online,
     metrics: Arc<Metrics>,
+    #[cfg(test)]
+    questions: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Empire {
@@ -89,7 +95,15 @@ impl Empire {
             outgoing,
             online: Online::default(),
             metrics: Arc::default(),
+            #[cfg(test)]
+            questions: Arc::default(),
         })
+    }
+
+    /// How often all the units asked the database for something. It does not depend on the computer, as the time does.
+    #[cfg(test)]
+    pub fn questions(&self) -> u64 {
+        self.questions.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Vec<Outgoing>>> {
@@ -149,6 +163,8 @@ impl Unit {
 
     /// Queries run inside the transaction.
     pub fn db(&self) -> &Client {
+        #[cfg(test)]
+        self.empire.questions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         &self.connection().client
     }
 
@@ -189,6 +205,10 @@ impl Unit {
         self.outgoing.push(Outgoing::Notice(account, notice));
     }
 
+    pub fn say(&mut self, line: ServerMessage) {
+        self.outgoing.push(Outgoing::Chat(line));
+    }
+
     /// Something that only matters to a player who is not connected.
     pub fn remember(&mut self, account: AccountId, missed: Missed) {
         self.missed.push((account, missed));
@@ -219,8 +239,13 @@ impl Unit {
     ) -> Result<Vec<City>> {
         let sql = format!(
             "select c.id, c.slot, c.name, c.owner, a.name, c.population, c.siege_window_start,
-                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until
-             from cities c join accounts a on a.id = c.owner {filter}"
+                 (extract(epoch from c.shield_until) * 1000)::bigint, c.sea_truce_until, c.neighbour,
+                 allies.legions, allies.soldiers
+             from cities c join accounts a on a.id = c.owner
+             cross join lateral (select count(*)::int as legions, coalesce(sum(l.alive), 0)::int as soldiers
+                 from marches m join legions l on l.march = m.id
+                 where m.target = c.id and m.state = 7 and l.state = 1 and l.alive > 0) allies
+             {filter}"
         );
         let statement = self.prepare(&sql).await?;
         let rows = self.db().query(&statement, args).await?;
@@ -235,9 +260,12 @@ impl Unit {
             online: self.empire.online.contains(row.get(3)),
             shield_until: row.get(7),
             siege_window_start: row.get::<_, i16>(6) as u16,
-            siege_window_minutes: war.siege_window_minutes,
+            siege_window_minutes: crate::war::window_minutes(row.get::<_, i16>(9) > 0),
             truce_until: row.get(8),
             blockade_soldiers: war.sea.soldiers_to_close(row.get(5)),
+            neighbour: row.get::<_, i16>(9) as u8,
+            allied_legions: row.get(10),
+            allied_soldiers: row.get(11),
         };
         Ok(rows.iter().map(city).collect())
     }
@@ -273,7 +301,8 @@ impl Unit {
 
     /// From here on the unit can be undone in parts: something that fails does not take with it what is already done.
     pub async fn mark(&self) -> Result<Mark> {
-        self.db().batch_execute("savepoint mark").await?;
+        // The first poll sends it. If it fails, so does whatever comes next in the transaction
+        let _ = self.db().batch_execute("savepoint mark").now_or_never();
         Ok(Mark { outgoing: self.outgoing.len(), missed: self.missed.len() })
     }
 
@@ -297,11 +326,9 @@ impl Unit {
     }
 
     async fn finish(mut self) -> Result<()> {
-        for (account, missed) in std::mem::take(&mut self.missed) {
-            if !self.empire.online.contains(account) {
-                missed::store(&self, account, &missed).await.context("what a player missed")?;
-            }
-        }
+        let mut missed = std::mem::take(&mut self.missed);
+        missed.retain(|(account, _)| !self.empire.online.contains(*account));
+        missed::store(&self, &missed).await.context("what players missed")?;
         if let Err(error) = self.db().batch_execute("commit").await {
             if error.code().is_none() && !self.outgoing.is_empty() {
                 let _ = self.empire.outgoing.send(Arc::new(vec![Outgoing::Unknown]));

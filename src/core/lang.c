@@ -42,6 +42,7 @@ static struct {
 
     lang_message message_entries[MAX_MESSAGE_ENTRIES];
     uint8_t message_data[MAX_MESSAGE_DATA];
+    int first_augustus_message;
 
     int is_loaded;
 } data;
@@ -104,6 +105,7 @@ static const uint8_t *get_message_text(int32_t offset)
 
 static void parse_message(buffer *buf)
 {
+    data.first_augustus_message = 0;
     buffer_skip(buf, 24); // header
     for (int i = 0; i < MAX_MESSAGE_ENTRIES; i++) {
         lang_message *m = &data.message_entries[i];
@@ -157,8 +159,9 @@ static void set_message_parameters(lang_message *m, int title, int text, int urg
 
 void load_augustus_messages(void)
 {
-    int i = 321;
-    while (i < MAX_MESSAGE_ENTRIES) {
+    // the same place again if only the language of these texts changed
+    int i = data.first_augustus_message ? data.first_augustus_message : 321;
+    while (i < MAX_MESSAGE_ENTRIES && !data.first_augustus_message) {
         if (!data.message_entries[i].content.text) {
             break;
         }
@@ -169,6 +172,7 @@ void load_augustus_messages(void)
         log_error("Message entry max exceeded", "", 0);
         return;
     }
+    data.first_augustus_message = i;
 
     // soldiers starving
     lang_message *m = &data.message_entries[i];
@@ -342,6 +346,15 @@ void load_augustus_messages(void)
         TR_CITY_MESSAGE_TEXT_QUARRY_COLLAPSED, 0, MESSAGE_TYPE_DISASTER);
     i += 1;
 
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_UPKEEP_LEGIONS_MESSAGE_TITLE,
+        TR_ONLINE_UPKEEP_LEGIONS_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
+
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TITLE,
+        TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
 }
 
 

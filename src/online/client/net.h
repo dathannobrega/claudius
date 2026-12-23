@@ -23,13 +23,14 @@
 
 #define CN_NAME_SIZE 132
 #define CN_TEXT_SIZE 1204
+#define CN_FIRST_STEPS 6         /**< Requests of Rome that guide a new city */
 #define CN_MIN_ARMY_SOLDIERS 10 /**< An army that leaves with fewer turns back at once, see CN_EVENT_ARMY_TOO_SMALL */
 
 typedef enum {
     CN_STATE_OFFLINE = 0,
     CN_STATE_CONNECTING,
     CN_STATE_CONFIRM_SERVER,   /**< First visit: show cn_server_fingerprint() and call cn_confirm_server() */
-    CN_STATE_LOGGING_IN,
+    CN_STATE_LOGGING_IN,       /**< What was said lately in the empire comes now: forget the chat of before */
     CN_STATE_ONLINE,           /**< The state of the empire is complete */
     CN_STATE_FAILED            /**< See cn_error(). Call cn_connect() to try again */
 } cn_state;
@@ -56,7 +57,7 @@ typedef enum {
     CN_EVENT_SNAPSHOT,         /**< the city or battle to load. id, value: 1 if battle, data, size. Then call cn_snapshot_loaded() */
     CN_EVENT_COMMAND_REFUSED,  /**< value: cn_reply_code, request: count of commands sent in this connection, or 0 */
     CN_EVENT_STREAM_CLOSED,    /**< value: cn_close_reason, id: battle to enter for CN_CLOSE_BESIEGED */
-    CN_EVENT_CHAT,             /**< name, text */
+    CN_EVENT_CHAT,             /**< name, text, time, value: 1 if it was said before we came, see CN_STATE_LOGGING_IN */
     CN_EVENT_ARMY_APPROACHING, /**< id: march, city, time: arrival, value: soldiers */
     CN_EVENT_SIEGE_STARTED,    /**< id: battle, city */
     CN_EVENT_BATTLE_OVER,      /**< id: battle, city. Details with cn_battle_get() */
@@ -76,7 +77,10 @@ typedef enum {
                                     value: loads that wait, extra: loads that the fleet took, time: the end at the latest */
     CN_EVENT_SEA_BATTLE,       /**< an escort and a blockade met. city: the port, value: 1 if the side of the player won,
                                     extra: its fallen soldiers, id: those of the other side */
-    CN_EVENT_AWAY              /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
+    CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
+    CN_EVENT_GOALS,            /**< side: cn_goal_event */
+    CN_EVENT_SOCIETY,          /**< pacts, alliances and messages. value: cn_society_notice */
+    CN_EVENT_HELP              /**< legions in the city of an ally. side: cn_help_event */
 } cn_event_type;
 
 typedef enum {
@@ -98,7 +102,12 @@ typedef enum {
     CN_REPLY_REFUSED,
     CN_REPLY_INTERNAL,
     CN_REPLY_NO_COAST,
-    CN_REPLY_TRUCE
+    CN_REPLY_TRUCE,
+    CN_REPLY_AT_PEACE,
+    CN_REPLY_NEIGHBOUR,
+    CN_REPLY_NOT_ALLIED,
+    CN_REPLY_CAMP_FULL,      /**< Allies have as many legions in the city, or on their way to it, as there is room for */
+    CN_REPLY_EMPIRE_QUOTA_EXCEEDED /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
 } cn_reply_code;
 
 typedef enum {
@@ -144,6 +153,8 @@ typedef struct {
     int64_t escrow;          /**< only for own cities */
     int64_t truce_until;     /**< nobody can close its port until then, 0 if somebody can */
     int32_t blockade_soldiers; /**< that a fleet needs to close its port */
+    int32_t neighbour;       /**< 0 for the city of a player. The others are governed by the server, and this is how strong they are */
+    int32_t allied_legions, allied_soldiers; /**< of other governors, that camp in the city to defend it */
     char name[CN_NAME_SIZE];
     char owner[CN_NAME_SIZE];
 } cn_city;
@@ -175,13 +186,15 @@ typedef enum {
     CN_MARCH_WAITING,
     CN_MARCH_FIGHTING,
     CN_MARCH_RETURNING,
-    CN_MARCH_STATIONED       /**< a fleet in the port where it was sent to */
+    CN_MARCH_STATIONED,      /**< a fleet in the port where it was sent to */
+    CN_MARCH_CAMPED          /**< in the city of an ally, until somebody sends it home */
 } cn_march_state;
 
 typedef enum {
     CN_MISSION_SIEGE = 0,
     CN_MISSION_BLOCKADE,     /**< a fleet that closes the port of somebody else */
-    CN_MISSION_ESCORT        /**< a fleet that keeps a port open, the own one or that of a friend */
+    CN_MISSION_ESCORT,       /**< a fleet that keeps a port open, the own one or that of a friend */
+    CN_MISSION_REINFORCE     /**< legions that defend the city of an ally */
 } cn_mission;
 
 typedef struct {
@@ -241,7 +254,13 @@ typedef enum {
     CN_MISSED_CLOSED_PORT,      /**< that of an own fleet is over. city: the port, quantity: loads that it took */
     CN_MISSED_CARGO_TAKEN,      /**< own loads that a blockade took. city: the port */
     CN_MISSED_SEA_BATTLE_WON,   /**< city: the port, quantity: soldiers that fell on the own side */
-    CN_MISSED_SEA_BATTLE_LOST
+    CN_MISSED_SEA_BATTLE_LOST,
+    CN_MISSED_REQUEST_FULFILLED, /**< what Rome asked the own city for. quantity: glory, denarii: that Rome paid */
+    CN_MISSED_TITLE,            /**< no city. battle: number of the season, resource: cn_ranking, quantity: place */
+    CN_MISSED_GOODS_RECEIVED,   /**< loads that somebody sent for nothing. city: the one that sent them */
+    CN_MISSED_PEACE_ENDING,     /**< the peace with the governor of this city is over, or will be soon */
+    CN_MISSED_HELP_WON,         /**< own legions defended the city of an ally. battle, city, quantity: those that fell */
+    CN_MISSED_HELP_LOST
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -268,21 +287,45 @@ typedef struct {
     int64_t id;
     int64_t city;
     int64_t march;           /**< the army that attacks */
-    int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved */
+    int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved. SIM_FACTION_ALLY can only watch */
     int32_t is_over;
     int64_t started, ends;
     int32_t attacker_won;
     int32_t reason;          /**< SIM_BATTLE_END_* */
-    int32_t attacker_losses, defender_losses, buildings_destroyed;
+    int32_t attacker_losses, defender_losses, ally_losses, buildings_destroyed;
     int32_t loot[64];        /**< by resource, index 0 = denarii */
 } cn_battle;
+
+/** Legions of an ally that fight for the city */
+typedef struct {
+    int64_t city;            /**< where they come from */
+    int32_t mine;
+    int32_t first_legion, legions; /**< of those of SIM_FACTION_ALLY in the battle, from 0 on */
+    int32_t soldiers;        /**< when they came into the battle */
+    int32_t losses;
+} cn_helper;
 
 typedef struct {
     int32_t resource;
     int32_t buys_at, sells_at;
-    int32_t buys_left, sells_left;
+    int32_t buys_left, sells_left; /**< for the whole empire */
+    int32_t lowest_price, highest_price; /**< that an order of a city may have */
     int64_t renews;
 } cn_rome_quota;
+
+/** Of one city. A trade has to fit in this, and also in what is left for the whole empire */
+typedef struct {
+    int32_t buys, sells;     /**< from one renewal to the next */
+    int32_t buys_left, sells_left;
+} cn_rome_part;
+
+/** What defends the cities that the server governs, and what whoever takes one for the first time wins */
+typedef struct {
+    int32_t legions, soldiers; /**< soldiers of all the legions together */
+    int32_t towers;
+    int32_t has_walls;
+    int32_t loot;            /**< denarii, with what the goods are worth */
+} cn_garrison;
 
 typedef struct {
     int32_t rtt_ms;
@@ -342,14 +385,20 @@ int cn_march_count(void);
 int cn_march_get(int index, cn_march *out);
 int cn_battle_count(void);
 int cn_battle_get(int index, cn_battle *out);
+int cn_helper_count(int64_t battle);
+int cn_helper_get(int64_t battle, int index, cn_helper *out);
 int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
+/** @param city One of the player: of the others only the whole part is known. @return 0 if Rome trades nothing of it */
+int cn_rome_part_get(int64_t city, int32_t resource, cn_rome_part *out);
 int cn_tribute_count(void);
 int cn_tribute_get(int index, cn_tribute *out);
 int cn_blockade_count(void);
 int cn_blockade_get(int index, cn_blockade *out);
 /** @return denarii for each legion of a fleet with this cn_mission */
 int32_t cn_fleet_cost(int32_t mission);
+/** @param strength cn_city.neighbour. @return 0 for the city of a player */
+int cn_garrison_get(int32_t strength, cn_garrison *out);
 
 /** Of the last CN_EVENT_AWAY. @return 0 if there was none */
 int cn_away_get(cn_away *out);
@@ -365,9 +414,238 @@ int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t qua
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand);
 /** Between two cities with a coast. @param mission CN_MISSION_BLOCKADE or CN_MISSION_ESCORT */
 int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t mission);
-/** Also for a fleet: it leaves the port where it is */
+/** To the city of an ally, where they stay and defend it. Its governor commands them */
+int cn_reinforce(int64_t from, int64_t to, const int32_t *formations, int32_t count);
+/** Also for a fleet, that leaves the port where it is, and for those of an ally that are in an own city or on their way
+ *  to it: they go home */
 int cn_recall_march(int64_t march);
 int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);
+
+/* ---- legions of allies ---- */
+
+/** What CN_EVENT_HELP is about. city: the one that is helped, id: the one that the legions are from, value: soldiers */
+typedef enum {
+    CN_HELP_COMING = 0,        /**< to an own city. time: arrival */
+    CN_HELP_ARRIVED,           /**< extra: 1 if they came in the middle of a siege, and fight */
+    CN_HELP_LEFT,              /**< extra: cn_help_end */
+    CN_HELP_CHANGED,           /**< an own army marches against the city, and now this many soldiers of allies are in it.
+                                    id: march */
+    CN_HELP_WON,               /**< the own legions helped to defend it. id: battle, value: those that live, extra: fallen */
+    CN_HELP_LOST               /**< the same */
+} cn_help_event;
+
+typedef enum {
+    CN_HELP_END_RECALLED = 0,  /**< by whoever sent them */
+    CN_HELP_END_SENT_HOME,     /**< by the governor of the city */
+    CN_HELP_END_NO_ALLIANCE    /**< they are not allies any more */
+} cn_help_end;
+
+/* ---- seasons, rankings and what Rome asks for ---- */
+
+/** What CN_EVENT_GOALS is about */
+typedef enum {
+    CN_GOAL_SEASON_OVER = 0,   /**< value: its number */
+    CN_GOAL_FULFILLED,         /**< a request of Rome. city, value: denarii that Rome paid, extra: glory,
+                                    id: cn_request_kind, resource, time: target, request: step */
+    CN_GOAL_TITLE              /**< the player has one. value: place, extra: cn_ranking, id: number of the season */
+} cn_goal_event;
+
+typedef enum {
+    CN_REQUEST_PEOPLE = 0,
+    CN_REQUEST_FOOD,           /**< months that the food in the granaries lasts */
+    CN_REQUEST_SELL,           /**< loads of the resource, 0 = any */
+    CN_REQUEST_BUY,            /**< from other cities. With resource 0 anything, also from Rome */
+    CN_REQUEST_LEGIONS,
+    CN_REQUEST_CULTURE,
+    CN_REQUEST_PROSPERITY,
+    CN_REQUEST_PARTNERS,       /**< different cities to trade with */
+    CN_REQUEST_VICTORY         /**< sieges won, as attacker or as defender */
+} cn_request_kind;
+
+typedef enum {
+    CN_RANKING_PEOPLE = 0,
+    CN_RANKING_TRADE,          /**< denarii */
+    CN_RANKING_CULTURE,        /**< culture and prosperity together, up to 200 */
+    CN_RANKING_WAR,            /**< points */
+    CN_RANKING_GLORY,
+    CN_RANKING_MAX
+} cn_ranking;
+
+typedef struct {
+    int32_t season;
+    int64_t ends;
+    int64_t season_glory, total_glory; /**< of the player */
+} cn_goals;
+
+typedef struct {
+    int64_t id;
+    int64_t city;
+    int32_t kind;            /**< cn_request_kind */
+    int32_t resource;
+    int32_t target, progress;
+    int32_t denarii, glory;
+    int32_t step;            /**< 1, 2, 3... for the first steps of a new city, 0 for the others */
+} cn_roman_request;
+
+/** Of one city of the player */
+typedef struct {
+    int64_t city;
+    int64_t next;            /**< when the missing requests come, 0 if none is missing */
+    int64_t exchange;        /**< since when one of them can be exchanged */
+    int32_t paid, most;      /**< denarii that Rome has paid in the last 7 days, and the most that it pays */
+} cn_requests_state;
+
+typedef struct {
+    int32_t ranking;         /**< cn_ranking */
+    int32_t place;
+    int32_t mine;
+    int64_t value;
+    char name[CN_NAME_SIZE]; /**< empty for the player himself if he is not one of the first */
+} cn_standing;
+
+typedef struct {
+    int32_t season;
+    int32_t ranking;         /**< cn_ranking */
+    int32_t place;           /**< 1 to 3 */
+    int32_t mine;
+    int64_t value;
+    char name[CN_NAME_SIZE];
+} cn_title;
+
+/** @return 0 as long as the server has not said anything */
+int cn_goals_get(cn_goals *out);
+/** Of all the cities of the player */
+int cn_roman_request_count(void);
+int cn_roman_request_get(int index, cn_roman_request *out);
+int cn_requests_state_get(int64_t city, cn_requests_state *out);
+/** Another request instead of this one */
+int cn_exchange_request(int64_t id);
+/** The server only sends them to who asks. The first ones of each ranking, in order, and the player */
+int cn_ask_rankings(void);
+int cn_standing_count(void);
+int cn_standing_get(int index, cn_standing *out);
+/** Those of the last season, that everybody sees */
+int cn_title_count(void);
+int cn_title_get(int index, cn_title *out);
+/** The best one that the governor of a city has. @return 0 if none */
+int cn_title_of_city(int64_t city, cn_title *out);
+/** Those of all seasons, only for who asks */
+int cn_ask_hall(void);
+int cn_hall_count(void);
+int cn_hall_get(int index, cn_title *out);
+
+/* ---- pacts, alliances and messages ---- */
+typedef enum {
+    CN_PEACE_NONE = 0,
+    CN_PEACE_ENDING,         /**< until peace_ends, and then both can attack */
+    CN_PEACE_PACT,
+    CN_PEACE_ALLIED
+} cn_peace;
+
+/** Somebody with a city, the player too. Accounts are numbers > 0 */
+typedef struct {
+    int64_t account;
+    int64_t city;            /**< the oldest one */
+    int64_t alliance;        /**< 0 if none */
+    int64_t peace_ends;      /**< 0 but for CN_PEACE_ENDING */
+    int64_t last_message;    /**< time, 0 if they never wrote to each other */
+    int64_t offer_to_me, offer_by_me;            /**< open proposals of peace, or 0 */
+    int64_t invitation_to_me, invitation_by_me;  /**< the same, to the alliance of whoever invites */
+    int32_t is_me;
+    int32_t peace;           /**< cn_peace with the player */
+    int32_t online;
+    int32_t population;      /**< of all the cities */
+    int32_t silenced;        /**< by the player: no messages, proposals nor goods go from one to the other */
+    int32_t unread;
+    char name[CN_NAME_SIZE];
+    char alliance_name[CN_NAME_SIZE];
+} cn_governor;
+
+/** Its members are at peace with each other */
+typedef struct {
+    int64_t id;
+    int64_t founder;
+    int32_t mine;
+    int32_t members;
+    char name[CN_NAME_SIZE];
+    char founder_name[CN_NAME_SIZE];
+} cn_alliance;
+
+typedef struct {
+    int64_t id;
+    int64_t author;
+    int64_t time;
+    int32_t mine;
+    char author_name[CN_NAME_SIZE];
+    char text[CN_TEXT_SIZE];
+} cn_message;
+
+typedef struct {
+    int64_t alliance;        /**< of the player, 0 if none */
+    int64_t peace_notice;    /**< milliseconds that peace still holds after its end was announced */
+    int64_t last_alliance_message;
+    int32_t is_founder;
+    int32_t waiting;         /**< proposals that the player has not answered */
+    int32_t unread;          /**< messages, those of the alliance too */
+    int32_t unread_alliance;
+    int32_t max_members;
+    int32_t goods_left, goods_left_to_allies; /**< loads that the player can still send today */
+    int32_t largest_shipment;
+} cn_society;
+
+/** CN_EVENT_SOCIETY. id: account, city and name of the other governor, unless it says something else */
+typedef enum {
+    CN_SOCIETY_PACT_OFFERED = 0,
+    CN_SOCIETY_PACT_MADE,
+    CN_SOCIETY_PACT_ENDING,  /**< time */
+    CN_SOCIETY_PACT_OVER,
+    CN_SOCIETY_INVITED,      /**< text: the alliance */
+    CN_SOCIETY_DECLINED,
+    CN_SOCIETY_MEMBER_JOINED,
+    CN_SOCIETY_MEMBER_LEFT,
+    CN_SOCIETY_REMOVED,      /**< the player is not in the alliance any more. text: its name. Nobody else */
+    CN_SOCIETY_FOUNDER,      /**< the founder left, and now it is the player. Nobody else */
+    CN_SOCIETY_MESSAGE,      /**< text, extra: 1 if it is for the whole alliance */
+    CN_SOCIETY_GOODS_LEFT,   /**< id: city of origin, city: destination, resource, extra: loads, time: arrival */
+    CN_SOCIETY_GOODS_ARRIVED, /**< the same */
+    CN_SOCIETY_GOODS_MISSING /**< the same. The city did not have a single load */
+} cn_society_notice;
+
+void cn_society_get(cn_society *out);
+/** The player first, then those who wait for an answer, then the friends */
+int cn_governor_count(void);
+int cn_governor_get(int index, cn_governor *out);
+int cn_governor_find(int64_t account, cn_governor *out);
+/** @return 0 also for a city that the server governs */
+int cn_governor_of_city(int64_t city, cn_governor *out);
+/** The own one first, then the largest ones */
+int cn_alliance_count(void);
+int cn_alliance_get(int index, cn_alliance *out);
+/** The oldest one first */
+int cn_member_count(int64_t alliance);
+int cn_member_get(int64_t alliance, int index, cn_governor *out);
+
+/** Conversations: `with` is an account, or 0 for the own alliance. The oldest message first */
+int cn_message_count(int64_t with);
+int cn_message_get(int64_t with, int index, cn_message *out);
+/** Call it every frame while a conversation is on the screen: brings its messages, and they are not unread any more */
+void cn_see_messages(int64_t with);
+int cn_send_message(int64_t with, const char *text);
+int cn_silence(int64_t account, int silent);
+
+/** Also accepts what the other one offered, and renews a pact that is ending */
+int cn_offer_pact(int64_t account);
+int cn_end_pact(int64_t account);
+int cn_answer_proposal(int64_t proposal, int accept);
+int cn_withdraw_proposal(int64_t proposal);
+int cn_found_alliance(const char *name);
+int cn_invite(int64_t account);
+int cn_leave_alliance(void);
+int cn_remove_member(int64_t account);
+/** From an own city to one of somebody else, for nothing */
+int cn_send_goods(int64_t from, int64_t to, int32_t resource, int32_t quantity);
+
+/* ---- the end ---- */
 
 #endif // ONLINE_CLIENT_NET_H

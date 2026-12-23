@@ -605,10 +605,14 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/sim_hash.c
     ${PROJECT_SOURCE_DIR}/src/online/sim_rules.c
     ${PROJECT_SOURCE_DIR}/src/online/state_check.c
+    ${PROJECT_SOURCE_DIR}/src/online/upkeep.c
+    ${PROJECT_SOURCE_DIR}/src/online/town.c
     ${PROJECT_SOURCE_DIR}/src/online/war.c
     ${PROJECT_SOURCE_DIR}/src/online/war_ai.c
     ${PROJECT_SOURCE_DIR}/src/online/war_battle.c
     ${PROJECT_SOURCE_DIR}/src/online/war_march.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_path.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_rules.c
 )
 # What only the game of the player has. The server worker does not compile it
 # Without PROJECT_SOURCE_DIR: the scripts that compile the simulation alone take the files that have it
@@ -619,25 +623,33 @@ if(ONLINE)
         src/online/client/driver.c
         src/online/client/empire.c
         src/online/client/geography.c
+        src/online/client/goals.c
         src/online/client/notices.c
         src/online/client/preferences.c
         src/online/client/session.c
+        src/online/client/society.c
         src/online/client/text.c
         src/window/online/army.c
         src/window/online/battle.c
         src/window/online/connect.c
         src/window/online/defence.c
+        src/window/online/diplomacy.c
         src/window/online/empire.c
         src/window/online/found_city.c
+        src/window/online/goals.c
+        src/window/online/governor.c
         src/window/online/hud.c
         src/window/online/market.c
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
+        src/window/online/send_goods.c
         src/window/online/away.c
         src/window/online/siege.c
         src/window/online/siege_window.c
+        src/window/online/talk.c
         src/window/online/ui.c
+        src/window/online/upkeep.c
         src/window/online/war_view.c
     )
     # For tests, see test/online/README.md
@@ -645,6 +657,8 @@ if(ONLINE)
     option(ONLINE_UI_SCRIPT "Let a script use the interface, with CLAUDIUS_UI_SCRIPT=file" OFF)
     if(ONLINE_FAKE_NET)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         add_definitions(-DONLINE_FAKE_NET)
     endif()
     if(ONLINE_UI_SCRIPT)
@@ -848,6 +862,7 @@ set(TRANSLATION_FILES
     ${PROJECT_SOURCE_DIR}/src/translation/italian.c
     ${PROJECT_SOURCE_DIR}/src/translation/japanese.c
     ${PROJECT_SOURCE_DIR}/src/translation/korean.c
+    ${PROJECT_SOURCE_DIR}/src/translation/language_choice.c
     ${PROJECT_SOURCE_DIR}/src/translation/polish.c
     ${PROJECT_SOURCE_DIR}/src/translation/portuguese.c
     ${PROJECT_SOURCE_DIR}/src/translation/russian.c

@@ -1,6 +1,9 @@
 //! The configuration file, TOML. Everything has a default. Times are in seconds, fractions are fine.
 
 use crate::economy::EconomyConfig;
+use crate::goals::GoalsConfig;
+use crate::neighbours::NeighboursConfig;
+use crate::society::SocietyConfig;
 use crate::war::WarConfig;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,9 @@ pub struct Config {
     pub rules: BTreeMap<String, Rule>,
     pub economy: EconomyConfig,
     pub war: WarConfig,
+    pub neighbours: NeighboursConfig,
+    pub goals: GoalsConfig,
+    pub society: SocietyConfig,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -265,6 +271,9 @@ impl Config {
         }
         self.economy.check()?;
         self.war.check()?;
+        self.neighbours.check()?;
+        self.goals.check()?;
+        self.society.check()?;
         for name in self.rules.keys() {
             let valid = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
             ensure!(valid && !name.is_empty(), "rules: `{name}` is not the name of a rule");
@@ -354,6 +363,28 @@ mod tests {
         let everything: String =
             text.lines().map(|line| line.strip_prefix("#: ").unwrap_or(line).to_owned() + "\n").collect();
         toml::from_str::<Config>(&everything).unwrap().check().unwrap();
+    }
+
+    /// Whoever updates a realm does not have to touch its file.
+    #[test]
+    fn a_file_of_before_is_good_too() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/world.toml");
+        let mut old = String::new();
+        let mut is_new = false;
+        for line in std::fs::read_to_string(path).unwrap().lines() {
+            if line.starts_with('[') {
+                let name = line.trim_start_matches('[');
+                is_new = ["neighbours", "goals", "society"].iter().any(|new| name.starts_with(new));
+            }
+            if !is_new {
+                old += line;
+                old += "\n";
+            }
+        }
+        assert!(old.contains("[war") && !old.contains("[neighbours") && !old.contains("[goals"));
+        let config: Config = toml::from_str(&old).unwrap();
+        config.check().unwrap();
+        assert_eq!(config, Config { rules: config.rules.clone(), ..Config::default() });
     }
 
     #[test]

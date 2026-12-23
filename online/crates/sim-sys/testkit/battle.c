@@ -4,12 +4,14 @@
 #include "building/construction.h"
 #include "building/construction_building.h"
 #include "building/properties.h"
+#include "city/data_private.h"
 #include "city/map.h"
 #include "core/calc.h"
 #include "figure/figure.h"
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "figure/properties.h"
+#include "figuretype/soldier.h"
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
@@ -35,7 +37,7 @@ static int is_city_legion(int formation_id)
     return m->in_use == 1 && formation_is_city_legion(m);
 }
 
-int testkit_set_garrison(int legions, int soldiers, int training, int morale)
+static int set_garrison(const int32_t *types, int legions, int soldiers, int training, int morale)
 {
     int total = 0;
     formation_calculate_figures();
@@ -59,6 +61,9 @@ int testkit_set_garrison(int legions, int soldiers, int training, int morale)
         if (total >= legions) {
             continue;
         }
+        if (types) {
+            m->figure_type = types[total];
+        }
         total++;
         m->has_military_training = training;
         m->morale = morale;
@@ -71,6 +76,16 @@ int testkit_set_garrison(int legions, int soldiers, int training, int morale)
     }
     formation_calculate_figures();
     return total;
+}
+
+int testkit_set_garrison(int legions, int soldiers, int training, int morale)
+{
+    return set_garrison(0, legions, soldiers, training, morale);
+}
+
+int testkit_set_garrison_of(const int32_t *types, int legions, int soldiers, int training, int morale)
+{
+    return set_garrison(types, legions, soldiers, training, morale);
 }
 
 static int place_wall_at(int x, int y)
@@ -155,6 +170,16 @@ static int place_on_wall(building_type type, int x_center, int y_center, int dis
     return b->type == type ? (int) b->id : 0;
 }
 
+static int is_far_from_others(const int8_t *has_tower, int i, int space)
+{
+    for (int other = i - space + 1; other < i + space; other++) {
+        if (other >= 0 && has_tower[other]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int testkit_build_walls(int distance, int towers, int has_gates)
 {
     const building *center = building_first_of_type(BUILDING_SENATE);
@@ -187,14 +212,20 @@ int testkit_build_walls(int distance, int towers, int has_gates)
         }
     }
     int manned = 0;
-    int last_tower[4] = { -GRID_SIZE, -GRID_SIZE, -GRID_SIZE, -GRID_SIZE };
-    for (int i = -distance; i <= distance && manned < towers; i++) {
-        for (int side = 0; side < 4 && manned < towers; side++) {
-            int id = i - last_tower[side] < 6 ? 0 : place_on_wall(BUILDING_TOWER, x_center, y_center, distance, side, i);
-            if (id) {
-                man_tower(building_get(id));
-                manned++;
-                last_tower[side] = i;
+    int8_t has_tower[4][2 * GRID_SIZE] = { 0 };
+    // closer to each other where a fort or a rock takes the place of some
+    for (int space = 6; space >= 3; space--) {
+        for (int i = -distance; i <= distance && manned < towers; i++) {
+            for (int side = 0; side < 4 && manned < towers; side++) {
+                if (!is_far_from_others(has_tower[side], i + distance, space)) {
+                    continue;
+                }
+                int id = place_on_wall(BUILDING_TOWER, x_center, y_center, distance, side, i);
+                if (id) {
+                    man_tower(building_get(id));
+                    manned++;
+                    has_tower[side][i + distance] = 1;
+                }
             }
         }
     }
@@ -237,15 +268,18 @@ int testkit_delete_fort(int formation_id)
     return 1;
 }
 
-int testkit_count_invaders(void)
+int testkit_count_foreigners(void)
 {
     int total = 0;
+    for (int id = 1; id < formation_count(); id++) {
+        const formation *m = formation_get(id);
+        total += m->in_use && (formation_is_invader(m) || formation_is_ally(m));
+    }
     for (unsigned int i = 1; i < figure_count(); i++) {
         const figure *f = figure_get(i);
-        total += f->state && f->faction_id == FIGURE_FACTION_INVADER;
-    }
-    for (int id = 1; id < formation_count(); id++) {
-        total += formation_get(id)->in_use && formation_is_invader(formation_get(id));
+        int is_military = figure_is_legion(f) || f->type == FIGURE_FORT_STANDARD;
+        // also a soldier whose legion is gone
+        total += f->state && (f->faction_id == FIGURE_FACTION_INVADER || (is_military && !is_city_legion(f->formation_id)));
     }
     return total;
 }
@@ -309,11 +343,118 @@ void testkit_get_map_points(int32_t *points)
     points[3] = city_map_exit_point()->y;
 }
 
+int testkit_strike(int days, int striker_id)
+{
+    int total = 0;
+    for (building_type type = BUILDING_MARBLE_QUARRY; type <= BUILDING_POTTERY_WORKSHOP; type++) {
+        for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (b->state == BUILDING_STATE_IN_USE && !b->strike_duration_days) {
+                b->strike_duration_days = days;
+                b->figure_id4 = striker_id ? striker_id : b->figure_id4;
+                city_data.building.num_striking_industries++;
+                total++;
+            }
+        }
+    }
+    return total;
+}
+
+/** With those that are in the middle of a fight */
+static int is_native_at_war(const figure *f)
+{
+    return f->type == FIGURE_INDIGENOUS_NATIVE && f->state == FIGURE_STATE_ALIVE &&
+        (f->action_state == FIGURE_ACTION_159_NATIVE_ATTACKING || (f->action_state == FIGURE_ACTION_150_ATTACK &&
+            f->action_state_before_attack == FIGURE_ACTION_159_NATIVE_ATTACKING));
+}
+
+int testkit_count_natives_at_war(void)
+{
+    int total = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        total += is_native_at_war(figure_get(id));
+    }
+    return total;
+}
+
+void testkit_pacify_natives(void)
+{
+    static const building_type HOMES[] = {
+        BUILDING_NATIVE_HUT, BUILDING_NATIVE_HUT_ALT, BUILDING_NATIVE_HUT_ALT_2, BUILDING_NATIVE_MEETING,
+        BUILDING_NATIVE_LARGE_HUT_ALT, BUILDING_NATIVE_LARGE_HUT_ALT_2, BUILDING_NATIVE_WATCHTOWER
+    };
+    for (size_t i = 0; i < sizeof(HOMES) / sizeof(HOMES[0]); i++) {
+        for (building *b = building_first_of_type(HOMES[i]); b; b = b->next_of_type) {
+            // one more every day, and with 100 they are angry
+            b->sentiment.native_anger = INT8_MIN;
+        }
+    }
+    city_data.military.native_attack_duration = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        if (is_native_at_war(figure_get(id))) {
+            figure_get(id)->state = FIGURE_STATE_DEAD;
+        }
+    }
+}
+
+int testkit_count_strikes(void)
+{
+    int total = 0;
+    for (int id = 1; id < building_count(); id++) {
+        total += building_get(id)->state == BUILDING_STATE_IN_USE && building_get(id)->strike_duration_days > 0;
+    }
+    return total;
+}
+
+int testkit_flee_at_border(int formation_id, int32_t *num_outside)
+{
+    formation *m = formation_get(formation_id);
+    int total = 0;
+    *num_outside = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        figure *f = figure_get(id);
+        if (f->state == FIGURE_STATE_ALIVE && figure_is_legion(f) && (int) f->formation_id == formation_id) {
+            m->x = 1; // where the first soldiers are, says the game in every tick
+            m->y = 1;
+            m->layout = FORMATION_DOUBLE_LINE_1; // it has soldiers on all sides of that place
+            f->formation_at_rest = 0;
+            f->action_state = FIGURE_ACTION_148_FLEEING;
+            figure_soldier_action(f);
+            total++;
+            *num_outside += !map_grid_is_inside(f->destination_x, f->destination_y, 1);
+        }
+    }
+    return total;
+}
+
+void testkit_set_sentiment(int value)
+{
+    city_data.sentiment.value = value;
+}
+
+int testkit_get_figures(int type, int32_t *ids, int max)
+{
+    int total = 0;
+    for (unsigned int i = 1; i < figure_count() && total < max; i++) {
+        if (figure_get(i)->state == FIGURE_STATE_ALIVE && figure_get(i)->type == type) {
+            ids[total++] = i;
+        }
+    }
+    return total;
+}
+
 static int apply(int faction, int type, int argc, const int32_t *args)
 {
     sim_input input = { .type = (uint16_t) type, .faction = (uint8_t) faction, .argc = (uint8_t) argc };
     memcpy(input.args, args, argc * sizeof(int32_t));
     return sim_apply(&input);
+}
+
+static void add_ally(int number, int slot, int by_road)
+{
+    int32_t args[] = {
+        number, 8, slot, slot & 1 ? FIGURE_FORT_JAVELIN : FIGURE_FORT_LEGIONARY, 15, 16, 80, 1, SIM_FACTION_ALLY, by_road
+    };
+    apply(0, SIM_SYS_BATTLE_ADD_LEGION, 10, args);
 }
 
 static void begin_war(int number)
@@ -327,6 +468,9 @@ static void begin_war(int number)
     for (int i = 0; i < 3 + number % 5; i++) {
         int32_t args[] = { number, 8, i, TYPES[(number + i) % 5], 16 - i, 16, 90 - 3 * i, i & 1 };
         apply(0, SIM_SYS_BATTLE_ADD_LEGION, 8, args);
+    }
+    for (int i = 0; i < number % 3; i++) {
+        add_ally(number, i, 0);
     }
 }
 
@@ -352,7 +496,7 @@ static uint32_t read_size(const uint8_t *bytes)
     return bytes[0] | bytes[1] << 8 | bytes[2] << 16 | (uint32_t) bytes[3] << 24;
 }
 
-size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
+static size_t find_war_in_snapshot(const uint8_t *snapshot)
 {
     enum { RULES = 20, SECTIONS_BEFORE = 2 };
     size_t start = RULES + sizeof(uint32_t) + read_size(snapshot + RULES);
@@ -360,6 +504,26 @@ size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
     for (int i = 0; i < SECTIONS_BEFORE; i++) {
         start += read_size(snapshot + start); // which includes itself
     }
+    return start;
+}
+
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    size_t start = find_war_in_snapshot(snapshot);
+    uint32_t old_size = read_size(snapshot + start);
+    uint32_t new_size = old_size - (uint32_t) sizeof(war_siege);
+    memmove(snapshot + start + new_size, snapshot + start + old_size, size - start - old_size);
+    for (int i = 0; i < 4; i++) {
+        snapshot[start + i] = (uint8_t) (new_size >> (8 * i));
+    }
+    size -= sizeof(war_siege);
+    sim_snapshot_write_checksum(snapshot, size);
+    return size;
+}
+
+size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    size_t start = find_war_in_snapshot(snapshot);
     // and nothing of what came after the wars
     static const uint8_t EMPTY_SECTION[] = { sizeof(uint32_t), 0, 0, 0 }; // only its own size
     memcpy(snapshot + start, EMPTY_SECTION, sizeof(EMPTY_SECTION));
@@ -382,6 +546,9 @@ void testkit_wars_before_tick(uint32_t tick)
             apply(0, SIM_SYS_BATTLE_FINISH, 4, (int32_t[]) { battle.battle_lo, battle.battle_hi, 20, 10 });
         } else if (battle.attacker_control == SIM_CONTROL_HUMAN && step % 100 == 0) {
             order_attack(&battle);
+        }
+        if (step == 1700) {
+            add_ally(battle.battle_lo, 5, 1);
         }
         return;
     }

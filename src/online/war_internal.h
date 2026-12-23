@@ -2,6 +2,8 @@
 #define ONLINE_WAR_INTERNAL_H
 
 #include "figure/formation.h"
+#include "map/grid.h"
+#include "map/point.h"
 #include "online/sim_types.h"
 
 #include <stdint.h>
@@ -14,6 +16,7 @@
 #define WAR_MAX_MARCHES 32
 #define WAR_MAX_RALLY_POINTS 32
 #define WAR_MAX_ATTACKERS 12
+#define WAR_MAX_ALLIES 12
 #define WAR_MAX_PARTICIPANTS 48
 #define WAR_NUM_REMEMBERED_REFS 128
 
@@ -117,6 +120,25 @@ typedef struct {
     war_participant participants[WAR_MAX_PARTICIPANTS];
 } war_battle;
 
+/* What was added when the sieges became longer. Everything is 0 in one that began before that */
+typedef struct {
+    int32_t stage; /**< war_stage */
+    int32_t wall_x; /**< The last wall, gate or tower that the attackers worked on. 0: none yet */
+    int32_t wall_y;
+    int32_t wall_ticks; /**< When that was, in ticks of the battle */
+    int32_t ai_breach_x; /**< What the computer that attacks wants to bring down. 0: nothing */
+    int32_t ai_breach_y;
+    int32_t ai_inside_x; /**< The first tile behind it */
+    int32_t ai_inside_y;
+    int32_t ai_is_assault; /**< It has gathered in front of the walls, now it goes on whatever happens */
+    int32_t ai_is_charging; /**< It formed up in front of the enemies, now it goes for them */
+    int32_t ai_regroup_ticks; /**< For how long it has been waiting for the broken legions. 0: it is not */
+    int32_t ai_num_regroups;
+    int32_t ai_defense_ticks; /**< When the place to defend was chosen, in ticks of the battle */
+    int32_t refuge_x[WAR_MAX_PARTICIPANTS]; /**< Where the legion runs to when it breaks. 0: not known yet */
+    int32_t refuge_y[WAR_MAX_PARTICIPANTS];
+} war_siege;
+
 typedef struct {
     int32_t shield;
     int32_t doctrine;
@@ -125,9 +147,13 @@ typedef struct {
     war_march marches[WAR_MAX_MARCHES];
     war_rally_point rally_points[WAR_MAX_RALLY_POINTS];
     war_battle battle;
+    war_siege siege; /**< The last one: the older states end before it */
 } war_state;
 
 extern war_state war;
+
+/** @return The one of the two that fight: the allies of the city are on its side */
+int war_side(int faction);
 
 /** @return 0 if the formation is not a legion, of the city or of the invader */
 formation *war_get_legion(int formation_id);
@@ -168,6 +194,44 @@ int war_battle_retreat_all(void);
 war_participant *war_battle_get_participant(int formation_id);
 /** @return Distance in tiles to the building to capture */
 int war_battle_distance_to_objective(int x, int y);
+/**
+ * A tile next to the building to capture where a legion can stand
+ * @param index Of the legion, so that each one gets its own place
+ */
+int war_find_place_at_objective(int is_invader, int index, map_point *place);
+/** @return 1 if it still has enough soldiers to come back to the fight after it broke */
+int war_battle_can_rally(const war_participant *participant);
+
+/* war_path.c */
+
+#define WAR_MAX_PATH (GRID_SIZE * 4)
+
+typedef struct {
+    int x;
+    int y;
+    int danger;      /**< Towers that can shoot there */
+    int is_obstacle; /**< It has to be destroyed */
+    int is_wall;     /**< It was built to be in the way */
+} war_path_tile;
+
+typedef struct {
+    war_path_tile tiles[WAR_MAX_PATH]; /**< Without the first one */
+    int length;
+} war_path;
+
+/** The way that costs an army the least, also through walls. Takes a millisecond. @return 0 if there is none */
+int war_path_find(int x_from, int y_from, int x_to, int y_to, war_path *path);
+
+/** @return 1 if it has to be destroyed to get through, and that takes a while: not the rubble of a wall */
+int war_path_is_obstacle(int grid_offset);
+
+/** @return 1 if it is part of a wall, a gate or a tower */
+int war_is_wall(int grid_offset);
+
+/* war_rules.c */
+void war_rules_end_tick(void);
+
+int war_get_truce_ticks_left(void);
 
 /* war_ai.c */
 void war_ai_update(void);

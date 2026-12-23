@@ -1,6 +1,8 @@
 #include "text.h"
 
 #include "core/encoding.h"
+#include "core/lang.h"
+#include "core/locale.h"
 #include "game/resource.h"
 #include "online/client/net.h"
 
@@ -9,6 +11,9 @@
 #include <time.h>
 
 #define NUM_BUFFERS 96
+/* Of the names in the texts of the original game */
+#define LEGION_NAME_GROUP 138
+#define NUM_ORIGINAL_LEGIONS 10
 /* As claudius_protocol::is_valid_name */
 #define MIN_NAME_LENGTH 3
 #define MAX_NAME_LENGTH 32
@@ -25,14 +30,34 @@ static uint8_t *next_buffer(void)
     return data.buffers[data.next];
 }
 
+static int is_argument(uint8_t c)
+{
+    return c >= '1' && c <= '3';
+}
+
 const uint8_t *online_text(translation_key key, const uint8_t *arg1, const uint8_t *arg2, const uint8_t *arg3)
 {
     const uint8_t *args[] = { arg1, arg2, arg3 };
     const uint8_t *text = translation_for(key);
     uint8_t *result = next_buffer();
     int length = 0;
+    int is_skipping = 0;
     while (*text && length < ONLINE_TEXT_SIZE - 1) {
-        if (text[0] == '%' && text[1] >= '1' && text[1] <= '3') {
+        if (text[0] == '{' && is_argument(text[1]) && text[2] == ':') {
+            // {1:load|loads}: the first one if the first argument is 1
+            const uint8_t *number = args[text[1] - '1'];
+            int is_one = number && number[0] == '1' && !number[1];
+            text += 3;
+            while (!is_one && *text && *text++ != '|') {}
+        } else if (*text == '|') {
+            is_skipping = 1;
+            text++;
+        } else if (*text == '}') {
+            is_skipping = 0;
+            text++;
+        } else if (is_skipping) {
+            text++;
+        } else if (text[0] == '%' && is_argument(text[1])) {
             const uint8_t *arg = args[text[1] - '1'];
             while (arg && *arg && length < ONLINE_TEXT_SIZE - 1) {
                 result[length++] = *arg++;
@@ -65,8 +90,21 @@ const uint8_t *online_text_from_utf8(const char *utf8)
 
 const uint8_t *online_text_number(int64_t number)
 {
+    const uint8_t *separator = translation_for(TR_ONLINE_THOUSANDS_SEPARATOR);
+    char digits[24];
+    int length = snprintf(digits, sizeof(digits), "%lld", (long long) number);
+    int first_digit = number < 0;
     uint8_t *result = next_buffer();
-    snprintf((char *) result, ONLINE_TEXT_SIZE, "%lld", (long long) number);
+    int position = 0;
+    for (int i = 0; i < length; i++) {
+        if (i > first_digit && (length - i) % 3 == 0) {
+            for (const uint8_t *c = separator; *c; c++) {
+                result[position++] = *c;
+            }
+        }
+        result[position++] = digits[i];
+    }
+    result[position] = 0;
     return result;
 }
 
@@ -124,17 +162,64 @@ const uint8_t *online_text_clock(int minute_utc)
     return result;
 }
 
+const uint8_t *online_text_moment(int64_t server_time)
+{
+    const int64_t hour = 3600000;
+    int64_t age = cn_server_time() - server_time;
+    if (age < 18 * hour) {
+        return online_text_clock((int) (server_time / 60000 % (24 * 60)));
+    }
+    return online_text(TR_ONLINE_DAYS_AGO, online_text_number((age + 12 * hour) / (24 * hour)), 0, 0);
+}
+
+/** The original game has its own words for these, but in its own language. Fish, gold and the like are always ours */
+static translation_key own_name_of_resource(int resource)
+{
+    switch (resource) {
+        case RESOURCE_WHEAT: return TR_ONLINE_RESOURCE_WHEAT;
+        case RESOURCE_VEGETABLES: return TR_ONLINE_RESOURCE_VEGETABLES;
+        case RESOURCE_FRUIT: return TR_ONLINE_RESOURCE_FRUIT;
+        case RESOURCE_OLIVES: return TR_ONLINE_RESOURCE_OLIVES;
+        case RESOURCE_VINES: return TR_ONLINE_RESOURCE_VINES;
+        case RESOURCE_MEAT: return TR_ONLINE_RESOURCE_MEAT;
+        case RESOURCE_WINE: return TR_ONLINE_RESOURCE_WINE;
+        case RESOURCE_OIL: return TR_ONLINE_RESOURCE_OIL;
+        case RESOURCE_IRON: return TR_ONLINE_RESOURCE_IRON;
+        case RESOURCE_TIMBER: return TR_ONLINE_RESOURCE_TIMBER;
+        case RESOURCE_CLAY: return TR_ONLINE_RESOURCE_CLAY;
+        case RESOURCE_MARBLE: return TR_ONLINE_RESOURCE_MARBLE;
+        case RESOURCE_WEAPONS: return TR_ONLINE_RESOURCE_WEAPONS;
+        case RESOURCE_FURNITURE: return TR_ONLINE_RESOURCE_FURNITURE;
+        case RESOURCE_POTTERY: return TR_ONLINE_RESOURCE_POTTERY;
+        case RESOURCE_DENARII: return TR_ONLINE_RESOURCE_DENARII;
+        default: return TRANSLATION_MAX_KEY;
+    }
+}
+
 const uint8_t *online_text_resource(int resource)
 {
     if (resource <= RESOURCE_NONE || resource >= RESOURCE_ALL) {
         return translation_for(TR_ONLINE_NOTHING);
     }
+    translation_key own_name = own_name_of_resource(resource);
+    if (own_name != TRANSLATION_MAX_KEY && translation_language() != locale_last_determined_language()) {
+        return translation_for(own_name);
+    }
     return resource_get_data(resource)->text;
+}
+
+const uint8_t *online_text_legion(int name_group, int name_id)
+{
+    if (name_group == LEGION_NAME_GROUP && name_id >= 0 && name_id < NUM_ORIGINAL_LEGIONS &&
+        translation_language() != locale_last_determined_language()) {
+        return translation_for(TR_ONLINE_LEGION_NAME_FIRST + name_id);
+    }
+    return lang_get_string(name_group, name_id);
 }
 
 const uint8_t *online_text_reply(int reply_code)
 {
-    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_TRUCE) {
+    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_EMPIRE_QUOTA_EXCEEDED) {
         reply_code = CN_REPLY_INTERNAL;
     }
     return translation_for(TR_ONLINE_REPLY_NOT_FOUND + reply_code - CN_REPLY_NOT_FOUND);

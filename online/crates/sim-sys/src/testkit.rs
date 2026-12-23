@@ -10,12 +10,26 @@ extern "C" {
     fn testkit_event(event: c_int, seed: u32);
     fn testkit_get_stats(stats: *mut Stats);
     fn testkit_set_garrison(legions: c_int, soldiers: c_int, training: c_int, morale: c_int) -> c_int;
+    fn testkit_set_garrison_of(
+        types: *const i32,
+        legions: c_int,
+        soldiers: c_int,
+        training: c_int,
+        morale: c_int,
+    ) -> c_int;
     fn testkit_build_walls(distance: c_int, towers: c_int, has_gates: c_int) -> c_int;
     fn testkit_delete_fort(formation_id: c_int) -> c_int;
-    fn testkit_count_invaders() -> c_int;
+    fn testkit_count_foreigners() -> c_int;
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
     fn testkit_count_resting(formation_id: c_int) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
+    fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
+    fn testkit_count_strikes() -> c_int;
+    fn testkit_flee_at_border(formation_id: c_int, num_outside: *mut i32) -> c_int;
+    fn testkit_set_sentiment(value: c_int);
+    fn testkit_count_natives_at_war() -> c_int;
+    fn testkit_pacify_natives();
+    fn testkit_get_figures(kind: c_int, ids: *mut i32, max: c_int) -> c_int;
     fn testkit_block_exit() -> c_int;
     fn testkit_dig_moat(x_center: c_int, y_center: c_int, distance: c_int);
     fn testkit_get_map_points(points: *mut i32);
@@ -27,6 +41,7 @@ extern "C" {
     fn war_get_player_faction() -> c_int;
     fn war_in_battle() -> c_int;
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn sim_set_online(online: c_int);
 }
 
@@ -77,6 +92,13 @@ pub struct BattleInfo {
     pub damage_cap_percent: i32,
     pub city_control: i32,
     pub attacker_control: i32,
+    /// `war_stage`: 0 approach, 1 breach, 2 streets, 3 heart.
+    pub stage: i32,
+    pub rout_ticks: i32,
+    pub rout_ticks_needed: i32,
+    pub wall_x: i32,
+    pub wall_y: i32,
+    pub truce_ticks_left: i32,
 }
 
 /// Mirror of `war_legion_info` in `src/online/war.h`.
@@ -84,12 +106,14 @@ pub struct BattleInfo {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BattleLegion {
     pub formation_id: i32,
+    pub faction: i32,
     pub slot: i32,
     pub figure_type: i32,
     pub initial: i32,
     pub alive: i32,
     pub morale: i32,
     pub is_broken: i32,
+    pub can_rally: i32,
     pub is_retreating: i32,
 }
 
@@ -164,6 +188,12 @@ impl Sim {
         unsafe { testkit_set_garrison(legions, soldiers, training.into(), morale) }
     }
 
+    /// The same with soldiers of these types, whatever the forts of the city were built for.
+    pub fn set_garrison_of(&mut self, types: &[i32], soldiers: i32, training: bool, morale: i32) -> i32 {
+        // SAFETY: a city is loaded, and the engine reads one type for each legion
+        unsafe { testkit_set_garrison_of(types.as_ptr(), types.len() as c_int, soldiers, training.into(), morale) }
+    }
+
     /// Surrounds the senate with walls and manned towers. Returns the number of towers, or `None` if there was no space.
     pub fn build_walls(&mut self, distance: i32, towers: i32, gates: bool) -> Option<i32> {
         // SAFETY: a city is loaded
@@ -199,10 +229,19 @@ impl Sim {
         snapshot
     }
 
-    /// Figures and formations of an invading player.
-    pub fn count_invaders(&mut self) -> i32 {
+    /// A snapshot as the versions wrote it in which a siege took two minutes.
+    pub fn save_without_siege(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_siege_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
+    }
+
+    /// Figures and formations of other players, invaders or allies.
+    pub fn count_foreigners(&mut self) -> i32 {
         // SAFETY: a city is loaded
-        unsafe { testkit_count_invaders() }
+        unsafe { testkit_count_foreigners() }
     }
 
     /// All the soldiers of one side die at once.
@@ -221,6 +260,54 @@ impl Sim {
     pub fn count_manned_towers(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_manned_towers() }
+    }
+
+    /// Mines and workshops go on strike, and it returns how many. With a `striker` they have this figure as theirs, whoever
+    /// it is, as in a snapshot of a version that forgot them there.
+    pub fn strike(&mut self, days: i32, striker: Option<i32>) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_strike(days, striker.unwrap_or(0)) }
+    }
+
+    /// Buildings on strike.
+    pub fn count_strikes(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_strikes() }
+    }
+
+    /// The soldiers of a legion that stands next to the border of the map flee. Returns how many, and how many of them go to
+    /// a place that is not on the map.
+    pub fn flee_at_border(&mut self, formation_id: i32) -> (i32, i32) {
+        let mut outside = 0;
+        // SAFETY: a city is loaded, and `outside` lives during the call
+        let total = unsafe { testkit_flee_at_border(formation_id, &mut outside) };
+        (total, outside)
+    }
+
+    /// What the city thinks of its governor, 0 to 100, until the game calculates it again.
+    pub fn set_sentiment(&mut self, value: i32) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_set_sentiment(value) }
+    }
+
+    /// Natives that are on their way to attack, or that fight.
+    pub fn count_natives_at_war(&mut self) -> i32 {
+        // SAFETY: a city is loaded
+        unsafe { testkit_count_natives_at_war() }
+    }
+
+    /// The natives do not mind the city for 228 days, whatever it built on their land.
+    pub fn pacify_natives(&mut self) {
+        // SAFETY: a city is loaded
+        unsafe { testkit_pacify_natives() }
+    }
+
+    /// Ids of the figures of a type that are alive.
+    pub fn figures_of(&mut self, kind: i32) -> Vec<i32> {
+        let mut ids = [0; 1000];
+        // SAFETY: the engine writes at most `len` numbers
+        let count = unsafe { testkit_get_figures(kind, ids.as_mut_ptr(), ids.len() as c_int) };
+        ids[..count.max(0) as usize].to_vec()
     }
 
     /// Walls around the exit of the map: nobody can leave.

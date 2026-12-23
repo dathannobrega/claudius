@@ -9,11 +9,11 @@ use crate::limits::Bucket;
 use crate::server::Server;
 use crate::stage::{ConnectionId, StageMessage, Watcher};
 use crate::supervisor::Seat;
-use crate::{atlas, empire, missed};
+use crate::{atlas, empire, missed, society};
 use anyhow::Result;
 use claudius_protocol::{
     auth_transcript, decode, encode, kinds, AccountId, CityId, ClientMessage, GoodbyeReason, Hello, ReplyValue,
-    RequestError, ServerMessage, StreamKey, Welcome, WorldUpdate, MAX_CHAT, MAX_FRAME, PROTOCOL_VERSION,
+    RequestError, ServerMessage, StreamKey, Welcome, WorldUpdate, MAX_FRAME, PROTOCOL_VERSION,
 };
 use claudius_transport::{Connection, Incoming, Receiver, SendError, Sender};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -206,7 +206,15 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
         };
         let (requests, requests_rx) = mpsc::channel(MAX_WAITING_REQUESTS);
         let (replies, replies_rx) = mpsc::unbounded_channel();
-        let clerk = Clerk { server: server.clone(), id, account, sender: sender.clone(), seat: seat.clone(), replies };
+        let clerk = Clerk {
+            server: server.clone(),
+            id,
+            account,
+            name: login.name,
+            sender: sender.clone(),
+            seat: seat.clone(),
+            replies,
+        };
         tokio::spawn(clerk.work(requests_rx));
         let limits = &server.world.config.limits;
         let now = Instant::now();
@@ -214,7 +222,6 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             server,
             id,
             account,
-            name: login.name,
             sender,
             seat: &seat,
             requests,
@@ -258,9 +265,13 @@ async fn send_world(server: &Server, account: AccountId, sender: &Sender) -> Res
     let mut world: Vec<WorldUpdate> = atlas::slots(&unit).await?.into_iter().map(WorldUpdate::Slot).collect();
     world.extend(unit.cities().await?.into_iter().map(WorldUpdate::City));
     world.extend(server.world.rules.snapshot(&unit, account).await?);
+    let chat = society::chat_history(&unit, account).await?;
     unit.rollback().await?;
-    world.push(WorldUpdate::SyncDone);
-    Ok(send_updates(sender, world).map(|()| updates))
+    // what was said before comes before the end of the world, and so the client knows that it is not new
+    let sent = send_updates(sender, world)
+        .and_then(|()| chat.iter().try_for_each(|line| send(sender, line)))
+        .and_then(|()| send_updates(sender, vec![WorldUpdate::SyncDone]));
+    Ok(sent.map(|()| updates))
 }
 
 fn send_updates(sender: &Sender, mut updates: Vec<WorldUpdate>) -> Result<(), End> {
@@ -288,7 +299,6 @@ struct Session<'a> {
     server: &'a Arc<Server>,
     id: ConnectionId,
     account: AccountId,
-    name: String,
     sender: &'a Sender,
     seat: &'a Seat,
     requests: mpsc::Sender<ClientMessage>,
@@ -348,6 +358,10 @@ impl Session<'_> {
                     send_updates(self.sender, std::mem::take(&mut updates))?;
                     send(self.sender, &ServerMessage::Notice(notice.clone()))?;
                 }
+                Outgoing::Chat(line) => {
+                    send_updates(self.sender, std::mem::take(&mut updates))?;
+                    send(self.sender, line)?;
+                }
                 Outgoing::Unknown => return Err(End::Closed),
                 _ => {}
             }
@@ -368,11 +382,11 @@ impl Session<'_> {
                 send(self.sender, &ServerMessage::Pong { nonce, server_time: empire::now() })
             }
             ClientMessage::Chat { text } => {
-                let text = clean_chat(&text);
-                if !self.chat_limit.take(now) {
+                let is_allowed = self.chat_limit.take(now);
+                let text = society::clean(&text);
+                // it is written down with the other requests
+                if !is_allowed || !text.is_empty() && self.requests.try_send(ClientMessage::Chat { text }).is_err() {
                     self.server.world.metrics().rate_limited_total.inc();
-                } else if !text.is_empty() {
-                    self.server.players.say(self.name.clone(), text);
                 }
                 Ok(())
             }
@@ -431,9 +445,12 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::TradeWithRome { request, .. }
         | ClientMessage::SendMarch { request, .. }
         | ClientMessage::SendFleet { request, .. }
+        | ClientMessage::Reinforce { request, .. }
         | ClientMessage::RecallMarch { request, .. }
         | ClientMessage::EnterBattle { request, .. }
-        | ClientMessage::SetSiegeWindow { request, .. } => Some(*request),
+        | ClientMessage::SetSiegeWindow { request, .. }
+        | ClientMessage::Society { request, .. }
+        | ClientMessage::Goals { request, .. } => Some(*request),
         ClientMessage::Hello(_)
         | ClientMessage::Auth { .. }
         | ClientMessage::LeaveCity
@@ -445,19 +462,12 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
     }
 }
 
-/// One line, without anything that is not seen or that changes how the rest is shown.
-fn clean_chat(text: &str) -> String {
-    let is_invisible = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-    let visible = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c });
-    let line: String = visible.filter(|&c| !c.is_control() && !is_invisible(c)).take(MAX_CHAT).collect();
-    line.trim().into()
-}
-
 /// Does the requests of one player, one after another.
 struct Clerk {
     server: Arc<Server>,
     id: ConnectionId,
     account: AccountId,
+    name: String,
     sender: Sender,
     seat: Seat,
     replies: mpsc::UnboundedSender<ServerMessage>,
@@ -519,6 +529,12 @@ impl Clerk {
                 self.enter(StreamKey::Battle(*battle), faction, *request);
                 Ok(None)
             }
+            ClientMessage::Chat { text } => {
+                let mut unit = world.empire.begin().await?;
+                society::say(&mut unit, self.account, &self.name, text).await?;
+                unit.commit().await?;
+                Ok(None)
+            }
             _ => {
                 let mut unit = world.empire.begin().await?;
                 let result = world.rules.handle_request(&mut unit, self.account, message).await?;
@@ -546,17 +562,5 @@ impl Clerk {
             since: 0,
         };
         self.server.supervisor.enter(key, watcher);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn chat_is_one_visible_line() {
-        assert_eq!(clean_chat("  ave\u{7}\nCaesar\u{202e}! "), "ave Caesar!");
-        assert_eq!(clean_chat("\u{200b}\n\t"), "");
-        assert_eq!(clean_chat(&"é".repeat(400)).chars().count(), MAX_CHAT);
     }
 }

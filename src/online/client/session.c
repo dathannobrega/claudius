@@ -5,6 +5,7 @@
 #include "city/view.h"
 #include "city/warning.h"
 #include "core/log.h"
+#include "core/time.h"
 #include "game/state.h"
 #include "game/undo.h"
 #include "graphics/weather.h"
@@ -15,9 +16,11 @@
 #include "online/client/battle_info.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
+#include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/preferences.h"
+#include "online/client/society.h"
 #include "online/client/text.h"
 #include "online/command.h"
 #include "online/sim.h"
@@ -39,10 +42,13 @@
 #define MAX_AWAITED 32
 #define MAX_CAMERAS 8
 #define TICKS_PER_LEGION_UPDATE 20
+#define TICKS_PER_REDRAW_BEHIND 10
+#define MILLIS_TO_EXPLAIN_REFUSAL 1500
 
 typedef struct {
     int request;
     void (*on_reply)(int reply_code, int64_t id);
+    const uint8_t *(*explain)(int reply_code);
 } awaited_reply;
 
 typedef struct {
@@ -63,6 +69,7 @@ static struct {
     int is_open;
     int enter_request;
     uint32_t next_legion_update;
+    uint32_t next_redraw_behind;
     awaited_reply awaited[MAX_AWAITED];
     int next_awaited;
     saved_camera cameras[MAX_CAMERAS];
@@ -70,6 +77,7 @@ static struct {
     int64_t siege_to_announce;
     int64_t report_to_show;
     int64_t away_from;            /**< City that waits to tell how it was without him */
+    time_millis refused_at;       /**< An order that this game has still to refuse, at the same tick as the server */
     uint8_t governor_name[CN_NAME_SIZE];
 } data;
 
@@ -197,9 +205,21 @@ static int is_online_window_over_city(void)
         case WINDOW_ONLINE_SIEGE:
         case WINDOW_ONLINE_REPORT:
         case WINDOW_ONLINE_AWAY:
+        case WINDOW_ONLINE_GOALS:
+        case WINDOW_ONLINE_DIPLOMACY:
+        case WINDOW_ONLINE_SEND_GOODS:
             return 1;
         default:
             return 0;
+    }
+}
+
+/** The soldiers would only stand there, and the player would not know why */
+static void explain_refused_order(const sim_input *input)
+{
+    if (input->type == SIM_CMD_LEGION_MOVE && input->faction == online_battle_info_my_faction() &&
+        !online_battle_info_is_watching() && online_battle_info_obeys(input->args[0])) {
+        online_notices_add(ONLINE_NOTICE_BAD, translation_for(TR_ONLINE_ORDER_NO_WAY));
     }
 }
 
@@ -228,13 +248,14 @@ static void open_snapshot(const cn_event *event)
     }
     data.is_open = 1;
     data.next_legion_update = 0;
+    data.next_redraw_behind = 0;
     command_set_online_sender(send_command);
     online_battle_info_start(place == ONLINE_PLACE_BATTLE ? event->id : 0);
     int has_camera = restore_camera();
     if (!has_camera) {
         go_to_first_view();
     }
-    online_driver_start();
+    online_driver_start(explain_refused_order);
 
     if (is_same && !was_entering && is_online_window_over_city()) {
         // the same city again: what is over it shows nothing of the city and can stay
@@ -259,12 +280,30 @@ static void open_snapshot(const cn_event *event)
 
 void online_session_await(int request, void (*on_reply)(int reply_code, int64_t id))
 {
+    online_session_await_explained(request, on_reply, 0);
+}
+
+void online_session_await_explained(int request, void (*on_reply)(int reply_code, int64_t id),
+    const uint8_t *(*explain)(int reply_code))
+{
     if (request <= 0) {
         return;
     }
-    data.awaited[data.next_awaited].request = request;
-    data.awaited[data.next_awaited].on_reply = on_reply;
+    awaited_reply *awaited = &data.awaited[data.next_awaited];
+    awaited->request = request;
+    awaited->on_reply = on_reply;
+    awaited->explain = explain;
     data.next_awaited = (data.next_awaited + 1) % MAX_AWAITED;
+}
+
+int online_session_is_awaited(int request)
+{
+    for (int i = 0; request > 0 && i < MAX_AWAITED; i++) {
+        if (data.awaited[i].request == request) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void handle_reply(const cn_event *event)
@@ -273,13 +312,16 @@ static void handle_reply(const cn_event *event)
         if (data.awaited[i].request != event->request) {
             continue;
         }
-        void (*on_reply)(int reply_code, int64_t id) = data.awaited[i].on_reply;
+        awaited_reply awaited = data.awaited[i];
         data.awaited[i].request = 0;
         if (event->value != CN_REPLY_OK) {
-            online_notices_add(ONLINE_NOTICE_BAD, online_text_reply(event->value));
+            const uint8_t *text = awaited.explain ? awaited.explain(event->value) : 0;
+            online_notices_add_refusal(text ? text : online_text_reply(event->value));
+        } else {
+            online_notices_forget_refusal();
         }
-        if (on_reply) {
-            on_reply(event->value, event->id);
+        if (awaited.on_reply) {
+            awaited.on_reply(event->value, event->id);
         }
         return;
     }
@@ -288,11 +330,15 @@ static void handle_reply(const cn_event *event)
 static void handle_state(const cn_event *event)
 {
     switch (event->value) {
+        case CN_STATE_LOGGING_IN:
+            online_chat_clear();
+            break;
         case CN_STATE_ONLINE:
             online_empire_invalidate();
             if (!data.was_online) {
                 data.was_online = 1;
                 window_online_empire_show();
+                online_society_greet();
             } else {
                 online_notices_add(ONLINE_NOTICE_GOOD, translation_for(TR_ONLINE_CONNECTED_AGAIN));
             }
@@ -390,6 +436,73 @@ static void handle_sea_event(const cn_event *event, const uint8_t *port)
     }
 }
 
+static void tell_refusal(int reply_code)
+{
+    online_notices_add_refusal(online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
+}
+
+/** The rules of the game refuse the order here too, some ticks later, and mostly say why: blocked terrain, no money...
+ *  Only without this the player needs to be told that nothing happened */
+static void explain_refusal(void)
+{
+    if (!data.refused_at || time_get_millis() - data.refused_at < MILLIS_TO_EXPLAIN_REFUSAL) {
+        return;
+    }
+    if (!city_warning_was_shown_since(data.refused_at)) {
+        tell_refusal(CN_REPLY_REFUSED);
+    }
+    data.refused_at = 0;
+}
+
+/** Legions that somebody sent to defend the city of an ally */
+static void handle_help(const cn_event *event, const uint8_t *city)
+{
+    const online_city *helped = online_empire_find_city(event->city);
+    int is_mine = helped && helped->net.mine;
+    const uint8_t *from = online_empire_city_name(event->id);
+    const uint8_t *soldiers = online_text_number(event->value);
+    const uint8_t *fallen = online_text_number(event->extra);
+    switch (event->side) {
+        case CN_HELP_COMING:
+            sound_effect_play(SOUND_EFFECT_FANFARE);
+            // inside the city, and in a battle in it, there is a countdown
+            if (data.place == ONLINE_PLACE_NONE) {
+                online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_HELP_COMING, from, soldiers,
+                    online_text_until(event->time)));
+            }
+            break;
+        case CN_HELP_ARRIVED:
+            if (event->extra) {
+                sound_effect_play(SOUND_EFFECT_FANFARE);
+            }
+            online_notices_add(ONLINE_NOTICE_GOOD, is_mine ?
+                online_text(event->extra ? TR_ONLINE_HELP_ENTERED_HERE : TR_ONLINE_HELP_ARRIVED_HERE, from, soldiers, 0) :
+                online_text(event->extra ? TR_ONLINE_HELP_ENTERED : TR_ONLINE_HELP_ARRIVED, city, 0, 0));
+            break;
+        case CN_HELP_LEFT:
+            if (event->extra == CN_HELP_END_NO_ALLIANCE) {
+                online_notices_add(ONLINE_NOTICE_BAD, is_mine ? online_text(TR_ONLINE_HELP_FORSAKEN_HERE, from, 0, 0) :
+                    online_text(TR_ONLINE_HELP_FORSAKEN, city, 0, 0));
+            } else {
+                online_notices_add(ONLINE_NOTICE_INFO, is_mine ? online_text(TR_ONLINE_HELP_LEFT, from, 0, 0) :
+                    online_text(TR_ONLINE_HELP_SENT_HOME, city, 0, 0));
+            }
+            break;
+        case CN_HELP_CHANGED:
+            online_notices_add(ONLINE_NOTICE_INFO, event->value ?
+                online_text(TR_ONLINE_HELP_CHANGED, city, soldiers, 0) : online_text(TR_ONLINE_HELP_GONE, city, 0, 0));
+            break;
+        case CN_HELP_WON:
+            online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_HELP_WON, city, soldiers, fallen));
+            break;
+        case CN_HELP_LOST:
+            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_HELP_LOST, city, soldiers, fallen));
+            break;
+        default:
+            break;
+    }
+}
+
 static void handle_event(const cn_event *event)
 {
     const uint8_t *city = online_empire_city_name(event->city);
@@ -408,15 +521,17 @@ static void handle_event(const cn_event *event)
             open_snapshot(event);
             break;
         case CN_EVENT_COMMAND_REFUSED:
-            online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED,
-                online_text_reply(event->value),
-                0, 0));
+            if (event->value == CN_REPLY_REFUSED && data.place == ONLINE_PLACE_CITY) {
+                data.refused_at = data.refused_at ? data.refused_at : time_get_millis();
+            } else {
+                tell_refusal(event->value);
+            }
             break;
         case CN_EVENT_STREAM_CLOSED:
             handle_closed_stream(event);
             break;
         case CN_EVENT_CHAT:
-            online_chat_add(event->name, event->text);
+            online_chat_add(event->name, event->text, event->time, event->value);
             break;
         case CN_EVENT_ARMY_APPROACHING:
             sound_effect_play(SOUND_EFFECT_FANFARE_URGENT);
@@ -475,6 +590,15 @@ static void handle_event(const cn_event *event)
         case CN_EVENT_AWAY:
             data.away_from = event->city;
             break;
+        case CN_EVENT_GOALS:
+            online_goals_handle_event(event);
+            break;
+        case CN_EVENT_SOCIETY:
+            online_society_handle_event(event);
+            break;
+        case CN_EVENT_HELP:
+            handle_help(event, city);
+            break;
         case CN_EVENT_SERVER_RESTART:
             online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_SERVER_RESTART, online_text_until(event->time),
                 0, 0));
@@ -513,6 +637,7 @@ void online_session_run(void)
         handle_event(&event);
     }
     show_dialogs();
+    explain_refusal();
     if (!data.is_open) {
         return;
     }
@@ -520,6 +645,11 @@ void online_session_run(void)
     sim_event city_event;
     while (sim_poll_event(&city_event)) {
         online_battle_info_handle_event(&city_event);
+    }
+    if (sim_tick() >= data.next_redraw_behind && !window_is(WINDOW_CITY) && !window_is(WINDOW_CITY_MILITARY)) {
+        // the windows of the game draw what is behind them once, because there it stops until they are closed
+        data.next_redraw_behind = sim_tick() + TICKS_PER_REDRAW_BEHIND;
+        window_request_refresh();
     }
     if (data.place == ONLINE_PLACE_CITY && sim_tick() >= data.next_legion_update) {
         data.next_legion_update = sim_tick() + TICKS_PER_LEGION_UPDATE;

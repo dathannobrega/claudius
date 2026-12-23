@@ -5,7 +5,7 @@
 use crate::abi::*;
 use crate::client::{Client, Event, Settings, Timing};
 use crate::text::to_c;
-use claudius_protocol::{SimInput, StreamKey, MAX_ARGS};
+use claudius_protocol::{SimInput, SocietyRequest, StreamKey, MAX_ARGS};
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, CStr as RustCStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -286,6 +286,28 @@ list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
 list!(cn_blockade_count, cn_blockade_get, CnBlockade, blockades);
 list!(cn_missed_count, cn_missed_get, CnMissed, missed);
 
+#[no_mangle]
+pub extern "C" fn cn_helper_count(battle: i64) -> c_int {
+    with(0, |library| library.client.helper_count(battle) as c_int)
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_helper_get(battle: i64, index: c_int, out: *mut CnHelper) -> c_int {
+    let index = usize::try_from(index).ok();
+    let helper = with(None, |library| index.and_then(|index| library.client.helper(battle, index)));
+    unsafe { write(out, helper) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_rome_part_get(city: i64, resource: i32, out: *mut CnRomePart) -> c_int {
+    let part = with(None, |library| library.client.rome_part(city, resource));
+    unsafe { write(out, part) }
+}
+
 /// # Safety
 /// `out` must be NULL or valid for writing.
 #[no_mangle]
@@ -348,6 +370,22 @@ pub extern "C" fn cn_fleet_cost(mission: i32) -> i32 {
     with(0, |library| library.client.fleet_cost(mission))
 }
 
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_garrison_get(strength: i32, out: *mut CnGarrison) -> c_int {
+    let garrison = with(None, |library| library.client.garrison(strength));
+    unsafe { write(out, garrison) }
+}
+
+/// # Safety
+/// `formations` must be NULL or point to `count` numbers.
+#[no_mangle]
+pub unsafe extern "C" fn cn_reinforce(from: i64, to: i64, formations: *const i32, count: i32) -> c_int {
+    let formations = unsafe { numbers(formations, count) };
+    with(0, |library| library.client.reinforce(from, to, formations))
+}
+
 #[no_mangle]
 pub extern "C" fn cn_recall_march(march: i64) -> c_int {
     with(0, |library| library.client.recall_march(march))
@@ -363,4 +401,173 @@ pub extern "C" fn cn_set_siege_window(city: i64, start_minute: i32) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn cn_send_chat(text: *const c_char) {
     with((), |library| library.client.send_chat(&unsafe { string(text) }));
+}
+
+// ---------------------------------------------------------------- seasons, rankings and what Rome asks for
+
+list!(cn_roman_request_count, cn_roman_request_get, CnRomanRequest, roman_requests);
+list!(cn_standing_count, cn_standing_get, CnStanding, standings);
+list!(cn_title_count, cn_title_get, CnTitle, titles);
+list!(cn_hall_count, cn_hall_get, CnTitle, hall);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_goals_get(out: *mut CnGoals) -> c_int {
+    let goals = with(None, |library| library.client.goals());
+    unsafe { write(out, goals) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_requests_state_get(city: i64, out: *mut CnRequestsState) -> c_int {
+    let state = with(None, |library| library.client.requests_state(city));
+    unsafe { write(out, state) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_title_of_city(city: i64, out: *mut CnTitle) -> c_int {
+    let title = with(None, |library| library.client.title_of(city));
+    unsafe { write(out, title) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_exchange_request(id: i64) -> c_int {
+    with(0, |library| library.client.exchange_request(id))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_ask_rankings() -> c_int {
+    with(0, |library| library.client.ask_rankings())
+}
+
+#[no_mangle]
+pub extern "C" fn cn_ask_hall() -> c_int {
+    with(0, |library| library.client.ask_hall())
+}
+
+// ---------------------------------------------------------------- pacts, alliances and messages
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_society_get(out: *mut CnSociety) {
+    let value = with(CnSociety::default(), |library| library.client.society());
+    unsafe { write(out, Some(value)) };
+}
+
+list!(cn_governor_count, cn_governor_get, CnGovernor, governors);
+list!(cn_alliance_count, cn_alliance_get, CnAlliance, alliances);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_governor_find(account: i64, out: *mut CnGovernor) -> c_int {
+    let governor = with(None, |library| library.client.governor(account));
+    unsafe { write(out, governor) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_governor_of_city(city: i64, out: *mut CnGovernor) -> c_int {
+    let governor = with(None, |library| library.client.governor_of(city));
+    unsafe { write(out, governor) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_member_count(alliance: i64) -> c_int {
+    with(0, |library| library.client.member_count(alliance) as c_int)
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_member_get(alliance: i64, index: c_int, out: *mut CnGovernor) -> c_int {
+    let member = with(None, |library| library.client.member(alliance, usize::try_from(index).ok()?));
+    unsafe { write(out, member) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_message_count(with_whom: i64) -> c_int {
+    with(0, |library| library.client.message_count(with_whom) as c_int)
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_message_get(with_whom: i64, index: c_int, out: *mut CnMessage) -> c_int {
+    let message = with(None, |library| library.client.message_get(with_whom, usize::try_from(index).ok()?));
+    unsafe { write(out, message) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_see_messages(with_whom: i64) {
+    with((), |library| library.client.see_messages(with_whom));
+}
+
+fn ask(what: SocietyRequest) -> c_int {
+    with(0, |library| library.client.ask_society(what))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_offer_pact(account: i64) -> c_int {
+    ask(SocietyRequest::OfferPact { to: account })
+}
+
+#[no_mangle]
+pub extern "C" fn cn_end_pact(account: i64) -> c_int {
+    ask(SocietyRequest::EndPact { with: account })
+}
+
+#[no_mangle]
+pub extern "C" fn cn_answer_proposal(proposal: i64, accept: c_int) -> c_int {
+    ask(SocietyRequest::Answer { proposal, accept: accept != 0 })
+}
+
+#[no_mangle]
+pub extern "C" fn cn_withdraw_proposal(proposal: i64) -> c_int {
+    ask(SocietyRequest::Withdraw { proposal })
+}
+
+/// # Safety
+/// `name` must be NULL or a NUL terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn cn_found_alliance(name: *const c_char) -> c_int {
+    with(0, |library| library.client.found_alliance(&unsafe { string(name) }))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_invite(account: i64) -> c_int {
+    ask(SocietyRequest::Invite { to: account })
+}
+
+#[no_mangle]
+pub extern "C" fn cn_leave_alliance() -> c_int {
+    ask(SocietyRequest::LeaveAlliance)
+}
+
+#[no_mangle]
+pub extern "C" fn cn_remove_member(account: i64) -> c_int {
+    ask(SocietyRequest::RemoveMember { account })
+}
+
+/// # Safety
+/// `text` must be NULL or a NUL terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn cn_send_message(with_whom: i64, text: *const c_char) -> c_int {
+    with(0, |library| library.client.send_message(with_whom, &unsafe { string(text) }))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_silence(account: i64, silent: c_int) -> c_int {
+    ask(SocietyRequest::Silence { account, silent: silent != 0 })
+}
+
+#[no_mangle]
+pub extern "C" fn cn_send_goods(from: i64, to: i64, resource: i32, quantity: i32) -> c_int {
+    with(0, |library| library.client.send_goods(from, to, resource, quantity))
 }

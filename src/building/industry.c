@@ -16,6 +16,7 @@
 #include "game/time.h"
 #include "map/building_tiles.h"
 #include "online/absence.h"
+#include "online/sim.h"
 #include "scenario/property.h"
 
 #define MAX_PROGRESS_VENUS_GT 400
@@ -232,6 +233,19 @@ int building_industry_has_raw_materials_for_production(const building *b)
     return 1;
 }
 
+static void remove_striker(building *b)
+{
+    figure *striker = figure_get(b->figure_id4);
+    if (sim_is_online()) {
+        // he may be gone since the last strike, and somebody who came later has his id: a soldier, a merchant...
+        b->figure_id4 = 0;
+        if (striker->type != FIGURE_PROTESTER || striker->building_id != b->id) {
+            return;
+        }
+    }
+    figure_delete(striker);
+}
+
 void building_industry_update_production(int new_day)
 {
     int striking_buildings = 0;
@@ -249,7 +263,9 @@ void building_industry_update_production(int new_day)
                 if (new_day) {
                     b->strike_duration_days--;
                     if (city_data.sentiment.value > 50) {
-                        b->strike_duration_days -= 3;
+                        // without a sign: below 0 the strike would begin again, for ever
+                        int days = sim_is_online() ? calc_bound(b->strike_duration_days, 0, 3) : 3;
+                        b->strike_duration_days -= days;
                     }
                     if (city_data.sentiment.value > 65) {
                         b->strike_duration_days = 0;
@@ -258,8 +274,7 @@ void building_industry_update_production(int new_day)
                 if (b->strike_duration_days == 0) {
                     city_data.building.num_striking_industries--;
                     striking_buildings--;
-                    // remove striker walker
-                    figure_delete(figure_get(b->figure_id4));
+                    remove_striker(b);
                 }
             }
 

@@ -7,12 +7,12 @@
 use super::scene::{Governor, Scene, NOON};
 use crate::empire::{Outgoing, Unit};
 use crate::testing;
-use crate::{economy, war};
+use crate::{economy, goals, society, war};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, ref_from_args, AccountId, Battle, BattleId, BattleOutcome, Blockade, BlockadeId, CityId, ClientMessage,
-    March, MarchId, MarchState, Millis, Mission, Notice, Resource, Side, SimEvent, SimInput, StreamKey, TributeId,
-    WorldUpdate, MIN_ARMY_SOLDIERS,
+    HelpEnd, March, MarchId, MarchState, Millis, Mission, Notice, Resource, Side, SimEvent, SimInput, SocietyNotice,
+    SocietyRequest, StreamKey, TributeId, WorldUpdate, MIN_ARMY_SOLDIERS,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -60,8 +60,10 @@ struct Walker {
     unlucky: i32,
 }
 
+/// A legion that came from outside, of the attacker or of an ally.
 #[derive(Clone, Debug)]
-struct Invader {
+struct Foreigner {
+    faction: u8,
     slot: i32,
     figure_type: i32,
     initial: i32,
@@ -72,7 +74,7 @@ struct Invader {
 #[derive(Clone, Debug)]
 struct Fight {
     decided_at: u32,
-    invaders: Vec<Invader>,
+    foreigners: Vec<Foreigner>,
     winner: Option<u8>,
 }
 
@@ -104,13 +106,14 @@ struct Siege {
     /// Times that the order to finish got lost.
     lost_ends: u32,
     outcome: Option<BattleOutcome>,
-    /// `(slot, alive)`
-    survivors: Vec<(i32, i32)>,
+    /// `(faction, slot, alive)`
+    survivors: Vec<(u8, i32, i32)>,
 }
 
 struct City {
     id: CityId,
     owner: AccountId,
+    position: (i32, i32),
     state: State,
     siege: Option<Siege>,
     asleep: bool,
@@ -205,35 +208,37 @@ impl City {
         let siege = self.siege.as_mut().expect("battles happen in sieges");
         let fight = self.state.fight.as_mut().expect("checked");
         let (winner, reason) = match random.random_range(0..10) {
-            _ if fight.invaders.is_empty() => (FACTION_CITY, 0),
+            _ if fight.foreigners.iter().all(|legion| legion.faction == FACTION_ALLY) => (FACTION_CITY, 0),
             0..6 => (FACTION_ATTACKER, random.random_range(3..=4)),
             _ => (FACTION_CITY, random.random_range(0..=2)),
         };
         fight.winner = Some(winner);
         let destroyed = random.random_range(0..=8);
         let mut reports = Vec::new();
-        let mut losses = [0, 0];
+        let mut losses = [0; 4];
         for (&formation, fort) in self.state.forts.iter_mut().filter(|(_, fort)| fort.soldiers > 0) {
             let dead = random.random_range(0..=fort.soldiers / 2);
             reports.push([1, formation, fort.figure_type, fort.soldiers, fort.soldiers - dead, 50]);
             fort.soldiers -= dead;
-            losses[0] += dead;
+            losses[usize::from(FACTION_CITY)] += dead;
             self.state.buried += i64::from(dead);
         }
-        for invader in &mut fight.invaders {
-            let dead = if reason == 0 { invader.initial } else { random.random_range(0..=invader.initial) };
-            invader.alive -= dead;
-            invader.morale = random.random_range(0..=100);
-            losses[1] += dead;
-            let Invader { slot, figure_type, initial, alive, morale } = *invader;
-            reports.push([2, slot, figure_type, initial, alive, morale]);
+        for legion in &mut fight.foreigners {
+            let is_beaten = reason == 0 && legion.faction == FACTION_ATTACKER;
+            let dead = if is_beaten { legion.initial } else { random.random_range(0..=legion.initial) };
+            legion.alive -= dead;
+            legion.morale = random.random_range(0..=100);
+            losses[usize::from(legion.faction)] += dead;
+            let Foreigner { faction, slot, figure_type, initial, alive, morale } = *legion;
+            reports.push([faction.into(), slot, figure_type, initial, alive, morale]);
         }
-        siege.survivors = fight.invaders.iter().map(|invader| (invader.slot, invader.alive)).collect();
+        siege.survivors = fight.foreigners.iter().map(|legion| (legion.faction, legion.slot, legion.alive)).collect();
         siege.outcome = Some(BattleOutcome {
             attacker_won: winner == FACTION_ATTACKER,
             reason,
-            attacker_losses: losses[1],
-            defender_losses: losses[0],
+            attacker_losses: losses[usize::from(FACTION_ATTACKER)],
+            defender_losses: losses[usize::from(FACTION_CITY)],
+            ally_losses: losses[usize::from(FACTION_ALLY)],
             buildings_destroyed: destroyed,
             loot: Vec::new(),
         });
@@ -302,20 +307,28 @@ impl City {
                 if self.state.fight.is_some() {
                     return false;
                 }
-                let decided_at = tick + random.random_range(100..=duration as u32);
-                self.state.fight = Some(Fight { decided_at, invaders: Vec::new(), winner: None });
+                let decided_at = tick + random.random_range(duration as u32 / 3..=duration as u32);
+                self.state.fight = Some(Fight { decided_at, foreigners: Vec::new(), winner: None });
             }
             SYS_BATTLE_ADD_LEGION => {
+                let (faction, args) = match args {
+                    [.., faction, by_road] if args.len() == 8 => {
+                        assert!(*faction == i32::from(FACTION_ALLY) && (0..=1).contains(by_road), "{input:?}");
+                        (FACTION_ALLY, &args[..6])
+                    }
+                    _ => (FACTION_ATTACKER, args),
+                };
                 let &[slot, figure_type, alive, max, morale, training] = args else { panic!("{input:?}") };
                 assert!(0 < alive && alive <= max && max <= 16 && slot >= 0, "{input:?}");
                 assert!((0..=100).contains(&morale) && (0..=1).contains(&training), "{input:?}");
                 let Some(fight) = &mut self.state.fight else { return false };
-                assert!(fight.invaders.iter().all(|invader| invader.slot != slot) && fight.invaders.len() < 12);
-                // no room for it on the map
-                if random.random_ratio(1, 20) {
+                let same = || fight.foreigners.iter().filter(|legion| legion.faction == faction);
+                assert!(same().all(|legion| legion.slot != slot) && same().count() < 12);
+                // no room for it on the map, or too late
+                if random.random_ratio(1, 20) || fight.winner.is_some() {
                     return false;
                 }
-                fight.invaders.push(Invader { slot, figure_type, initial: alive, alive, morale });
+                fight.foreigners.push(Foreigner { faction, slot, figure_type, initial: alive, alive, morale });
             }
             SYS_BATTLE_FINISH => {
                 let &[goods_percent, denarii_percent] = args else { panic!("{input:?}") };
@@ -449,6 +462,21 @@ struct Count {
     /// Times that a fleet stopped goods, and the loads that all of them took.
     held: u32,
     captured: i64,
+    /// Pacts and alliances that somebody entered, and armies that went home because of it.
+    peaces: u32,
+    called_off: i64,
+    /// Denarii that Rome paid for its requests.
+    rewards: i64,
+    /// Armies that went to an ally, those that camped there and those that came in the middle of a siege.
+    reinforcements: u32,
+    camped: u32,
+    came_late: u32,
+    /// Armies that fought for an ally, and those that went home because he was none any more, or because he wanted it.
+    helped: u32,
+    forsaken: u32,
+    sent_home: u32,
+    /// Times that an attacker heard about them.
+    warned: u32,
 }
 
 /// What everybody hears about a city: its shield, its hours and the truce of its port.
@@ -466,6 +494,8 @@ struct World {
     cities: Vec<City>,
     views: HashMap<AccountId, View>,
     protections: BTreeMap<CityId, Protection>,
+    /// Legions and soldiers of allies in each city, as everybody hears.
+    camps: BTreeMap<CityId, (i32, i32)>,
     ports: BTreeSet<CityId>,
     /// Soldiers that the last battles at sea have cost, and that nobody has buried yet.
     lost_at_sea: i64,
@@ -483,6 +513,8 @@ struct World {
     /// Payer and collector, as everybody hears.
     tributes: BTreeMap<TributeId, (CityId, CityId)>,
     goods_at_first: BTreeMap<Resource, i64>,
+    /// Sieges and blockades that have just begun: who against whom.
+    begun: Vec<(AccountId, AccountId)>,
     count: Count,
 }
 
@@ -493,7 +525,10 @@ impl World {
         let mut cities: Vec<City> = Vec::new();
         let mut ports = BTreeSet::new();
         for index in 0..CITIES {
-            let position = (random.random_range(0..=1000), random.random_range(0..=1000));
+            // two provinces: whoever has an ally in his own can help him in the middle of a siege
+            let center = if index % 2 == 0 { 200 } else { 800 };
+            let mut around = || center + random.random_range(-80..=80);
+            let position = (around(), around());
             let (owner, id): Governor = if index < CITIES - 1 {
                 scene.city(&format!("City {index}"), position).await
             } else {
@@ -539,6 +574,7 @@ impl World {
             let mut city = City {
                 id,
                 owner,
+                position: (position.0.into(), position.1.into()),
                 state,
                 siege: None,
                 asleep: false,
@@ -567,6 +603,7 @@ impl World {
             cities,
             views,
             protections: BTreeMap::new(),
+            camps: BTreeMap::new(),
             ports,
             lost_at_sea: 0,
             away: HashMap::new(),
@@ -577,10 +614,20 @@ impl World {
             attackers: BTreeSet::new(),
             tributes: BTreeMap::new(),
             goods_at_first,
+            begun: Vec::new(),
             count: Count::default(),
         };
         world.protections = world.protections_now().await;
+        world.camps = world.camps_now().await;
+        let friends: Vec<AccountId> = world.cities[1..4].iter().map(|city| city.owner).collect();
+        world.scene.ally(&friends).await;
+        world.scene.outgoing();
         world
+    }
+
+    async fn camps_now(&self) -> BTreeMap<CityId, (i32, i32)> {
+        let cities = self.scene.unit().await.cities().await.unwrap();
+        cities.iter().map(|city| (city.id, (city.allied_legions, city.allied_soldiers))).collect()
     }
 
     async fn protections_now(&self) -> BTreeMap<CityId, Protection> {
@@ -631,6 +678,8 @@ impl World {
             match outgoing {
                 Outgoing::World(WorldUpdate::City(city)) => {
                     self.protections.insert(city.id, (city.shield_until, city.siege_window_start, city.truce_until));
+                    assert!((0..=3).contains(&city.allied_legions), "{city:?}");
+                    self.camps.insert(city.id, (city.allied_legions, city.allied_soldiers));
                 }
                 Outgoing::World(update) => {
                     assert!(!matches!(update, WorldUpdate::March(_) | WorldUpdate::MarchGone(_)), "a secret");
@@ -646,7 +695,8 @@ impl World {
                 Outgoing::Private(account, update) => {
                     if let WorldUpdate::March(march) = &update {
                         self.check_march(account, march);
-                        if march.state == MarchState::Marching && march.mission != Mission::Escort {
+                        let is_friend = matches!(march.mission, Mission::Escort | Mission::Reinforce);
+                        if march.state == MarchState::Marching && !is_friend {
                             departed.push(march.from);
                         }
                     }
@@ -658,7 +708,8 @@ impl World {
                         assert!(self.detected.insert(march), "the scouts saw the march {march} twice");
                         let seen = &self.views[&account].marches[&march];
                         assert_eq!((seen.to, seen.arrives, seen.soldiers), (city, arrives, soldiers));
-                        assert!(seen.mission == mission && mission != Mission::Escort, "{seen:?}");
+                        assert!(seen.mission == mission, "{seen:?}");
+                        assert!(matches!(mission, Mission::Siege | Mission::Blockade), "{seen:?}");
                         self.count.seen += 1;
                     }
                     if let Notice::ArmyTooSmall { march, city, soldiers, needed } = notice {
@@ -671,8 +722,10 @@ impl World {
                         self.count.small += 1;
                     }
                     self.hear_from_the_sea(account, &notice);
+                    self.hear_of_help(account, &notice);
                     notices.push((account, notice));
                 }
+                Outgoing::Chat(line) => panic!("nobody said {line:?}"),
                 Outgoing::Unknown => panic!("the connection broke"),
             }
         }
@@ -714,6 +767,40 @@ impl World {
         }
     }
 
+    fn hear_of_help(&mut self, account: AccountId, notice: &Notice) {
+        match *notice {
+            Notice::HelpComing { march, from, city, soldiers, .. } => {
+                assert_eq!(account, self.owner_of(city));
+                let seen = &self.views[&account].marches[&march];
+                assert_eq!((seen.from, seen.soldiers, seen.state), (from, soldiers, MarchState::Marching));
+                self.count.reinforcements += 1;
+            }
+            Notice::HelpArrived { march, city, soldiers, battle, .. } if account == self.owner_of(city) => {
+                let seen = &self.views[&account].marches[&march];
+                let state = battle.map_or(MarchState::Camped, MarchState::Fighting);
+                assert_eq!((seen.soldiers, seen.state), (soldiers, state));
+                self.count.camped += 1;
+                self.count.came_late += u32::from(battle.is_some());
+            }
+            Notice::HelpLeft { from, reason, .. } if account == self.owner_of(from) => match reason {
+                HelpEnd::NoAlliance => self.count.forsaken += 1,
+                HelpEnd::SentHome => self.count.sent_home += 1,
+                HelpEnd::Recalled => panic!("he did it himself"),
+            },
+            Notice::GarrisonChanged { march, city, allied_soldiers } => {
+                let seen = &self.views[&account].marches[&march];
+                assert_eq!((seen.owner, seen.to, seen.mission), (account, city, Mission::Siege));
+                assert_eq!(self.camps[&city].1, allied_soldiers);
+                self.count.warned += 1;
+            }
+            Notice::HelpFought { soldiers, losses, .. } => {
+                assert!(soldiers >= 0 && losses >= 0 && soldiers + losses > 0);
+                self.count.helped += 1;
+            }
+            _ => {}
+        }
+    }
+
     /// The soldiers of the fleets that fell are those that the players heard of.
     async fn bury(&mut self) {
         let sql = "select l.ref, l.alive, m.origin from legions l join marches m on m.id = l.march
@@ -750,14 +837,17 @@ impl World {
         assert!(view.blockades.values().all(|other| other.port != blockade.port), "two at once: {blockade:?}");
         assert!(self.ports.contains(&blockade.port) && self.ports.contains(&blockade.from), "{blockade:?}");
         assert_ne!(owner, self.owner_of(blockade.port));
+        self.begun.push((owner, self.owner_of(blockade.port)));
         Some(blockade.from)
     }
 
     /// Nobody hears about a march too early, and nobody else ever.
     fn check_march(&mut self, account: AccountId, march: &March) {
-        let is_escort = march.mission == Mission::Escort;
+        let is_friend = matches!(march.mission, Mission::Escort | Mission::Reinforce);
+        assert!(march.state != MarchState::Camped || march.mission == Mission::Reinforce, "{march:?}");
         if let MarchState::Stationed { until } = march.state {
-            assert!(march.mission != Mission::Siege && until <= self.scene.now + 6 * HOUR, "{march:?}");
+            let is_fleet = matches!(march.mission, Mission::Blockade | Mission::Escort);
+            assert!(is_fleet && until <= self.scene.now + 6 * HOUR, "{march:?}");
         }
         if account == march.owner {
             // a fleet may lose soldiers later
@@ -765,15 +855,14 @@ impl World {
             assert!(!is_whole || march.soldiers >= MIN_ARMY_SOLDIERS, "too few: {march:?}");
             if !matches!(march.state, MarchState::Mobilizing | MarchState::Returning) {
                 assert!(!self.small.contains(&march.id), "too few: {march:?}");
-                if !is_escort {
+                if !is_friend {
                     self.attackers.insert(march.from);
                 }
             }
             return;
         }
         assert_eq!(account, self.owner_of(march.to), "a stranger sees {march:?}");
-        if is_escort {
-            // a friend
+        if is_friend {
             assert!(!matches!(march.state, MarchState::Mobilizing | MarchState::Returning), "{march:?}");
             return;
         }
@@ -803,7 +892,9 @@ impl World {
         assert!(self.detected.contains(&march.id), "nobody told the governor: {battle:?}");
         assert_eq!(battle.defender, self.owner_of(battle.city));
         assert_ne!(battle.attacker, battle.defender);
-        Some(march.from)
+        let from = march.from;
+        self.begun.push((battle.attacker, battle.defender));
+        Some(from)
     }
 
     async fn request(&mut self) {
@@ -821,18 +912,42 @@ impl World {
             let other = others[self.random.random_range(0..others.len())];
             to = self.cities.iter().position(|city| city.id == other).expect("a city");
         }
-        let message = match self.random.random_range(0..36) {
-            20.. => {
+        let message = match self.random.random_range(0..48) {
+            36..39 => {
+                let allies = self.allies_of(account).await;
+                let known = self.cities.iter().filter(|city| allies.contains(&city.owner)).map(|city| city.id);
+                let known: Vec<CityId> = known.collect();
+                let to = match known.len() {
+                    0 => self.cities[to].id,
+                    count => known[self.random.random_range(0..count)],
+                };
+                let first = self.random.random_range(1..=6);
+                let formations = (first..=(first + self.random.random_range(0..2)).min(6)).collect();
+                ClientMessage::Reinforce { request: 1, from: city, to, formations }
+            }
+            20..36 => {
                 // the others have no ships
                 let ports: Vec<&City> = self.cities.iter().filter(|city| self.ports.contains(&city.id)).collect();
                 let (from, to) = (self.random.random_range(0..ports.len()), self.random.random_range(0..ports.len()));
                 let (city, to, all) = (ports[from], ports[to].id, self.random.random_ratio(9, 10));
                 (sender, account) = if all { (city.id, city.owner) } else { (sender, account) };
                 let mission = if self.random.random_ratio(3, 5) { Mission::Blockade } else { Mission::Escort };
-                // most of them go where another fleet is
-                let mut busy: Vec<CityId> = self.views[&account].blockades.values().map(|known| known.port).collect();
-                let escorts = self.views.values().flat_map(|view| view.marches.values());
-                busy.extend(escorts.filter(|march| march.mission == Mission::Escort).map(|march| march.to));
+                let friends = self.allies_of(account).await;
+                let foes: Vec<CityId> =
+                    ports.iter().filter(|port| !friends.contains(&port.owner)).map(|port| port.id).collect();
+                let to = match mission {
+                    Mission::Blockade if !foes.is_empty() => foes[self.random.random_range(0..foes.len())],
+                    _ => to,
+                };
+                // most of them go where a fleet of the other kind is, but nobody blockades a friend
+                let mut busy: Vec<CityId> = match mission {
+                    Mission::Blockade => {
+                        let fleets = self.views.values().flat_map(|view| view.marches.values());
+                        let escorts = fleets.filter(|march| march.mission == Mission::Escort).map(|march| march.to);
+                        escorts.filter(|port| foes.contains(port)).collect()
+                    }
+                    _ => self.views[&account].blockades.values().map(|known| known.port).collect(),
+                };
                 busy.sort();
                 let to = match busy.len() {
                     count if count > 0 && self.random.random_ratio(2, 3) => busy[self.random.random_range(0..count)],
@@ -842,16 +957,35 @@ impl World {
                 let formations = (first..=(first + self.random.random_range(0..4)).min(6)).collect();
                 ClientMessage::SendFleet { request: 1, from: sender, to, formations, mission }
             }
-            0..12 => {
+            0..12 | 39.. => {
                 let count = self.random.random_range(1..=4);
                 // the seventh fort does not exist
                 let formations = (0..count).map(|_| self.random.random_range(1..=7)).collect::<BTreeSet<i32>>();
                 let demand = self.random.random_ratio(3, 4).then(|| LAND[self.random.random_range(0..LAND.len())]);
                 let formations = formations.into_iter().collect();
-                ClientMessage::SendMarch { request: 1, from: city, to: self.cities[to].id, formations, demand }
+                // many of them go where others help, few to their own friends
+                let allies = self.allies_of(account).await;
+                let others = self.cities.iter().filter(|city| !allies.contains(&city.owner)).map(|city| city.id);
+                let others: Vec<CityId> = others.collect();
+                let helped: Vec<CityId> = others.iter().copied().filter(|city| self.camps[city].0 > 0).collect();
+                let payers = self.tributes.values().filter(|(payer, collector)| *collector == city && *payer != city);
+                let payers: Vec<CityId> = payers.map(|(payer, _)| *payer).collect();
+                let to = match self.random.random_range(0..9) {
+                    0..4 if !helped.is_empty() => helped[self.random.random_range(0..helped.len())],
+                    // who repels its collector is free
+                    5..8 if !payers.is_empty() => payers[self.random.random_range(0..payers.len())],
+                    0..8 => others[self.random.random_range(0..others.len())],
+                    _ => self.cities[to].id,
+                };
+                ClientMessage::SendMarch { request: 1, from: city, to, formations, demand }
             }
             12..15 => {
-                let known: Vec<MarchId> = self.views[&owner].marches.keys().copied().collect();
+                let view = &self.views[&owner];
+                let fleets = view.marches.values().filter(|march| matches!(march.state, MarchState::Stationed { .. }));
+                let mut known: Vec<MarchId> = fleets.map(|march| march.id).collect();
+                if known.is_empty() || self.random.random() {
+                    known = view.marches.keys().copied().collect();
+                }
                 let march = if known.is_empty() { 1 } else { known[self.random.random_range(0..known.len())] };
                 ClientMessage::RecallMarch { request: 1, march }
             }
@@ -865,7 +999,47 @@ impl World {
                 ClientMessage::PlaceOrder { request: 1, city, side, resource: 1, quantity, unit_price }
             }
         };
-        let (city, owner) = (sender, account);
+        self.give_order(sender, account, message).await;
+    }
+
+    /// Whoever has an ally that is attacked, or will be, sends what he has at home.
+    async fn hurry_to_help(&mut self) {
+        let is_coming = |city: &City| {
+            let is_it = |march: &March| march.to == city.id && march.mission == Mission::Siege;
+            self.views[&city.owner].marches.values().any(is_it)
+        };
+        let mut hosts: Vec<&City> = self.cities.iter().filter(|city| city.siege.is_some()).collect();
+        let is_urgent = !hosts.is_empty();
+        if !is_urgent {
+            hosts.extend(self.cities.iter().filter(|city| is_coming(city)));
+        }
+        let mut pairs = Vec::new();
+        for host in hosts {
+            let allies = self.allies_of(host.owner).await;
+            let helpers = self.cities.iter().filter(|city| allies.contains(&city.owner) && city.siege.is_none());
+            for helper in helpers {
+                let forts = helper.state.forts.iter().filter(|(_, fort)| !fort.is_out && fort.soldiers > 0);
+                let formations: Vec<i32> = forts.map(|(&formation, _)| formation).collect();
+                let away = |a: i32, b: i32| (a - b).pow(2);
+                let distance = away(helper.position.0, host.position.0) + away(helper.position.1, host.position.1);
+                if !formations.is_empty() {
+                    pairs.push((distance, helper.id, helper.owner, host.id, formations));
+                }
+            }
+        }
+        if pairs.is_empty() {
+            return;
+        }
+        // in the middle of a siege only those who are near come in time
+        pairs.sort();
+        let index = if is_urgent { 0 } else { self.random.random_range(0..pairs.len()) };
+        let (_, from, owner, to, mut formations) = pairs.swap_remove(index);
+        formations.truncate(self.random.random_range(1..=2));
+        self.give_order(from, owner, ClientMessage::Reinforce { request: 1, from, to, formations }).await;
+    }
+
+    /// The governor of a city asks for something.
+    async fn give_order(&mut self, city: CityId, owner: AccountId, message: ClientMessage) {
         self.count.requests += 1;
         let end = self.fate();
         let before = self.views[&owner].clone();
@@ -903,6 +1077,10 @@ impl World {
                 self.count.fleets += 1;
                 self.check_departure(owner, city).await;
             }
+            ClientMessage::Reinforce { to, .. } => {
+                assert!(self.allies_of(owner).await.contains(&self.owner_of(to)), "help for a stranger");
+                self.check_departure(owner, city).await;
+            }
             ClientMessage::RecallMarch { march, .. } => {
                 self.count.recalled += 1;
                 let (old, new) = (&before.marches[&march], &self.views[&owner].marches);
@@ -910,7 +1088,9 @@ impl World {
                 let made = match old.state {
                     MarchState::Mobilizing => 0,
                     MarchState::Marching => self.scene.now - old.departed,
-                    MarchState::Waiting | MarchState::Stationed { .. } => old.arrives - old.departed,
+                    MarchState::Waiting | MarchState::Stationed { .. } | MarchState::Camped => {
+                        old.arrives - old.departed
+                    }
                     other => panic!("called back from {other:?}"),
                 };
                 if let Some(new) = new.get(&march) {
@@ -920,6 +1100,53 @@ impl World {
                 }
             }
             _ => {}
+        }
+    }
+
+    async fn allies_of(&self, account: AccountId) -> Vec<AccountId> {
+        let sql = "select b.account from alliance_members a join alliance_members b using (alliance)
+                   where a.account = $1 and b.account <> $1 order by b.account";
+        let rows = self.scene.client.query(sql, &[&account]).await.unwrap();
+        rows.iter().map(|row| row.get(0)).collect()
+    }
+
+    /// Somebody joins the largest alliance, or leaves it. If there is none, some of them begin one.
+    async fn change_friends(&mut self) {
+        // what is left of the peace is short, otherwise nobody would fight
+        let soon = self.scene.now + 10 * MINUTE;
+        self.scene.execute(&format!("update pacts set ends = least(ends, {soon}) where ends is not null")).await;
+        let index = self.any_city();
+        let account = self.cities[index].owner;
+        let sql =
+            "select founder, count(*), bool_or(account = $1) from alliances join alliance_members on alliance = id
+                   group by id order by 2 desc, 1 limit 1";
+        let Some(row) = self.scene.client.query_opt(sql, &[&account]).await.unwrap() else {
+            self.ask(account, SocietyRequest::FoundAlliance { name: format!("Foedus {account}") }).await;
+            for _ in 0..3 {
+                let other = self.any_city();
+                self.invite(account, self.cities[other].owner).await;
+            }
+            return;
+        };
+        let (founder, count, is_in): (AccountId, i64, bool) = (row.get(0), row.get(1), row.get(2));
+        let is_free = self.allies_of(account).await.is_empty();
+        if is_in {
+            if self.random.random_ratio(1, 6) {
+                self.ask(account, SocietyRequest::LeaveAlliance).await;
+            }
+        } else if count < 4 && is_free {
+            self.invite(founder, account).await;
+        }
+    }
+
+    /// If nothing goes wrong, the other one accepts.
+    async fn invite(&mut self, founder: AccountId, account: AccountId) {
+        // nobody counts the invitations of a day here
+        self.scene.execute("update proposals set at = 0").await;
+        self.ask(founder, SocietyRequest::Invite { to: account }).await;
+        let sql = "select id from proposals where receiver = $1 and alliance is not null and not closed limit 1";
+        if let Some(row) = self.scene.client.query_opt(sql, &[&account]).await.unwrap() {
+            self.ask(account, SocietyRequest::Answer { proposal: row.get(0), accept: true }).await;
         }
     }
 
@@ -1172,12 +1399,35 @@ impl World {
         notices: &[(AccountId, Notice)],
         tributes: &BTreeMap<TributeId, (CityId, CityId)>,
     ) {
-        let sql = "select ref, slot from legions where march = $1 and departed > 0";
-        for row in self.scene.client.query(sql, &[&march]).await.unwrap() {
-            let slot: i16 = row.get(1);
-            let Some(alive) = siege.survivors.iter().find(|(known, _)| *known == i32::from(slot)) else { continue };
-            let before = self.away.insert(row.get(0), alive.1).expect("it left");
-            *self.fallen.entry(origin).or_default() += i64::from(before - alive.1);
+        let sql = "select l.ref, l.slot, 2, m.origin, m.id from legions l join marches m on m.id = l.march
+                       where m.id = $1 and l.departed > 0
+                   union all
+                   select l.ref, a.slot, 3, m.origin, m.id from battle_allies a join legions l on l.ref = a.legion
+                       join marches m on m.id = l.march where a.battle = $2";
+        // of each army that helped: soldiers and losses
+        let mut helpers: BTreeMap<MarchId, (AccountId, i32, i32)> = BTreeMap::new();
+        // those for whom there was no room on the map are still in the camp
+        let mut waited: Vec<(MarchId, i32)> = Vec::new();
+        for row in self.scene.client.query(sql, &[&march, &siege.battle]).await.unwrap() {
+            let (slot, faction): (i16, i32) = (row.get(1), row.get(2));
+            let is_it = |(side, known, _): &&(u8, i32, i32)| (i32::from(*side), *known) == (faction, slot.into());
+            let Some(&(.., alive)) = siege.survivors.iter().find(is_it) else {
+                if faction == FACTION_ALLY.into() {
+                    waited.push((row.get(4), self.away[&row.get(0)]));
+                }
+                continue;
+            };
+            let before = self.away.insert(row.get(0), alive).expect("it left");
+            *self.fallen.entry(row.get(3)).or_default() += i64::from(before - alive);
+            if faction == FACTION_ALLY.into() {
+                let army = helpers.entry(row.get(4)).or_insert((self.owner_of(row.get(3)), 0, 0));
+                (army.1, army.2) = (army.1 + alive, army.2 + before - alive);
+            }
+        }
+        for (march, soldiers) in waited {
+            if let Some(army) = helpers.get_mut(&march) {
+                army.1 += soldiers;
+            }
         }
         let has_winner = siege.outcome.is_some();
         self.count.without_winner += u32::from(!has_winner);
@@ -1186,6 +1436,7 @@ impl World {
             reason: 2,
             attacker_losses: 0,
             defender_losses: 0,
+            ally_losses: 0,
             buildings_destroyed: 0,
             loot: Vec::new(),
         });
@@ -1195,6 +1446,14 @@ impl World {
         let mut told = notices.to_vec();
         told.retain(|(_, notice)| matches!(notice, Notice::BattleOver { .. }));
         assert_eq!(told, [over(attacker), over(defender)]);
+        let fought = |&(account, soldiers, losses): &(AccountId, i32, i32)| {
+            let (battle, won) = (siege.battle, !expected.attacker_won);
+            (account, Notice::HelpFought { battle, city, won, soldiers, losses })
+        };
+        let mut told = notices.to_vec();
+        told.retain(|(_, notice)| matches!(notice, Notice::HelpFought { .. }));
+        assert_eq!(told.len(), helpers.len(), "{told:?}");
+        assert!(helpers.values().all(|army| told.contains(&fought(army))), "{told:?} instead of {helpers:?}");
         // whoever loses leaves the ports of the winner
         let (loser, winner) = if expected.attacker_won { (city, attacker) } else { (origin, defender) };
         if has_winner {
@@ -1228,6 +1487,74 @@ impl World {
         }
     }
 
+    /// Governors who make peace, end it, or enter and leave alliances, whatever their armies are doing.
+    async fn talk(&mut self) {
+        let (one, other) = (self.any_city(), self.any_city());
+        let (one, other) = (self.cities[one].owner, self.cities[other].owner);
+        if one == other {
+            return;
+        }
+        let requests = match self.random.random_range(0..10) {
+            0..3 => {
+                vec![(one, SocietyRequest::OfferPact { to: other }), (other, SocietyRequest::OfferPact { to: one })]
+            }
+            3 => {
+                let name = format!("Pax {one}");
+                vec![(one, SocietyRequest::FoundAlliance { name }), (one, SocietyRequest::Invite { to: other })]
+            }
+            // peace is short, otherwise nobody would fight
+            _ => {
+                let pacts =
+                    self.scene.client.query("select one, other from pacts where ends is null", &[]).await.unwrap();
+                let ends = pacts.iter().map(|row| (row.get(0), SocietyRequest::EndPact { with: row.get(1) }));
+                // whoever helps somebody needs more time
+                let sql = "select account from alliance_members where $1";
+                let is_over = self.random.random_ratio(1, 5);
+                let members = self.scene.client.query(sql, &[&is_over]).await.unwrap();
+                ends.chain(members.iter().map(|row| (row.get(0), SocietyRequest::LeaveAlliance))).collect()
+            }
+        };
+        for (account, request) in requests {
+            self.ask(account, request).await;
+        }
+        let sql = "select id from proposals where receiver = $1 and alliance is not null and not closed limit 1";
+        let invitation = self.scene.client.query_opt(sql, &[&other]).await.unwrap();
+        if let Some(row) = invitation {
+            self.ask(other, SocietyRequest::Answer { proposal: row.get(0), accept: true }).await;
+        }
+    }
+
+    async fn ask(&mut self, account: AccountId, request: SocietyRequest) {
+        let on_the_way = "select count(*) from marches where state in (0, 1, 2, 6)";
+        let before = self.scene.number(on_the_way).await;
+        let end = self.fate();
+        let mut unit = self.scene.unit().await;
+        let is_done = society::handle_request(&mut unit, account, &request).await.unwrap().is_ok();
+        if !is_done || end == End::Crash {
+            drop(unit);
+            return;
+        }
+        unit.commit().await.unwrap();
+        for (_, notice) in self.listen() {
+            if let Notice::Society(SocietyNotice::PactMade { .. } | SocietyNotice::MemberJoined { .. }) = notice {
+                self.count.peaces += 1;
+            }
+        }
+        self.count.called_off += before - self.scene.number(on_the_way).await;
+        self.check_armies().await;
+    }
+
+    /// Nobody is on the way against somebody with whom there is peace.
+    async fn check_armies(&self) {
+        let sql = "select distinct m.owner, c.owner from marches m join cities c on c.id = m.target
+                   where m.state in (0, 1, 2, 6) and m.mission in (0, 1)";
+        let unit = self.scene.unit().await;
+        for row in unit.db().query(sql, &[]).await.unwrap() {
+            let (owner, target) = (row.get(0), row.get(1));
+            assert!(!society::are_at_peace(&unit, owner, target).await.unwrap(), "{owner} marches against {target}");
+        }
+    }
+
     /// One unit of each timer.
     async fn timer(&mut self) {
         let end = self.fate();
@@ -1237,7 +1564,16 @@ impl World {
         self.listen();
         self.bury().await;
         assert_eq!(self.tributes, tributes, "a battle that is given up frees nobody");
+        for (attacker, defender) in std::mem::take(&mut self.begun) {
+            let unit = self.scene.unit().await;
+            assert!(!society::are_at_peace(&unit, attacker, defender).await.unwrap(), "{attacker} breaks the peace");
+        }
         self.unit(End::Commit, economy::on_timer).await;
+        self.listen();
+        let end = self.fate();
+        self.unit(end, society::on_timer).await;
+        let end = self.fate();
+        self.unit(end, goals::on_timer).await;
         self.listen();
     }
 
@@ -1330,9 +1666,21 @@ impl World {
                 self.scene.client.execute(sql, &[&city.id, &failure]).await.unwrap();
             }
             _ => {
-                let population: i32 = self.random.random_range(200..3000);
-                let sql = "update cities set population = $2 where id = $1";
-                self.scene.client.execute(sql, &[&city.id, &population]).await.unwrap();
+                let id = city.id;
+                let report = goals::Report {
+                    population: self.random.random_range(200..3000),
+                    culture: self.random.random_range(0..=100),
+                    prosperity: self.random.random_range(0..=100),
+                    food_months: 3,
+                    legions: self.random.random_range(0..=FORTS),
+                };
+                let end = self.fate();
+                self.unit(end, async |unit: &mut Unit| {
+                    let sql = "update cities set population = $2 where id = $1";
+                    unit.db().execute(sql, &[&id, &report.population]).await?;
+                    goals::on_deed(unit, goals::Deed::Month { city: id, report }).await
+                })
+                .await;
             }
         }
     }
@@ -1365,8 +1713,13 @@ impl World {
 
     async fn step(&mut self) {
         let index = self.any_city();
-        match self.random.random_range(0..105) {
-            0..25 => self.request().await,
+        // the news of a siege make allies hurry
+        let is_siege = self.cities.iter().any(|city| city.siege.is_some());
+        if is_siege && self.random.random_ratio(1, 8) {
+            self.hurry_to_help().await;
+        }
+        match self.random.random_range(0..155) {
+            0..25 | 121..131 => self.request().await,
             25..35 => self.simulate(index).await,
             35..45 => {
                 for _ in 0..self.random.random_range(1..4) {
@@ -1377,16 +1730,20 @@ impl World {
                 let time = self.random.random_range(0..4 * MINUTE);
                 self.wait(time).await;
             }
-            52..94 => {
+            52..94 | 137.. => {
                 self.skip(12 * HOUR).await;
                 self.live().await;
             }
             94..99 => self.govern().await,
             99 if self.random.random_ratio(1, 3) => self.stop().await,
-            100.. => self.convoy().await,
+            100..105 | 131..137 => self.convoy().await,
+            105..107 => self.talk().await,
+            107..111 => self.change_friends().await,
+            111..121 => self.hurry_to_help().await,
             _ => {}
         }
         self.listen();
+        assert_eq!(self.begun, [], "only the timer begins something");
     }
 
     /// A player who connects now sees the same as those who have been here since the beginning, and nobody is stuck.
@@ -1396,18 +1753,20 @@ impl World {
         let books = economy::audit(&mut self.scene.database.client().await).await.unwrap();
         assert_eq!(books.problems, [""; 0]);
         assert_eq!(self.protections, self.protections_now().await, "not everybody knows who is protected");
+        assert_eq!(self.camps, self.camps_now().await, "not everybody knows who has help");
         for blockade in self.views.values().flat_map(|view| view.blockades.values()) {
             let (shield, ..) = self.protections[&blockade.port];
             assert!(shield.is_none_or(|until| until <= self.scene.now), "a fleet behind a shield: {blockade:?}");
         }
         // nobody closes a port for nothing
-        let sql = "select count(*) from marches m where mission <> 0
+        let sql = "select count(*) from marches m where mission in (1, 2)
                        and exists (select 1 from legions where march = m.id and departed > 0)
                        and (state = 6 or exists (select 1 from blockades where march = m.id))
                        and not exists (select 1 from ledger_entries where operation = 'fleet ' || m.id
                            and amount = (select count(*) from legions where march = m.id)
                                * case mission when 1 then 250 else 100 end)";
         assert_eq!(self.scene.number(sql).await, 0, "fleets that did not pay");
+        self.check_armies().await;
         let unit = self.scene.unit().await;
         for (&account, view) in &self.views {
             let mut fresh = View::default();
@@ -1429,6 +1788,11 @@ impl World {
             city.stuck_until = 0;
         }
         self.scene.execute("update stages set failure = null").await;
+        // without an alliance nobody stays in the city of somebody else
+        for account in self.cities.iter().map(|city| city.owner).collect::<BTreeSet<_>>() {
+            let _ = self.scene.society(account, SocietyRequest::LeaveAlliance).await;
+        }
+        self.listen();
         let started = self.scene.now;
         loop {
             let sql =
@@ -1496,6 +1860,7 @@ impl World {
         *goods.entry(0).or_default() += self.scene.number(sql).await;
         assert_eq!(goods, self.goods_at_first);
         self.count.captured = self.scene.number("select coalesce(sum(captured), 0)::bigint from blockades").await;
+        self.count.rewards = self.scene.number("select coalesce(sum(paid), 0)::bigint from goal_requests").await;
         // the books of the empire tell of each legion what really happened, also if it heard it too late
         let sql = "select ref, departed, home from legions where departed > 0 order by ref";
         let rows = self.scene.client.query(sql, &[]).await.unwrap();
@@ -1512,7 +1877,7 @@ impl World {
 async fn run(default_seed: u64) {
     let number = |name: &str| std::env::var(name).ok().map(|text| text.parse::<u64>().expect("a number"));
     let seed = number("CLAUDIUS_FUZZ_SEED").unwrap_or(default_seed);
-    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(6000);
+    let steps = number("CLAUDIUS_FUZZ_STEPS").unwrap_or(10_000);
     println!("seed {seed}, {steps} steps");
     let started = std::time::Instant::now();
     let mut world = World::new(seed).await;
@@ -1533,6 +1898,9 @@ async fn run(default_seed: u64) {
         assert!(count.battles > 40 && count.won > 15 && count.recalled > 20 && count.seen > 60, "not much of a war");
         assert!(count.small > 10 && count.freed > 0, "nobody was weak, or nobody became free");
         assert!(count.blockades > 3 && count.sea_battles > 0 && count.unpaid > 5, "not much happened at sea");
+        assert!(count.peaces > 20 && count.called_off > 2 && count.rewards > 0, "nobody talks to anybody");
+        assert!(count.camped > 20 && count.came_late > 0 && count.helped > 5, "nobody helped anybody");
+        assert!(count.forsaken > 5 && count.sent_home > 0 && count.warned > 5, "all help was welcome");
         assert!(count.held > 2 && count.captured > 0 && count.ends.len() > 2, "no fleet stopped anything");
         assert!(
             count.crashes > 100
