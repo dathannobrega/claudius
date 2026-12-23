@@ -265,7 +265,8 @@ async fn a_server_that_starts_again_ends_the_old_connections() {
     runtime.shutdown_background();
 
     let (runtime, _listener, _) = start(address);
-    client.sender.send(vec![2]).unwrap();
+    // on a slow machine a ping of the client was faster than this, and it knows already
+    let _ = client.sender.send(vec![2]);
     let end = tokio::time::timeout(Duration::from_secs(4), client.receiver.recv()).await;
     assert_eq!(end.expect("the client still waits for the dead server"), None);
     drop((server, listener));
