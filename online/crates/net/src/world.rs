@@ -1,9 +1,9 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnMarch, CnMessage, CnOrder, CnRomeQuota,
-    CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE,
-    NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnMarch, CnMessage, CnOrder, CnRomePart,
+    CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ATTACKER, FACTION_CITY,
+    FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::client::Event;
 use crate::goals::Goals;
@@ -57,6 +57,8 @@ pub struct World {
     marches: Table<MarchId, March, CnMarch>,
     battles: Table<BattleId, Battle, CnBattle>,
     rome: Table<Resource, RomeQuota, CnRomeQuota>,
+    /// By the own cities.
+    rome_used: BTreeMap<(CityId, Resource), RomeUsed>,
     tributes: Table<TributeId, Tribute, CnTribute>,
     blockades: Table<BlockadeId, Blockade, CnBlockade>,
     /// Denarii for each legion: to close a port, and to keep one open.
@@ -89,6 +91,7 @@ impl World {
             marches: Table::new(MAX_MOVING),
             battles: Table::new(MAX_MOVING),
             rome: Table::new(MAX_RESOURCES),
+            rome_used: BTreeMap::new(),
             tributes: Table::new(MAX_MOVING),
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
@@ -131,7 +134,16 @@ impl World {
                 self.battles.put(battle.id, battle);
             }
             WorldUpdate::BattleGone(id) => self.battles.remove(&id),
-            WorldUpdate::Rome(quota) => self.rome.put(quota.resource, quota),
+            WorldUpdate::Rome(quota) => {
+                self.rome_used.retain(|_, used| used.resource != quota.resource || used.renews == quota.renews);
+                self.rome.put(quota.resource, quota);
+            }
+            WorldUpdate::RomeUsed(used) => {
+                let key = (used.city, used.resource);
+                if self.rome_used.len() < MAX_MOVING || self.rome_used.contains_key(&key) {
+                    self.rome_used.insert(key, used);
+                }
+            }
             WorldUpdate::Escrow { city, denarii } => {
                 if self.escrow.len() < MAX_PLACES || self.escrow.contains_key(&city) {
                     self.escrow.insert(city, denarii);
@@ -235,6 +247,17 @@ impl World {
 
     pub fn rome(&mut self) -> &[CnRomeQuota] {
         self.rome.list(|quotas| quotas.values().map(c_quota).collect())
+    }
+
+    /// Of a city of the player, or what any city has that has used nothing.
+    pub fn rome_part(&self, city: CityId, resource: i32) -> Option<CnRomePart> {
+        let resource = Resource::try_from(resource).ok()?;
+        let quota = self.rome.items.get(&resource)?;
+        let used = self.rome_used.get(&(city, resource)).filter(|used| used.renews == quota.renews);
+        let (bought, sold) = used.map_or((0, 0), |used| (used.bought, used.sold));
+        let left = |limit: i32, used: i32| limit.saturating_sub(used).max(0);
+        let (buys, sells) = (quota.city_buys, quota.city_sells);
+        Some(CnRomePart { buys, sells, buys_left: left(buys, bought), sells_left: left(sells, sold) })
     }
 
     /// The first to end goes first.
@@ -480,6 +503,8 @@ fn c_quota(quota: &RomeQuota) -> CnRomeQuota {
         sells_at: quota.sells_at,
         buys_left: quota.buys_left,
         sells_left: quota.sells_left,
+        lowest_price: quota.lowest_price,
+        highest_price: quota.highest_price,
         renews: quota.renews,
     }
 }
@@ -643,12 +668,61 @@ mod tests {
     }
 
     #[test]
+    fn a_city_has_its_own_part_of_what_rome_trades() {
+        let mut world = World::new(7);
+        assert_eq!(world.rome_part(10, 5), None, "before the server says so");
+        let quota = |renews, sells_left| {
+            WorldUpdate::Rome(RomeQuota {
+                resource: 5,
+                buys_at: 125,
+                sells_at: 500,
+                buys_left: 8,
+                sells_left,
+                renews,
+                city_buys: 3,
+                city_sells: 2,
+                lowest_price: 25,
+                highest_price: 2500,
+            })
+        };
+        let used =
+            |city, bought, sold, renews| WorldUpdate::RomeUsed(RomeUsed { city, resource: 5, bought, sold, renews });
+        let left = |world: &World, city| {
+            let part = world.rome_part(city, 5).unwrap();
+            assert_eq!((part.buys, part.sells), (3, 2));
+            (part.buys_left, part.sells_left)
+        };
+        world.apply(quota(100, 8));
+        assert_eq!((world.rome()[0].lowest_price, world.rome()[0].highest_price), (25, 2500));
+        assert_eq!(left(&world, 10), (3, 2));
+        world.apply(quota(100, 6));
+        world.apply(used(10, 1, 2, 100));
+        assert_eq!((left(&world, 10), left(&world, 11)), ((2, 0), (3, 2)), "the other city has its own part");
+        // a part came back, because the city did not have the denarii
+        world.apply(used(10, 1, 1, 100));
+        assert_eq!(left(&world, 10), (2, 1));
+        // the next period: nobody has to say that everything begins again, and what comes late does not count
+        world.apply(quota(200, 8));
+        assert_eq!((left(&world, 10), world.rome_used.len()), ((3, 2), 0));
+        world.apply(used(10, 3, 2, 100));
+        assert_eq!(left(&world, 10), (3, 2));
+        // a rule that changed while the city had already used more
+        world.apply(used(10, 9, i32::MAX, 200));
+        assert_eq!(left(&world, 10), (0, 0));
+        assert_eq!([-1, 6, 256, i32::MAX].map(|resource| world.rome_part(10, resource)), [None; 4]);
+    }
+
+    #[test]
     fn a_hostile_server_cannot_fill_the_memory() {
         let mut world = World::new(1);
         for id in 0..MAX_PLACES as i64 + 10 {
             world.apply(city(id, 1, "a"));
             world.apply(WorldUpdate::Escrow { city: id, denarii: 1 });
         }
+        for city in 0..MAX_MOVING as i64 + 10 {
+            world.apply(WorldUpdate::RomeUsed(RomeUsed { city, resource: 1, bought: 0, sold: 0, renews: 0 }));
+        }
+        assert_eq!(world.rome_used.len(), MAX_MOVING);
         assert_eq!(world.cities().len(), MAX_PLACES);
         assert_eq!(world.escrow.len(), MAX_PLACES);
         world.apply(WorldUpdate::Slot(Slot {

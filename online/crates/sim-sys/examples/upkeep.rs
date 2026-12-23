@@ -102,7 +102,8 @@ fn balance() {
     for people in [800, 1500, 2000] {
         for (legions, weapons) in legions {
             with_city(move |sim| {
-                sim.new_city(Path::new("land:coast"), "starting_treasury=1000000\nupkeep_grace_years=0", 15).expect("city");
+                sim.new_city(Path::new("land:coast"), "starting_treasury=1000000\nupkeep_grace_years=0", 15)
+                    .expect("city");
                 system(sim, RAISE_TOWN, &[people, legions, 16, 0, 0]).expect("town");
                 let (mut wages, mut levies) = (0, 0);
                 for _ in 0..8 {

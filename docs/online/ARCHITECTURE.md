@@ -56,7 +56,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
-| `src/window/online/` | Screens of the online game |
+| `src/window/online/` | Screens of the online game. All are made with `ui.c`, which also gives them the keyboard: a layout only names its parts, and `ui_button_unless()` says why a button is off |
 | `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
 | `online/crates/protocol` | Messages between client and world, limits, framing |
@@ -144,6 +144,9 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   stuck, but nobody can live from Rome: least of all from its iron, marble, gold and weapons. While there are few cities of
   players it helps more: the `small_...` numbers of `[economy.rome]` are for a single city, and go evenly to the normal ones at
   `grown_at_cities`. Besides the cities' own economy, only Rome and the [neighbours](#neighbours) are a source and a sink of denarii.
+  Players must never be offered what will be refused: `RomeQuota` has both limits and the prices that an order may have, and
+  `RomeUsed` tells only the owner what a city has used of its part. It counts only with the quota that `renews` at the same time,
+  so a new hour needs no message. A refusal says whose limit it was: `QuotaExceeded` of the city, `EmpireQuotaExceeded` of all.
 
 Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0002_economy.sql` and its numbers in `[economy]` of
 `online/config/world.toml`. Three rules keep it right:

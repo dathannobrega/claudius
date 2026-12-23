@@ -95,7 +95,10 @@ fn types_are_those_of_the_headers() {
         id, city, march, my_faction, is_over, started, ends, attacker_won, reason, attacker_losses, defender_losses,
         buildings_destroyed, loot
     });
-    compare!(all, CnRomeQuota = "cn_rome_quota" { resource, buys_at, sells_at, buys_left, sells_left, renews });
+    compare!(all, CnRomeQuota = "cn_rome_quota" {
+        resource, buys_at, sells_at, buys_left, sells_left, lowest_price, highest_price, renews
+    });
+    compare!(all, CnRomePart = "cn_rome_part" { buys, sells, buys_left, sells_left });
     compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
     compare!(all, CnRomanRequest = "cn_roman_request" {
         id, city, kind, resource, target, progress, denarii, glory, step
@@ -229,6 +232,7 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_TRUCE = ReplyCode::Truce,
         CN_REPLY_AT_PEACE = ReplyCode::AtPeace,
         CN_REPLY_NEIGHBOUR = ReplyCode::Neighbour,
+        CN_REPLY_EMPIRE_QUOTA_EXCEEDED = ReplyCode::EmpireQuotaExceeded,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,

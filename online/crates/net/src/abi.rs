@@ -104,6 +104,7 @@ pub enum ReplyCode {
     Truce,
     AtPeace,
     Neighbour,
+    EmpireQuotaExceeded,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -129,6 +130,7 @@ impl From<RequestError> for ReplyCode {
             RequestError::Truce => ReplyCode::Truce,
             RequestError::AtPeace => ReplyCode::AtPeace,
             RequestError::Neighbour => ReplyCode::Neighbour,
+            RequestError::EmpireQuotaExceeded => ReplyCode::EmpireQuotaExceeded,
         }
     }
 }
@@ -472,7 +474,18 @@ pub struct CnRomeQuota {
     pub sells_at: i32,
     pub buys_left: i32,
     pub sells_left: i32,
+    pub lowest_price: i32,
+    pub highest_price: i32,
     pub renews: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnRomePart {
+    pub buys: i32,
+    pub sells: i32,
+    pub buys_left: i32,
+    pub sells_left: i32,
 }
 
 #[repr(C)]

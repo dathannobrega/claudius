@@ -289,6 +289,14 @@ list!(cn_missed_count, cn_missed_get, CnMissed, missed);
 /// # Safety
 /// `out` must be NULL or valid for writing.
 #[no_mangle]
+pub unsafe extern "C" fn cn_rome_part_get(city: i64, resource: i32, out: *mut CnRomePart) -> c_int {
+    let part = with(None, |library| library.client.rome_part(city, resource));
+    unsafe { write(out, part) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
 pub unsafe extern "C" fn cn_away_get(out: *mut CnAway) -> c_int {
     let away = with(None, |library| library.client.away());
     unsafe { write(out, away) }

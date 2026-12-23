@@ -7,8 +7,9 @@ use crate::economy::{self, config, goods};
 use crate::empire::{Outgoing, Unit};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, ref_from_args, AccountId, CityId, ClientMessage, Notice, Order, OrderId, Resource, RomeQuota, Shipment,
-    ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey, Tribute, TributeId, WorldUpdate,
+    ref_args, ref_from_args, AccountId, CityId, ClientMessage, Notice, Order, OrderId, Resource, RomeQuota, RomeUsed,
+    Shipment, ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey, Tribute, TributeId,
+    WorldUpdate,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -108,6 +109,7 @@ struct View {
     escrow: BTreeMap<CityId, i64>,
     shipments: BTreeMap<ShipmentId, Shipment>,
     rome: BTreeMap<Resource, RomeQuota>,
+    rome_used: BTreeMap<(CityId, Resource), RomeUsed>,
     tributes: BTreeMap<TributeId, Tribute>,
 }
 
@@ -124,7 +126,11 @@ impl View {
             WorldUpdate::ShipmentGone(id) => {
                 self.shipments.remove(&id).unwrap_or_else(|| panic!("nobody told about the shipment {id}"));
             }
-            WorldUpdate::Rome(quota) => drop(self.rome.insert(quota.resource, quota)),
+            WorldUpdate::Rome(quota) => {
+                self.rome_used.retain(|_, used| used.resource != quota.resource || used.renews == quota.renews);
+                self.rome.insert(quota.resource, quota);
+            }
+            WorldUpdate::RomeUsed(used) => drop(self.rome_used.insert((used.city, used.resource), used)),
             WorldUpdate::Tribute(tribute) => drop(self.tributes.insert(tribute.id, tribute)),
             WorldUpdate::TributeGone(id) => {
                 self.tributes.remove(&id).unwrap_or_else(|| panic!("nobody told about the tribute {id}"));
@@ -647,6 +653,7 @@ impl World {
             assert_eq!(&fresh, view, "player {account}");
             for city in self.cities.iter().filter(|city| city.owner != account) {
                 assert!(!view.escrow.contains_key(&city.id), "a secret of {}", city.id);
+                assert!(view.rome_used.values().all(|used| used.city != city.id), "a secret of {}", city.id);
             }
         }
     }

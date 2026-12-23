@@ -71,6 +71,7 @@ static struct {
     int num_blockades;
     int64_t port;          /* that the player closes, see sea_command() */
     cn_rome_quota rome[RESOURCE_MAX];
+    int rome_used[RESOURCE_MAX][2]; /* by the city of the player: sides as in cn_order */
 
     cn_event events[MAX_EVENTS];
     int first_event;
@@ -327,9 +328,16 @@ static void invent_empire(void)
     }
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         prices[r] = 20 + next_random(180);
-        cn_rome_quota quota = { r, prices[r] / 2, prices[r] * 2, 40, 25, now + 5 * 3600000ll };
+        cn_rome_quota quota = { r, prices[r] / 2, prices[r] * 2, 40, 25, (prices[r] + 9) / 10, prices[r] * 10,
+            now + 5 * 3600000ll };
         if (next_random(5) == 0) {
             quota.buys_at = quota.buys_left = 0;
+        }
+        if (r == RESOURCE_WEAPONS) {
+            quota.buys_left = quota.sells_left = 8;
+        } else if (r == RESOURCE_MARBLE) {
+            quota.sells_left = 1;
+            quota.buys_left = 0;
         }
         net.rome[r] = quota;
         for (int i = next_random(24); i > 0; i--) {
@@ -652,6 +660,16 @@ void fake_net_command(const char *command)
         event->city = own->id;
         event->resource = RESOURCE_WINE;
         event->value = 8;
+    } else if (strcmp(command, "rome renews") == 0) {
+        for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+            net.rome[r].sells_left = net.rome[r].buys_left = r == RESOURCE_WEAPONS ? 8 : 40;
+            net.rome[r].renews += 3600000;
+            net.rome_used[r][0] = net.rome_used[r][1] = 0;
+        }
+    } else if (strcmp(command, "rome sold out") == 0) {
+        for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+            net.rome[r].sells_left = net.rome[r].buys_left = 0;
+        }
     } else if (strcmp(command, "restart") == 0) {
         push_event(CN_EVENT_SERVER_RESTART)->time = cn_server_time() + 60000;
     } else if (strcmp(command, "refuse") == 0) {
@@ -1152,13 +1170,34 @@ int cn_cancel_order(int64_t order)
     return reply_later(CN_REPLY_NOT_FOUND, 0, 150);
 }
 
+/** Of the 8 weapons of the empire a city gets 2 */
+int cn_rome_part_get(int64_t city, int32_t resource, cn_rome_part *out)
+{
+    if (resource < RESOURCE_MIN || resource >= RESOURCE_MAX) {
+        return 0;
+    }
+    int part = resource == RESOURCE_WEAPONS ? 2 : 12;
+    int is_own = 0;
+    for (int i = 0; i < net.num_cities; i++) {
+        is_own |= net.cities[i].id == city && net.cities[i].mine;
+    }
+    out->buys = out->sells = part;
+    out->sells_left = part - (is_own ? net.rome_used[resource][0] : 0);
+    out->buys_left = part - (is_own ? net.rome_used[resource][1] : 0);
+    return 1;
+}
+
 int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity)
 {
     cn_rome_quota *quota = &net.rome[resource];
     int32_t *left = side ? &quota->buys_left : &quota->sells_left;
-    if (*left < quantity) {
-        return reply_later(CN_REPLY_QUOTA_EXCEEDED, 0, 150);
+    cn_rome_part part;
+    cn_rome_part_get(city, resource, &part);
+    int left_of_city = side ? part.buys_left : part.sells_left;
+    if (quantity > *left || quantity > left_of_city) {
+        return reply_later(left_of_city <= *left ? CN_REPLY_QUOTA_EXCEEDED : CN_REPLY_EMPIRE_QUOTA_EXCEEDED, 0, 150);
     }
+    net.rome_used[resource][side ? 1 : 0] += quantity;
     *left -= quantity;
     add_shipment(side ? city : 0, side ? 0 : city, resource, quantity, 0, 0, 180);
     world_changed();

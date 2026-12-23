@@ -103,7 +103,8 @@ typedef enum {
     CN_REPLY_NO_COAST,
     CN_REPLY_TRUCE,
     CN_REPLY_AT_PEACE,
-    CN_REPLY_NEIGHBOUR
+    CN_REPLY_NEIGHBOUR,
+    CN_REPLY_EMPIRE_QUOTA_EXCEEDED /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
 } cn_reply_code;
 
 typedef enum {
@@ -290,9 +291,16 @@ typedef struct {
 typedef struct {
     int32_t resource;
     int32_t buys_at, sells_at;
-    int32_t buys_left, sells_left;
+    int32_t buys_left, sells_left; /**< for the whole empire */
+    int32_t lowest_price, highest_price; /**< that an order of a city may have */
     int64_t renews;
 } cn_rome_quota;
+
+/** Of one city. A trade has to fit in this, and also in what is left for the whole empire */
+typedef struct {
+    int32_t buys, sells;     /**< from one renewal to the next */
+    int32_t buys_left, sells_left;
+} cn_rome_part;
 
 /** What defends the cities that the server governs, and what whoever takes one for the first time wins */
 typedef struct {
@@ -362,6 +370,8 @@ int cn_battle_count(void);
 int cn_battle_get(int index, cn_battle *out);
 int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
+/** @param city One of the player: of the others only the whole part is known. @return 0 if Rome trades nothing of it */
+int cn_rome_part_get(int64_t city, int32_t resource, cn_rome_part *out);
 int cn_tribute_count(void);
 int cn_tribute_get(int index, cn_tribute *out);
 int cn_blockade_count(void);
