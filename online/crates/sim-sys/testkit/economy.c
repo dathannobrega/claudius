@@ -28,6 +28,7 @@
  */
 static struct {
     int is_open;
+    int has_no_collectors;
     int64_t made[RESOURCE_MAX];     /**< Units, as the next ones */
     int64_t used[RESOURCE_MAX];     /**< By the houses */
     int64_t worked[RESOURCE_MAX];   /**< By the workshops */
@@ -150,7 +151,7 @@ static void supply_house(building *b)
     b->house_unreachable_ticks = 0;
     b->has_water_access = 1;
     b->has_well_access = 1;
-    b->house_tax_coverage = 50;
+    b->house_tax_coverage = model.has_no_collectors ? 0 : 50;
     b->desirability = calc_bound((needs->devolve_desirability + needs->evolve_desirability) / 2, -99, 100);
     b->fire_risk = 0;
     b->damage_risk = 0;
@@ -237,12 +238,20 @@ void testkit_model_before_tick(void)
     }
 }
 
+/** Nobody walks past the houses to collect their taxes, until there is a new town */
+void testkit_model_without_collectors(void)
+{
+    model.has_no_collectors = 1;
+}
+
 /** Forgets what was counted, and everything about the town when there is a new one */
 void testkit_model_reset(int also_town)
 {
     int is_open = model.is_open && !also_town;
+    int has_no_collectors = model.has_no_collectors && !also_town;
     memset(&model, 0, sizeof(model));
     model.is_open = is_open;
+    model.has_no_collectors = has_no_collectors;
 }
 
 void testkit_set_finances(int tax_rate, int treasury)

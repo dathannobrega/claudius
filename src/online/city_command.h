@@ -54,8 +54,8 @@ typedef enum {
      * flags: CITY_CONSTRUCT_*: the answers to the dialogs that the game shows. Whatever needs an answer that is not
      *   there is left as it is, as if the player had said no. BUILDING_REPAIR_LAND does nothing without its flag.
      * Rules: type available in the menu of this city, not in debt and the price does not lead beyond that limit (*)
-     *   (wells can still be built, up to 5), free terrain, no enemies nearby, and whatever each type demands. Houses,
-     *   gardens... build where they can and skip the other tiles, as the original game.
+     *   (wells can still be built, up to 5, and online the first forum), free terrain, no enemies nearby, and whatever
+     *   each type demands. Houses, gardens... build where they can and skip the other tiles, as the original game.
      * SIM_ERR_REJECTED if nothing at all was built. A herd that rests in the way moves, so it may work the next time.
      * In a single player game the tiles are the ones under the mouse and depend on the camera, as in the original */
     CITY_CMD_CONSTRUCT = 0x0001,
@@ -140,6 +140,9 @@ typedef enum {
     CITY_CMD_DISTANT_BATTLE = 0x020a,
     /** formation_id, on: whether the legion serves the empire. Rules: a legion of the city */
     CITY_CMD_EMPIRE_SERVICE = 0x020b,
+    /** (no arguments) Rome takes over the debt, and a part of the profit of each year pays it, see online/debt.h.
+     * Rules: online, in debt beyond the limit, nothing left to pay of the agreement before */
+    CITY_CMD_DEBT_AGREEMENT = 0x020c,
 
     /* ---- Trade ---- */
 
@@ -236,6 +239,7 @@ int city_command_race_bet(int horse, int amount);
 int city_command_request_dispatch(int request_id, int keep_stockpiling);
 int city_command_distant_battle(void);
 int city_command_empire_service(int formation_id, int on);
+int city_command_debt_agreement(void);
 
 int city_command_resource_stockpile(resource_type resource, int on);
 int city_command_resource_mothball(resource_type resource, int on);

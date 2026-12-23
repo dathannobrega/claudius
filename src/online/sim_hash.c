@@ -12,6 +12,7 @@
 #include "map/property.h"
 #include "map/terrain.h"
 #include "online/absence.h"
+#include "online/debt.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/rock_clearing.h"
@@ -319,6 +320,7 @@ static void visit_everything(void)
     visit_section("absence", absence_save_state);
     visit_section("rock_clearing", rock_clearing_save_state);
     visit_section("upkeep", upkeep_save_state);
+    visit_section("debt", debt_save_state);
 }
 
 uint64_t sim_hash(void)

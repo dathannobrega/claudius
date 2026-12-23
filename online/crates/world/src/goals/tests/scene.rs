@@ -114,12 +114,12 @@ impl Scene {
         unit.commit().await.unwrap();
     }
 
-    /// People, culture, prosperity, months of food and legions.
-    pub async fn month(&self, city: CityId, report: [i32; 5]) {
-        let [population, culture, prosperity, food_months, legions] = report;
+    /// People, culture, prosperity, months of food, legions and percent of the people who pay taxes.
+    pub async fn month(&self, city: CityId, report: [i32; 6]) {
+        let [population, culture, prosperity, food_months, legions, taxed] = report;
         let mut unit = self.unit().await;
         populate(&unit, city, population).await;
-        let report = Report { population, culture, prosperity, food_months, legions };
+        let report = Report { population, culture, prosperity, food_months, legions, taxed };
         goals::on_deed(&mut unit, Deed::Month { city, report }).await.unwrap();
         unit.commit().await.unwrap();
     }
@@ -140,7 +140,7 @@ impl Scene {
     }
 
     /// Does what Rome asks for.
-    pub async fn fulfil(&self, city: CityId, state: &mut [i32; 5], request: &RomanRequest) {
+    pub async fn fulfil(&self, city: CityId, state: &mut [i32; 6], request: &RomanRequest) {
         let left = request.target - request.progress;
         match request.kind {
             RequestKind::People => state[0] = request.target,
@@ -148,6 +148,7 @@ impl Scene {
             RequestKind::Prosperity => state[2] = request.target,
             RequestKind::Food => state[3] = request.target,
             RequestKind::Legions => state[4] = request.target,
+            RequestKind::Taxes => state[5] = request.target,
             RequestKind::Sell => return self.trade(Some(city), None, request.resource, left, 14).await,
             RequestKind::Buy | RequestKind::Partners | RequestKind::Victory => {
                 let sql = "select id from cities where id <> $1 and neighbour = 0 order by id";

@@ -35,6 +35,7 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "online/city_construction.h"
+#include "online/debt.h"
 #include "online/sim.h"
 #include "online/sim_rules.h"
 #include "scenario/allowed_building.h"
@@ -726,6 +727,11 @@ static int empire_service(const int32_t *args)
     return SIM_OK;
 }
 
+static int debt_agreement(const int32_t *args)
+{
+    return debt_agreement_accept();
+}
+
 /* ---- Trade ---- */
 
 static int resource_stockpile(const int32_t *args)
@@ -912,6 +918,7 @@ static const city_command_handler GOVERNMENT_COMMANDS[] = {
     [CITY_CMD_REQUEST_DISPATCH - CITY_CMD_TAX_RATE] = { request_dispatch, 2 },
     [CITY_CMD_DISTANT_BATTLE - CITY_CMD_TAX_RATE] = { distant_battle, 0 },
     [CITY_CMD_EMPIRE_SERVICE - CITY_CMD_TAX_RATE] = { empire_service, 2 },
+    [CITY_CMD_DEBT_AGREEMENT - CITY_CMD_TAX_RATE] = { debt_agreement, 0 },
 };
 
 static const city_command_handler TRADE_COMMANDS[] = {

@@ -11,6 +11,7 @@
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/text.h"
+#include "online/debt.h"
 #include "window/online/goals.h"
 
 #define ADVISOR_HEIGHT 27
@@ -96,7 +97,14 @@ static int draw_background(void)
     }
     y += draw_fact(online_text(TR_ONLINE_ROME_TRIBUTE,
         online_text_number(city_finance_overview_last_year()->expenses.tribute), 0, 0), y);
-    draw_fact(online_text(TR_ONLINE_ROME_NO_SALARY, online_text_number(city_finance_treasury()), 0, 0), y);
+    int offer = debt_agreement_offer();
+    int owed = debt_agreement_owed();
+    if (offer > 0 || owed > 0) {
+        draw_fact(online_text(offer > 0 ? TR_ONLINE_DEBT_OFFER : TR_ONLINE_DEBT_OWED,
+            online_text_number(offer > 0 ? offer : owed), 0, 0), y);
+    } else {
+        draw_fact(online_text(TR_ONLINE_ROME_NO_SALARY, online_text_number(city_finance_treasury()), 0, 0), y);
+    }
     return ADVISOR_HEIGHT;
 }
 

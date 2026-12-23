@@ -4,7 +4,7 @@ use claudius_world::config::Config;
 use claudius_world::replay::replay;
 use claudius_world::rules::EmpireRules;
 use claudius_world::server::{identify, Server};
-use claudius_world::{db, economy, war};
+use claudius_world::{db, economy, sensors, war};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -17,6 +17,7 @@ const USAGE: &str = "usage: claudius-world [--config FILE] COMMAND
   run              runs the empire until SIGTERM or Ctrl-C
   check-config     reads the configuration and the atlas, founds a city as a test, and shows the result
   audit            checks the books of the market and the armies, also while the empire is open
+  sensors [DAYS]   how the game went in the last days (default: 7), also while the empire is open. Names nobody
   replay BATTLE    simulates a finished battle again and compares how it ends
 
 CLAUDIUS_DATABASE_URL replaces database.url. RUST_LOG chooses what is logged (default: info).
@@ -26,6 +27,7 @@ enum Command {
     Run,
     CheckConfig,
     Audit,
+    Sensors(i64),
     Replay(i64),
 }
 
@@ -39,6 +41,10 @@ fn arguments() -> Option<(Option<PathBuf>, Command)> {
         "run" => Command::Run,
         "check-config" => Command::CheckConfig,
         "audit" => Command::Audit,
+        "sensors" => Command::Sensors(match args.next() {
+            Some(days) => days.parse().ok().filter(|days| (1..=3650).contains(days))?,
+            None => 7,
+        }),
         "replay" => Command::Replay(args.next()?.parse().ok()?),
         _ => return None,
     };
@@ -63,6 +69,7 @@ async fn main() -> ExitCode {
             Command::Run => run(config).await,
             Command::CheckConfig => check_config(config).await,
             Command::Audit => audit(&config).await,
+            Command::Sensors(days) => show_sensors(&config, days).await,
             Command::Replay(battle) => show_replay(&config, battle).await,
         },
         Err(error) => Err(error),
@@ -157,6 +164,12 @@ async fn audit(config: &Config) -> Result<ExitCode> {
     }
     println!("{}", if problems.is_empty() { "the armies are right" } else { "THE ARMIES ARE WRONG" });
     Ok(if audit.problems.is_empty() && problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+async fn show_sensors(config: &Config, days: i64) -> Result<ExitCode> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+    print!("{}", sensors::report(&mut db::connect(&config.database.url).await?, now, days).await?);
+    Ok(ExitCode::SUCCESS)
 }
 
 async fn show_replay(config: &Config, battle: i64) -> Result<ExitCode> {

@@ -82,6 +82,8 @@ const uint8_t *online_goals_request(int kind, int step, int resource, int target
             return online_text(TR_ONLINE_REQUEST_PARTNERS, number, 0, 0);
         case CN_REQUEST_VICTORY:
             return translation_for(TR_ONLINE_REQUEST_VICTORY);
+        case CN_REQUEST_TAXES:
+            return online_text(TR_ONLINE_REQUEST_TAXES, number, 0, 0);
         default:
             return translation_for(TR_ONLINE_GOALS);
     }
@@ -110,6 +112,8 @@ const uint8_t *online_goals_request_help(const cn_roman_request *request)
             return translation_for(TR_ONLINE_REQUEST_PARTNERS_HELP);
         case CN_REQUEST_VICTORY:
             return translation_for(TR_ONLINE_REQUEST_VICTORY_HELP);
+        case CN_REQUEST_TAXES:
+            return translation_for(TR_ONLINE_REQUEST_TAXES_HELP);
         default:
             return 0;
     }

@@ -14,6 +14,7 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | The mint | 500 for a load of gold, that costs 350 | the gold: 33 loads per hour of two mines, 16,500 Dn |
 | Requests of Rome | 1,000 to 2,000 per day | 12,000 in 7 days |
 | A new city, and its rescue | 7,500 at the start, 4,500 the first time it is in debt | once |
+| Agreement with Rome | the whole debt leaves the treasury | only beyond 5,000 of debt, and it is paid back: a quarter of the profit of each year |
 | What a city loses in a month without its governor is given back | its wages less its taxes | a tenth of the speed, 24 hours |
 
 | Destroyed | How much |
@@ -22,8 +23,9 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | Levies of buildings | 180, 1,440 and 8,600 |
 | Neighbours sell | at 125 %, raw materials and food only |
 | Rome sells | at 200 % (150 % with a single city) |
-| Tribute to Rome | a quarter of the profit of each year, at least 50 to 500 |
-| Buildings, festivals, games, clearing rocks, thefts, interests | what the governor decides |
+| Tribute to Rome | a quarter of the profit of each year, at least 50 to 500. Another quarter while there is an agreement to pay |
+| Interest | 10 % a year of the first 5,000 of a debt: 3,750 per hour at most |
+| Buildings, festivals, games, clearing rocks, thefts | what the governor decides |
 | The [great work](#the-great-work) | what the governors decide: 24,000 and goods for 18,000 in a season for every 2,000 people, if everybody helps |
 
 Between players denarii only change hands: the ledger of the server says so for each deal, and `claudius-world audit` checks it.
@@ -52,7 +54,8 @@ bets.
 - One product is enough for a young city: two workshops of pottery sell for 5,800 per hour to the neighbours.
 - These are towns on paper with perfect streets, where every house sees the tax collector. In a real one of 1,100 to 1,800 people 61 %
   paid. With 60 % a grown city breaks even at 8 % and earns 33,000 at 12 %.
-- Nobody dies of not trading. The houses stop at the level that the land allows, and the treasury goes down to the interests.
+- Nobody dies of not trading. The houses stop at the level that the land allows, and the treasury goes down little by
+  little: only the first 5,000 Dn of a debt cost interest, and Rome takes the debt over if the governor wants it.
 
 ### Taxes
 

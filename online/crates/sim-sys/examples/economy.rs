@@ -523,7 +523,7 @@ fn old(snapshots: Vec<String>) {
 /// Cities whose governor still has a salary, savings and a bet, as they were before: to see what the game makes of them.
 fn savings(dir: String) {
     let dir = PathBuf::from(dir);
-    for (name, treasury) in [("savings-rich", 40_000), ("savings-poor", 300)] {
+    for (name, treasury) in [("savings-rich", 40_000), ("savings-poor", 300), ("savings-debt", -12_345)] {
         let file = dir.join(format!("{name}.clsn"));
         with_city(move |sim| {
             sim.new_populated_city(&map(BIG), "", 7, 14).expect("city");

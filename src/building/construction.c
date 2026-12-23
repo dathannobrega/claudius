@@ -42,6 +42,7 @@
 #include "map/water_supply.h"
 #include "online/city_command.h"
 #include "online/city_preview.h"
+#include "online/debt.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "online/sim_rules.h"
@@ -1008,7 +1009,7 @@ void building_construction_update(int x, int y, int grid_offset)
         city_preview_restart();
         game_undo_backup_map();
     }
-    if (!type || city_finance_out_of_money()) {
+    if (!type || (city_finance_out_of_money() && !debt_allows_building(type))) {
         data.cost_preview = 0;
         return;
     }
@@ -1299,7 +1300,7 @@ static struct {
 
 static int is_out_of_money(building_type type)
 {
-    if (!city_finance_out_of_money()) {
+    if (!city_finance_out_of_money() || debt_allows_building(type)) {
         return 0;
     }
     // allow wells even when out of money, but limit to 5
@@ -1583,7 +1584,8 @@ void building_construction_place(void)
             clicked.y_start = clicked.y_end;
         }
         // these rules are checked again when the command is applied. Here they save a useless trip
-        if (is_refused || (type != BUILDING_WELL && !city_finance_can_afford(cost))) {
+        if (is_refused ||
+            (type != BUILDING_WELL && !debt_allows_building(type) && !city_finance_can_afford(cost))) {
             city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
             return;
         }

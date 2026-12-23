@@ -3,12 +3,14 @@
 #include "game/resource.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/city_command.h"
 #include "online/client/empire.h"
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "online/debt.h"
 #include "window/online/great_work.h"
 #include "window/online/notices.h"
 #include "window/online/ui.h"
@@ -28,6 +30,8 @@
 #define CARD_HEIGHT 118
 #define VISIBLE_CARDS 3
 #define EXCHANGE_WIDTH 124
+#define DEBT_BUTTON_WIDTH 150
+#define MILLIS_FOR_AN_ORDER 3000
 #define PROGRESS_WIDTH 130
 
 #define TOP_ROWS 10
@@ -51,6 +55,7 @@ static struct {
     int ranking;
     int is_loading;
     int64_t next_update;
+    int64_t agreement_sent;
     ui_list requests;
     ui_list hall;
 } data;
@@ -157,6 +162,36 @@ static void layout_request(const cn_roman_request *request, const cn_requests_st
     ui_row(0);
 }
 
+/**
+ * What Rome offers to a city in debt, and what the city owes it afterwards. Only the city that is played here knows it
+ * @return its height, 0 if there is nothing to say
+ */
+static int layout_debt(int x, int y)
+{
+    if (online_session_place() != ONLINE_PLACE_CITY) {
+        return 0;
+    }
+    int offer = debt_agreement_offer();
+    int owed = debt_agreement_owed();
+    int height = 0;
+    if (offer > 0) {
+        height = ui_text_lines(online_text(TR_ONLINE_DEBT_OFFER, online_text_number(offer), 0, 0), x, y,
+            TEXT_WIDTH - DEBT_BUTTON_WIDTH - 12, FONT_NORMAL_BLACK, 0);
+        // until the order comes back from the server the offer is still there
+        int is_waiting = cn_server_time() < data.agreement_sent + MILLIS_FOR_AN_ORDER;
+        if (ui_button_unless("debt agreement", x + TEXT_WIDTH - DEBT_BUTTON_WIDTH, y, DEBT_BUTTON_WIDTH, 27,
+            translation_for(is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_DEBT_ACCEPT), UI_NEWS,
+            is_waiting ? translation_for(TR_ONLINE_WAITING_HELP) : 0)) {
+            data.agreement_sent = cn_server_time();
+            city_command_debt_agreement();
+        }
+    } else if (owed > 0) {
+        height = ui_text_lines(online_text(TR_ONLINE_DEBT_OWED, online_text_number(owed), 0, 0), x, y, TEXT_WIDTH,
+            FONT_NORMAL_BLACK, 0);
+    }
+    return height;
+}
+
 static void layout_requests(int x, int y)
 {
     int64_t city = online_goals_city();
@@ -164,8 +199,11 @@ static void layout_requests(int x, int y)
         ui_text_lines(translation_for(TR_ONLINE_GOALS_NO_CITY), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
         return;
     }
-    ui_text_lines(translation_for(TR_ONLINE_GOALS_EXPLAINED), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
-    y += 40;
+    int text_height = layout_debt(x, y);
+    if (!text_height) {
+        ui_text_lines(translation_for(TR_ONLINE_GOALS_EXPLAINED), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
+    }
+    y += text_height > 32 ? text_height + 8 : 40;
     cn_requests_state state;
     if (!cn_requests_state_get(city, &state)) {
         memset(&state, 0, sizeof(state));

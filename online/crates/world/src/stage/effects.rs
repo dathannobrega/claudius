@@ -8,6 +8,7 @@ use super::journal::{lock_stage, StageId, LOCK_STAGE};
 use super::snapshot::Snapshot;
 use crate::empire::{stage_key, Unit};
 use crate::goals::{self, Deed};
+use crate::sensors::{self, Month};
 use crate::world::World;
 use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
@@ -259,26 +260,37 @@ impl Work {
         let city = self.stage.city;
         match event.kind {
             kinds::EVT_CITY_REPORT => {
-                let [_, _, population, treasury, culture, prosperity, _peace, _favor, _unemployment, food_months, _wages, legions, ..] =
+                let [_, _, population, treasury, culture, prosperity, _peace, _favor, unemployment, food_months, wages, legions, tax_rate, taxed, happiness, owed] =
                     event.args[..]
                 else {
-                    return Err(anyhow!("short report"));
+                    return Err(anyhow!("a report of {} numbers", event.args.len()));
                 };
-                let sql = "update cities set population = $2, treasury = $3 where id = $1 and neighbour = 0";
-                let statement = unit.prepare(sql).await?;
+                let month = Month {
+                    population,
+                    treasury,
+                    culture,
+                    prosperity,
+                    unemployment,
+                    food_months,
+                    wages,
+                    legions,
+                    tax_rate,
+                    taxed,
+                    happiness,
+                    owed,
+                };
+                sensors::ready(unit).await?;
                 let shared: &Unit = unit;
                 // they leave together and in this order: everybody else waits, and this happens more than anything else
-                let (changed, seen) = tokio::try_join!(
-                    async { Ok(shared.db().execute(&statement, &[&city, &population, &treasury]).await?) },
-                    shared.city(city),
-                )?;
-                if changed == 0 {
+                let (is_of_a_player, seen) =
+                    tokio::try_join!(sensors::on_month(shared, city, &month), shared.city(city))?;
+                if !is_of_a_player {
                     // the server governs it, and only lends it a town for the battle
                     return Ok(());
                 }
                 unit.publish(WorldUpdate::City(seen.with_context(|| format!("city {city} does not exist"))?));
                 economy::on_month(unit, city).await?;
-                let report = goals::Report { population, culture, prosperity, food_months, legions };
+                let report = goals::Report { population, culture, prosperity, food_months, legions, taxed };
                 goals::on_deed(unit, Deed::Month { city, report }).await
             }
             kinds::EVT_CITY_LOST => {
@@ -501,7 +513,7 @@ mod tests {
         let stage = StageId { key: StreamKey::City(city), city, epoch: 1 };
         let work = Work { world: world.clone(), stage, reports, confirmed };
         let (people, culture) = (800 + number * 3, 10 + number / 6);
-        let args = vec![number, 0, people, 5000, culture, 20, 50, 50, 5, 6, 30, 2, 0, 0, 0, 0];
+        let args = vec![number, 0, people, 5000, culture, 20, 50, 50, 5, 6, 30, 2, 9, 80, 60, 0];
         let tick = number as u32 * 800;
         let event = SimEvent { tick, seq: 0, kind: kinds::EVT_CITY_REPORT, args };
         assert!(work.apply(&[event], tick, None).await);

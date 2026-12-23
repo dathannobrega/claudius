@@ -305,6 +305,7 @@ fn types_are_those_of_the_headers() {
         CN_REQUEST_PROSPERITY = RequestKind::Prosperity,
         CN_REQUEST_PARTNERS = RequestKind::Partners,
         CN_REQUEST_VICTORY = RequestKind::Victory,
+        CN_REQUEST_TAXES = RequestKind::Taxes,
         CN_RANKING_PEOPLE = Ranking::People,
         CN_RANKING_TRADE = Ranking::Trade,
         CN_RANKING_CULTURE = Ranking::Culture,

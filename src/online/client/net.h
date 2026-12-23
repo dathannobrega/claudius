@@ -23,7 +23,7 @@
 
 #define CN_NAME_SIZE 132
 #define CN_TEXT_SIZE 1204
-#define CN_FIRST_STEPS 6         /**< Requests of Rome that guide a new city */
+#define CN_FIRST_STEPS 7         /**< Requests of Rome that guide a new city */
 #define CN_MIN_ARMY_SOLDIERS 10 /**< An army that leaves with fewer turns back at once, see CN_EVENT_ARMY_TOO_SMALL */
 
 typedef enum {
@@ -464,7 +464,8 @@ typedef enum {
     CN_REQUEST_CULTURE,
     CN_REQUEST_PROSPERITY,
     CN_REQUEST_PARTNERS,       /**< different cities to trade with */
-    CN_REQUEST_VICTORY         /**< sieges won, as attacker or as defender */
+    CN_REQUEST_VICTORY,        /**< sieges won, as attacker or as defender */
+    CN_REQUEST_TAXES           /**< people whose taxes are collected, in percent */
 } cn_request_kind;
 
 typedef enum {

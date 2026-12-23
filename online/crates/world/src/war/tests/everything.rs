@@ -1673,6 +1673,7 @@ impl World {
                     prosperity: self.random.random_range(0..=100),
                     food_months: 3,
                     legions: self.random.random_range(0..=FORTS),
+                    taxed: 60,
                 };
                 let end = self.fate();
                 self.unit(end, async |unit: &mut Unit| {

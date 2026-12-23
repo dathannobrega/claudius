@@ -23,6 +23,7 @@ pub fn step(config: &GoalsConfig, step: u8) -> Wish {
         3 => (RequestKind::Sell, 1),
         4 => (RequestKind::Buy, 1),
         5 => (RequestKind::People, config.first_steps.people),
+        6 => (RequestKind::Taxes, config.first_steps.taxed),
         _ => (RequestKind::Legions, 1),
     };
     Wish { step, kind, resource: 0, target }

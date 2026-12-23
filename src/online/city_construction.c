@@ -15,6 +15,7 @@
 #include "map/property.h"
 #include "online/city_command.h"
 #include "online/city_preview.h"
+#include "online/debt.h"
 #include "online/sim.h"
 #include "scenario/allowed_building.h"
 
@@ -97,7 +98,7 @@ static int apply_online(construction *c)
     city_preview_restart();
     int cost = building_construction_measure(c->x_start, c->y_start, c->x_end, c->y_end);
     city_preview_discard();
-    if (c->type != BUILDING_WELL && !city_finance_can_afford(cost)) {
+    if (c->type != BUILDING_WELL && !debt_allows_building(c->type) && !city_finance_can_afford(cost)) {
         city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
         building_construction_clear_type();
         return SIM_ERR_REJECTED;

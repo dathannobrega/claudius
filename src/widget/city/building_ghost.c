@@ -43,6 +43,7 @@
 #include "map/water.h"
 #include "map/water_supply.h"
 #include "online/city_preview.h"
+#include "online/debt.h"
 #include "online/sim.h"
 #include "scenario/property.h"
 #include "widget/city/city.h"
@@ -439,7 +440,7 @@ static int is_fully_blocked(int map_x, int map_y, building_type type, int buildi
         building_monument_count_grand_temples() >= config_get(CONFIG_GP_CH_MAX_GRAND_TEMPLES)) {
         return 1;
     }
-    if (city_finance_out_of_money()) {
+    if (city_finance_out_of_money() && !debt_allows_building(type)) {
         return 1;
     }
     return 0;

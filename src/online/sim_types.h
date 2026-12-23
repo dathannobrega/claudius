@@ -100,7 +100,8 @@ enum { SIM_DOCTRINE_DEFEND_GATES = 0, SIM_DOCTRINE_HOLD_CENTER = 1, SIM_DOCTRINE
 
 typedef enum {
     SIM_EVT_NONE = 0,
-    SIM_EVT_CITY_REPORT,         /**< monthly: year, month, population, treasury, culture, prosperity, peace, favor, unemployment_percent, food_months, wages, num_legions */
+    SIM_EVT_CITY_REPORT,         /**< monthly: year, month, population, treasury, culture, prosperity, peace, favor, unemployment_percent, food_months, wages, num_legions,
+                                      tax_percent, taxed_percent: of the people, whom the collectors reach, happiness, owed: to Rome, see online/debt.h */
     SIM_EVT_CITY_LOST,           /**< reason: the scenario would have ended. The city is never deleted online */
 
     SIM_EVT_TREASURY_DEBITED = 0x100,   /**< ref_lo, ref_hi, requested, taken (all or nothing) */

@@ -1337,6 +1337,9 @@ fn the_calendar_stops_during_a_siege() {
 fn cities_saved_before_there_were_wars_can_be_loaded() {
     with_city(|sim| {
         garrison(sim, 3, 16);
+        // what debt.c has said about the taxes is of a later version: first without it
+        let old = sim.save_without_war();
+        sim.load(&old).expect("an old snapshot");
         let (hash, old) = (sim.hash(), sim.save_without_war());
         begin(sim, 3_000, 30, HUMAN, HUMAN, &army(2));
         run(sim, 200);

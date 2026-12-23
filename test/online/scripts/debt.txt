@@ -1,0 +1,60 @@
+# A city that owes too much to build anything: what its advisors say, the agreement with Rome in the window of the requests, with the
+# mouse and with the keyboard, and what is left to pay. The city is `savings-debt` of the example `economy` of claudius-sim-sys. With
+# CLAUDIUS_FAKE_KNOWN=1
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+# from the map nobody knows what a city owes
+press goals
+wait_window goals
+wait 300
+expect_no_name debt agreement
+press close
+wait_window empire
+press enter
+wait_window city 20000
+expect_stat treasury < -5000
+key 3
+wait_window advisors
+wait 400
+shot debt-rome-advisor
+key -
+wait 400
+shot debt-finances
+dialog_click 500 26
+wait_window goals
+fake goals steps
+wait 300
+expect_explained
+shot debt-offer
+fake goals last steps
+tab_to debt agreement
+wait 200
+shot debt-offer-focus
+key Return
+wait_stat treasury > -5000 5000
+wait 300
+expect_no_name debt agreement
+shot debt-owed
+key Escape
+wait_window advisors
+wait 400
+shot debt-finances-owed
+key 3
+wait 300
+shot debt-rome-advisor-owed
+size 1920 1080
+wait 400
+shot debt-rome-advisor-large

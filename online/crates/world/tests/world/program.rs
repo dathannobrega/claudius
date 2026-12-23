@@ -115,5 +115,18 @@ async fn runs_saves_and_stops() -> Result<()> {
     client.enter(StreamKey::City(city)).await?;
     client.follow(500).await?;
     ensure!(client.mirror.mismatched.is_empty());
+
+    // he never left for longer than a moment, and neither the stop nor the crash made anything count twice
+    let visits = "select count(*) from visits where city = $1 and ended is null";
+    ensure!(db.query_one(visits, &[&city]).await?.get::<_, i64>(0) == 1);
+    let sensors = Command::new(env!("CARGO_BIN_EXE_claudius-world"))
+        .arg("--config")
+        .arg(&config)
+        .args(["sensors", "1"])
+        .output()
+        .await?;
+    let text = String::from_utf8(sensors.stdout)?;
+    ensure!(sensors.status.success() && text.contains("building: 2 times in 1 of 1 cities"), "{text}");
+    ensure!(!text.contains("Lucius") && !text.contains("Ostia"), "{text}");
     Ok(())
 }

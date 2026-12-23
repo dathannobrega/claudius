@@ -51,6 +51,7 @@
 #include "map/tiles.h"
 #include "map/water_supply.h"
 #include "online/city_figures.h"
+#include "online/debt.h"
 #include "online/economy.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
@@ -99,6 +100,7 @@ static void advance_month(void)
     scenario_price_change_process();
     city_victory_update_months_to_govern();
     upkeep_advance_month();
+    debt_advance_month();
     formation_update_monthly_morale_at_rest();
     city_message_decrease_delays();
     city_sentiment_decrement_blessing_boost();
