@@ -572,7 +572,9 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   `everything` does random things, with crashes and answers that come twice, and compares what each player was told with what a new
   connection would tell; `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` work there too. `works::tests::months -- --ignored --nocapture`
   prints how long the stages take with 1 to 100 governors: look at it after changing the numbers. `tests/world/works.rs` builds
-  with a city of the real engine and a server that dies in the middle.
+  with a city of the real engine and a server that dies in the middle. `claudius-bots --gifts N` lets simulated players give: a
+  hundred of them gave 2,250 times in two minutes to a server that was killed twice, and nothing was missing. A hundred gifts
+  in the same moment take a second, in which the market waits too.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

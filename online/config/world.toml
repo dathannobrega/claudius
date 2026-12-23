@@ -378,7 +378,7 @@ shipments_per_day = 20           # of one player, however small they are
 # The great work: a lighthouse or a road that everybody builds together, one in each season. Its stages need goods and denarii,
 # and the goods of its builders travel faster. With this the denarii of the grown cities have somewhere to go
 [works]
-enabled = true
+enabled = true                   # false: the one that has begun goes on, and no other begins
 stage_time = 604800              # 7 days: a stage lasts at least this long, and in this time nobody gives more than...
 most_shares = 3                  # ...so many equal parts, or the richest one would build it alone. After that everybody may
 # A stage grows with the governors who were in their cities in the last 7 days...
