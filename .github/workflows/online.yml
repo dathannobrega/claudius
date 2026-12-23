@@ -2,9 +2,17 @@
 name: Claudius Online
 on:
   push:
+    branches: [master]
     paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'test/translation/**', 'CMakeLists.txt', '.github/workflows/online.yml']
   pull_request:
     paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'test/translation/**', 'CMakeLists.txt', '.github/workflows/online.yml']
+  workflow_dispatch:
+
+# A branch with a pull request would run everything twice, and there are few computers with macOS: those that waited 15 minutes for one
+# were cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
