@@ -2575,7 +2575,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_NO_TRIBUTES, "Nadie paga tributo. Quien pierde una guerra entrega al vencedor una parte de lo que produce su tierra, durante un tiempo." },
     { TR_ONLINE_YOU_PAY, "Pagas %1% de: %2" },
     { TR_ONLINE_YOU_RECEIVE, "Recibes %1% de: %2" },
-    { TR_ONLINE_OTHERS, "El %1% de: %2" },
+    { TR_ONLINE_OTHERS, "%1% de: %2" },
     { TR_ONLINE_TRIBUTE_PAYS, "Paga el %1% de %2 a %3" },
     { TR_ONLINE_TRIBUTE_GETS, "Recibe el %1% de %2 de %3" },
     { TR_ONLINE_ENDS_IN, "Termina en %1" },
