@@ -1,6 +1,8 @@
 #ifndef GAME_GAME_H
 #define GAME_GAME_H
 
+#include "translation/language_choice.h"
+
 int game_pre_init(void);
 
 int game_init(void);
@@ -8,6 +10,9 @@ int game_init(void);
 int game_init_editor(void);
 
 int game_reload_language(void);
+
+/** Changes our own texts at once, also inside of an online city: nothing else is loaded again. config_save() is needed */
+void game_choose_text_language(language_choice choice);
 
 void game_run(void);
 

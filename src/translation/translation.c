@@ -6,13 +6,11 @@
 
 #include <string.h>
 
-/* Of all the texts of one language, and the English ones that it lacks: more than 100000 bytes in several of them */
-#define BUFFER_SIZE 200000
-
 static struct {
     uint8_t *strings[TRANSLATION_MAX_KEY];
-    uint8_t buffer[BUFFER_SIZE];
+    uint8_t buffer[TRANSLATION_BUFFER_SIZE];
     int buf_index;
+    language_type language;
 } data;
 
 static void set_strings(const translation_string *strings, int num_strings, int is_default)
@@ -25,7 +23,13 @@ static void set_strings(const translation_string *strings, int num_strings, int 
         if (is_default) {
             log_info("Translation key not found:", string->string, string->key);
         }
-        int length_left = BUFFER_SIZE - data.buf_index;
+        int length_left = TRANSLATION_BUFFER_SIZE - data.buf_index;
+        if (length_left <= (int) strlen(string->string)) {
+            // the end of the last text: an empty one
+            log_error("No room for the texts of this language: enlarge TRANSLATION_BUFFER_SIZE.", 0, string->key);
+            data.strings[string->key] = &data.buffer[data.buf_index - 1];
+            continue;
+        }
         encoding_from_utf8(string->string, &data.buffer[data.buf_index], length_left);
         data.strings[string->key] = &data.buffer[data.buf_index];
         data.buf_index += 1 + string_length(&data.buffer[data.buf_index]);
@@ -93,10 +97,21 @@ void translation_load(language_type language)
             log_error("Invalid translation selected", 0, 0);
     }
 
+    data.language = language;
     memset(data.strings, 0, sizeof(data.strings));
     data.buf_index = 0;
     set_strings(strings, num_strings, 0);
     set_strings(default_strings, num_default_strings, 1);
+}
+
+language_type translation_language(void)
+{
+    return data.language;
+}
+
+int translation_size(void)
+{
+    return data.buf_index;
 }
 
 const uint8_t *translation_for(translation_key key)

@@ -2,14 +2,21 @@
 name: Claudius Online
 on:
   push:
-    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'CMakeLists.txt', '.github/workflows/online.yml']
+    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'test/translation/**', 'CMakeLists.txt', '.github/workflows/online.yml']
   pull_request:
-    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'CMakeLists.txt', '.github/workflows/online.yml']
+    paths: ['src/**', 'ext/**', 'online/**', 'res/maps/**', 'test/translation/**', 'CMakeLists.txt', '.github/workflows/online.yml']
 
 permissions:
   contents: read
 
 jobs:
+  # also one of the tests, but here it says at once which texts are wrong
+  translations:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: test/translation/check.sh
+
   tests:
     runs-on: ubuntu-24.04
     services:
