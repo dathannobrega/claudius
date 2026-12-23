@@ -3104,7 +3104,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_HELP_SOON, "%1, en %2" },
     { TR_ONLINE_HELP_SEND_HOME, "Despedir" },
     { TR_ONLINE_HELP_SEND_HOME_QUESTION, "¿Despedir a estas legiones?" },
-    { TR_ONLINE_HELP_CAMPED, "En el campamento" },
+    { TR_ONLINE_HELP_CAMPED, "Acampadas" },
     { TR_ONLINE_HELP_SOLDIERS, "Soldados: %1, refuerzo" },
     { TR_ONLINE_HELP_PURPOSE, "Refuerzo para un aliado" },
     { TR_ONLINE_HELP_WATCH, "Ver la batalla" },

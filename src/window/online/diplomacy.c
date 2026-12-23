@@ -372,10 +372,10 @@ static void layout_alliance_list(int x, int y, int bottom, int max_members)
             ui_use_input();
             data.alliance = alliance.id;
         }
-        ui_text_fit(online_text_from_utf8(alliance.name), left + 8, top + 5, LIST_ROW_WIDTH - 156, FONT_NORMAL_PLAIN,
+        ui_text_fit(online_text_from_utf8(alliance.name), left + 8, top + 5, LIST_ROW_WIDTH - 170, FONT_NORMAL_PLAIN,
             alliance.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
         ui_text_right(online_text(TR_ONLINE_MEMBERS, online_text_number(alliance.members),
-            online_text_number(max_members), 0), left + LIST_ROW_WIDTH - 148, top + 5, 140, FONT_NORMAL_PLAIN,
+            online_text_number(max_members), 0), left + LIST_ROW_WIDTH - 162, top + 5, 154, FONT_NORMAL_PLAIN,
             COLOR_WHITE);
         ui_text_fit(online_text(TR_ONLINE_FOUNDED_BY, online_text_from_utf8(alliance.founder_name), 0, 0), left + 8,
             top + 20, LIST_ROW_WIDTH - 16, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
