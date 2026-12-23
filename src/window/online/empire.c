@@ -40,6 +40,7 @@
 
 #define BAR_HEIGHT 40
 #define FILTER_HEIGHT 30
+#define MIN_NAME_WIDTH 100
 #define MAP_TOP (BAR_HEIGHT + FILTER_HEIGHT)
 #define PANEL_BLOCKS 19
 #define PANEL_WIDTH (PANEL_BLOCKS * 16)
@@ -1285,7 +1286,10 @@ static void layout_bar(void)
         return;
     }
     const uint8_t *server = online_text_from_utf8(cn_server_name());
-    ui_text_fit(server, 14, 9, x - 24, FONT_LARGE_BLACK, 0);
+    int is_large = ui_text_width(server, FONT_LARGE_BLACK) <= x - 24;
+    if (is_large || x > MIN_NAME_WIDTH) {
+        ui_text_fit(server, 14, is_large ? 9 : 14, x - 24, is_large ? FONT_LARGE_BLACK : FONT_NORMAL_BLACK, 0);
+    }
     ui_block_mouse(0, 0, screen_width(), BAR_HEIGHT);
 }
 
@@ -1310,7 +1314,10 @@ static void layout_filter(void)
     if (ui_text_width(title, FONT_NORMAL_WHITE) > x - 12) {
         title = data.resource ? online_text_resource(data.resource) : translation_for(TR_ONLINE_WHO_HAS);
     }
-    ui_text_fit(title, 8, y + 10, x - 12, FONT_NORMAL_WHITE, 0);
+    // on the smallest screens the hints of the goods have to do
+    if (ui_text_width(title, FONT_NORMAL_WHITE) <= x - 12) {
+        ui_text(title, 8, y + 10, FONT_NORMAL_WHITE, 0);
+    }
     ui_group(x, y, count * size, size);
     for (int i = 0; i < count; i++) {
         int left = x + i * size;
