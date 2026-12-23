@@ -1,4 +1,4 @@
-# A governor without a city founds one with the keyboard only. Needs CLAUDIUS_FAKE_OWN_CITY=0
+# A governor without a city founds one with the keyboard only. It has to be played without CLAUDIUS_FAKE_OWN_CITY
 size 1024 768
 wait_window logo 20000
 click 512 400
