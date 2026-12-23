@@ -1,6 +1,7 @@
 #include "market.h"
 
 #include "game/resource.h"
+#include "graphics/panel.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/input.h"
@@ -17,10 +18,12 @@
 #include <string.h>
 
 #define WIDTH_BLOCKS 49
-#define HEIGHT_BLOCKS 37
+#define HEIGHT_BLOCKS 37        /* All that fits on the smallest screen */
+#define MORE_BLOCKS 4           /* Rows that are easier to hit, where there is room */
 #define MARGIN 16
 #define LIST_WIDTH 256
 #define LIST_ROW_HEIGHT 21
+#define LARGE_ROW_HEIGHT 24
 #define RIGHT_X (MARGIN + LIST_WIDTH + 12)
 #define RIGHT_WIDTH (WIDTH_BLOCKS * 16 - RIGHT_X - MARGIN)
 #define ROW_HEIGHT 20
@@ -54,6 +57,11 @@ static struct {
 } data = { 0, RESOURCE_WHEAT, TAB_OFFERS, SIDE_BUY, USUAL_QUANTITY, 0, USUAL_QUANTITY };
 
 static cn_order sorted[MAX_SHOWN_ORDERS];
+
+static int more_blocks(void)
+{
+    return screen_height() >= (HEIGHT_BLOCKS + MORE_BLOCKS) * BLOCK_SIZE ? MORE_BLOCKS : 0;
+}
 
 /* ---- What there is ---- */
 
@@ -212,37 +220,39 @@ static const uint8_t *why_no_order(void)
 
 static void layout_goods(int x, int y)
 {
+    const int row_height = more_blocks() ? LARGE_ROW_HEIGHT : LIST_ROW_HEIGHT;
+    const int text_y = (row_height - 11) / 2;
     ui_text(translation_for(TR_ONLINE_GOODS), x + 28, y, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 127, y, 58, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_SELL), x + LIST_WIDTH - 62, y, 58, FONT_NORMAL_BLACK, 0);
     ui_tooltip(x + LIST_WIDTH - 122, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_BUY_TOOLTIP));
     ui_tooltip(x + LIST_WIDTH - 62, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_SELL_TOOLTIP));
     y += 16;
-    ui_inner_panel(x, y, LIST_WIDTH / 16, 29);
+    ui_inner_panel(x, y, LIST_WIDTH / 16, 29 + more_blocks());
     y += 9;
-    ui_group(x, y, LIST_WIDTH, LIST_ROW_HEIGHT * (RESOURCE_MAX - RESOURCE_MIN));
+    ui_group(x, y, LIST_WIDTH, row_height * (RESOURCE_MAX - RESOURCE_MIN));
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
-        int state = ui_area(ui_name("goods", resource), x + 4, y, LIST_WIDTH - 8, LIST_ROW_HEIGHT);
+        int state = ui_area(ui_name("goods", resource), x + 4, y, LIST_WIDTH - 8, row_height);
         int is_selected = resource == data.resource;
         if (is_selected) {
             ui_mark_selected();
-            ui_fill(x + 5, y, LIST_WIDTH - 10, LIST_ROW_HEIGHT, 0xff7a3018);
+            ui_fill(x + 5, y, LIST_WIDTH - 10, row_height, 0xff7a3018);
         }
         if (is_selected || (ui_is_drawing() && (state & UI_HOVERED))) {
-            ui_frame(x + 5, y, LIST_WIDTH - 10, LIST_ROW_HEIGHT, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
+            ui_frame(x + 5, y, LIST_WIDTH - 10, row_height, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
         }
         if (state & UI_CLICKED) {
             data.resource = resource;
             suggest_order();
         }
-        ui_image_in(resource_get_data(resource)->image.icon, x + 8, y + 1, 20, 19);
-        ui_text_fit(online_text_resource(resource), x + 32, y + 5, LIST_WIDTH - 156, FONT_NORMAL_WHITE, 0);
+        ui_image_in(resource_get_data(resource)->image.icon, x + 8, y + (row_height - 19) / 2, 20, 19);
+        ui_text_fit(online_text_resource(resource), x + 32, y + text_y, LIST_WIDTH - 156, FONT_NORMAL_WHITE, 0);
         int buy = online_empire_best_price(resource, SIDE_BUY);
         int sell = online_empire_best_price(resource, SIDE_SELL);
         const uint8_t *none = (const uint8_t *) "-";
-        ui_text_right(buy ? online_text_number(buy) : none, x + LIST_WIDTH - 122, y + 5, 54, FONT_NORMAL_WHITE, 0);
-        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + 5, 54, FONT_NORMAL_WHITE, 0);
-        y += LIST_ROW_HEIGHT;
+        ui_text_right(buy ? online_text_number(buy) : none, x + LIST_WIDTH - 122, y + text_y, 54, FONT_NORMAL_WHITE, 0);
+        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + text_y, 54, FONT_NORMAL_WHITE, 0);
+        y += row_height;
     }
 }
 
@@ -377,6 +387,8 @@ static int is_traded_by_neighbours(int resource, int side)
 
 static void layout_offers_side(int side, ui_list *list, int x, int y, int width, int height)
 {
+    const int row_height = more_blocks() ? LARGE_ROW_HEIGHT : ROW_HEIGHT;
+    const int text_y = (row_height - 10) / 2;
     ui_text_fit(translation_for(side == SIDE_SELL ? TR_ONLINE_OFFERS_SELL : TR_ONLINE_OFFERS_BUY), x, y, width,
         FONT_NORMAL_BLACK, 0);
     y += 16;
@@ -391,28 +403,27 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
         return;
     }
     int list_height = height - 12;
-    int visible = ui_list_visible_rows(list_height, ROW_HEIGHT);
-    int first = ui_list_begin(list, x + 6, y + 6, width - 10, list_height, ROW_HEIGHT, count);
+    int visible = ui_list_visible_rows(list_height, row_height);
+    int first = ui_list_begin(list, x + 6, y + 6, width - 10, list_height, row_height, count);
     int row_width = width - 12 - (count > visible ? 30 : 0);
     for (int i = first; i < count && i < first + visible; i++) {
-        int row_y = y + 7 + (i - first) * ROW_HEIGHT;
+        int row_y = y + 7 + (i - first) * row_height;
         ui_row(sorted[i].id);
         int state = ui_area(ui_name(side == SIDE_SELL ? "sell offer" : "buy offer", i), x + 6, row_y, row_width,
-            ROW_HEIGHT);
+            row_height);
         if (ui_is_drawing() && (state & UI_HOVERED) && !sorted[i].mine) {
-            ui_frame(x + 6, row_y, row_width, ROW_HEIGHT, COLOR_WHITE);
+            ui_frame(x + 6, row_y, row_width, row_height, COLOR_WHITE);
         }
         const online_city *trader = online_empire_find_city(sorted[i].city);
         int is_neighbour = trader && trader->net.neighbour;
         font_t font = sorted[i].mine ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE;
         color_t color = sorted[i].mine ? UI_COLOR_DIM : 0;
-        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, color);
-        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5,
-            48,
-            font, color);
-        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102,
+        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + text_y, 40, font, color);
+        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + text_y,
+            48, font, color);
+        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + text_y, row_width - 102,
             is_neighbour ? FONT_NORMAL_PLAIN : font, is_neighbour ? UI_COLOR_NEIGHBOUR : color);
-        ui_tooltip(x + 6, row_y, row_width, ROW_HEIGHT, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
+        ui_tooltip(x + 6, row_y, row_width, row_height, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
             is_neighbour ? TR_ONLINE_NEIGHBOUR_OFFER : TR_ONLINE_TAKE_OFFER));
         if (state & UI_CLICKED) {
             take_offer(&sorted[i]);
@@ -576,7 +587,8 @@ static void layout_resource_title(int x, int y)
 static void layout(void)
 {
     int x, y;
-    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, (const uint8_t *) "", &x, &y);
+    const int more = more_blocks() * BLOCK_SIZE;
+    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS + more_blocks(), (const uint8_t *) "", &x, &y);
     layout_header(x, y);
     if (ui_button("close", x + WIDTH_BLOCKS * 16 - 116, y + 12, 100, 26, translation_for(TR_ONLINE_CLOSE), 0)) {
         window_go_back();
@@ -596,7 +608,7 @@ static void layout(void)
         }
     }
     int top = y + 84;
-    int bottom = y + HEIGHT_BLOCKS * 16 - NOTICES_HEIGHT;
+    int bottom = y + HEIGHT_BLOCKS * 16 + more - NOTICES_HEIGHT;
     layout_messages(x + MARGIN + 4, bottom + 5, WIDTH_BLOCKS * 16 - 2 * MARGIN - 8);
     if (data.tab == TAB_OWN_ORDERS) {
         layout_own_orders(right, top, bottom - top);
@@ -608,8 +620,9 @@ static void layout(void)
     }
     layout_resource_title(right, top);
     int list_width = (RIGHT_WIDTH - 8) / 2 / 16 * 16;
-    layout_offers_side(SIDE_SELL, &data.sell_list, right, top + 28, list_width, 196);
-    layout_offers_side(SIDE_BUY, &data.buy_list, right + RIGHT_WIDTH - list_width, top + 28, list_width, 196);
+    layout_offers_side(SIDE_SELL, &data.sell_list, right, top + 28, list_width, 196 + more);
+    layout_offers_side(SIDE_BUY, &data.buy_list, right + RIGHT_WIDTH - list_width, top + 28, list_width, 196 + more);
+    top += more;
     ui_line(right, top + 232, RIGHT_WIDTH);
     layout_new_order(right, top + 240);
     ui_line(right, top + 356, RIGHT_WIDTH);
