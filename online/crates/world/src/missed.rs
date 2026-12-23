@@ -69,7 +69,9 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         | Notice::HelpLeft { .. }
         | Notice::GarrisonChanged { .. }
         | Notice::Goals(GoalNotice::SeasonOver { .. })
-        | Notice::Society(_) => None,
+        | Notice::Society(_)
+        // who helped to build it is remembered by the work itself
+        | Notice::Works(_) => None,
     }
 }
 

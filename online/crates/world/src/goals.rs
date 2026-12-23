@@ -66,6 +66,8 @@ pub enum Deed<'a> {
     Siege { attacker: CityId, defender: CityId, attacker_won: bool, attacker_losses: i32, defender_losses: i32 },
     /// Legions of this city helped an ally to repel an attacker. It is called once per governor who did.
     Help { helper: CityId, attacker: CityId },
+    /// This governor gave something to the great work, worth so many denarii. The glory is already in `work_gifts`.
+    Built { account: AccountId, denarii: i64, glory: i32 },
 }
 
 /// Goods that changed hands between two cities, or between a city and Rome (`None`).
@@ -132,6 +134,10 @@ async fn count(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
             let sides = sides(unit, &[helper, attacker]).await?;
             let (Some(helper), Some(loser)) = (sides.get(&helper), sides.get(&attacker)) else { return Ok(()) };
             rankings::on_victory(unit, helper, loser, Victory::Help).await
+        }
+        Deed::Built { account, denarii, glory } => {
+            rankings::on_built(unit, account, denarii).await?;
+            rankings::add_glory(unit, account, glory).await
         }
     }
 }

@@ -71,10 +71,13 @@ pub enum Ranking {
     War,
     /// Won in this season.
     Glory,
+    /// Denarii that he gave to the great work of this season, with what the goods are worth.
+    Builders,
 }
 
 impl Ranking {
-    pub const ALL: [Ranking; 5] = [Ranking::People, Ranking::Trade, Ranking::Culture, Ranking::War, Ranking::Glory];
+    pub const ALL: [Ranking; 6] =
+        [Ranking::People, Ranking::Trade, Ranking::Culture, Ranking::War, Ranking::Glory, Ranking::Builders];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

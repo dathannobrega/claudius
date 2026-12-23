@@ -18,6 +18,7 @@ mod real_war;
 mod sieges;
 mod society;
 mod war;
+mod works;
 
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::kinds::SYS_SET_ABSENCE;

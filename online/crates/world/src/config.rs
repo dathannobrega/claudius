@@ -5,6 +5,7 @@ use crate::goals::GoalsConfig;
 use crate::neighbours::NeighboursConfig;
 use crate::society::SocietyConfig;
 use crate::war::WarConfig;
+use crate::works::WorksConfig;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,6 +31,7 @@ pub struct Config {
     pub neighbours: NeighboursConfig,
     pub goals: GoalsConfig,
     pub society: SocietyConfig,
+    pub works: WorksConfig,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -279,6 +281,7 @@ impl Config {
         self.neighbours.check()?;
         self.goals.check()?;
         self.society.check()?;
+        self.works.check()?;
         for name in self.rules.keys() {
             let valid = name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
             ensure!(valid && !name.is_empty(), "rules: `{name}` is not the name of a rule");
@@ -379,7 +382,7 @@ mod tests {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             if line.starts_with('[') {
                 let name = line.trim_start_matches('[');
-                is_new = ["neighbours", "goals", "society"].iter().any(|new| name.starts_with(new));
+                is_new = ["neighbours", "goals", "society", "works"].iter().any(|new| name.starts_with(new));
             }
             if !is_new {
                 old += line;

@@ -454,6 +454,26 @@ pub extern "C" fn cn_ask_hall() -> c_int {
     with(0, |library| library.client.ask_hall())
 }
 
+// ---------------------------------------------------------------- the great work
+
+list!(cn_work_need_count, cn_work_need_get, CnWorkNeed, work_needs);
+list!(cn_work_builder_count, cn_work_builder_get, CnStanding, work_builders);
+list!(cn_work_boon_count, cn_work_boon_get, CnWorkBoon, work_boons);
+list!(cn_monument_count, cn_monument_get, CnMonument, monuments);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_work_get(out: *mut CnWork) -> c_int {
+    let work = with(None, |library| library.client.work());
+    unsafe { write(out, work) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_give_to_work(city: i64, resource: i32, quantity: i32) -> c_int {
+    with(0, |library| library.client.give_to_work(city, resource, quantity))
+}
+
 // ---------------------------------------------------------------- pacts, alliances and messages
 
 /// # Safety

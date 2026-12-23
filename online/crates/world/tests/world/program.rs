@@ -2,7 +2,7 @@
 
 use crate::real::repository;
 use anyhow::{ensure, Context, Result};
-use claudius_protocol::StreamKey;
+use claudius_protocol::{Notice, StreamKey};
 use claudius_transport::{connect_with, ConnectOptions, Kind, Trust};
 use claudius_world::testing::{Copy, Player, TestClient, TestDatabase};
 use std::net::SocketAddr;
@@ -85,7 +85,7 @@ async fn runs_saves_and_stops() -> Result<()> {
     program.signal(libc::SIGTERM);
     ensure!(client.end().await? == Some(claudius_protocol::GoodbyeReason::ShuttingDown));
     // besides what Rome says about its requests
-    client.notices.retain(|notice| !matches!(notice, claudius_protocol::Notice::Goals(_)));
+    client.notices.retain(|notice| !matches!(notice, Notice::Goals(_) | Notice::Works(_)));
     ensure!(client.notices.len() == 1, "{:?}", client.notices);
     let status = tokio::time::timeout(Duration::from_secs(20), program.process.wait()).await??;
     ensure!(status.code() == Some(0), "{status}");

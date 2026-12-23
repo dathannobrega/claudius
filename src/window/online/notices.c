@@ -74,6 +74,9 @@ void window_online_notices_layout_last(int x, int y, int width)
         return;
     }
     int first = count > 2 ? count - 2 : 0;
+    if (ui_text_width(online_notices_get(first)->text, FONT_NORMAL_PLAIN) > width) {
+        first = count - 1;
+    }
     for (int i = first; i < count; i++) {
         const online_notice *notice = online_notices_get(i);
         ui_text_fit(notice->text, x, y + (i - first) * 16, width, FONT_NORMAL_PLAIN, colors[notice->kind]);

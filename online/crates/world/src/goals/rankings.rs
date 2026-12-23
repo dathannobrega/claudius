@@ -43,6 +43,10 @@ pub async fn add_glory(unit: &mut Unit, account: AccountId, glory: i32) -> Resul
     Ok(())
 }
 
+pub async fn on_built(unit: &Unit, account: AccountId, denarii: i64) -> Result<()> {
+    add(unit, Ranking::Builders, &BTreeMap::from([(account, denarii)])).await
+}
+
 /// The cities of this governor may have changed.
 pub async fn on_month(unit: &Unit, account: AccountId) -> Result<()> {
     let sql = "with cities as (
@@ -154,6 +158,7 @@ pub async fn glories(unit: &Unit, accounts: &[AccountId]) -> Result<Vec<(Account
     let sql = "select a.id, coalesce((select value from standings where account = a.id and ranking = $2), 0),
                    (select coalesce(sum(r.glory), 0)::bigint from cities c join goal_requests r on r.city = c.id
                     where c.owner = a.id and r.state = 1)
+                   + (select coalesce(sum(g.glory), 0)::bigint from work_gifts g where g.account = a.id)
                from unnest($1::bigint[]) as a (id)";
     let rows = unit.db().query(&unit.prepare(sql).await?, &[&accounts, &(Ranking::Glory as i16)]).await?;
     let glory = |row: &Row| {

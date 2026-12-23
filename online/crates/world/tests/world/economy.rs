@@ -120,7 +120,7 @@ impl Town {
         }
     }
 
-    async fn trade_with_rome(&mut self, side: Side, resource: Resource, quantity: i32) -> Result<()> {
+    pub async fn trade_with_rome(&mut self, side: Side, resource: Resource, quantity: i32) -> Result<()> {
         let city = self.city;
         let trade = |request| ClientMessage::TradeWithRome { request, city, side, resource, quantity };
         let reply = self.client.request(trade).await?;

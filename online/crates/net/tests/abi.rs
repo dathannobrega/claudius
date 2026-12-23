@@ -107,6 +107,12 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnRequestsState = "cn_requests_state" { city, next, exchange, paid, most });
     compare!(all, CnStanding = "cn_standing" { ranking, place, mine, value, name });
     compare!(all, CnTitle = "cn_title" { season, ranking, place, mine, value, name });
+    compare!(all, CnWork = "cn_work" {
+        season, kind, x, y, stage, stages, opens, limited_until, ends, my_value, builder_from, stage_percent, place
+    });
+    compare!(all, CnWorkNeed = "cn_work_need" { resource, asked, given, most, mine, on_way });
+    compare!(all, CnWorkBoon = "cn_work_boon" { kind, percent, until });
+    compare!(all, CnMonument = "cn_monument" { season, kind, x, y, stages_done, stages, place, builders });
     compare!(all, CnGovernor = "cn_governor" {
         account, city, alliance, peace_ends, last_message, offer_to_me, offer_by_me, invitation_to_me, invitation_by_me,
         is_me, peace, online, population, silenced, unread, name, alliance_name
@@ -189,6 +195,7 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_GOALS = EventType::Goals,
         CN_EVENT_SOCIETY = EventType::Society,
         CN_EVENT_HELP = EventType::Help,
+        CN_EVENT_WORKS = EventType::Works,
         CN_HELP_COMING = HelpEvent::Coming,
         CN_HELP_ARRIVED = HelpEvent::Arrived,
         CN_HELP_LEFT = HelpEvent::Left,
@@ -222,6 +229,7 @@ fn types_are_those_of_the_headers() {
         CN_MISSED_PEACE_ENDING = MissedKind::PeaceEnding,
         CN_MISSED_HELP_WON = MissedKind::HelpWon,
         CN_MISSED_HELP_LOST = MissedKind::HelpLost,
+        CN_MISSED_STAGE_BUILT = MissedKind::StageBuilt,
         CN_PEACE_NONE = PeaceCode::None,
         CN_PEACE_ENDING = PeaceCode::Ending,
         CN_PEACE_PACT = PeaceCode::Pact,
@@ -302,7 +310,16 @@ fn types_are_those_of_the_headers() {
         CN_RANKING_CULTURE = Ranking::Culture,
         CN_RANKING_WAR = Ranking::War,
         CN_RANKING_GLORY = Ranking::Glory,
+        CN_RANKING_BUILDERS = Ranking::Builders,
         CN_RANKING_MAX = Ranking::ALL.len(),
+        CN_WORK_STAGE_BEGINS = WorkEvent::StageBegins,
+        CN_WORK_STAGE_DONE = WorkEvent::StageDone,
+        CN_WORK_GIVEN = WorkEvent::Given,
+        CN_WORK_MISSING = WorkEvent::Missing,
+        CN_WORK_LIGHTHOUSE = WorkKind::Lighthouse,
+        CN_WORK_ROAD = WorkKind::Road,
+        CN_WORK_KIND_MAX = WorkKind::ALL.len(),
+        CN_WORK_BUILDERS = WORK_BUILDERS,
     );
     let dir = TempDir::new();
     let (source, program) = (dir.0.join("abi.c"), dir.0.join("abi"));

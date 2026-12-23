@@ -79,6 +79,7 @@ pub enum EventType {
     Goals,
     Society,
     Help,
+    Works,
 }
 
 #[repr(i32)]
@@ -254,6 +255,16 @@ pub enum GoalEvent {
     SeasonOver = 0,
     Fulfilled,
     Title,
+}
+
+/// `cn_work_event`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkEvent {
+    StageBegins = 0,
+    StageDone,
+    Given,
+    Missing,
 }
 
 pub const SIDE_BUY: i32 = 0;
@@ -607,6 +618,60 @@ pub struct CnTitle {
     pub mine: i32,
     pub value: i64,
     pub name: Name,
+}
+
+/// `cn_work_kind` is `WorkKind` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnWork {
+    pub season: i32,
+    pub kind: i32,
+    pub x: i32,
+    pub y: i32,
+    pub stage: i32,
+    pub stages: i32,
+    pub opens: i64,
+    pub limited_until: i64,
+    pub ends: i64,
+    pub my_value: i64,
+    pub builder_from: i64,
+    pub stage_percent: i32,
+    pub place: Name,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnWorkNeed {
+    pub resource: i32,
+    pub asked: i32,
+    pub given: i32,
+    pub most: i32,
+    pub mine: i32,
+    pub on_way: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnWorkBoon {
+    pub kind: i32,
+    pub percent: i32,
+    pub until: i64,
+}
+
+/// `CN_WORK_BUILDERS`
+pub const WORK_BUILDERS: usize = 3;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnMonument {
+    pub season: i32,
+    pub kind: i32,
+    pub x: i32,
+    pub y: i32,
+    pub stages_done: i32,
+    pub stages: i32,
+    pub place: Name,
+    pub builders: [Name; WORK_BUILDERS],
 }
 
 #[repr(C)]

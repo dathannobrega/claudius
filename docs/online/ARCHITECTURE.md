@@ -64,7 +64,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
-| `online/crates/world` | `claudius-world`, the server. `src/goals.rs`: seasons, rankings and what Rome asks for |
+| `online/crates/world` | `claudius-world`, the server. `src/goals.rs`: seasons, rankings and what Rome asks for. `src/works.rs`: the [great work](#the-great-work) |
 | `online/crates/net` | `libclaudius_net`, implements `src/online/client/net.h` |
 | `online/crates/loadtest` | Simulated players, fault injection |
 
@@ -375,14 +375,43 @@ buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migr
   24 hours the next ones wait, and a city gets at most 12,000 Dn in 7 days, then only glory. One request can be exchanged
   every 12 hours. A city of 1000 people that does what it always does gets some 1000 to 2000 Dn a day, and pays 8000 Dn of
   wages in one hour.
-- **Rankings** are of governors: people, trade, culture with prosperity, war and glory. Trade counts what the goods are worth and not
+- **Rankings** are of governors: people, trade, culture with prosperity, war, glory, and what they gave to the great work. Trade counts what the goods are worth and not
   what was paid, 5000 Dn a day for each pair of cities at most, and nothing between own cities. A siege counts by its merit
   (`war::merit`), half as much each time that the same city loses again. What is done with a neighbour counts half, and neighbours
   are never in a ranking. The first ten and the own place are sent to who asks, never to everybody.
 - **Seasons** last 28 days. When one ends (or when the server starts, if it was stopped) the first three of each ranking get a title
   that everybody sees on the map during the next one, and that `titles` keeps for ever. Of two with the same points the first is
-  who had them before. Only the points of trade, war and glory begin again: cities go on.
+  who had them before. Only the points of trade, war, glory and building begin again: cities go on.
 - `claudius-world audit` checks that Rome paid what each request says and nothing else.
+
+## The great work
+
+One thing in each season that is too large for one city, and that everybody uses: a lighthouse or a road, in turns. It gives denarii
+and goods somewhere to go when a city is ready, and governors a reason to need each other without a war. It is all in
+`online/crates/world/src/works/`, its tables in `migrations/0011_works.sql`, its numbers and places in `[works]` of
+`online/config/world.toml`, and the screen in `src/window/online/great_work.c`. The simulation knows nothing about it.
+
+- **Stages.** There are three, and each one asks for denarii and two goods (`WorkNeed`). A stage takes a week at least: when it is
+  ready before, the next one is announced with what it will need, but not how much. It begins only with half a week left. When the
+  season ends the work is closed as it is, and what was built stays on the map (`Monuments`). A season with less than a week left
+  gets none, so a server that is updated in the middle of a season begins at once or waits for the next one.
+- **Size** (`stages.rs`). It is decided when a stage begins, and does not change: a recipe for every 2000 people in the cities of those
+  who were there in the last week, with a least and a most for each city. Nobody knows how rich they are, so it learns from the
+  stage before, also from one of another season: larger if that was ready early in its week, the same if it was ready in the week, and
+  smaller if it took longer. Of one that was never ready it counts how far it got.
+- **Nobody builds it alone.** For a week a governor may give three equal parts of each good at most, counted with one part for each one who
+  plays. Then anybody may give what is missing, but it is worth no more glory than those three parts. With three governors or fewer
+  there is no limit.
+- **A gift** (`gifts.rs`, `Purpose::Work`) leaves the city like the goods of an order, and is in the ledger from the city to Rome with the
+  name `work <gift>`. It has no way to go, and nothing can stop it. What was asked for and did not arrive yet is not missing for the
+  others. If the city has fewer, the gift is what there was, and the governor is told when there was nothing. An answer that
+  comes after the season ended counts for whoever gave it, and builds nothing.
+- **Thanks.** An equal part of a stage is worth 40 of glory, and who gives half of one is a builder of that stage. The goods of a
+  builder, sold or bought, need 10 % less time on the road (by sea with a lighthouse, by land with a road) for each stage, until the
+  end of the next season: `works::faster` in `economy/shipments.rs`. It is the better one of the two ends, never both, and **armies and fleets
+  never travel faster**: who builds more is not stronger in a war. The first ones have a title, and their names are on the map.
+- `claudius-world audit` checks that each gift is in the ledger once, that a stage has what its gifts say, and that it is ready when
+  nothing is missing and not before.
 
 ## Governors with each other
 
@@ -539,6 +568,13 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   which goods are sold out. With `an_empire` or `lands` instead of `day`: the money of empires of 1 to 100 cities of every size, and what
   each land is worth. Run them after changing the numbers of `[neighbours.goods]` or of Rome. `examples/economy` of `claudius-sim-sys`
   measures goods, houses, stages and taxes with the engine, and `economy old` opens the cities of another version.
+- `cargo test -p claudius-world --lib works` is about the great work, with a clock that is set and cities that answer what the test says.
+  `everything` does random things, with crashes and answers that come twice, and compares what each player was told with what a new
+  connection would tell; `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` work there too. `works::tests::months -- --ignored --nocapture`
+  prints how long the stages take with 1 to 100 governors: look at it after changing the numbers. `tests/world/works.rs` builds
+  with a city of the real engine and a server that dies in the middle. `claudius-bots --gifts N` lets simulated players give: a
+  hundred of them gave 2,250 times in two minutes to a server that was killed twice, and nothing was missing. A hundred gifts
+  in the same moment take a second, in which the market waits too.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

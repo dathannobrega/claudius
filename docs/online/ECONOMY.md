@@ -24,6 +24,7 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | Rome sells | at 200 % (150 % with a single city) |
 | Tribute to Rome | a quarter of the profit of each year, at least 50 to 500 |
 | Buildings, festivals, games, clearing rocks, thefts, interests | what the governor decides |
+| The [great work](#the-great-work) | what the governors decide: 24,000 and goods for 18,000 in a season for every 2,000 people, if everybody helps |
 
 Between players denarii only change hands: the ledger of the server says so for each deal, and `claudius-world audit` checks it.
 
@@ -91,6 +92,38 @@ city is a grown one, the second young, the third growing, and so on. One day, pe
 - With taxes of 8 % one day leaves the grown cities between -29,600 and +78,700, half of them above 15,000, and the young ones between
   -11,100 and +8,900, half of them above 4,100. The size of a city decides, not its land.
 - It is a model: the engine is not there, nobody attacks, and nobody changes what the city makes during the day.
+
+## The great work
+
+[What it is](ARCHITECTURE.md#the-great-work). For each 2,000 people, with the goods at the price of the original game:
+
+| Stage | Lighthouse | Road | Worth |
+| --- | --- | --- | --- |
+| 1 | 6,000 Dn, 60 stone, 40 timber | 6,000 Dn, 70 sand, 50 stone | 10,400 and 10,100 |
+| 2 | 8,000 Dn, 30 bricks, 50 sand | 8,000 Dn, 60 stone, 25 bricks | 15,500 and 15,400 |
+| 3 | 10,000 Dn, 15 marble, 20 oil | 10,000 Dn, 12 marble, 60 iron | 16,600 and 16,000 |
+
+A grown city that gives its part spends some 127,000 in a season of 28 days, a third of the 15,000 per day that it has left at 8 %, and the
+goods are what one workplace makes in two hours. So it is worth having and nobody goes broke for it. Stone and sand, which nobody needs
+between monuments, and iron and marble get a buyer who comes back every season.
+
+`works::tests::months`: cities of 700 to 6,000 people whose governors, if they help, give each day a third of the 800 to 25,000 that they
+have left. Days until each stage was ready, and how large it was in percent of the table above:
+
+| Governors, and who helps | First season | Second season |
+| --- | --- | --- |
+| 1 | 13, 7, not ready (100, 40, 40 %) | 2, 2, 4 (21, 32, 48 %) |
+| 2, both | 10, 7, 7 (100, 50, 50 %) | 3, 8, 11 (50, 75, 75 %) |
+| 5, three of them | 6, 7, 8 (100 %) | 2, 7, 12 (100, 150, 150 %) |
+| 10, two of them | 9, 8, 8 (100, 56, 56 %) | 7, 7, 7 (56 %) |
+| 10, six of them | 6, 7, 8 (100 %) | 2, 7, 12 (100, 150, 150 %) |
+| 30, half of them | 9, 8, 8 (100, 56, 56 %) | 7, 7, 7 (56 %) |
+| 100, 30 of them | 11, 8, not ready (100, 45, 45 %) | 7, 7, 7 (20 %) |
+
+- **It is ready with one governor and with a hundred**, from the second season on at the latest. In the first one the last stage may stay
+  open if those who help are poor or few: what was built until then stays, and so do the thanks for it.
+- Where few help, the limit of three equal parts is what they wait for, and the week ends it. That is why a stage that took its
+  week does not make the next one smaller.
 
 ## Goods
 

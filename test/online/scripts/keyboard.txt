@@ -132,6 +132,28 @@ expect_explained
 tab_to tab requests
 key Right
 key Space
+wait 300
+expect_explained
+# its rows are one stop, and the arrows go through them
+tab_to give 0
+hint keyboard-work-enough
+key Down
+expect_focus give 1
+key Down
+expect_focus give 2
+key Left
+key Left
+expect_focus quantity 2 more
+key Return
+key Right
+key Right
+key Return
+wait 500
+expect_focus give 2
+shot keyboard-work
+tab_to tab work
+key Right
+key Space
 wait 500
 tab_to ranking 0
 key Right

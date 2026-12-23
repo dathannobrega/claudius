@@ -119,7 +119,7 @@ const uint8_t *online_goals_ranking(int ranking)
 {
     static const translation_key names[CN_RANKING_MAX] = {
         TR_ONLINE_RANKING_PEOPLE, TR_ONLINE_RANKING_TRADE, TR_ONLINE_RANKING_CULTURE, TR_ONLINE_RANKING_WAR,
-        TR_ONLINE_RANKING_GLORY
+        TR_ONLINE_RANKING_GLORY, TR_ONLINE_RANKING_BUILDERS
     };
     return translation_for(ranking >= 0 && ranking < CN_RANKING_MAX ? names[ranking] : TR_ONLINE_GOALS);
 }

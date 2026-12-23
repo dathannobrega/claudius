@@ -16,12 +16,14 @@
 #include "input/input.h"
 #include "input/scroll.h"
 #include "online/client/empire.h"
+#include "online/client/geography.h"
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
+#include "online/client/works.h"
 #include "window/city.h"
 #include "window/online/army.h"
 #include "window/online/connect.h"
@@ -29,6 +31,7 @@
 #include "window/online/found_city.h"
 #include "window/online/goals.h"
 #include "window/online/governor.h"
+#include "window/online/great_work.h"
 #include "window/online/market.h"
 #include "window/online/notices.h"
 #include "window/online/siege_window.h"
@@ -98,6 +101,7 @@ static struct {
     int drag_x;
     int drag_y;
     int hovered_slot;         /**< Ids, 0 = none */
+    int hovered_work;         /**< See work_at() */
     int selected_slot;
     int resource;             /**< Its producers stand out, 0 = none */
     panel_tab tab;
@@ -279,6 +283,63 @@ static int slot_at(int x, int y)
     return best;
 }
 
+/* Neither the work of the season nor one of before is under the mouse */
+#define NO_WORK (-2)
+/* The one of the season. From 0 on they are the monuments */
+#define CURRENT_WORK (-1)
+
+/** Those of several seasons may be at the same place: the last one hides the others */
+static int is_monument_seen(int index, cn_monument *monument)
+{
+    if (!cn_monument_get(index, monument)) {
+        return 0;
+    }
+    cn_work work;
+    if (cn_work_get(&work) && work.x == monument->x && work.y == monument->y) {
+        return 0;
+    }
+    for (int i = 0; i < index; i++) {
+        cn_monument newer;
+        if (cn_monument_get(i, &newer) && newer.x == monument->x && newer.y == monument->y) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Where it stands on the ground, in the window. The cities are moved apart, the works stay where the server has them */
+static void position_of_work(int x, int y, int *work_x, int *work_y)
+{
+    float map_x, map_y;
+    online_geography_project(x, y, &map_x, &map_y);
+    *work_x = screen_x(map_x);
+    *work_y = screen_y(map_y);
+}
+
+static int is_work_at(int map_x, int map_y, int x, int y)
+{
+    int work_x, work_y;
+    position_of_work(map_x, map_y, &work_x, &work_y);
+    int dx = work_x - x;
+    int dy = work_y - WINDOW_ONLINE_GREAT_WORK_SIGN_RADIUS / 2 - y;
+    return dx * dx + dy * dy <= WINDOW_ONLINE_GREAT_WORK_SIGN_RADIUS * WINDOW_ONLINE_GREAT_WORK_SIGN_RADIUS;
+}
+
+static int work_at(int x, int y)
+{
+    cn_work work;
+    if (cn_work_get(&work) && is_work_at(work.x, work.y, x, y)) {
+        return CURRENT_WORK;
+    }
+    for (int i = 0; i < cn_monument_count(); i++) {
+        cn_monument monument;
+        if (is_monument_seen(i, &monument) && is_work_at(monument.x, monument.y, x, y)) {
+            return i;
+        }
+    }
+    return NO_WORK;
+}
+
 static void draw_shadowed(const uint8_t *text, int x, int y, color_t color)
 {
     int left = x - text_get_width(text, FONT_NORMAL_PLAIN) / 2;
@@ -355,6 +416,33 @@ static void draw_city(const online_city *city, int x, int y, int is_producer)
     if (city->battle && time_get_millis() / 400 % 2) {
         draw_mark(x, y - 4, 26, COLOR_FONT_RED);
     }
+}
+
+/** What the empire built together, and what it is building now */
+static void draw_works(void)
+{
+    int x, y;
+    for (int i = cn_monument_count() - 1; i >= 0; i--) {
+        cn_monument monument;
+        if (is_monument_seen(i, &monument)) {
+            position_of_work(monument.x, monument.y, &x, &y);
+            window_online_great_work_draw_sign(monument.kind, monument.stages_done, monument.stages, x, y);
+        }
+    }
+    cn_work work;
+    if (!cn_work_get(&work)) {
+        return;
+    }
+    position_of_work(work.x, work.y, &x, &y);
+    window_online_great_work_draw_sign(work.kind, work.stage - 1, work.stages, x, y);
+    if (online_works_is_ready(&work)) {
+        return;
+    }
+    // how much of the stage is there
+    const int width = 38;
+    int filled = (width - 2) * online_works_percent() / 100;
+    graphics_fill_rect(x - width / 2, y + 2, width, 6, COLOR_BLACK);
+    graphics_fill_rect(x - width / 2 + 1, y + 3, filled, 4, 0xffe8c040);
 }
 
 static void draw_ship(int x, int y, flag_color flag, int64_t id)
@@ -445,6 +533,15 @@ static void draw_names(void)
         }
     }
     draw_titles(titled, num_titled);
+    cn_work work;
+    if (cn_work_get(&work) && !online_works_is_ready(&work)) {
+        int x, y;
+        position_of_work(work.x, work.y, &x, &y);
+        // over it when the name of a city is in the way
+        if (!draw_name(translation_for(TR_ONLINE_WORK), x, y + 11, 0xffe8c040)) {
+            draw_name(translation_for(TR_ONLINE_WORK), x, y - 2 * WINDOW_ONLINE_GREAT_WORK_SIGN_RADIUS + 6, 0xffe8c040);
+        }
+    }
 }
 
 static void draw_route(float from_x, float from_y, float to_x, float to_y, color_t color)
@@ -565,6 +662,7 @@ static void draw_map(void)
     float scale = 1 / data.zoom;
     image_draw(image_group(GROUP_EMPIRE_MAP), (int) (-data.x * scale), (int) ((MAP_TOP - data.y) * scale),
         COLOR_MASK_NONE, scale);
+    draw_works();
     draw_shipments();
     // the cities over the free places, and those of the south over those of the north
     int is_rome_drawn = 0;
@@ -613,6 +711,7 @@ static void handle_map_input(const mouse *m, const hotkeys *h)
         keep_map_in_place();
     }
     data.hovered_slot = 0;
+    data.hovered_work = NO_WORK;
     if (data.is_dragging) {
         int dx = m->x - data.drag_x;
         int dy = m->y - data.drag_y;
@@ -626,7 +725,9 @@ static void handle_map_input(const mouse *m, const hotkeys *h)
         }
         if (!m->left.is_down) {
             data.is_dragging = 0;
-            if (!data.drag_moved) {
+            if (!data.drag_moved && !slot_at(m->x, m->y) && work_at(m->x, m->y) == CURRENT_WORK) {
+                window_online_goals_show_great_work();
+            } else if (!data.drag_moved) {
                 data.selected_slot = slot_at(m->x, m->y);
                 data.tab = TAB_PLACE;
             }
@@ -637,6 +738,7 @@ static void handle_map_input(const mouse *m, const hotkeys *h)
         return;
     }
     data.hovered_slot = slot_at(m->x, m->y);
+    data.hovered_work = data.hovered_slot ? NO_WORK : work_at(m->x, m->y);
     if (m->scrolled == SCROLL_UP || h->zoom_in) {
         change_zoom(ZOOM_STEP, m->x, m->y);
     } else if (m->scrolled == SCROLL_DOWN || h->zoom_out) {
@@ -1556,10 +1658,35 @@ static void layout_entering(void)
     ui_block_mouse(0, 0, screen_width(), screen_height());
 }
 
+/** Everybody reads who built it */
+static const uint8_t *work_tooltip(void)
+{
+    const uint8_t *text = 0;
+    const uint8_t *builders = 0;
+    cn_work work;
+    cn_monument monument;
+    if (data.hovered_work == CURRENT_WORK && cn_work_get(&work)) {
+        const uint8_t *name = online_works_name(work.kind, work.place);
+        text = online_works_is_ready(&work) ? online_text(TR_ONLINE_WORK_TOOLTIP_READY, name, 0, 0) :
+            online_text(TR_ONLINE_WORK_TOOLTIP, name, online_works_stage(work.kind, work.stage, work.stages), 0);
+        builders = online_works_first_builders();
+    } else if (data.hovered_work >= 0 && cn_monument_get(data.hovered_work, &monument)) {
+        text = online_text(TR_ONLINE_WORK_TOOLTIP_MONUMENT, online_works_name(monument.kind, monument.place),
+            online_text_number(monument.season), online_text(TR_ONLINE_WORK_STAGES_DONE,
+            online_text_number(monument.stages_done), online_text_number(monument.stages), 0));
+        builders = online_works_monument_builders(&monument);
+    }
+    return builders ? online_text(TR_ONLINE_WORK_SENTENCES, text, builders, 0) : text;
+}
+
 static void layout_tooltip(void)
 {
     const online_slot *slot = find_slot(data.hovered_slot);
     if (!slot) {
+        const uint8_t *work = work_tooltip();
+        if (work) {
+            ui_tooltip(ui_mouse()->x, ui_mouse()->y, 1, 1, work);
+        }
         return;
     }
     const online_city *city = online_empire_city(slot->city_index);
@@ -1662,6 +1789,7 @@ void window_online_empire_show(void)
         go_to(slot ? slot->map_x : ROME_X, slot ? slot->map_y : ROME_Y);
     }
     data.is_dragging = 0;
+    data.hovered_work = NO_WORK;
     window_type window = {
         WINDOW_ONLINE_EMPIRE,
         draw_background,

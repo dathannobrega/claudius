@@ -8,7 +8,7 @@
 /* The part of net.h about seasons, rankings and what Rome asks for in the invented empire */
 
 #define HOUR 3600000ll
-#define NUM_TITLES 15
+#define NUM_TITLES (3 * CN_RANKING_MAX)
 #define NUM_SEASONS 6
 #define NUM_TOP 10
 
@@ -80,7 +80,7 @@ static cn_title title_of(int season, int index)
     title.season = season;
     title.ranking = index / 3;
     title.place = index % 3 + 1;
-    title.value = (title.ranking == CN_RANKING_TRADE ? 84000 : 190) / (title.place + season % 3);
+    title.value = (title.ranking == CN_RANKING_TRADE || title.ranking == CN_RANKING_BUILDERS ? 84000 : 190) / (title.place + season % 3);
     name_of(season * 5 + index, title.name);
     if (season % 2 && index == 4) {
         title.mine = 1;
@@ -205,7 +205,7 @@ int cn_standing_get(int index, cn_standing *out)
     if (index < 0 || index >= cn_standing_count()) {
         return 0;
     }
-    static const int64_t best[CN_RANKING_MAX] = { 11840, 96400, 171, 430, 385 };
+    static const int64_t best[CN_RANKING_MAX] = { 11840, 96400, 171, 430, 385, 52300 };
     memset(out, 0, sizeof(cn_standing));
     out->ranking = index / (NUM_TOP + 1);
     out->place = index % (NUM_TOP + 1) + 1;

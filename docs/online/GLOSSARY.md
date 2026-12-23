@@ -55,6 +55,11 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | season | temporada | temporada | Of the rankings |
 | ranking | clasificación | classificação | |
 | glory | gloria | glória | The points of the requests |
+| great work | gran obra | grande obra | The lighthouse or the road that all the cities build together in a season |
+| stage | etapa | etapa | A part of the great work, with its own goods |
+| builder | constructor | construtor | Who gave enough to a stage |
+| to give | dar | dar | Goods or denarii, to the great work. They do not come back |
+| lighthouse | faro | farol | |
 | version of the game | versión del juego | versão do jogo | What the player updates |
 | advisor | asesor | conselheiro | |
 | entertainment | entretenimiento | entretenimento | |
