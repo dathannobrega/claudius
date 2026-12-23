@@ -119,7 +119,7 @@ static void look_at_side(int faction, ai_side *side)
     for (int i = 0; i < war.battle.num_participants; i++) {
         war_participant *participant = &war.battle.participants[i];
         formation *m = war_get_legion(participant->formation_id);
-        if (!m || participant->faction != faction || !participant->alive || !m->num_figures) {
+        if (!m || war_side(participant->faction) != faction || !participant->alive || !m->num_figures) {
             continue;
         }
         ai_legion *legion = &side->legions[side->num_legions++];

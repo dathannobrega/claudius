@@ -7,6 +7,7 @@
 #include "online/client/net.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
+#include "window/online/army.h"
 #include "window/online/empire.h"
 #include "window/online/governor.h"
 #include "window/online/notices.h"
@@ -24,7 +25,7 @@
 #define RIGHT_X (MARGIN + LIST_WIDTH + 14)
 #define RIGHT_WIDTH (WIDTH_BLOCKS * 16 - RIGHT_X - MARGIN)
 #define ROW_HEIGHT 38
-#define MEMBER_ROW_HEIGHT 28
+#define MEMBER_ROW_HEIGHT 38
 #define TEXT_ROW_HEIGHT 18
 #define PROPOSAL_ROW_HEIGHT 28
 #define MAX_SHOWN_PROPOSALS 3
@@ -197,7 +198,14 @@ static void layout_governor(const cn_governor *governor, int x, int y, int botto
     y = text_row(TR_ONLINE_POPULATION, online_text_number(governor->population), x, y);
     y = text_row(TR_ONLINE_ALLIANCE, governor->alliance ? online_text_from_utf8(governor->alliance_name) :
         translation_for(TR_ONLINE_NO_ALLIANCE), x, y);
-    y = text_row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(governor), x, y) + 8;
+    y = text_row(TR_ONLINE_BETWEEN_YOU, window_online_governor_peace(governor), x, y);
+    int is_ally = governor->peace == CN_PEACE_ALLIED;
+    if (is_ally) {
+        online_help help = online_empire_help_between(governor->city);
+        y = text_row(TR_ONLINE_HELP_MINE_THERE, online_text_number(help.mine), x, y);
+        y = text_row(TR_ONLINE_HELP_THEIRS_HERE, online_text_number(help.theirs), x, y);
+    }
+    y += 8;
     switch (window_online_governor_buttons(governor, governor->city, x, y, RIGHT_WIDTH)) {
         case ONLINE_GOVERNOR_WRITE:
             window_online_talk_choose(governor->account);
@@ -220,7 +228,18 @@ static void layout_governor(const cn_governor *governor, int x, int y, int botto
         translation_for(governor->silenced ? TR_ONLINE_HEAR_AGAIN : TR_ONLINE_SILENCE), 0)) {
         online_society_silence(governor->account, !governor->silenced);
     }
-    y += 40;
+    y += 29;
+    if (is_ally) {
+        ui_tooltip(x, y, RIGHT_WIDTH, 25, translation_for(TR_ONLINE_HELP_HINT));
+        if (ui_button("reinforce", x, y, RIGHT_WIDTH, 25, translation_for(TR_ONLINE_HELP_REINFORCE),
+            governor->city && online_empire_first_own_city() ? 0 : UI_DISABLED)) {
+            ui_release_keyboard();
+            window_online_army_show_help(governor->city);
+            return;
+        }
+        y += 29;
+    }
+    y += 11;
     if (y + 80 <= bottom) {
         const uint8_t *text = online_text(TR_ONLINE_PEACE_EXPLANATION, online_society_notice_time(), 0, 0);
         if (!online_empire_first_own_city()) {
@@ -353,14 +372,31 @@ static void layout_alliance_list(int x, int y, int bottom, int max_members)
             ui_use_input();
             data.alliance = alliance.id;
         }
-        ui_text_fit(online_text_from_utf8(alliance.name), left + 8, top + 5, LIST_ROW_WIDTH - 156, FONT_NORMAL_PLAIN,
+        ui_text_fit(online_text_from_utf8(alliance.name), left + 8, top + 5, LIST_ROW_WIDTH - 170, FONT_NORMAL_PLAIN,
             alliance.mine ? COLOR_FONT_YELLOW : COLOR_WHITE);
         ui_text_right(online_text(TR_ONLINE_MEMBERS, online_text_number(alliance.members),
-            online_text_number(max_members), 0), left + LIST_ROW_WIDTH - 148, top + 5, 140, FONT_NORMAL_PLAIN,
+            online_text_number(max_members), 0), left + LIST_ROW_WIDTH - 162, top + 5, 154, FONT_NORMAL_PLAIN,
             COLOR_WHITE);
         ui_text_fit(online_text(TR_ONLINE_FOUNDED_BY, online_text_from_utf8(alliance.founder_name), 0, 0), left + 8,
             top + 20, LIST_ROW_WIDTH - 16, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     }
+}
+
+/** Who has legions where: those of the player and of the member with each other, or else how many others are with him.
+ *  @return 0 if there are none */
+static const uint8_t *legions_of_member(const cn_governor *member)
+{
+    online_help help = online_empire_help_between(member->city);
+    if (help.mine && help.theirs) {
+        return online_text(TR_ONLINE_HELP_BOTH, online_text_number(help.mine), online_text_number(help.theirs), 0);
+    }
+    if (help.mine || help.theirs) {
+        return online_text(help.mine ? TR_ONLINE_HELP_MINE : TR_ONLINE_HELP_THEIRS,
+            online_text_number(help.mine ? help.mine : help.theirs), 0, 0);
+    }
+    const online_city *city = online_empire_find_city(member->city);
+    return city && city->net.allied_soldiers ?
+        online_text(TR_ONLINE_HELP_OTHERS, online_text_number(city->net.allied_soldiers), 0, 0) : 0;
 }
 
 /** @return 1 if a member was chosen, and something else is shown now */
@@ -368,7 +404,7 @@ static int layout_member(const cn_governor *member, const cn_alliance *alliance,
     int x, int y, int width)
 {
     int can_remove = alliance->mine && society->is_founder && !member->is_me;
-    if (can_remove && ui_button(ui_name("remove", index), x + width - 84, y + 2, 82, 23,
+    if (can_remove && ui_button(ui_name("remove", index), x + width - 84, y + 6, 82, 23,
         translation_for(TR_ONLINE_REMOVE_MEMBER), UI_FILLED)) {
         data.member_to_remove = member->account;
         confirm(TR_ONLINE_REMOVE_MEMBER_QUESTION, online_text(TR_ONLINE_REMOVE_MEMBER_TEXT,
@@ -377,10 +413,14 @@ static int layout_member(const cn_governor *member, const cn_alliance *alliance,
     }
     int state = list_row(ui_name("member", index), x, y, width, MEMBER_ROW_HEIGHT, 0);
     const uint8_t *name = member->is_me ? translation_for(TR_ONLINE_YOU) : online_text_from_utf8(member->name);
-    ui_text_fit(name, x + 6, y + 8, width - 100, FONT_NORMAL_PLAIN,
+    ui_text_fit(name, x + 6, y + 5, width - 100, FONT_NORMAL_PLAIN,
         member->online ? COLOR_FONT_GREEN : COLOR_WHITE);
     if (member->account == alliance->founder) {
-        ui_text_right(translation_for(TR_ONLINE_FOUNDER), x + width - 94, y + 8, 88, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        ui_text_right(translation_for(TR_ONLINE_FOUNDER), x + width - 94, y + 5, 88, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    }
+    const uint8_t *help = legions_of_member(member);
+    if (help) {
+        ui_text_fit(help, x + 6, y + 20, width - (can_remove ? 96 : 12), FONT_NORMAL_PLAIN, UI_COLOR_NEIGHBOUR);
     }
     if ((state & UI_CLICKED) && !member->is_me) {
         ui_use_input();

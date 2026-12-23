@@ -85,6 +85,7 @@ async fn the_winner_takes_the_loot_and_a_tribute() {
         reason: 3,
         attacker_losses: 22,
         defender_losses: 7,
+        ally_losses: 0,
         buildings_destroyed: 4,
         loot: vec![(0, 300), (1, 7), (6, 2)],
     };

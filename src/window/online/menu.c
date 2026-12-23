@@ -3,6 +3,7 @@
 #include "game/system.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/client/battle_info.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
@@ -43,6 +44,10 @@ static void on_exit_confirmed(int is_accepted, int is_checked)
 void window_online_menu_leave_city(void)
 {
     int is_battle = online_session_place() == ONLINE_PLACE_BATTLE;
+    if (is_battle && online_battle_info_is_watching()) {
+        online_session_leave(); // nothing changes without this player
+        return;
+    }
     window_popup_dialog_show_confirmation(translation_for(is_battle ? TR_ONLINE_LEAVE_BATTLE_QUESTION :
         TR_ONLINE_LEAVE_CITY_QUESTION), translation_for(is_battle ? TR_ONLINE_LEAVE_BATTLE_TEXT :
         TR_ONLINE_LEAVE_CITY_TEXT), 0, on_leave_confirmed);

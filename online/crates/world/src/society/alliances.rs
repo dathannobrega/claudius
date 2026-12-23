@@ -138,6 +138,7 @@ async fn exit(unit: &mut Unit, account: AccountId, alliance: Alliance) -> Result
     publish(unit, id).await?;
     for member in others {
         pacts::part(unit, account, member).await?;
+        war::on_alliance_over(unit, account, member).await?;
         notify(unit, member, SocietyNotice::MemberLeft { account });
     }
     Ok(())

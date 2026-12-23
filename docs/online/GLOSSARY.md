@@ -47,6 +47,8 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | peace, pact | paz | paz | The agreement of two governors |
 | alliance | alianza | aliança | |
 | ally | aliado | aliado | |
+| reinforcement, help | refuerzo | reforço | Legions that defend the city of an ally |
+| camp | campamento | acampamento | Where they stay in that city |
 | proposal | propuesta | proposta | An offer of peace, or an invitation |
 | to silence | silenciar | silenciar | Neither messages nor goods between two governors |
 | request of Rome | petición de Roma | pedido de Roma | A goal |

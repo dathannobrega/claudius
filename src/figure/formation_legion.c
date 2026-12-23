@@ -133,7 +133,7 @@ static int can_move_to(const formation *m, const map_tile *tile)
     if (map_routing_distance(tile->grid_offset) <= 0) {
         return 0; // unable to route there
     }
-    if (tile->x == m->x_home && tile->y == m->y_home) {
+    if (tile->x == m->x_home && tile->y == m->y_home && !formation_is_ally(m)) {
         return 0; // use formation_legion_return_home
     }
     return 1;

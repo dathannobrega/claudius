@@ -286,6 +286,20 @@ list!(cn_tribute_count, cn_tribute_get, CnTribute, tributes);
 list!(cn_blockade_count, cn_blockade_get, CnBlockade, blockades);
 list!(cn_missed_count, cn_missed_get, CnMissed, missed);
 
+#[no_mangle]
+pub extern "C" fn cn_helper_count(battle: i64) -> c_int {
+    with(0, |library| library.client.helper_count(battle) as c_int)
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_helper_get(battle: i64, index: c_int, out: *mut CnHelper) -> c_int {
+    let index = usize::try_from(index).ok();
+    let helper = with(None, |library| index.and_then(|index| library.client.helper(battle, index)));
+    unsafe { write(out, helper) }
+}
+
 /// # Safety
 /// `out` must be NULL or valid for writing.
 #[no_mangle]
@@ -354,6 +368,14 @@ pub extern "C" fn cn_fleet_cost(mission: i32) -> i32 {
 pub unsafe extern "C" fn cn_garrison_get(strength: i32, out: *mut CnGarrison) -> c_int {
     let garrison = with(None, |library| library.client.garrison(strength));
     unsafe { write(out, garrison) }
+}
+
+/// # Safety
+/// `formations` must be NULL or point to `count` numbers.
+#[no_mangle]
+pub unsafe extern "C" fn cn_reinforce(from: i64, to: i64, formations: *const i32, count: i32) -> c_int {
+    let formations = unsafe { numbers(formations, count) };
+    with(0, |library| library.client.reinforce(from, to, formations))
 }
 
 #[no_mangle]

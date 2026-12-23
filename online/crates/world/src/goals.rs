@@ -15,7 +15,7 @@ use crate::db;
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, GoalRequest, ReplyValue, RequestError, Resource, WorldUpdate};
-use rankings::Side;
+use rankings::{Side, Victory};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -64,6 +64,8 @@ pub enum Deed<'a> {
     Trades(&'a [Trade]),
     /// A siege with a winner. The losses are soldiers.
     Siege { attacker: CityId, defender: CityId, attacker_won: bool, attacker_losses: i32, defender_losses: i32 },
+    /// Legions of this city helped an ally to repel an attacker. It is called once per governor who did.
+    Help { helper: CityId, attacker: CityId },
 }
 
 /// Goods that changed hands between two cities, or between a city and Rome (`None`).
@@ -122,8 +124,14 @@ async fn count(unit: &mut Unit, deed: Deed<'_>) -> Result<()> {
             let (winner, loser) = if attacker_won { (attacker, defender) } else { (defender, attacker) };
             let sides = sides(unit, &[winner, loser]).await?;
             let (Some(winner), Some(loser)) = (sides.get(&winner), sides.get(&loser)) else { return Ok(()) };
-            rankings::on_siege(unit, winner, loser, attacker_won).await?;
+            let victory = if attacker_won { Victory::Conquest } else { Victory::Defence };
+            rankings::on_victory(unit, winner, loser, victory).await?;
             requests::on_victory(unit, winner.city).await
+        }
+        Deed::Help { helper, attacker } => {
+            let sides = sides(unit, &[helper, attacker]).await?;
+            let (Some(helper), Some(loser)) = (sides.get(&helper), sides.get(&attacker)) else { return Ok(()) };
+            rankings::on_victory(unit, helper, loser, Victory::Help).await
         }
     }
 }
@@ -139,6 +147,12 @@ async fn sides(unit: &Unit, cities: &[CityId]) -> Result<BTreeMap<CityId, Side>>
         is_neighbour: row.get(3),
     };
     Ok(rows.iter().map(|row| (row.get(0), side(row))).collect())
+}
+
+/// Forts of a city, as far as anybody knows: `None` before its first report.
+pub async fn legions_of(unit: &Unit, city: CityId) -> Result<Option<i32>> {
+    let sql = "select legions from goal_cities where city = $1 and not waits_for_report";
+    Ok(unit.db().query_opt(&unit.prepare(sql).await?, &[&city]).await?.map(|row| row.get(0)))
 }
 
 /// On a refusal the caller drops the unit.

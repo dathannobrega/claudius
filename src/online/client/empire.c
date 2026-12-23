@@ -234,6 +234,29 @@ int online_empire_find_march(int64_t id, cn_march *march)
     return 0;
 }
 
+int online_empire_is_help(const cn_march *march)
+{
+    return march->mission == CN_MISSION_REINFORCE && march->state != CN_MARCH_RETURNING;
+}
+
+online_help online_empire_help_between(int64_t other_city)
+{
+    online_help help = { 0, 0 };
+    for (int i = 0; i < cn_march_count(); i++) {
+        cn_march march;
+        if (!cn_march_get(i, &march) || march.state != CN_MARCH_CAMPED) {
+            continue;
+        }
+        const online_city *target = online_empire_find_city(march.to);
+        if (march.mine && march.to == other_city) {
+            help.mine += march.soldiers;
+        } else if (march.from == other_city && target && target->net.mine) {
+            help.theirs += march.soldiers;
+        }
+    }
+    return help;
+}
+
 int online_empire_find_blockade(int64_t port, cn_blockade *blockade)
 {
     for (int i = 0; i < cn_blockade_count(); i++) {

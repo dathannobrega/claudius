@@ -77,7 +77,8 @@ static void on_sent(int reply_code, int64_t id)
 {
     data.is_waiting = 0;
     if (reply_code == CN_REPLY_OK) {
-        translation_key key = data.mission == CN_MISSION_SIEGE ? TR_ONLINE_ARMY_SENT : TR_ONLINE_FLEET_SENT;
+        translation_key key = data.mission == CN_MISSION_SIEGE ? TR_ONLINE_ARMY_SENT :
+            data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SENT : TR_ONLINE_FLEET_SENT;
         online_notices_add(ONLINE_NOTICE_GOOD, online_text(key, online_empire_city_name(data.to), 0, 0));
         if (window_is(WINDOW_ONLINE_ARMY)) {
             window_go_back();
@@ -94,6 +95,7 @@ static void send_army(void)
     data.is_waiting = 1;
     int request = data.mission == CN_MISSION_SIEGE ?
         cn_send_march(data.from, data.to, formations, data.num_formations, data.demand) :
+        data.mission == CN_MISSION_REINFORCE ? cn_reinforce(data.from, data.to, formations, data.num_formations) :
         cn_send_fleet(data.from, data.to, formations, data.num_formations, data.mission);
     online_session_await(request, on_sent);
 }
@@ -140,6 +142,46 @@ static void layout_legions(const online_legion *legions, int count, int x, int y
     int width = TEXT_WIDTH - 12 - (count > visible ? 40 : 0);
     for (int i = first; i < count && i < first + visible; i++) {
         layout_legion(&legions[i], x + 6, y + 7 + (i - first) * ROW_HEIGHT, width);
+    }
+}
+
+/** Legions of allies in the city that will be attacked */
+static int layout_allies(const online_city *city, int x, int y)
+{
+    if (!city || !city->net.allied_legions) {
+        return y;
+    }
+    return y + 4 + ui_text_lines(online_text(TR_ONLINE_HELP_AGAINST, online_text_number(city->net.allied_legions),
+        online_text_number(city->net.allied_soldiers), 0), x, y, TEXT_WIDTH, FONT_NORMAL_RED, 0);
+}
+
+static int is_own_city_threatened(void)
+{
+    for (int i = 0; i < cn_march_count(); i++) {
+        cn_march march;
+        if (cn_march_get(i, &march) && march.to == data.from && !march.mine && march.mission == CN_MISSION_SIEGE &&
+            (march.state == CN_MARCH_MARCHING || march.state == CN_MARCH_WAITING)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void layout_help(const online_city *city, int x, int y)
+{
+    y += ui_text_lines(online_text(TR_ONLINE_HELP_EXPLANATION, online_empire_city_name(data.to), 0, 0), x, y,
+        TEXT_WIDTH, FONT_NORMAL_BLACK, 0) + 8;
+    y += ui_text_lines(translation_for(TR_ONLINE_HELP_ROOM), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
+    if (city && city->net.allied_legions) {
+        y += ui_text_lines(online_text(TR_ONLINE_HELP_ALREADY, online_text_number(city->net.allied_legions), 0, 0), x,
+            y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
+    }
+    y += 8;
+    if (city && city->battle) {
+        y += ui_text_lines(translation_for(TR_ONLINE_HELP_IN_TIME), x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0) + 8;
+    }
+    if (is_own_city_threatened()) {
+        ui_text_lines(translation_for(TR_ONLINE_HELP_OWN_DANGER), x, y, TEXT_WIDTH, FONT_NORMAL_RED, 0);
     }
 }
 
@@ -204,7 +246,8 @@ static void layout_fleet(int x, int y)
 /** Of the player, and with ships if they are needed */
 static int can_send(const online_city *city)
 {
-    return city->net.mine && (data.mission == CN_MISSION_SIEGE || online_empire_is_coastal(city));
+    int is_by_land = data.mission == CN_MISSION_SIEGE || data.mission == CN_MISSION_REINFORCE;
+    return city->net.mine && (is_by_land || online_empire_is_coastal(city));
 }
 
 static int num_own_cities(void)
@@ -245,7 +288,7 @@ static void layout(void)
 {
     int x, y;
     static const translation_key titles[] = {
-        TR_ONLINE_ARMY_AGAINST, TR_ONLINE_CLOSE_PORT_OF, TR_ONLINE_ESCORT_PORT_OF
+        TR_ONLINE_ARMY_AGAINST, TR_ONLINE_CLOSE_PORT_OF, TR_ONLINE_ESCORT_PORT_OF, TR_ONLINE_HELP_FOR
     };
     ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, online_text(titles[data.mission], online_empire_city_name(data.to), 0, 0),
         &x, &y);
@@ -268,7 +311,10 @@ static void layout(void)
     if (target && target->net.neighbour) {
         layout_neighbour(target, x, y);
     } else if (data.mission == CN_MISSION_SIEGE) {
+        y = layout_allies(target, x, y);
         layout_demand(online_empire_slot_of_city(data.to), x, y);
+    } else if (data.mission == CN_MISSION_REINFORCE) {
+        layout_help(target, x, y);
     } else {
         layout_fleet(x, y);
     }
@@ -284,6 +330,8 @@ static void layout(void)
     const uint8_t *summary = is_too_small ?
         online_text(data.mission == CN_MISSION_BLOCKADE ? TR_ONLINE_FEW_SOLDIERS_PORT : TR_ONLINE_FEW_SOLDIERS,
             online_text_number(soldiers), online_text_number(fewest_soldiers()), 0) :
+        data.mission == CN_MISSION_REINFORCE ? online_text(TR_ONLINE_HELP_CHOSEN,
+            online_text_number(data.num_formations), online_text_number(soldiers), 0) :
         online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
             online_text_number(MAX_MARCHING), online_text_number(soldiers));
     ui_text(summary, x, bottom - 22, is_too_small ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
@@ -291,7 +339,8 @@ static void layout(void)
     int width = (TEXT_WIDTH - 16) / 2;
     int cannot_send = data.is_waiting || !data.num_formations || is_too_small;
     if (ui_button("send it", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING :
-        data.mission == CN_MISSION_SIEGE ? TR_ONLINE_SEND_ARMY : TR_ONLINE_SEND_FLEET),
+        data.mission == CN_MISSION_SIEGE ? TR_ONLINE_SEND_ARMY :
+        data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SEND : TR_ONLINE_SEND_FLEET),
         cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
         send_army();
     }
@@ -328,7 +377,8 @@ static void show(int64_t target_city, int mission)
         from = online_empire_find_city(online_session_place_id());
     }
     if (!from || !can_send(from)) {
-        from = mission == CN_MISSION_SIEGE ? online_empire_first_own_city() : online_empire_first_own_port();
+        from = mission == CN_MISSION_SIEGE || mission == CN_MISSION_REINFORCE ? online_empire_first_own_city() :
+            online_empire_first_own_port();
     }
     if (!from || !online_empire_find_city(target_city)) {
         return;
@@ -348,6 +398,11 @@ static void show(int64_t target_city, int mission)
 void window_online_army_show(int64_t target_city)
 {
     show(target_city, CN_MISSION_SIEGE);
+}
+
+void window_online_army_show_help(int64_t city)
+{
+    show(city, CN_MISSION_REINFORCE);
 }
 
 void window_online_army_show_fleet(int64_t port, int mission)

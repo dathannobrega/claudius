@@ -3,8 +3,8 @@
 mod script;
 
 use claudius_net::abi::{
-    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, MissionCode, PeaceCode, ReplyCode, SocietyNoticeCode,
-    State,
+    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
+    ReplyCode, SocietyNoticeCode, State,
 };
 use claudius_net::Client;
 use claudius_protocol::*;
@@ -184,6 +184,31 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     let event = player.until(EventType::ArmyTooSmall).await;
     assert_eq!((event.id, event.city, event.value, event.extra), (4, 10, 9, 40));
 
+    // allies
+    let (march, from, city, soldiers) = (4, 11, 10, 32);
+    let reason = HelpEnd::NoAlliance;
+    let (kind, no_alliance) = (|kind: HelpEvent| kind as i32, HelpEndCode::NoAlliance as i32);
+    for (notice, expected) in [
+        (Notice::HelpComing { march, from, city, soldiers, arrives: 77 }, (kind(HelpEvent::Coming), 11, 32, 0, 77)),
+        (Notice::HelpArrived { march, from, city, soldiers, battle: None }, (kind(HelpEvent::Arrived), 11, 32, 0, 0)),
+        (
+            Notice::HelpArrived { march, from, city, soldiers, battle: Some(9) },
+            (kind(HelpEvent::Arrived), 11, 32, 1, 0),
+        ),
+        (Notice::HelpLeft { march, from, city, soldiers, reason }, (kind(HelpEvent::Left), 11, 32, no_alliance, 0)),
+        (Notice::GarrisonChanged { march, city, allied_soldiers: 0 }, (kind(HelpEvent::Changed), 4, 0, 0, 0)),
+        (Notice::HelpFought { battle: 9, city, won: true, soldiers, losses: 3 }, (kind(HelpEvent::Won), 9, 32, 3, 0)),
+        (
+            Notice::HelpFought { battle: 9, city, won: false, soldiers: 0, losses: 3 },
+            (kind(HelpEvent::Lost), 9, 0, 3, 0),
+        ),
+    ] {
+        guest.send(ServerMessage::Notice(notice));
+        let event = player.until(EventType::Help).await;
+        assert_eq!((event.side, event.id, event.value, event.extra, event.time), expected);
+        assert_eq!(event.city, 10);
+    }
+
     // at sea
     guest.send(ServerMessage::Notice(Notice::FleetUnpaid { march: 4, city: 10, denarii: 500 }));
     let event = player.until(EventType::FleetUnpaid).await;
@@ -332,7 +357,15 @@ async fn requests_are_answered_once() {
     guest.reply(fleet, Err(RequestError::Truce));
     assert_eq!(player.reply(fleet).await, (ReplyCode::Truce, 0));
 
+    let help = player.client.reinforce(10, 11, &[4, 5]);
+    let (request, formations) = (help as u32, vec![4, 5]);
+    assert_eq!(guest.next().await, ClientMessage::Reinforce { request, from: 10, to: 11, formations });
+    guest.reply(help, Err(RequestError::CampFull));
+    assert_eq!(player.reply(help).await, (ReplyCode::CampFull, 0));
+
     for request in [
+        player.client.reinforce(10, 11, &[]),
+        player.client.reinforce(10, 11, &[1; 21]),
         player.client.send_fleet(10, 11, &[], MissionCode::Escort as i32),
         player.client.send_fleet(10, 11, &[1], MissionCode::Siege as i32),
         player.client.send_fleet(10, 11, &[1], 3),

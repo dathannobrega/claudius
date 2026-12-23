@@ -324,7 +324,7 @@ static int is_free_for_camp(int x, int y)
 {
     for (int i = 0; i < war.battle.num_participants; i++) {
         const war_participant *participant = &war.battle.participants[i];
-        if (participant->faction == SIM_FACTION_ATTACKER) {
+        if (participant->faction != SIM_FACTION_CITY) {
             const formation *m = formation_get(participant->formation_id);
             if (abs(m->x - x) < 9 && abs(m->y - y) < 5) {
                 return 0;
@@ -334,21 +334,20 @@ static int is_free_for_camp(int x, int y)
     return 1;
 }
 
-/** As close as possible to where the road from Rome enters the city, with space for the legion */
-static int find_camp(int *x_camp, int *y_camp)
+/** As close as possible to the tile, with space for the legion */
+static int find_camp(int is_invader, int x_center, int y_center, int *x_camp, int *y_camp)
 {
-    const map_tile *entry = city_map_entry_point();
     int best_score = INT_MAX;
-    map_routing_calculate_distances(entry->x, entry->y);
+    map_routing_calculate_distances(x_center, y_center);
     for (int y = 0; y < map_grid_height(); y++) {
         for (int x = 0; x < map_grid_width(); x++) {
             int score = map_routing_distance(map_grid_offset(x, y));
-            if (score <= 0 || score >= best_score || !war_can_stand_at(x, y, 1) || !is_free_for_camp(x, y)) {
+            if (score <= 0 || score >= best_score || !war_can_stand_at(x, y, is_invader) || !is_free_for_camp(x, y)) {
                 continue;
             }
             for (int dy = -1; dy <= 3; dy++) {
                 for (int dx = -4; dx <= 3; dx++) {
-                    score += !war_can_stand_at(x + dx, y + dy, 1);
+                    score += !war_can_stand_at(x + dx, y + dy, is_invader);
                 }
             }
             if (score < best_score) {
@@ -361,19 +360,27 @@ static int find_camp(int *x_camp, int *y_camp)
     return best_score != INT_MAX;
 }
 
-static void create_invader(const formation *m, int index)
+/** Those of an ally are soldiers of the city as any other: only their legion tells where they come from */
+static void give_to_legion(figure *f, const formation *m)
+{
+    if (formation_is_invader(m)) {
+        f->faction_id = FIGURE_FACTION_INVADER;
+        f->is_friendly = 0;
+    }
+    f->formation_id = m->id;
+}
+
+static void create_soldier(const formation *m, int index)
 {
     int x = m->x + formation_layout_position_x(m->layout, index);
     int y = m->y + formation_layout_position_y(m->layout, index);
-    if (!war_can_stand_at(x, y, 1)) {
+    if (!war_can_stand_at(x, y, formation_is_invader(m))) {
         x = m->x;
         y = m->y;
     }
     figure *f = figure_create(m->figure_type, x, y, DIR_0_TOP);
     if (f->id) {
-        f->faction_id = FIGURE_FACTION_INVADER;
-        f->is_friendly = 0;
-        f->formation_id = m->id;
+        give_to_legion(f, m);
         f->action_state = FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD;
     }
 }
@@ -389,20 +396,52 @@ static int is_battle(const int32_t *ref)
     return war_in_battle() && war.battle.ref_lo == ref[0] && war.battle.ref_hi == ref[1];
 }
 
-static int can_add_legion(int slot)
+static int can_add_legion(int faction, int slot)
 {
-    int attackers = 0;
+    int total = 0;
     for (int i = 0; i < war.battle.num_participants; i++) {
         const war_participant *participant = &war.battle.participants[i];
-        if (participant->faction == SIM_FACTION_ATTACKER) {
+        if (participant->faction == faction) {
             if (participant->id == slot) {
                 return SIM_ERR_DUPLICATE_REF;
             }
-            attackers++;
+            total++;
         }
     }
-    return attackers < WAR_MAX_ATTACKERS && war.battle.num_participants < WAR_MAX_PARTICIPANTS ?
-        SIM_OK : SIM_ERR_REJECTED;
+    return total < (faction == SIM_FACTION_ALLY ? WAR_MAX_ALLIES : WAR_MAX_ATTACKERS) &&
+        war.battle.num_participants < WAR_MAX_PARTICIPANTS ? SIM_OK : SIM_ERR_REJECTED;
+}
+
+static int is_enemy_near(int side, int x, int y, int distance);
+
+/**
+ * Those who were in the city when the siege began are near its heart. The others come by the road that does not lead to Rome,
+ * where the invaders are, unless these are there as well
+ */
+static int find_place_for_ally(int by_road, int *x, int *y)
+{
+    const map_tile *exit = city_map_exit_point();
+    map_point heart;
+    if (!war_find_place_at_objective(0, 0, &heart)) {
+        return find_camp(0, exit->x, exit->y, x, y);
+    }
+    if (by_road) {
+        map_routing_calculate_distances(heart.x, heart.y);
+        if (map_routing_distance(map_grid_offset(exit->x, exit->y)) > 0 &&
+            !is_enemy_near(SIM_FACTION_CITY, exit->x, exit->y, SAFE_DISTANCE) && find_camp(0, exit->x, exit->y, x, y)) {
+            return 1;
+        }
+    }
+    return find_camp(0, heart.x, heart.y, x, y);
+}
+
+static int find_place_for_legion(int faction, int by_road, int *x, int *y)
+{
+    if (faction == SIM_FACTION_ALLY) {
+        return find_place_for_ally(by_road, x, y);
+    }
+    const map_tile *entry = city_map_entry_point();
+    return find_camp(1, entry->x, entry->y, x, y);
 }
 
 int war_battle_add_legion(const sim_input *input)
@@ -417,40 +456,47 @@ int war_battle_add_legion(const sim_input *input)
     int max = args[5];
     int morale = args[6];
     int training = args[7];
+    int faction = input->argc > 8 ? args[8] : SIM_FACTION_ATTACKER;
+    int by_road = input->argc > 9 ? args[9] : 0;
     if (slot < 0 || !is_soldier_type(type) || max > MAX_FORMATION_FIGURES || alive <= 0 || alive > max ||
-        morale < 0 || morale > 100 || training < 0 || training > 1) {
+        morale < 0 || morale > 100 || training < 0 || training > 1 ||
+        (faction != SIM_FACTION_ATTACKER && faction != SIM_FACTION_ALLY) || by_road < 0 || by_road > 1) {
         return SIM_ERR_BAD_ARGS;
     }
     if (war.battle.phase == WAR_PHASE_ENDED) {
         return SIM_ERR_REJECTED;
     }
-    int result = can_add_legion(slot);
+    int result = can_add_legion(faction, slot);
     if (result != SIM_OK) {
         return result;
     }
     int x, y;
-    formation *m = find_camp(&x, &y) ? formation_create_invader(type, x, y) : 0;
+    formation *m = find_place_for_legion(faction, by_road, &x, &y) ?
+        formation_create_foreign_legion(faction, type, x, y) : 0;
     if (!m) {
         return SIM_ERR_REJECTED;
     }
     m->max_figures = max;
     m->has_military_training = training;
     m->morale = morale;
+    if (faction == SIM_FACTION_ALLY) {
+        formation_join_mess_hall(m);
+    }
     formation_change_morale(m, 0); // not more than its maximum
     m->legion_id = 1 + slot % MAX_LEGIONS;
     m->legion_flag_id = widget_sidebar_military_get_standard_image(m->legion_id);
     m->legion_name_id = widget_sidebar_military_get_legion_name_id(m->legion_id);
     m->legion_name_group = widget_sidebar_military_get_legion_name_group(m->legion_id);
 
-    war.battle.phase = WAR_PHASE_FIGHTING;
+    if (faction == SIM_FACTION_ATTACKER) {
+        war.battle.phase = WAR_PHASE_FIGHTING;
+    }
     for (int i = 0; i < alive; i++) {
-        create_invader(m, i);
+        create_soldier(m, i);
     }
     figure *standard = figure_create(FIGURE_FORT_STANDARD, 0, 0, DIR_0_TOP);
     if (standard->id) {
-        standard->faction_id = FIGURE_FACTION_INVADER;
-        standard->is_friendly = 0;
-        standard->formation_id = m->id;
+        give_to_legion(standard, m);
         m->standard_figure_id = standard->id;
     }
     formation_calculate_figures();
@@ -535,7 +581,7 @@ static void remove_standard(formation *m)
 static int can_garrison_rally(void)
 {
     for (int i = 0; i < war.battle.num_participants; i++) {
-        if (war.battle.participants[i].faction == SIM_FACTION_CITY &&
+        if (war_side(war.battle.participants[i].faction) == SIM_FACTION_CITY &&
             war_battle_can_rally(&war.battle.participants[i])) {
             return 1;
         }
@@ -585,11 +631,9 @@ static battle_count count_soldiers(void)
         if (m) {
             participant->morale = m->morale;
         }
-        if (participant->faction == SIM_FACTION_ATTACKER) {
-            count.escaped_invaders += participant->escaped;
-            if (m && !participant->alive) {
-                remove_standard(m);
-            }
+        count.escaped_invaders += participant->escaped;
+        if (m && !participant->alive && participant->faction != SIM_FACTION_CITY) {
+            remove_standard(m);
         }
     }
     return count;
@@ -614,11 +658,11 @@ int war_battle_can_rally(const war_participant *participant)
 }
 
 /** @return 1 if a legion of the other side that is ready to fight is that close, and nothing is in its way */
-static int is_enemy_near(int faction, int x, int y, int distance)
+static int is_enemy_near(int side, int x, int y, int distance)
 {
     for (int i = 0; i < war.battle.num_participants; i++) {
         const war_participant *participant = &war.battle.participants[i];
-        const formation *m = participant->faction != faction && participant->alive ?
+        const formation *m = war_side(participant->faction) != side && participant->alive ?
             war_get_legion(participant->formation_id) : 0;
         if (m && !m->in_distant_battle && !formation_has_low_morale(m) &&
             calc_maximum_distance(x, y, m->x_home, m->y_home) <= distance &&
@@ -691,7 +735,8 @@ static void break_legion(formation *m)
     for (int i = 0; i < war.battle.num_participants; i++) {
         formation *other = war_get_legion(war.battle.participants[i].formation_id);
         if (other && other != m && !other->in_distant_battle && !formation_has_low_morale(other)) {
-            formation_change_morale(other, other->faction_id == m->faction_id ? -MORALE_SHARED : MORALE_SHARED);
+            formation_change_morale(other,
+                war_side(other->faction_id) == war_side(m->faction_id) ? -MORALE_SHARED : MORALE_SHARED);
         }
     }
     leave_fight(m);
@@ -726,7 +771,7 @@ static void update_refuge(int index)
     if (!formation_has_low_morale(m)) {
         map_point place = { m->x_home, m->y_home };
         if (is_invader) {
-            if (m->missile_attack_timeout || is_enemy_near(participant->faction, place.x, place.y, SAFE_DISTANCE) ||
+            if (m->missile_attack_timeout || is_enemy_near(SIM_FACTION_ATTACKER, place.x, place.y, SAFE_DISTANCE) ||
                 !war_can_stand_at(place.x, place.y, 1)) {
                 return;
             }
@@ -745,7 +790,7 @@ static void update_refuge(int index)
         return;
     }
     if ((*x || *y) && (!war_battle_can_rally(participant) || m->missile_attack_timeout ||
-        is_enemy_near(participant->faction, *x, *y, UNSAFE_DISTANCE))) {
+        is_enemy_near(war_side(participant->faction), *x, *y, UNSAFE_DISTANCE))) {
         *x = 0;
         *y = 0;
         for (int i = 0; i < formation_num_listed_figures(m); i++) {
@@ -887,7 +932,7 @@ static void end_battle(int winner, int reason)
     for (int i = 0; i < war.battle.num_participants; i++) {
         const war_participant *participant = &war.battle.participants[i];
         formation *m = war_get_legion(participant->formation_id);
-        if (m && formation_is_city_legion(m) && !m->in_distant_battle) {
+        if (m && !formation_is_invader(m) && !m->in_distant_battle) {
             formation_legion_return_home(m);
         }
         sim_emit(SIM_EVT_BATTLE_LEGION, 8, (int32_t[]) {
@@ -1003,19 +1048,30 @@ static void loot(int resources_percentage, int treasury_percentage)
     city_resource_calculate_warehouse_stocks();
 }
 
-static void remove_invaders(void)
+static int is_foreign_legion(const formation *m)
+{
+    return m->in_use && (formation_is_invader(m) || formation_is_ally(m));
+}
+
+static int is_of_foreign_legion(const figure *f)
+{
+    return f->faction_id == FIGURE_FACTION_INVADER ||
+        ((figure_is_legion(f) || f->type == FIGURE_FORT_STANDARD) && is_foreign_legion(formation_get(f->formation_id)));
+}
+
+static void remove_foreign_legions(void)
 {
     stop_fighting();
     for (unsigned int i = 1; i < figure_count(); i++) {
         figure *f = figure_get(i);
-        if (f->state && f->faction_id == FIGURE_FACTION_INVADER) {
+        if (f->state && is_of_foreign_legion(f)) {
             figure_delete(f);
         } else if (f->state && figure_is_legion(f)) {
             f->target_figure_id = 0;
         }
     }
     for (int id = 1; id < formation_count(); id++) {
-        if (formation_get(id)->in_use && formation_is_invader(formation_get(id))) {
+        if (is_foreign_legion(formation_get(id))) {
             formation_clear(id);
         }
     }
@@ -1064,7 +1120,7 @@ int war_battle_finish(const sim_input *input)
         if (war.battle.phase == WAR_PHASE_ENDED && war.battle.winner == SIM_FACTION_ATTACKER) {
             loot(args[2], args[3]);
         }
-        remove_invaders();
+        remove_foreign_legions();
         calm_down_defenders();
         memset(&war.battle, 0, sizeof(war.battle));
         memset(&war.siege, 0, sizeof(war.siege));
@@ -1119,13 +1175,14 @@ int war_get_legions(int faction, war_legion_info *legions, int max)
     int total = 0;
     for (int i = 0; i < war.battle.num_participants && total < max; i++) {
         const war_participant *participant = &war.battle.participants[i];
-        if (participant->faction != faction) {
+        if (war_side(participant->faction) != faction) {
             continue;
         }
         const formation *m = war_get_legion(participant->formation_id);
         legions[total++] = (war_legion_info) {
             .formation_id = participant->formation_id,
-            .slot = faction == SIM_FACTION_ATTACKER ? participant->id : 0,
+            .faction = participant->faction,
+            .slot = participant->faction == SIM_FACTION_CITY ? 0 : participant->id,
             .figure_type = participant->figure_type,
             .initial = participant->initial,
             .alive = participant->alive + participant->escaped,

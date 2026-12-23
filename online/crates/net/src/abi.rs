@@ -1,6 +1,6 @@
 //! The types of `net.h` and `sim_types.h`, field by field. `tests/abi.rs` compares them with the headers.
 
-use claudius_protocol::{BlockadeEnd, CloseReason, GoodbyeReason, Mission, RequestError};
+use claudius_protocol::{BlockadeEnd, CloseReason, GoodbyeReason, HelpEnd, Mission, RequestError};
 use std::ffi::c_char;
 
 pub const NAME_SIZE: usize = 132;
@@ -78,6 +78,7 @@ pub enum EventType {
     Away,
     Goals,
     Society,
+    Help,
 }
 
 #[repr(i32)]
@@ -104,6 +105,8 @@ pub enum ReplyCode {
     Truce,
     AtPeace,
     Neighbour,
+    NotAllied,
+    CampFull,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -129,6 +132,8 @@ impl From<RequestError> for ReplyCode {
             RequestError::Truce => ReplyCode::Truce,
             RequestError::AtPeace => ReplyCode::AtPeace,
             RequestError::Neighbour => ReplyCode::Neighbour,
+            RequestError::NotAllied => ReplyCode::NotAllied,
+            RequestError::CampFull => ReplyCode::CampFull,
         }
     }
 }
@@ -162,6 +167,7 @@ pub enum MarchStateCode {
     Fighting,
     Returning,
     Stationed,
+    Camped,
 }
 
 #[repr(i32)]
@@ -170,6 +176,7 @@ pub enum MissionCode {
     Siege = 0,
     Blockade,
     Escort,
+    Reinforce,
 }
 
 impl From<Mission> for MissionCode {
@@ -178,6 +185,7 @@ impl From<Mission> for MissionCode {
             Mission::Siege => MissionCode::Siege,
             Mission::Blockade => MissionCode::Blockade,
             Mission::Escort => MissionCode::Escort,
+            Mission::Reinforce => MissionCode::Reinforce,
         }
     }
 }
@@ -204,6 +212,37 @@ impl From<BlockadeEnd> for BlockadeEndCode {
     }
 }
 
+/// `cn_help_event`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpEvent {
+    Coming = 0,
+    Arrived,
+    Left,
+    Changed,
+    Won,
+    Lost,
+}
+
+/// `cn_help_end`
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpEndCode {
+    Recalled = 0,
+    SentHome,
+    NoAlliance,
+}
+
+impl From<HelpEnd> for HelpEndCode {
+    fn from(reason: HelpEnd) -> Self {
+        match reason {
+            HelpEnd::Recalled => HelpEndCode::Recalled,
+            HelpEnd::SentHome => HelpEndCode::SentHome,
+            HelpEnd::NoAlliance => HelpEndCode::NoAlliance,
+        }
+    }
+}
+
 /// `cn_goal_event`
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +258,7 @@ pub const SIDE_SELL: i32 = 1;
 pub const FACTION_NONE: i32 = 0;
 pub const FACTION_CITY: i32 = 1;
 pub const FACTION_ATTACKER: i32 = 2;
+pub const FACTION_ALLY: i32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -265,6 +305,8 @@ pub struct CnCity {
     pub truce_until: i64,
     pub blockade_soldiers: i32,
     pub neighbour: i32,
+    pub allied_legions: i32,
+    pub allied_soldiers: i32,
     pub name: Name,
     pub owner: Name,
 }
@@ -460,8 +502,20 @@ pub struct CnBattle {
     pub reason: i32,
     pub attacker_losses: i32,
     pub defender_losses: i32,
+    pub ally_losses: i32,
     pub buildings_destroyed: i32,
     pub loot: [i32; claudius_protocol::MAX_RESOURCES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnHelper {
+    pub city: i64,
+    pub mine: i32,
+    pub first_legion: i32,
+    pub legions: i32,
+    pub soldiers: i32,
+    pub losses: i32,
 }
 
 #[repr(C)]

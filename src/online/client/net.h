@@ -79,7 +79,8 @@ typedef enum {
                                     extra: its fallen soldiers, id: those of the other side */
     CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
     CN_EVENT_GOALS,            /**< side: cn_goal_event */
-    CN_EVENT_SOCIETY           /**< pacts, alliances and messages. value: cn_society_notice */
+    CN_EVENT_SOCIETY,          /**< pacts, alliances and messages. value: cn_society_notice */
+    CN_EVENT_HELP              /**< legions in the city of an ally. side: cn_help_event */
 } cn_event_type;
 
 typedef enum {
@@ -103,7 +104,9 @@ typedef enum {
     CN_REPLY_NO_COAST,
     CN_REPLY_TRUCE,
     CN_REPLY_AT_PEACE,
-    CN_REPLY_NEIGHBOUR
+    CN_REPLY_NEIGHBOUR,
+    CN_REPLY_NOT_ALLIED,
+    CN_REPLY_CAMP_FULL       /**< Allies have as many legions in the city, or on their way to it, as there is room for */
 } cn_reply_code;
 
 typedef enum {
@@ -150,6 +153,7 @@ typedef struct {
     int64_t truce_until;     /**< nobody can close its port until then, 0 if somebody can */
     int32_t blockade_soldiers; /**< that a fleet needs to close its port */
     int32_t neighbour;       /**< 0 for the city of a player. The others are governed by the server, and this is how strong they are */
+    int32_t allied_legions, allied_soldiers; /**< of other governors, that camp in the city to defend it */
     char name[CN_NAME_SIZE];
     char owner[CN_NAME_SIZE];
 } cn_city;
@@ -181,13 +185,15 @@ typedef enum {
     CN_MARCH_WAITING,
     CN_MARCH_FIGHTING,
     CN_MARCH_RETURNING,
-    CN_MARCH_STATIONED       /**< a fleet in the port where it was sent to */
+    CN_MARCH_STATIONED,      /**< a fleet in the port where it was sent to */
+    CN_MARCH_CAMPED          /**< in the city of an ally, until somebody sends it home */
 } cn_march_state;
 
 typedef enum {
     CN_MISSION_SIEGE = 0,
     CN_MISSION_BLOCKADE,     /**< a fleet that closes the port of somebody else */
-    CN_MISSION_ESCORT        /**< a fleet that keeps a port open, the own one or that of a friend */
+    CN_MISSION_ESCORT,       /**< a fleet that keeps a port open, the own one or that of a friend */
+    CN_MISSION_REINFORCE     /**< legions that defend the city of an ally */
 } cn_mission;
 
 typedef struct {
@@ -251,7 +257,9 @@ typedef enum {
     CN_MISSED_REQUEST_FULFILLED, /**< what Rome asked the own city for. quantity: glory, denarii: that Rome paid */
     CN_MISSED_TITLE,            /**< no city. battle: number of the season, resource: cn_ranking, quantity: place */
     CN_MISSED_GOODS_RECEIVED,   /**< loads that somebody sent for nothing. city: the one that sent them */
-    CN_MISSED_PEACE_ENDING      /**< the peace with the governor of this city is over, or will be soon */
+    CN_MISSED_PEACE_ENDING,     /**< the peace with the governor of this city is over, or will be soon */
+    CN_MISSED_HELP_WON,         /**< own legions defended the city of an ally. battle, city, quantity: those that fell */
+    CN_MISSED_HELP_LOST
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -278,14 +286,23 @@ typedef struct {
     int64_t id;
     int64_t city;
     int64_t march;           /**< the army that attacks */
-    int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved */
+    int32_t my_faction;      /**< SIM_FACTION_*, SIM_FACTION_NONE if not involved. SIM_FACTION_ALLY can only watch */
     int32_t is_over;
     int64_t started, ends;
     int32_t attacker_won;
     int32_t reason;          /**< SIM_BATTLE_END_* */
-    int32_t attacker_losses, defender_losses, buildings_destroyed;
+    int32_t attacker_losses, defender_losses, ally_losses, buildings_destroyed;
     int32_t loot[64];        /**< by resource, index 0 = denarii */
 } cn_battle;
+
+/** Legions of an ally that fight for the city */
+typedef struct {
+    int64_t city;            /**< where they come from */
+    int32_t mine;
+    int32_t first_legion, legions; /**< of those of SIM_FACTION_ALLY in the battle, from 0 on */
+    int32_t soldiers;        /**< when they came into the battle */
+    int32_t losses;
+} cn_helper;
 
 typedef struct {
     int32_t resource;
@@ -360,6 +377,8 @@ int cn_march_count(void);
 int cn_march_get(int index, cn_march *out);
 int cn_battle_count(void);
 int cn_battle_get(int index, cn_battle *out);
+int cn_helper_count(int64_t battle);
+int cn_helper_get(int64_t battle, int index, cn_helper *out);
 int cn_rome_count(void);
 int cn_rome_get(int index, cn_rome_quota *out);
 int cn_tribute_count(void);
@@ -385,10 +404,32 @@ int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t qua
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand);
 /** Between two cities with a coast. @param mission CN_MISSION_BLOCKADE or CN_MISSION_ESCORT */
 int cn_send_fleet(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t mission);
-/** Also for a fleet: it leaves the port where it is */
+/** To the city of an ally, where they stay and defend it. Its governor commands them */
+int cn_reinforce(int64_t from, int64_t to, const int32_t *formations, int32_t count);
+/** Also for a fleet, that leaves the port where it is, and for those of an ally that are in an own city or on their way
+ *  to it: they go home */
 int cn_recall_march(int64_t march);
 int cn_set_siege_window(int64_t city, int32_t start_minute);
 void cn_send_chat(const char *text);
+
+/* ---- legions of allies ---- */
+
+/** What CN_EVENT_HELP is about. city: the one that is helped, id: the one that the legions are from, value: soldiers */
+typedef enum {
+    CN_HELP_COMING = 0,        /**< to an own city. time: arrival */
+    CN_HELP_ARRIVED,           /**< extra: 1 if they came in the middle of a siege, and fight */
+    CN_HELP_LEFT,              /**< extra: cn_help_end */
+    CN_HELP_CHANGED,           /**< an own army marches against the city, and now this many soldiers of allies are in it.
+                                    id: march */
+    CN_HELP_WON,               /**< the own legions helped to defend it. id: battle, value: those that live, extra: fallen */
+    CN_HELP_LOST               /**< the same */
+} cn_help_event;
+
+typedef enum {
+    CN_HELP_END_RECALLED = 0,  /**< by whoever sent them */
+    CN_HELP_END_SENT_HOME,     /**< by the governor of the city */
+    CN_HELP_END_NO_ALLIANCE    /**< they are not allies any more */
+} cn_help_end;
 
 /* ---- seasons, rankings and what Rome asks for ---- */
 

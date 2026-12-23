@@ -23,7 +23,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 |---|---|
 | `wait 500` | milliseconds |
 | `wait_window city [ms]`, `expect_window city` | the names are in `ui_script.c` |
-| `press enter [@ms]` | clicks a button of the online windows by its name, when it appears |
+| `press enter [@ms]` | clicks a button of the online windows by its name, when it appears. `press recall *`: the first one that begins like this |
 | `hover NAME`, `wait_name NAME [@ms]`, `expect_no_name NAME`, `names` | `names` lists what is on the screen |
 | `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
 | `dialog_click X Y` | in the classic windows of 640x480 |
@@ -50,8 +50,9 @@ A command per line, `#` starts a comment. A command that waits for something fai
 ## Seeing every screen
 
 `screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-battle.txt` (the stages of a siege, from
-both sides), `screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-society.txt` (other
-governors) and `screens-neighbours.txt` (cities that the server governs) go through all of them at 1024x768, and
+both sides), `screens-help.txt` (legions in the city of an ally, in the camp and in a siege, watched and commanded),
+`screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-society.txt` (other governors) and
+`screens-neighbours.txt` (cities that the server governs) go through all of them at 1024x768, and
 `screens-society-city.txt` through the last ones from inside of the city, at 1920x1080. They need a city with soldiers:
 
 ```sh

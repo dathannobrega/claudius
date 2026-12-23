@@ -22,7 +22,8 @@ enum {
 enum {
     FORMATION_FACTION_OTHERS = 0,
     FORMATION_FACTION_CITY = 1,
-    FORMATION_FACTION_INVADER = 2 /**< A legion of another player that attacks the city */
+    FORMATION_FACTION_INVADER = 2, /**< A legion of another player that attacks the city */
+    FORMATION_FACTION_ALLY = 3 /**< A legion of another player that helps to defend it. Its figures are those of the city */
 };
 
 /** Values of `in_distant_battle` */
@@ -161,13 +162,16 @@ void formation_clear(int formation_id);
 formation *formation_create_legion(int building_id, figure_type type);
 
 /**
- * Creates a legion of an invading player. It has no fort, x and y are where it camps
+ * Creates a legion of another player. It has no fort, x and y are where it camps
+ * @param faction_id FORMATION_FACTION_INVADER or FORMATION_FACTION_ALLY
  * @return 0 if there is no memory
  */
-formation *formation_create_invader(figure_type type, int x, int y);
+formation *formation_create_foreign_legion(int faction_id, figure_type type, int x, int y);
 
+/** Of the city itself: neither of an invader nor of an ally */
 int formation_is_city_legion(const formation *m);
 int formation_is_invader(const formation *m);
+int formation_is_ally(const formation *m);
 int formation_create_herd(figure_type type, int x, int y, int num_animals);
 int formation_create_enemy(figure_type type, int x, int y, int layout, int orientation,
                            int enemy_type, int attack_type, int invasion_id, int invasion_sequence);
@@ -217,6 +221,9 @@ int formation_has_low_morale(const formation *m);
 void formation_update_morale_after_death(formation *m);
 
 void formation_change_all_legions_morale(int amount);
+
+/** For a legion that has just come to the city: from now on it eats what those of the city eat */
+void formation_join_mess_hall(formation *m);
 
 void formation_update_monthly_morale_deployed(void);
 void formation_update_monthly_morale_at_rest(void);

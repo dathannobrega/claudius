@@ -13,6 +13,9 @@
  *
  * The legions of the invading player are formations with FORMATION_FACTION_INVADER and figures of the usual FIGURE_FORT_*
  * types with FIGURE_FACTION_INVADER. They only exist between SIM_SYS_BATTLE_BEGIN and SIM_SYS_BATTLE_FINISH.
+ *
+ * The legions that an ally of the city sent are formations with FORMATION_FACTION_ALLY and the same figures as those of the
+ * city, for as long. The city commands them, but they have no fort: they camp near its heart.
  */
 
 int war_apply(const sim_input *input);
@@ -128,7 +131,8 @@ int war_get_battle(war_battle_info *info);
 
 typedef struct {
     int formation_id;
-    int slot;                   /**< Of the invading legion in its march, 0 for those of the city */
+    int faction;                /**< SIM_FACTION_CITY, SIM_FACTION_ATTACKER or SIM_FACTION_ALLY */
+    int slot;                   /**< As the server knows a legion of another player, 0 for those of the city */
     int figure_type;
     int initial;                /**< Soldiers when the battle began */
     int alive;                  /**< Those that left alive included */
@@ -140,7 +144,7 @@ typedef struct {
 
 /**
  * Legions of the battle, in the order of the report
- * @param faction SIM_FACTION_*
+ * @param faction SIM_FACTION_CITY, with those of its allies, or SIM_FACTION_ATTACKER
  * @return Number of legions written
  */
 int war_get_legions(int faction, war_legion_info *legions, int max);

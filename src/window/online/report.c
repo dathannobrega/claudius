@@ -11,6 +11,9 @@
 
 #define WIDTH_BLOCKS 30
 #define HEIGHT_BLOCKS 27
+/** Whoever helped takes nothing and pays nothing */
+#define HEIGHT_BLOCKS_HELPER 23
+#define LOSSES_HEIGHT 20
 #define MARGIN 24
 #define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
 #define LOOT_COLUMNS 4
@@ -18,11 +21,63 @@
 
 static int64_t battle_id;
 
-static int row(translation_key label, int64_t value, int x, int y)
+static int row(const uint8_t *label, int64_t value, int x, int y)
 {
-    ui_text(translation_for(label), x, y, FONT_NORMAL_BLACK, 0);
-    ui_text_right(online_text_number(value), x + TEXT_WIDTH / 2, y, TEXT_WIDTH / 2, FONT_NORMAL_BROWN, 0);
-    return y + 20;
+    ui_text_fit(label, x, y, TEXT_WIDTH - 60, FONT_NORMAL_BLACK, 0);
+    ui_text_right(online_text_number(value), x + TEXT_WIDTH - 60, y, 60, FONT_NORMAL_BROWN, 0);
+    return y + LOSSES_HEIGHT;
+}
+
+/** Every city that had legions there, but those of the player */
+static int layout_allies(const cn_battle *battle, int x, int y)
+{
+    for (int i = 0; i < cn_helper_count(battle->id); i++) {
+        cn_helper helper;
+        if (!cn_helper_get(battle->id, i, &helper) || helper.mine) {
+            continue;
+        }
+        // two armies of the same city are one row
+        int is_known = 0;
+        int losses = 0;
+        for (int k = 0; k < cn_helper_count(battle->id); k++) {
+            cn_helper other;
+            if (cn_helper_get(battle->id, k, &other) && other.city == helper.city) {
+                is_known |= k < i;
+                losses += other.losses;
+            }
+        }
+        if (!is_known) {
+            y = row(online_text(TR_ONLINE_HELP_LOSSES_OF, online_empire_city_name(helper.city), 0, 0), losses, x, y);
+        }
+    }
+    return y;
+}
+
+/** For whoever sent legions to help */
+static void layout_thanks(const cn_battle *battle, int soldiers, int x, int y)
+{
+    translation_key key = soldiers <= 0 ? TR_ONLINE_HELP_REPORT_NONE :
+        battle->attacker_won ? TR_ONLINE_HELP_REPORT_LOST : TR_ONLINE_HELP_REPORT_WON;
+    y += ui_text_lines(online_text(key, online_empire_city_name(battle->city), 0, 0), x, y, TEXT_WIDTH,
+        FONT_NORMAL_BLACK, 0) + 10;
+    if (!battle->attacker_won) {
+        ui_text_lines(translation_for(TR_ONLINE_HELP_REPORT_GLORY), x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
+    }
+}
+
+/** @return the soldiers of the player that lived, and fills how many did not */
+static int count_own_help(const cn_battle *battle, int *losses)
+{
+    int soldiers = 0;
+    *losses = 0;
+    for (int i = 0; i < cn_helper_count(battle->id); i++) {
+        cn_helper helper;
+        if (cn_helper_get(battle->id, i, &helper) && helper.mine) {
+            soldiers += helper.soldiers - helper.losses;
+            *losses += helper.losses;
+        }
+    }
+    return soldiers;
 }
 
 static void layout_loot(const cn_battle *battle, int is_attacker, int x, int y)
@@ -83,10 +138,15 @@ static void layout(void)
         return;
     }
     int is_attacker = battle.my_faction == SIM_FACTION_ATTACKER;
+    int is_helper = battle.my_faction == SIM_FACTION_ALLY;
     int has_won = is_attacker == (battle.attacker_won != 0);
+    int blocks = is_helper ? HEIGHT_BLOCKS_HELPER : HEIGHT_BLOCKS;
+    if (!is_attacker) {
+        blocks += (cn_helper_count(battle.id) * LOSSES_HEIGHT + 15) / 16;
+    }
     int x, y;
-    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, translation_for(has_won ? TR_ONLINE_VICTORY : TR_ONLINE_DEFEAT), &x, &y);
-    int bottom = y + HEIGHT_BLOCKS * 16 - 44;
+    ui_dialog(WIDTH_BLOCKS, blocks, translation_for(has_won ? TR_ONLINE_VICTORY : TR_ONLINE_DEFEAT), &x, &y);
+    int bottom = y + blocks * 16 - 44;
     x += MARGIN;
     y += 50;
     ui_text_centered(online_text(TR_ONLINE_SIEGE_OF, online_empire_city_name(battle.city), 0, 0), x, y, TEXT_WIDTH,
@@ -95,11 +155,25 @@ static void layout(void)
     if (battle.reason >= 0 && battle.reason <= SIM_BATTLE_END_GARRISON_DEFEATED) {
         y += 8 + ui_text_lines(translation_for(reasons[battle.reason]), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
     }
-    y = row(is_attacker ? TR_ONLINE_OWN_LOSSES : TR_ONLINE_ENEMY_LOSSES, battle.attacker_losses, x, y);
-    y = row(is_attacker ? TR_ONLINE_ENEMY_LOSSES : TR_ONLINE_OWN_LOSSES, battle.defender_losses, x, y);
-    y = row(TR_ONLINE_BUILDINGS_DESTROYED, battle.buildings_destroyed, x, y);
-    layout_loot(&battle, is_attacker, x, y + 6);
-    layout_tribute(&battle, is_attacker, x, y + 6 + 20 + 7 * 16 + 10);
+    int own_losses = is_attacker ? battle.attacker_losses : battle.defender_losses;
+    int num_alive = is_helper ? count_own_help(&battle, &own_losses) : 0;
+    y = row(translation_for(TR_ONLINE_OWN_LOSSES), own_losses, x, y);
+    y = row(translation_for(TR_ONLINE_ENEMY_LOSSES), is_attacker ? battle.defender_losses + battle.ally_losses :
+        battle.attacker_losses, x, y);
+    if (is_helper) {
+        y = row(online_text(TR_ONLINE_HELP_LOSSES_OF, online_empire_city_name(battle.city), 0, 0),
+            battle.defender_losses, x, y);
+    }
+    if (!is_attacker) {
+        y = layout_allies(&battle, x, y);
+    }
+    y = row(translation_for(TR_ONLINE_BUILDINGS_DESTROYED), battle.buildings_destroyed, x, y);
+    if (is_helper) {
+        layout_thanks(&battle, num_alive, x, y + 10);
+    } else {
+        layout_loot(&battle, is_attacker, x, y + 6);
+        layout_tribute(&battle, is_attacker, x, y + 6 + 20 + 7 * 16 + 10);
+    }
 
     const online_city *city = online_empire_find_city(battle.city);
     int can_enter = city && city->net.mine && online_session_place() == ONLINE_PLACE_NONE;

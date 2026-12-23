@@ -368,6 +368,31 @@ static int compare(int64_t value, const char *operation, int64_t expected)
     }
 }
 
+static struct {
+    char prefix[64];
+    char name[64];
+} search;
+
+static void compare_name(const char *name)
+{
+    if (!search.name[0] && strncmp(name, search.prefix, strlen(search.prefix)) == 0) {
+        snprintf(search.name, sizeof(search.name), "%s", name);
+    }
+}
+
+/** "recall *" is the first one that begins like this: nobody knows the numbers of marches and orders before */
+static int find_name(const char *name, int *x, int *y)
+{
+    size_t length = strlen(name);
+    if (!length || name[length - 1] != '*' || length > sizeof(search.prefix)) {
+        return ui_find(name, x, y);
+    }
+    search.name[0] = 0;
+    snprintf(search.prefix, sizeof(search.prefix), "%.*s", (int) length - 1, name);
+    ui_list_names(compare_name);
+    return search.name[0] && ui_find(search.name, x, y);
+}
+
 static void print_name(const char *name)
 {
     printf("  \"%s\"", name);
@@ -427,7 +452,7 @@ static result press_named(const char *text, int is_right)
     char name[MAX_LINE];
     int timeout = split_timeout(text, name);
     if (data.step == 0) {
-        if (!ui_find(name, &data.from_x, &data.from_y)) {
+        if (!find_name(name, &data.from_x, &data.from_y)) {
             return line_age() > (uint64_t) timeout ? fail("there is nothing with this name") : REPEAT;
         }
     }
@@ -453,7 +478,7 @@ static result run_line(void)
         return wait_or_fail(strcmp(window_name(), word) == 0, a, "the window did not appear");
     } else if (strcmp(command, "wait_name") == 0) {
         a = split_timeout(rest, word);
-        return wait_or_fail(ui_find(word, &x, &y), a, "there is nothing with this name");
+        return wait_or_fail(find_name(word, &x, &y), a, "there is nothing with this name");
     } else if (strcmp(command, "wait_stat") == 0) {
         a = DEFAULT_TIMEOUT;
         sscanf(rest, "%s %7s %lld %d", word, operation, &number, &a);
@@ -483,7 +508,7 @@ static result run_line(void)
         move_mouse(a < 0 ? screen_width() + a : a, b < 0 ? screen_height() + b : b);
         return NEXT_FRAME;
     } else if (strcmp(command, "hover") == 0) {
-        if (!ui_find(rest, &x, &y)) {
+        if (!find_name(rest, &x, &y)) {
             return fail("there is nothing with this name");
         }
         move_mouse(x, y);

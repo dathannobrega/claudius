@@ -115,8 +115,16 @@ pub async fn on_trades(unit: &Unit, trades: &[([&Side; 2], Trade)]) -> Result<()
     add(unit, Ranking::Trade, &points).await
 }
 
-/// `winner` attacked if `is_conquest`, and defended itself otherwise.
-pub async fn on_siege(unit: &Unit, winner: &Side, loser: &Side, is_conquest: bool) -> Result<()> {
+/// What the winner of a siege did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Victory {
+    Conquest,
+    Defence,
+    /// It helped somebody else to defend himself.
+    Help,
+}
+
+pub async fn on_victory(unit: &Unit, winner: &Side, loser: &Side, victory: Victory) -> Result<()> {
     if winner.is_neighbour {
         return Ok(());
     }
@@ -124,7 +132,12 @@ pub async fn on_siege(unit: &Unit, winner: &Side, loser: &Side, is_conquest: boo
                on conflict (winner, loser) do update set times = victories.times + 1 returning times - 1";
     let before: i32 = unit.db().query_one(&unit.prepare(sql).await?, &[&winner.owner, &loser.city]).await?.get(0);
     let rules = &config().rankings;
-    let points = f64::from(if is_conquest { rules.conquest } else { rules.defence })
+    let whole = match victory {
+        Victory::Conquest => f64::from(rules.conquest),
+        Victory::Defence => f64::from(rules.defence),
+        Victory::Help => f64::from(rules.defence) * f64::from(rules.help_percent) / 100.0,
+    };
+    let points = whole
         * war::merit(winner.population, loser.population, 0)
         * (f64::from(rules.repeated_percent) / 100.0).powi(before.min(100));
     let points = part(points, loser).round() as i64;

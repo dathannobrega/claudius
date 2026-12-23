@@ -573,8 +573,9 @@ void figure_soldier_action(figure *f)
     }
     f->formation_position_x.soldier = x_place;
     f->formation_position_y.soldier = y_place;
-    if (is_invader) {
-        int place = find_free_place(f->formation_position_x.soldier, f->formation_position_y.soldier, 0, 1);
+    if (is_invader || formation_is_ally(m)) {
+        // they have no fort where there is a place for each one
+        int place = find_free_place(f->formation_position_x.soldier, f->formation_position_y.soldier, 0, is_invader);
         if (place && place < MAX_ALTERNATIVE_POINTS) {
             f->formation_position_x.soldier += ALTERNATIVE_POINTS[place].x;
             f->formation_position_y.soldier += ALTERNATIVE_POINTS[place].y;
