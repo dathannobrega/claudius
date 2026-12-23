@@ -283,6 +283,15 @@ fn the_end_of_a_strike_sends_only_the_strikers_away() {
     });
 }
 
+/// A legion takes more room than there is next to the border.
+#[test]
+fn nobody_flees_to_a_place_outside_of_the_map() {
+    with_city(|sim| {
+        let id = garrison(sim, 1, 16);
+        assert_eq!(sim.flee_at_border(id), (16, 0));
+    });
+}
+
 /// In a city that is neither angry nor happy four days pass at once, and what is left need not be a multiple of four.
 #[test]
 fn a_strike_ends_in_a_city_that_is_almost_content() {

@@ -25,6 +25,7 @@ extern "C" {
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
     fn testkit_count_strikes() -> c_int;
+    fn testkit_flee_at_border(formation_id: c_int, num_outside: *mut i32) -> c_int;
     fn testkit_set_sentiment(value: c_int);
     fn testkit_count_natives_at_war() -> c_int;
     fn testkit_pacify_natives();
@@ -271,6 +272,15 @@ impl Sim {
     pub fn count_strikes(&mut self) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_strikes() }
+    }
+
+    /// The soldiers of a legion that stands next to the border of the map flee. Returns how many, and how many of them go to
+    /// a place that is not on the map.
+    pub fn flee_at_border(&mut self, formation_id: i32) -> (i32, i32) {
+        let mut outside = 0;
+        // SAFETY: a city is loaded, and `outside` lives during the call
+        let total = unsafe { testkit_flee_at_border(formation_id, &mut outside) };
+        (total, outside)
     }
 
     /// What the city thinks of its governor, 0 to 100, until the game calculates it again.
