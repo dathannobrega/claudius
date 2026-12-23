@@ -68,10 +68,9 @@ static void layout(void)
     ui_text(online_text(TR_ONLINE_ENDS_IN, online_text_until(battle.ends), 0, 0), x, y, FONT_NORMAL_BROWN, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
-    if (ui_button("command battle", x, bottom, width, 27,
+    if (ui_button_unless("command battle", x, bottom, width, 27,
         translation_for(is_attacker ? TR_ONLINE_COMMAND_ATTACK : is_helper ? TR_ONLINE_HELP_WATCH :
-            TR_ONLINE_COMMAND_DEFENCE),
-        battle.is_over ? UI_DISABLED : UI_IMPORTANT)) {
+            TR_ONLINE_COMMAND_DEFENCE), UI_IMPORTANT, battle.is_over ? translation_for(TR_ONLINE_SIEGE_IS_OVER) : 0)) {
         online_session_enter_battle(battle_id);
         return;
     }

@@ -47,6 +47,10 @@
 #define PANEL_MARGIN 14
 #define PANEL_TEXT_WIDTH (PANEL_WIDTH - 2 * PANEL_MARGIN)
 #define ROW_HEIGHT 18
+#define HELPER_HEIGHT 34
+#define SEND_HOME_WIDTH 90
+/* Three rows of products and three buttons */
+#define HEIGHT_BELOW_HELPERS 215
 
 #define MAX_ZOOM 2.0f
 #define ZOOM_STEP 1.2f
@@ -101,6 +105,7 @@ static struct {
     ui_list movements;
     ui_list tributes;
     int64_t march_to_recall;
+    int is_help_to_send_home;          /**< It is of an ally */
 } data;
 
 static struct {
@@ -870,42 +875,76 @@ static int allies_row(const online_city *city, int y)
         online_text_number(city->net.allied_legions), online_text_number(city->net.allied_soldiers), 0), y) : y;
 }
 
+static const char *recall_button(int64_t march, int is_help)
+{
+    return ui_name(is_help ? "send home" : "recall", (int) march);
+}
+
 static void on_recall_confirmed(int is_accepted, int is_checked)
 {
     if (is_accepted) {
-        online_session_await(cn_recall_march(data.march_to_recall), 0);
+        int request = cn_recall_march(data.march_to_recall);
+        online_session_await(request, 0);
+        ui_row(data.march_to_recall);
+        ui_button_waits(recall_button(data.march_to_recall, data.is_help_to_send_home), request);
+        ui_row(0);
     }
 }
 
-static void ask_to_send_home(const cn_march *march)
+/** Those of the player come home, and those of an ally go home */
+static void ask_to_recall(const cn_march *march, int is_help)
 {
+    static uint8_t text[ONLINE_TEXT_SIZE];
     data.march_to_recall = march->id;
-    window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_HELP_SEND_HOME_QUESTION), 0, 0,
-        on_recall_confirmed);
+    data.is_help_to_send_home = is_help;
+    string_copy(online_text(TR_ONLINE_RECALL_TEXT, online_empire_city_name(march->from),
+        online_empire_city_name(march->to), 0), text, ONLINE_TEXT_SIZE);
+    window_popup_dialog_show_confirmation(translation_for(is_help ? TR_ONLINE_HELP_SEND_HOME_QUESTION :
+        TR_ONLINE_RECALL_QUESTION), text, 0, on_recall_confirmed);
+}
+
+static int is_helper(const cn_march *march, int64_t city)
+{
+    return march->to == city && march->state != CN_MARCH_MOBILIZING && is_for_player(march);
 }
 
 /** Who defends the city with its governor, who can send them home. @return 0 if the panel is no longer there */
 static int layout_helpers(int64_t city, int y)
 {
+    cn_march march;
+    int count = 0;
     for (int i = 0; i < cn_march_count(); i++) {
-        cn_march march;
-        if (!cn_march_get(i, &march) || march.to != city || !is_for_player(&march) ||
-            march.state == CN_MARCH_MOBILIZING) {
+        count += cn_march_get(i, &march) && is_helper(&march, city);
+    }
+    // the buttons below have to fit in the screen too
+    int most = (screen_height() - y - HEIGHT_BELOW_HELPERS) / HELPER_HEIGHT;
+    most = most < 1 ? 1 : most;
+    int num_shown = 0;
+    for (int i = 0; i < cn_march_count() && num_shown < most; i++) {
+        if (!cn_march_get(i, &march) || !is_helper(&march, city)) {
             continue;
         }
-        const uint8_t *soldiers = online_text(march.state == CN_MARCH_MARCHING ? TR_ONLINE_HELP_SOON :
-            TR_ONLINE_HELP_NOW, online_text_number(march.soldiers), online_text_until_short(march.arrives), 0);
-        int soldiers_width = ui_text_width(soldiers, FONT_NORMAL_BROWN);
-        int right = panel_x() + PANEL_TEXT_WIDTH - 98;
-        ui_text_fit(online_empire_city_name(march.from), panel_x() + 8, y + 6,
-            right - panel_x() - soldiers_width - 14, FONT_NORMAL_BROWN, 0);
-        ui_text(soldiers, right - soldiers_width, y + 6, FONT_NORMAL_BROWN, 0);
-        if (march.state != CN_MARCH_FIGHTING && ui_button(ui_name("send home", (int) march.id), right + 4, y, 94, 22,
-            translation_for(TR_ONLINE_HELP_SEND_HOME), 0)) {
-            ask_to_send_home(&march);
+        int width = PANEL_TEXT_WIDTH - SEND_HOME_WIDTH - 4;
+        ui_text_fit(online_empire_city_name(march.from), panel_x(), y + 3, width, FONT_NORMAL_BROWN, 0);
+        ui_text_fit(online_text(march.state == CN_MARCH_MARCHING ? TR_ONLINE_HELP_SOON : TR_ONLINE_HELP_NOW,
+            online_text_number(march.soldiers), online_text_until_short(march.arrives), 0), panel_x(), y + 17,
+            width, FONT_NORMAL_BLACK, 0);
+        ui_row(march.id);
+        int is_clicked = march.state != CN_MARCH_FIGHTING && ui_button(recall_button(march.id, 1),
+            panel_x() + width + 4, y + 3, SEND_HOME_WIDTH, 25, translation_for(TR_ONLINE_HELP_SEND_HOME), 0);
+        ui_row(0);
+        if (is_clicked) {
+            ask_to_recall(&march, 1);
             return 0;
         }
-        y += 24;
+        y += HELPER_HEIGHT;
+        num_shown++;
+    }
+    if (count > num_shown) {
+        ui_text_fit(online_text(TR_ONLINE_HELP_MORE, online_text_number(count - num_shown),
+            translation_for(TR_ONLINE_TAB_MOVEMENTS), 0), panel_x(), y + 3, PANEL_TEXT_WIDTH,
+            FONT_NORMAL_BLACK, 0);
+        y += ROW_HEIGHT;
     }
     return y;
 }
@@ -994,7 +1033,8 @@ static int garrison_rows(const online_city *city, int y)
 /** For the city of an ally. @return 1 if the panel is no longer there */
 static int help_button(const online_city *city, int y)
 {
-    if (!panel_button("reinforce", TR_ONLINE_HELP_REINFORCE, y, 0)) {
+    if (!panel_button_unless("reinforce", TR_ONLINE_HELP_REINFORCE, y, 0,
+        online_empire_first_own_city() ? 0 : TR_ONLINE_NEEDS_CITY)) {
         return 0;
     }
     window_online_army_show_help(city->net.id);
@@ -1201,6 +1241,7 @@ static void layout_march(const cn_march *march, int y)
     };
     int x = panel_x() + 6;
     int width = PANEL_TEXT_WIDTH - 40;
+    ui_text_fit(purpose_of(march), x, y + 22, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     font_t font = march->mine ? FONT_NORMAL_WHITE : FONT_NORMAL_PLAIN;
     int is_for_me = is_for_player(march);
     color_t color = is_against_player(march) ? UI_COLOR_ALERT : march->mine ? 0 :
@@ -1210,7 +1251,7 @@ static void layout_march(const cn_march *march, int y)
         x, y + 6, width, font, color);
     int can_recall = march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
         march->state == CN_MARCH_WAITING || march->state == CN_MARCH_STATIONED || march->state == CN_MARCH_CAMPED);
-    int can_send_home = is_for_me && (march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_CAMPED);
+    int can_send_home = !can_recall && is_for_me && (march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_CAMPED);
     // until all the soldiers are out of the city nobody knows when they arrive, nor how many they are
     int is_in_port = march->state == CN_MARCH_STATIONED;
     int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING || is_in_port;
@@ -1220,25 +1261,22 @@ static void layout_march(const cn_march *march, int y)
     // hours in a port, and the button leaves little space
     const uint8_t *time = is_in_port ? online_text_until_short(march->until) :
         can_send_home ? online_text_until_short(march->arrives) : online_text_until(march->arrives);
-    ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, time, 0) : state, x, y + 22,
-        can_recall ? width - 84 : can_send_home ? width - 98 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-    ui_text_fit(purpose_of(march), x, y + 38, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-    if (can_recall && ui_button(ui_name("recall", (int) march->id), x + width - 78, y + 18, 80, 20,
-        translation_for(TR_ONLINE_RECALL), UI_FILLED)) {
-        data.march_to_recall = march->id;
-        window_popup_dialog_show_confirmation(translation_for(TR_ONLINE_RECALL_QUESTION), 0, 0, on_recall_confirmed);
+    int button_width = can_recall ? 80 : can_send_home ? SEND_HOME_WIDTH : 0;
+    ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, time, 0) : state, x, y + 40,
+        button_width ? width - button_width - 4 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    ui_row(march->id);
+    if (button_width && ui_button(recall_button(march->id, can_send_home), x + width - button_width + 2, y + 35,
+        button_width, 24, translation_for(can_recall ? TR_ONLINE_RECALL : TR_ONLINE_HELP_SEND_HOME), UI_FILLED)) {
+        ask_to_recall(march, can_send_home);
     }
-    if (can_send_home && ui_button(ui_name("send home", (int) march->id), x + width - 92, y + 18, 94, 20,
-        translation_for(TR_ONLINE_HELP_SEND_HOME), UI_FILLED)) {
-        ask_to_send_home(march);
-    }
+    ui_row(0);
 }
 
 static void layout_movements_tab(int y)
 {
     int height = (screen_height() - y - 14) / 16 * 16;
     ui_inner_panel(panel_x() - 2, y, (PANEL_TEXT_WIDTH + 4) / 16, height / 16);
-    const int row_height = 60;
+    const int row_height = 63;
     int count = cn_march_count() + cn_shipment_count();
     if (!count) {
         ui_text_lines(translation_for(TR_ONLINE_NO_MOVEMENTS), panel_x() + 8, y + 12, PANEL_TEXT_WIDTH - 20,

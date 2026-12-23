@@ -316,7 +316,9 @@ static void handle_reply(const cn_event *event)
         data.awaited[i].request = 0;
         if (event->value != CN_REPLY_OK) {
             const uint8_t *text = awaited.explain ? awaited.explain(event->value) : 0;
-            online_notices_add(ONLINE_NOTICE_BAD, text ? text : online_text_reply(event->value));
+            online_notices_add_refusal(text ? text : online_text_reply(event->value));
+        } else {
+            online_notices_forget_refusal();
         }
         if (awaited.on_reply) {
             awaited.on_reply(event->value, event->id);
@@ -436,7 +438,7 @@ static void handle_sea_event(const cn_event *event, const uint8_t *port)
 
 static void tell_refusal(int reply_code)
 {
-    online_notices_add(ONLINE_NOTICE_BAD, online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
+    online_notices_add_refusal(online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
 }
 
 /** The rules of the game refuse the order here too, some ticks later, and mostly say why: blocked terrain, no money...

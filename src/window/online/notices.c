@@ -3,6 +3,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "online/client/notices.h"
+#include "online/client/session.h"
 #include "window/online/ui.h"
 
 #define MAX_WIDTH 420
@@ -20,7 +21,11 @@ int window_online_notices_layout(int x, int y, int width)
     int top = y;
     // behind a dialog they would be seen twice, and could not be read
     int count = window_is_drawing_underlying() ? 0 : online_notices_count();
+    int is_battle = online_session_is_open() && online_session_place() == ONLINE_PLACE_BATTLE;
     for (int i = 0; i < count; i++) {
+        if (is_battle && !online_notices_is_news(i)) {
+            continue;
+        }
         const online_notice *notice = online_notices_get(i);
         int text_width = width - 2 * PADDING - STRIPE_WIDTH - (notice->on_click ? BUTTON_WIDTH + PADDING : 0);
         int largest;

@@ -58,6 +58,7 @@ typedef struct {
     int is_skipped;          /**< It can not be used, and has nothing to say */
     int is_list;             /**< Only reached if nothing in the list can be */
     int wants_keys;          /**< The arrows are for it, see ui_key_area() */
+    int64_t row;
     input_box *box;
 } stop;
 
@@ -96,6 +97,8 @@ static struct {
     int num_groups;
     char focus_name[NAME_SIZE];
     area focus_area;
+    int64_t focus_row;       /**< 0 if it is not known: the one that is there now */
+    time_millis focus_changed_at; /**< What it was on is gone, and another row is at its place */
     int is_focus_on_keys;    /**< On something large that is used with the arrows */
     int mouse_x;
     int mouse_y;
@@ -114,11 +117,12 @@ static struct {
     window_id window;
     char focus_name[NAME_SIZE];
     area focus_area;
+    int64_t focus_row;
 } opened[MAX_OPEN];
 static int num_opened;
 
 static struct {
-    char name[NAME_SIZE];
+    thing button;
     int request;
 } waiting[MAX_WAITING];
 static int next_waiting;
@@ -339,16 +343,20 @@ static void enter_window(window_id window)
     if (num_opened) {
         snprintf(opened[num_opened - 1].focus_name, NAME_SIZE, "%s", data.focus_name);
         opened[num_opened - 1].focus_area = data.focus_area;
+        opened[num_opened - 1].focus_row = data.focus_row;
     }
     data.num_pressed = 0;
     data.row_under_mouse = 0;
     data.focus_name[0] = 0;
     memset(&data.focus_area, 0, sizeof(data.focus_area));
+    data.focus_row = 0;
+    data.focus_changed_at = 0;
     for (int i = 0; i < num_opened; i++) {
         if (opened[i].window == window) {
             num_opened = i + 1;
             snprintf(data.focus_name, NAME_SIZE, "%s", opened[i].focus_name);
             data.focus_area = opened[i].focus_area;
+            data.focus_row = opened[i].focus_row;
             return;
         }
     }
@@ -356,6 +364,7 @@ static void enter_window(window_id window)
         num_opened--;
         memmove(opened, opened + 1, num_opened * sizeof(opened[0]));
     }
+    opened[num_opened].focus_row = 0;
     opened[num_opened++].window = window;
 }
 
@@ -375,6 +384,7 @@ static stop *add_stop(const char *name, int x, int y, int width, int height)
     snprintf(added->name, NAME_SIZE, "%s", name);
     area where = { x, y, width, height };
     added->where = where;
+    added->row = data.row;
     for (int i = data.num_groups; i > 0; i--) {
         if (has_center_in(&where, &data.groups[i - 1].where)) {
             added->group = i;
@@ -404,6 +414,8 @@ static void set_focus(const stop *target)
 {
     snprintf(data.focus_name, NAME_SIZE, "%s", target->name);
     data.focus_area = target->where;
+    data.focus_row = target->row;
+    data.focus_changed_at = 0;
     data.is_focus_on_keys = target->wants_keys;
     if (target->box) {
         ui_focus_text_field(target->box);
@@ -490,6 +502,7 @@ static int move_list(scrollbar_type *bar, int rows)
         return 0;
     }
     scrollbar_reset(bar, position);
+    data.focus_row = 0;
     return 1;
 }
 
@@ -531,10 +544,34 @@ static void go_beside(int current, int dx, int dy)
     }
 }
 
+/** The names are those of the places in a list: whoever was at that of the focus may have gone to another
+ *  @return where the focus is now */
+static int follow_row(int current)
+{
+    int64_t row = data.focus_row;
+    data.focus_row = data.stops[current].row;
+    if (!row || row == data.focus_row) {
+        return current;
+    }
+    const char *number = strrchr(data.focus_name, ' ');
+    size_t length = number ? (size_t) (number - data.focus_name) + 1 : strlen(data.focus_name);
+    for (int i = 0; i < data.num_stops; i++) {
+        if (data.stops[i].row == row && strncmp(data.stops[i].name, data.focus_name, length) == 0) {
+            set_focus(&data.stops[i]);
+            return i;
+        }
+    }
+    data.focus_changed_at = time_get_millis();
+    return current;
+}
+
 /** With what there was in the frame before, that is complete */
 static void move_focus(void)
 {
     int current = find_stop(data.focus_name);
+    if (current >= 0) {
+        current = follow_row(current);
+    }
     if (current < 0 && data.is_keyboard_used && data.num_stops) {
         // it is not there any more: what is nearest to where it was
         int best_distance = INT_MAX;
@@ -796,7 +833,9 @@ static int state_of(const char *name, int x, int y, int width, int height)
     }
     if (data.key == UI_KEY_PRESS && is_focused(name)) {
         data.key = UI_KEY_NONE;
-        return UI_HOVERED | UI_CLICKED;
+        int is_another = (data.focus_row && data.row != data.focus_row) || (data.focus_changed_at &&
+            time_get_millis() - data.focus_changed_at < MILLIS_TO_SEE_A_CHANGE);
+        return is_another ? UI_HOVERED : UI_HOVERED | UI_CLICKED;
     }
     // where the mouse was left does not matter to who uses the keyboard
     if (data.is_used || data.is_keyboard_used || !is_inside(x, y, width, height)) {
@@ -813,6 +852,8 @@ static int state_of(const char *name, int x, int y, int width, int height)
         area where = { x, y, width, height };
         snprintf(data.focus_name, NAME_SIZE, "%s", name);
         data.focus_area = where;
+        data.focus_row = data.row;
+        data.focus_changed_at = 0;
         result |= UI_CLICKED;
     }
     if (data.m->right.went_up) {
@@ -869,7 +910,8 @@ ui_key ui_key_area(const char *name, int x, int y, int width, int height, const 
 void ui_button_waits(const char *name, int request)
 {
     if (request > 0) {
-        snprintf(waiting[next_waiting].name, NAME_SIZE, "%s", name);
+        snprintf(waiting[next_waiting].button.name, NAME_SIZE, "%s", name);
+        waiting[next_waiting].button.row = data.row;
         waiting[next_waiting].request = request;
         next_waiting = (next_waiting + 1) % MAX_WAITING;
     }
@@ -878,7 +920,7 @@ void ui_button_waits(const char *name, int request)
 static int is_waiting(const char *name)
 {
     for (int i = 0; i < MAX_WAITING; i++) {
-        if (waiting[i].request && strcmp(waiting[i].name, name) == 0) {
+        if (waiting[i].request && waiting[i].button.row == data.row && strcmp(waiting[i].button.name, name) == 0) {
             if (online_session_is_awaited(waiting[i].request)) {
                 return 1;
             }

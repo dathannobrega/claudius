@@ -23,11 +23,13 @@ typedef enum {
 
 typedef struct {
     online_notice_kind kind;
+    uint64_t since;
     uint64_t until;
     uint8_t text[ONLINE_NOTICE_SIZE];
     void (*on_click)(int64_t id);    /**< Of its button, 0 if it has none */
     translation_key button;
     int64_t id;
+    int is_refusal;
 } online_notice;
 
 typedef struct {
@@ -38,6 +40,10 @@ typedef struct {
 
 /** The same text again only stays for longer */
 void online_notices_add(online_notice_kind kind, const uint8_t *text);
+/** Why an order was refused: matters until the next order. There is one at most */
+void online_notices_add_refusal(const uint8_t *text);
+/** Another order was accepted */
+void online_notices_forget_refusal(void);
 /** With something that can be done about it. It stays for longer, and another one with the same button and the same `id`
  *  takes its place */
 void online_notices_add_with_button(online_notice_kind kind, const uint8_t *text, translation_key button,
@@ -45,6 +51,8 @@ void online_notices_add_with_button(online_notice_kind kind, const uint8_t *text
 /** The newest one is the last. Those that are too old are gone */
 int online_notices_count(void);
 const online_notice *online_notices_get(int index);
+/** @return 1 if it is one of the newest two and came a moment ago: more would hide a battle. Later it is still there */
+int online_notices_is_news(int index);
 void online_notices_dismiss(int index);
 /** Dismisses those with this button and this id, because the player saw it elsewhere. `id` 0: whatever it is */
 void online_notices_forget(void (*on_click)(int64_t id), const int64_t *id);

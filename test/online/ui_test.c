@@ -427,6 +427,14 @@ static void test_waiting(void)
     ui_button_waits("buy", 0); // it could not even be sent
     frame();
     CHECK(ui_is_off("buy") == 0);
+    // in a list, that of one row waits, and not whoever comes to its place
+    awaited = 8;
+    ui_row(500);
+    ui_button_waits("buy", 8);
+    ui_row(0);
+    frame();
+    CHECK(ui_is_off("buy") == 0);
+    awaited = 0;
 }
 
 static void test_lists(void)
@@ -494,6 +502,34 @@ static void test_lists(void)
     frame();
     frame();
     CHECK(!FOCUS("") && !FOCUS("row 0"));
+
+    // whoever has the focus may go to another place in the list: the focus goes with him
+    set_rows(10, 100);
+    scrollbar_reset(&list.bar, 0);
+    frame();
+    key(KEY_TYPE_HOME);
+    key(KEY_TYPE_TAB);
+    while (!FOCUS("row 0")) {
+        key(KEY_TYPE_TAB);
+    }
+    key(KEY_TYPE_DOWN);
+    CHECK(FOCUS("row 1"));
+    set_rows(10, 99);
+    frame();
+    frame();
+    CHECK(FOCUS("row 2"));
+    key(KEY_TYPE_SPACE);
+    CHECK(PRESSED("id 101"));
+    // who is there instead of the one that is gone was not meant, not even in the same instant
+    set_rows(10, 300);
+    key(KEY_TYPE_SPACE);
+    CHECK(PRESSED(""));
+    CHECK(FOCUS("row 2"));
+    key(KEY_TYPE_SPACE);
+    CHECK(PRESSED(""));
+    now += 500;
+    key(KEY_TYPE_SPACE);
+    CHECK(PRESSED("id 302"));
 }
 
 static void lay_out_text_list(void)

@@ -22,6 +22,7 @@
 #define MARGIN 8
 #define ARMY_WIDTH 420
 #define ARMY_HEIGHT 44
+#define ONE_LINE_HEIGHT 24
 #define MAX_ARMIES 3
 #define COLOR_HELP 0xff40a860
 #define BANNER_WIDTH 380
@@ -100,8 +101,9 @@ static int layout_armies(int x, int y, int width)
     return y;
 }
 
-/** Legions of allies on their way to the city, or to the battle in it */
-static int layout_help(int64_t city, int x, int y, int width)
+/** Legions of allies on their way to the city, or to the battle in it
+ *  @param height One line in a battle, to hide less of it, or two */
+static int layout_help(int64_t city, int x, int y, int width, int height)
 {
     int num_shown = 0;
     for (int i = 0; i < cn_march_count() && num_shown < MAX_ARMIES; i++) {
@@ -110,15 +112,22 @@ static int layout_help(int64_t city, int x, int y, int width)
             march.state != CN_MARCH_MARCHING) {
             continue;
         }
-        ui_glass(x, y, width, ARMY_HEIGHT);
-        ui_glass(x, y, width, ARMY_HEIGHT);
-        ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_HELP);
+        int is_short = height < ARMY_HEIGHT;
+        ui_glass(x, y, width, height);
+        ui_glass(x, y, width, height);
+        ui_fill(x + 1, y + 1, 5, height - 2, COLOR_HELP);
         ui_text_fit(online_text(TR_ONLINE_HELP_OF, online_empire_city_name(march.from),
-            online_text_number(march.soldiers), 0), x + 14, y + 8, width - 24, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
-            width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-        ui_block_mouse(x, y, width, ARMY_HEIGHT);
-        y += ARMY_HEIGHT + 4;
+            online_text_number(march.soldiers), 0), x + 14, y + (is_short ? 6 : 8), width - (is_short ? 118 : 24),
+            FONT_NORMAL_WHITE, 0);
+        if (is_short) {
+            ui_text_right(online_text_until(march.arrives), x + width - 100, y + 6, 92, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        } else {
+            ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
+                width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        }
+        ui_tooltip(x, y, width, height, online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0));
+        ui_block_mouse(x, y, width, height);
+        y += height + 4;
         num_shown++;
     }
     return y;
@@ -211,12 +220,12 @@ static void layout(void)
         y = bottom + 4 > y ? bottom + 4 : y;
         y = layout_blockade(x, y, width);
         y = layout_armies(x, y, width);
-        y = layout_help(online_session_place_id(), x, y, width);
+        y = layout_help(online_session_place_id(), x, y, width, ARMY_HEIGHT);
     } else {
         y += WAR_STATUS_HEIGHT + 4;
         cn_battle battle;
         if (online_empire_find_battle(online_session_place_id(), &battle) && !battle.is_over) {
-            y = layout_help(battle.city, x, y, width);
+            y = layout_help(battle.city, x, y, width, ONE_LINE_HEIGHT);
         }
     }
     window_online_notices_layout(x, y, width);

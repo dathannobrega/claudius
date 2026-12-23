@@ -88,6 +88,32 @@ static int can_give_orders(void)
     return !data.info.has_ended && !data.is_watching && !online_session_is_reconnecting();
 }
 
+/** @return 0 if the legion obeys */
+static const uint8_t *why_no_orders(const online_battle_legion *legion)
+{
+    if (!can_give_orders()) {
+        return translation_for(data.info.has_ended ? TR_ONLINE_BATTLE_IS_OVER :
+            data.is_watching ? TR_ONLINE_HELP_WATCHER : TR_ONLINE_RECONNECTING);
+    }
+    return legion->is_retreating ? translation_for(TR_ONLINE_LEGIONS_ON_THEIR_WAY) : 0;
+}
+
+/** @return 0 if there is somebody left who can be told to leave */
+static const uint8_t *why_no_retreat(void)
+{
+    if (!can_give_orders()) {
+        return translation_for(data.info.has_ended ? TR_ONLINE_BATTLE_IS_OVER : TR_ONLINE_RECONNECTING);
+    }
+    if (has_legions_to_retreat()) {
+        return 0;
+    }
+    int soldiers = 0;
+    for (int i = 0; i < data.num_own; i++) {
+        soldiers += data.own[i].alive;
+    }
+    return translation_for(soldiers ? TR_ONLINE_LEGIONS_ON_THEIR_WAY : TR_ONLINE_LEGION_EMPTY);
+}
+
 /* ---- Orders ---- */
 
 static void go_to_legion(const online_battle_legion *legion)
@@ -171,7 +197,8 @@ static void layout_advice(int x, int y, int width)
     }
     int is_watching = online_battle_info_is_watching();
     if (data.info.is_garrison_broken) {
-        ui_text_fit(online_text(is_watching ? TR_ONLINE_HELP_WATCH_BROKEN : is_attacker() ? TR_ONLINE_ATTACK_GARRISON_BROKEN : TR_ONLINE_DEFEND_GARRISON_BROKEN,
+        ui_text_fit(online_text(is_watching ? TR_ONLINE_HELP_WATCH_BROKEN :
+            is_attacker() ? TR_ONLINE_ATTACK_GARRISON_BROKEN : TR_ONLINE_DEFEND_GARRISON_BROKEN,
             online_text_duration(data.info.garrison_millis_left), 0, 0), x, y, width, FONT_NORMAL_PLAIN,
             is_attacker() ? UI_COLOR_DIM : UI_COLOR_ALERT);
         return;
@@ -263,16 +290,15 @@ static void layout_orders(int x, int y, int width)
             TR_ONLINE_LEGION_WILL_NOT_RALLY), x, y + 2, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    int is_obeying = can_give_orders() && !legion->is_retreating;
-    int layout = war_view_layout_formations(legion, formation_get(data.selected)->layout, x, y, width);
-    if (layout >= 0 && is_obeying) {
+    const uint8_t *why_not = why_no_orders(legion);
+    int layout = war_view_layout_formations(legion, formation_get(data.selected)->layout, x, y, width, why_not);
+    if (layout >= 0) {
         city_command_legion_layout(formation_get(data.selected), layout);
     }
     y += 96;
-    int flags = UI_FILLED | (is_obeying ? 0 : UI_DISABLED);
-    if (ui_button("retreat legion", x, y, width, BUTTON_HEIGHT,
+    if (ui_button_unless("retreat legion", x, y, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_LEGION :
-            legion->ally_city ? TR_ONLINE_HELP_BACK_TO_CAMP : TR_ONLINE_RETURN_TO_FORT), flags)) {
+            legion->ally_city ? TR_ONLINE_HELP_BACK_TO_CAMP : TR_ONLINE_RETURN_TO_FORT), UI_FILLED, why_not)) {
         city_command_legion_return_home(formation_get(data.selected));
     }
 }
@@ -306,9 +332,9 @@ static void layout_panel(void)
         return;
     }
     layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
-    if (ui_button("retreat all", x, bottom, width, BUTTON_HEIGHT,
-        translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS),
-        UI_FILLED | (can_give_orders() && has_legions_to_retreat() ? UI_IMPORTANT : UI_DISABLED))) {
+    if (ui_button_unless("retreat all", x, bottom, width, BUTTON_HEIGHT,
+        translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS), UI_FILLED | UI_IMPORTANT,
+        why_no_retreat())) {
         window_popup_dialog_show_confirmation(translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_QUESTION :
             TR_ONLINE_ALL_TO_FORTS_QUESTION), translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL_TEXT :
             TR_ONLINE_ALL_TO_FORTS_TEXT), 0, on_retreat_all_confirmed);
