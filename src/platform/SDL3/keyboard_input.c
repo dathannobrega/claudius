@@ -289,6 +289,9 @@ void platform_handle_key_down(void *event)
     // handle hotkeys
     key_type key = get_key_from_scancode(e->scancode);
 
+    if (hotkey_read_first(key, get_modifier(e->mod), e->repeat)) {
+        return;
+    }
     if (keyboard_is_capturing()) {
         // Special event keys to handle when text input is active
         switch (key) {

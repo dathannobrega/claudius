@@ -55,6 +55,16 @@ void hotkey_install_mapping(hotkey_mapping *mappings, int num_mappings);
 const hotkeys *hotkey_state(void);
 void hotkey_reset_state(void);
 
+/**
+ * Sees every key before the text boxes and the hotkeys, 0 = nobody
+ * @param reader Returns 1 if the key is only for it
+ */
+void hotkey_set_first_reader(int (*reader)(key_type key, key_modifier_type modifiers, int repeat));
+/** @return 1 if the key was for the first reader: nobody else must see it */
+int hotkey_read_first(key_type key, key_modifier_type modifiers, int repeat);
+/** @return 1 if the player uses the key for something */
+int hotkey_is_defined(key_type key, key_modifier_type modifiers);
+
 void hotkey_key_pressed(key_type key, key_modifier_type modifiers, int repeat);
 void hotkey_key_released(key_type key, key_modifier_type modifiers);
 key_modifier_type hotkey_get_modifiers(void);

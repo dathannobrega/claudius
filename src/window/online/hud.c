@@ -214,6 +214,7 @@ void window_online_hud_draw(void)
 int window_online_hud_handle_input(const mouse *m, const hotkeys *h)
 {
     if (!online_session_is_open()) {
+        ui_forget_keys();
         return 0;
     }
     find_view();

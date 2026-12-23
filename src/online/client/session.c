@@ -287,6 +287,16 @@ void online_session_await_explained(int request, void (*on_reply)(int reply_code
     data.next_awaited = (data.next_awaited + 1) % MAX_AWAITED;
 }
 
+int online_session_is_awaited(int request)
+{
+    for (int i = 0; request > 0 && i < MAX_AWAITED; i++) {
+        if (data.awaited[i].request == request) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void handle_reply(const cn_event *event)
 {
     for (int i = 0; i < MAX_AWAITED; i++) {

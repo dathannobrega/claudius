@@ -6,6 +6,7 @@
 #include "city/population.h"
 #include "city/view.h"
 #include "city/warning.h"
+#include "core/encoding.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/renderer.h"
@@ -36,6 +37,7 @@
 #define MAX_LINE 400
 #define DEFAULT_TIMEOUT 8000
 #define FRAMES_PER_KEY 20
+#define FRAMES_PER_TAB 4
 #define DRAG_STEPS 12
 #define MAX_MEASURED_FRAMES 1000
 
@@ -143,10 +145,15 @@ static void press_mouse(int is_right, int is_down)
     SDL_PushEvent(&event);
 }
 
+/** Also "Shift+Tab" */
 static void press_key(const char *name, int is_down)
 {
     SDL_Event event;
     memset(&event, 0, sizeof(event));
+    if (strncmp(name, "Shift+", 6) == 0) {
+        event.key.keysym.mod = KMOD_LSHIFT;
+        name += 6;
+    }
     event.type = is_down ? SDL_KEYDOWN : SDL_KEYUP;
     event.key.state = is_down ? SDL_PRESSED : SDL_RELEASED;
     event.key.keysym.scancode = SDL_GetScancodeFromName(name);
@@ -456,6 +463,27 @@ static result press_named(const char *text, int is_right)
     return click(data.from_x, data.from_y, is_right);
 }
 
+/** Tab until it has the focus, as somebody without a mouse does */
+static result go_with_tab(const char *text)
+{
+    char name[MAX_LINE];
+    int timeout = split_timeout(text, name);
+    if (data.step % FRAMES_PER_TAB == 0) {
+        if (strcmp(ui_focus_name(), name) == 0) {
+            return CONTINUE;
+        }
+        if (line_age() > (uint64_t) timeout) {
+            printf("the focus is on \"%s\"\n", ui_focus_name());
+            return fail("the Tab key does not go there");
+        }
+    }
+    if (data.step % FRAMES_PER_TAB < 2) {
+        press_key("Tab", data.step % FRAMES_PER_TAB == 0);
+    }
+    data.step++;
+    return REPEAT;
+}
+
 static int compare_millis(const void *a, const void *b)
 {
     double difference = *(const double *) a - *(const double *) b;
@@ -515,6 +543,33 @@ static result run_line(void)
         return strcmp(window_name(), rest) == 0 ? CONTINUE : fail("it is another window");
     } else if (strcmp(command, "expect_no_name") == 0) {
         return ui_find(rest, &x, &y) ? fail("it is there") : CONTINUE;
+    } else if (strcmp(command, "expect_on") == 0 || strcmp(command, "expect_off") == 0) {
+        a = ui_is_off(rest);
+        return a < 0 ? fail("there is nothing with this name") :
+            a == (strcmp(command, "expect_off") == 0) ? CONTINUE : fail(a ? "it is off" : "it is on");
+    } else if (strcmp(command, "expect_explained") == 0) {
+        const char *name = ui_find_unexplained();
+        if (!name) {
+            return CONTINUE;
+        }
+        printf("\"%s\" is off\n", name);
+        return fail("a button does not say why it is off");
+    } else if (strcmp(command, "expect_focus") == 0) {
+        if (strcmp(ui_focus_name(), rest) == 0) {
+            return CONTINUE;
+        }
+        printf("the focus is on \"%s\"\n", ui_focus_name());
+        return fail("the focus is somewhere else");
+    } else if (strcmp(command, "tab_to") == 0) {
+        return go_with_tab(rest);
+    } else if (strcmp(command, "hint") == 0) {
+        // the renderer draws it after the pictures are taken
+        if (data.step++ < 3) {
+            return REPEAT;
+        }
+        encoding_to_utf8(ui_hint(), word, MAX_LINE, 0);
+        printf("hint %s: %s\n", rest, word);
+        return ui_hint()[0] ? CONTINUE : fail("there is no tooltip");
     } else if (strcmp(command, "click") == 0 || strcmp(command, "rclick") == 0) {
         sscanf(rest, "%d %d", &a, &b);
         // from the right or from the bottom, as what is drawn there
