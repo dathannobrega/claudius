@@ -180,7 +180,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 |---|---|---|---|---|---|
 | Task and hierarchy | | Meets | Request, progress, reward, how to do it | | P |
 | Identity | | Meets | Gold only for glory and the own row | | P |
-| Navigation | Opened again | Meets | Always at the first tab | Low | As it was left; the sign over the city opens the requests |
+| Navigation | Opened again | Meets | Always at the first tab | Low | As it was left; the sign over the city opens what it is about |
 | Text | Rankings and hall | Meets | Numbers without a header | Medium | Place, governor and what is counted. P |
 | Text | Titles in the hall | Meets | "First in Pop..." | Medium | Wider. P in two languages |
 | Interaction | "Exchange" | Meets | Sent twice by a double click | Medium | Waits. The reason when it is off was there |
@@ -189,6 +189,32 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Accessibility | | Meets | | | `keyboard.txt` |
 | Adaptation | 800x600, 1920x1080 | Meets | | | P |
 | Performance | Hall of many seasons | Meets | Only the rows that are seen | | C |
+
+## The great work: `great_work.c`, a tab of `goals.c`, and its signs in the map
+
+What all the cities build together in a season. The tab answers, from the top to the bottom: what is it, what does it need, what
+can I give, what for, and who else gives.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | Seen for the first time | Meets | Three lines say what it is and what is won, then one row for each good, and one button in each | | P: `work-building`, `work-new` |
+| Task and hierarchy | No work, or it is ready | Meets | Says when the next one can begin, and shows those of before instead of empty rows | | P: `work-none`, `work-ready` |
+| Identity | | Meets | Gold for what was given, as in the requests. The mosaics are those that the game has for a lighthouse and for caravans | | P |
+| Navigation | From the map, the sign over the city and the notice of a new stage | Meets | All of them open this tab | | P: `work-map`, `work-sign`, `work-notices` |
+| Text | "Travels 10 % faster" | Meets | Would be read as another speed, but it is the time that is less | Medium | "10% less time by sea" everywhere, and until when |
+| Text | Names of places and stages | Meets | "Road to Brundisium" and "Stage 1 of 3: the bed of the road" did not fit in one line | Medium | Two lines. P in three languages |
+| Interaction | "Give" | Meets | Off with the reason beside it: no city, not begun, enough, the most for now, none stored | | `expect_explained`, and `hint` in `screens-work.txt` |
+| Interaction | Quantity | Meets | Never more than there is, than is missing or than one governor may give now, nor less than the server takes (100 denarii, or all that is left). `+` and `-` say it at their ends | | P: `work-given`, `work-small-stage` |
+| Actions with impact | "Give" | Meets | It does not come back. No question, because the quantity is beside the button and the usual one is small | | The text over the builders says it always, and the tooltip again |
+| Integrity | Out of the city | Meets | What is stored is not known there: nothing instead of a zero, and how to see it | | P: `work-outside` |
+| Integrity | Gifts on their way | Meets | "You gave: 40 (+1)": the city has still to hand it over, and the answer is told in the same window | | P: `work-given`, `work-handed-over` |
+| Integrity | Before a stage begins | Meets | Only the goods are known: neither a zero nor a bar | | P: `work-opens` |
+| Accessibility | The numbers of the quantity (1.4.3) | Meets | Black over the dark panel, almost not seen | High | Over a light plate. P |
+| Accessibility | Signs in the map (2.1.1, 1.4.1) | Meets | Only for the mouse, but the button "Goals and glory" beside them opens the same. The part that is built is the picture, its bar and the tooltip | | `keyboard.txt` |
+| Adaptation | 800x600, 1920x1080 | Meets | What is won went over the last notice | Medium | Lower rows, and the bar beside its title. P: `work-small`, `work-large` |
+| Adaptation | A stage of one load, and one of a million denarii | Meets | "1,005,000 / 1,250,000" was cut beside its bar | Medium | The bar goes under it, across the row. P in three languages: `work-small-stage`, `work-large-stage` |
+| Adaptation | Signs in the map | Meets | Under the cities, never over them. The name goes over the sign when that of a city is in the way | | P: `work-map`, `work-map-road` |
+| Performance | Works of 200 seasons, 16 goods | Meets | Only the rows that are seen | | C |
 
 ## Other governors: `governor.c`, in the map and in `diplomacy.c`
 
@@ -260,7 +286,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 |---|---|---|---|---|---|
 | Task and hierarchy | | Meets | Armies above, the next request and the connection below | | P |
 | Identity | | Meets | Glass, as other signs over the map | | P |
-| Navigation | The sign of the request opens the requests | Meets | And tells how to hide it | | P: `keyboard-city` |
+| Navigation | The sign of the request opens the requests | Meets | And tells how to hide it. When Rome asks for nothing it is that of the great work: never both | | P: `keyboard-city`, `work-sign` |
 | Text | State of the connection | Meets | "38 ms, 5 ticks ahead" | Low | "Connection: answers in 38 ms, 250 ms in reserve" |
 | Interaction | Reconnecting, catching up | Meets | A sign in the middle, below | | P |
 | Actions with impact | | Does not apply | | | |
