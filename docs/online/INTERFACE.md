@@ -13,8 +13,8 @@ alone, 1.4.3 contrast of text 4.5:1, 1.4.11 of other things 3:1, 2.1.1 keyboard,
 targets of 24x24, 3.3.1 errors, 4.1.3 messages of state.
 
 **How to try it again**: `test/online/README.md`. `ui_test` tries the toolkit without the game; the scripts `keyboard.txt`,
-`keyboard-founding.txt`, `market.txt` and `screens*.txt` go through the windows. "P:" is a picture that was looked at, "C:" is what
-was only read in the code.
+`keyboard-founding.txt`, `keyboard-war.txt`, `market.txt` and `screens*.txt` go through the windows. "P:" is a picture that was
+looked at, "C:" is what was only read in the code.
 
 ## What no window has
 
@@ -46,6 +46,7 @@ was only read in the code.
 | Accessibility | Focus that is seen (2.4.7) | Meets | There was none | Blocker | A yellow line between two black ones, over any background, with the tooltip beside it. Hidden when the mouse is used |
 | Accessibility | Targets (2.5.8) | Meets | Checkboxes had 20 | Low | 24, as the buttons `-` and `+` |
 | Performance | Lists that change under the mouse | Meets | A row that came to where the mouse was got the click that was for another | High | `ui_row()`: pressed and released on the same row, and nothing for 0.4 s after a change. `ui_test` |
+| Performance | Lists that change under the keyboard | Meets | The focus stayed at the place on the screen: Enter on "Accept" answered whoever had come to that row | High | The focus follows its row, and nothing is pressed for 0.4 s if another one took its place. `ui_test`: 7 failures with the toolkit as it was |
 | Performance | Number of parts of a window | Meets | 500 stops of the keyboard and 16 groups at most; what is not on the screen is not laid out | | C |
 
 ## How long a frame takes
@@ -58,6 +59,7 @@ is a screen of 60 frames each second.
 | Window | 1024x768 | 3840x2160 |
 |---|---|---|
 | The city itself, to compare | 3.7, 3.9 | 39.4, 50.0 |
+| A battle | 6.4, 7.0 | 44.1, 47.1 |
 | Map | 3.7, 3.8 | 22.4, 23.4 |
 | Map that looks for a product | 5.7, 6.0 | |
 | Governors | 5.5, 5.8 | 24.1, 24.6 |
@@ -112,7 +114,8 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Text | A city with the name of its place | Meets | The same name twice, one below the other | Low | Once. P |
 | Text | Loads on their way | Meets | "33 Vegetables, in 18 mi..." | Medium | Minutes without seconds. P at 800x600 |
 | Interaction | Found, attack, close or escort a port | Meets | Off, with a reason below that was not always the right one: none for a port at truce, for the own blockade nor for an escort without a coast | High | Each button has its own. `expect_explained` |
-| Actions with impact | Call an army back | Fails | "Call the army back?" without saying which; the button does not wait for the answer | Medium | After the reinforcements of allies are merged, which change the same rows |
+| Actions with impact | Call an army back, send that of an ally home | Meets | "Call the army back?" without saying which; the button did not wait for the answer | Medium | Says whose soldiers and from where. P: `help-send-home`, `help-recall`, `keyboard-recall` |
+| Text | Soldiers of allies in the own city | Meets | "Naissus 24, in 2 min": 24 of what? And each one more pushed the buttons down, out of a small screen | Medium | "24 soldiers, in 2 min". As many rows as the screen has room for, and "More in Marches: 3". P: `help-own-city` at 800x600 |
 | Integrity | Population, soldiers, times | Meets | With units. What an army carries is not known until it leaves, and it is not shown | | C |
 | Accessibility | Choosing a place (2.1.1, 2.5.7) | Meets | Only with the mouse, and moving the map only by dragging or at its borders | Blocker | The map is one stop: arrows go to the next place, Page Up/Down closer and farther, Home to the own city. P: `keyboard-map*` |
 | Accessibility | Free places | Meets | Small squares, 24 across for the mouse | | C |
@@ -232,6 +235,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Integrity | Old notices | Meets | Appeared a year late | High | Fixed before this inspection |
 | Accessibility | | Meets | Each is a stop of the keyboard | | C |
 | Adaptation | | Meets | As many lines as needed | | P |
+| Adaptation | In a battle | Meets | Four of them, 44 of height each, hid a third of the field, and a refusal was there long after it mattered | High | The two newest, for 5 s; what was missed is there after the battle. One refusal at most, gone with the next order that is accepted. Help on its way takes one line. P: `help-battle-coming`, `help-battle-entered` |
 | Performance | | Meets | A fixed number of them | | C |
 
 ## Signs over the city: `hud.c`
@@ -245,6 +249,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Interaction | Reconnecting, catching up | Meets | A sign in the middle, below | | P |
 | Actions with impact | | Does not apply | | | |
 | Integrity | An army | Meets | Soldiers and time; at the gates no time | | P |
+| Integrity | Sidebar of the original game | Meets | "Invasions: no invasions" beside "64 soldiers, arrive in 1 min 35 s", and "no requests" beside the request of Rome. Online it could say nothing else | Medium | Not shown online. P: `city-army-coming` |
 | Accessibility | Over the map | Meets | Tab goes to the signs, and Escape gives the keys back to the map | | `ui_test` |
 | Adaptation | 640x480 to 1920x1080 | Meets | A narrow view leaves out the button, that is in the menu too | | P |
 | Performance | | Meets | Drawn again twice a second behind windows of the game | High | It stood still. Fixed before this inspection |
@@ -294,28 +299,24 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Adaptation | | Meets | | | P |
 | Performance | | Meets | | | C |
 
-## Windows that another change was rewriting at the time
-
-The reinforcements of allies change `army.c`, `siege.c`, `battle.c`, `war_view.c` and `diplomacy.c`. They were read, photographed and
-judged, and are corrected after that change.
-
-### Sending an army or a fleet: `army.c`
+## Sending an army or a fleet: `army.c`
 
 | Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
 |---|---|---|---|---|---|
 | Task and hierarchy | | Meets | Legions, what is wanted, what follows, the total | | P: `army` |
 | Identity | | Meets | | | P |
-| Navigation | | Meets | | | C |
+| Navigation | The answer comes after another such window was opened | Meets | It closed that one | Low | Only the window that sent it. C |
 | Text | | Meets | "War against Lambaesis" | | P |
-| Interaction | "Send an army" with no legion chosen | Fails | Off without a reason | Medium | |
-| Interaction | A seventh legion | Fails | The click does nothing. The most is written below | Low | |
+| Task and hierarchy | Order of the legions | Meets | The only one that is ready was between those without soldiers, below what is seen | Medium | Ready ones first. P: `help-send` |
+| Interaction | "Send an army" with no legion chosen | Meets | Off without a reason | Medium | Says to choose legions first, or that they are too few. `keyboard-war.txt` |
+| Interaction | A seventh legion | Meets | The click did nothing | Low | Its tooltip says why. C |
 | Actions with impact | | Meets | Target in the title, what is won and that the own protection ends | | P |
 | Integrity | Soldiers | Meets | Of each legion and in all | | P |
-| Accessibility | | Meets | Through the toolkit | | C |
-| Adaptation | | Meets | | | P at 1024x768 |
+| Accessibility | | Meets | Through the toolkit | | `keyboard-war.txt`: chosen, sent and called back with the keyboard |
+| Adaptation | | Meets | | | P at 800x600 and 1024x768 |
 | Performance | | Meets | Legions of one city | | C |
 
-### A siege begins, and its hours: `siege.c`, `siege_window.c`
+## A siege begins, and its hours: `siege.c`, `siege_window.c`
 
 | Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
 |---|---|---|---|---|---|
@@ -323,14 +324,14 @@ judged, and are corrected after that change.
 | Identity | Hours | Meets | Red for the hours of siege, that are the dangerous ones | | P |
 | Navigation | | Meets | "Not now" leaves it to the officers, and the text says so | | P |
 | Text | | Meets | Hours of the own clock, and it says so | | P |
-| Interaction | "Command" when the siege is over | Fails | Off without a reason | Low | |
+| Interaction | "Command" when the siege is over | Meets | Off without a reason | Low | "This siege is over." C |
 | Actions with impact | Hours | Meets | Says before that a change takes days, and can not be repeated soon | | P |
 | Integrity | | Meets | The chosen hours are written in large letters below | | P |
 | Accessibility | Half hours (2.5.8) | Meets | 48 targets of 10x28: too narrow, and 48 stops of the Tab key | Medium | Buttons `-` and `+` beside the hours, and the day is one stop. `keyboard-war.txt`, P: `keyboard-siege-hours` |
 | Adaptation | | Meets | | | P |
 | Performance | | Does not apply | Nothing changes | | |
 
-### Orders for the defence: `defence.c`
+## Orders for the defence: `defence.c`
 
 | Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
 |---|---|---|---|---|---|
@@ -341,11 +342,11 @@ judged, and are corrected after that change.
 | Interaction | | Meets | | | P |
 | Actions with impact | | Meets | Can be changed again at any time: no question | | C |
 | Integrity | | Meets | | | |
-| Accessibility | The place of a legion (2.1.1) | Fails | Only with the mouse on the map. Without it the legions stay at their forts, and the officers lead them | Medium | |
+| Accessibility | The place of a legion (2.1.1) | Fails | Only with the mouse on the map. Without it the legions stay at their forts, and the officers lead them. Orders to officers and formations have keys | Medium | Left: see the end |
 | Adaptation | | Meets | | | P |
 | Performance | | Meets | | | C |
 
-### Battle: `battle.c`, `war_view.c`
+## Battle: `battle.c`, `war_view.c`
 
 | Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
 |---|---|---|---|---|---|
@@ -353,15 +354,15 @@ judged, and are corrected after that change.
 | Identity | | Meets | | | P |
 | Navigation | | Meets | | | P |
 | Text | | Meets | One sentence for each stage and side | | P: `battle-*` |
-| Interaction | "To the fort", "All to the forts" | Fails | Off without a reason when the battle is over, while reconnecting, or when they are already on their way | Medium | |
+| Interaction | "To the fort", "All to the forts", formations | Meets | Off without a reason when the battle is over, while reconnecting, or when they are already on their way. Formations were not even off: the click did nothing | Medium | Each says which. `expect_explained` in `keyboard-war.txt` |
 | Actions with impact | All back | Meets | Asks and says what follows | | P: `battle-question` |
 | Integrity | | Meets | Both ways to lose have a bar with a number and its limit | | P |
 | Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number | | C |
-| Accessibility | Sending a legion somewhere (2.1.1) | Fails | Only with the mouse on the map, as in the original game. Who does not use one leaves the officers to lead: a siege can be won without a click | Medium | |
-| Adaptation | | Meets | | | P |
-| Performance | | Not verified | | | |
+| Accessibility | Sending a legion somewhere (2.1.1) | Fails | Only with the mouse on the map, as in the original game. Who does not use one leaves the officers to lead: a siege can be won without a click. Choosing a legion, its formation and going back have keys | Medium | Left: see the end |
+| Adaptation | What covers the field | Meets | Notices, see above | | P at 800x600, 1024x768 and 1920x1080 |
+| Performance | | Meets | Measured, see "How long a frame takes" | | |
 
-### Diplomacy: `diplomacy.c`
+## Diplomacy: `diplomacy.c`
 
 | Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
 |---|---|---|---|---|---|
@@ -369,10 +370,24 @@ judged, and are corrected after that change.
 | Identity | | Meets | | | P |
 | Navigation | | Meets | Opens where something waits | | C |
 | Text | | Meets | | | P |
-| Interaction | Accept, decline, silence, remove | Fails | No sign that the answer was sent | Medium | |
-| Actions with impact | Leaving an alliance | Fails | Asks and says what follows, without the name of the alliance | Low | |
+| Interaction | Accept, decline, silence, remove, leave, found | Meets | No sign that the answer was sent | Medium | "Wait...", in that row only. `ui_test` |
+| Interaction | "Reinforce" without a city | Meets | Opened nothing | Low | Off, and says why. C |
+| Forms | Name of a new alliance | Meets | The error stayed when the name was right | Low | Goes away |
+| Actions with impact | Leaving an alliance | Meets | Asked without the name of the alliance | Low | Names it. P: `society-leave-alliance` |
 | Integrity | | Meets | | | |
-| Accessibility | Members who are here now (1.4.1) | Fails | Only their green tells it | Medium | |
+| Accessibility | Members who are here now (1.4.1) | Meets | Only their green told it | Medium | A square, full or empty, with its words in the tooltip. P: `help-members` |
 | Adaptation | | Meets | | | P at 800x600 |
-| Performance | Proposals and governors that come and go | Fails | The rows have the number of their position: "Accept" may be for whoever came to that row | High | |
-| Performance | 1000 governors | Not verified | | | |
+| Performance | Proposals and governors that come and go | Meets | "Accept" could be for whoever came to that row, with the mouse and with the keyboard | High | `ui_row()` with the number of the proposal or of the governor. `ui_test` |
+| Performance | 1000 governors | Meets | Measured, see "How long a frame takes" | | |
+
+## What is left, and how to verify it
+
+| What | Why | How to go on |
+|---|---|---|
+| Placing legions with the keyboard, in `defence.c` and in a battle | Needs a cursor on the map of the city, that the original game does not have: a change of the game, not of these windows | A cursor moved with the arrows while a legion is chosen, and Enter to send it there. Try it with `keyboard-war.txt` |
+| A message to all that the server drops, because there were too many in a few seconds | The protocol has no answer for a message | An answer to each message in the next version of the protocol |
+| Names of the goods in a report | Eight names do not fit beside eight icons | They are in the tooltips |
+| A screen reader | The game draws pixels | A bridge from the names of `ui.c` to that of the system. Verify with VoiceOver, NVDA and Orca |
+| People | All of this was seen by who inspects and by scripts | Five people who never played it: found a city, sell something, offer peace, defend a siege. Where do they stop? |
+| Colour blindness, large letters, a real touch screen | Only the numbers of contrast and size were looked at | A filter of the system over the pictures; the scale of the options from 100 to 200; a tablet |
+| Computers without an M series processor | Frames were measured on one computer only | `measure` in a script, see `test/online/README.md` |
