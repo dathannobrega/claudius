@@ -1020,7 +1020,7 @@ fn damage_has_a_limit() {
     for (cap, max_percent) in [(0, 0), (1, 1), (4, 4), (100, 100)] {
         with_city(move |sim| {
             garrison(sim, 3, 16);
-            begin(sim, 6_000, cap, AI, AI, &army(8));
+            begin(sim, LONG, cap, AI, AI, &army(8));
             let result = fight(sim);
             assert!(result.before > 300, "{result:?}");
             assert!(result.destroyed * 100 <= result.before * max_percent, "limit {cap}: {result:?}");
