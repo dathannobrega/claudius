@@ -1,0 +1,44 @@
+# The siege hours, armies and sieges with nothing but the keyboard: see README.md for the city
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+tab_to name
+erase 30
+text Quintus
+tab_to address
+erase 40
+text example.org
+key Return
+wait_name accept @20000
+wait 200
+tab_to accept
+key Return
+wait_window empire 20000
+wait 1000
+# the day is one stop, and the arrows go through its half hours
+tab_to siege window
+key Return
+wait_window siege_window
+wait 200
+tab_to half hour 18
+shot keyboard-siege-hours
+key Right
+key Space
+wait 100
+expect_focus half hour 19
+key Tab
+expect_focus earlier
+key Space
+key Space
+key Space
+key Shift+Tab
+expect_focus half hour 16
+tab_to save hours
+key Return
+wait 50
+expect_off save hours
+wait_window empire
