@@ -17,6 +17,8 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | offer | oferta | oferta | What somebody else buys or sells |
 | order | orden | ordem | What the player buys or sells, and what they command |
 | shipment | transporte | transporte | Goods on their way |
+| outside the walls | fuera de las murallas | fora das muralhas | Where goods wait that do not fit in the city |
+| news | noticias | notícias | What changes the price of a good for some hours |
 | gift | regalo | presente | Goods sent without a price |
 | money held | dinero retenido | dinheiro retido | Denarii set apart for the orders to buy |
 | siege | asedio | cerco | The battle for a city |

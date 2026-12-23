@@ -140,6 +140,16 @@ fruit = { buys = 60, sells = 100 }
 meat = { buys = 60, sells = 100 }
 fish = { buys = 60, sells = 100 }
 
+# Goods that do not fit in a city wait outside of its walls, in carts. The city takes them in as soon as there is room, and
+# whatever its governor sells, gives away or builds with leaves from there first
+[economy.outside]
+free = 1800                  # nothing happens to them for half an hour, with the governor in his city. Without him no time passes
+period = 1800                # and then, every half an hour...
+percent = 5                  # ...so much of them is lost
+food_percent = 10
+# If the city loses a siege it loses all of them. Each soldier who is still alive carries so many home, and the rest burns
+loads_per_soldier = 4
+
 # What the winner of a war takes from the loser: a part of what its land gives of one resource
 [economy.tribute]
 percent = 20
@@ -231,14 +241,38 @@ settling = 300
 strengths = [1, 1, 2, 1, 2, 3]
 # How often they offer everything again
 period = 3600
-# Percentages of the prices of the traders of the original game. Between both prices a deal between two players is better for
-# both of them, and what Rome asks and pays is always worse
+# Percentages of the prices of the traders of the original game, only until the first period is over: see neighbours.prices.
+# Between both prices a deal between two players is better for both of them, and what Rome asks and pays is always worse
 sells_at_percent = 125
 buys_at_percent = 90
 # So many of them buy each good. It is sold by all those whose land gives it
 buyers = 4
 # After losing a siege. Then it is whole again
 shield = 28800               # 8 hours
+
+# When a period begins, the prices of a good go a part of the way to those that its trade in the last one deserves. They are
+# percentages of the prices of the traders of the original game
+[neighbours.prices]
+sells_at_least = 112         # what they ask if nobody buys...
+sells_at_most = 160          # ...and if everything was sold
+buys_at_most = 106           # what they pay if nobody sells to them...
+buys_at_least = 80           # ...and if they bought all that they wanted
+speed = 25                   # percent of that way in each period
+# The first third of the loads costs this, the next one so much more, and the last one more again: a large order is dear, and
+# many small ones are not
+sells_steps = [0, 10, 30]
+buys_steps = [0, 5, 15]      # and so much less for what they buy
+highest = 250                # they never ask for more, whatever happens
+history_days = 7             # of the graph
+
+# Something happens to a good somewhere. Everybody hears about it before it changes the prices, and it is always true
+[neighbours.prices.news]
+chance = 33                  # percent, that a period brings some. There is never more than one
+warning = 2                  # periods until the prices change
+duration = 6                 # periods until they are the usual ones again
+shortage = 140               # percent of the usual prices
+shortage_of_food = 120       # nobody has to starve
+glut = 70
 
 # Loads of all of them together in each period, however many they are. With few players a city can live from this, and with many
 # it is only a complement.

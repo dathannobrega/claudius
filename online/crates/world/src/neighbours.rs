@@ -6,6 +6,7 @@
 
 mod config;
 mod places;
+mod prices;
 #[cfg(test)]
 mod tests;
 mod town;
@@ -18,7 +19,8 @@ use anyhow::{Context, Result};
 use claudius_protocol::{CityId, Garrison, Resource, SlotId, WorldUpdate};
 use std::sync::OnceLock;
 
-pub use config::{NeighboursConfig, Strength};
+pub use config::{NeighboursConfig, PricesConfig, Strength};
+pub use prices::snapshot;
 pub use town::raise as raise_town;
 
 static CONFIG: OnceLock<NeighboursConfig> = OnceLock::new();
@@ -52,6 +54,7 @@ pub fn is_taken() -> String {
 pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     let sql = "select (select count(*) from cities where neighbour > 0),
                    (select count(*) from slots s where not exists (select 1 from cities c where c.slot = s.id)),
+                   not exists (select 1 from neighbour_prices where renews > $1),
                    exists (select 1 from neighbours where renews <= $1)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     let (neighbours, free): (i64, i64) = (row.get(0), row.get(1));
@@ -60,6 +63,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     if neighbours < config.count.into() && free > config.min_free_places.into() {
         settle(unit).await?;
     } else if row.get(2) {
+        prices::turn(unit).await?;
+    } else if row.get(3) {
         trade::renew(unit).await?;
     }
     Ok(())

@@ -13,6 +13,7 @@ mod address;
 mod clock;
 mod goals;
 mod keys;
+mod market;
 mod network;
 mod playback;
 mod queue;

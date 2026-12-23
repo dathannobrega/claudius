@@ -253,20 +253,23 @@ async fn trade_with_a_player() {
     scene.settle().await;
     let price = |resource: Resource, percent| GOODS.iter().find(|good| good.id == resource).unwrap().at(percent);
 
-    // clay: he buys all that there is, for less than he offered
+    // clay: he buys all that there is, and most of it for less than he offered. The more he buys the more it costs
     let sql = "select sum(remaining) from orders where resource = 6 and is_sell";
-    let clay = scene.number(sql).await;
-    let mut income = scene.order(governor, Side::Buy, 6, 200, price(6, 130)).await;
-    income += scene.order(governor, Side::Buy, 6, 60, price(6, 130)).await;
-    assert_eq!(clay, 240);
+    let worth = "select sum(remaining * unit_price) from orders where resource = 6 and is_sell";
+    assert_eq!(scene.number(sql).await, 240);
+    let worth = scene.number(worth).await;
+    let of_third = i64::from(price(6, 125) + price(6, 135) + price(6, 155)) * 80;
+    assert!((worth - of_third).abs() < of_third / 50, "{worth} {of_third}");
+    let mut income = scene.order(governor, Side::Buy, 6, 200, price(6, 155)).await;
+    income += scene.order(governor, Side::Buy, 6, 60, price(6, 155)).await;
     assert_eq!(scene.number("select count(*) from orders where resource = 6 and is_sell").await, 0);
-    // pottery: they take 80 and he waits with the rest
+    // pottery: for so much they only take the first 28 of 80, and he waits with the rest
     income += scene.order(governor, Side::Sell, 15, 100, price(15, 90)).await;
     let waiting = "select sum(remaining) from orders where resource = 15 and is_sell and city = ";
-    assert_eq!(scene.number(&format!("{waiting}{}", governor.1)).await, 20);
+    assert_eq!(scene.number(&format!("{waiting}{}", governor.1)).await, 72);
     income += scene.answer(governor.1).await;
-    let saved = i64::from(price(6, 130) - price(6, 125)) * 240;
-    assert_eq!(income, i64::from(price(15, 90)) * 80 + saved);
+    let saved = i64::from(price(6, 155)) * 240 - worth;
+    assert_eq!(income, i64::from(price(15, 90)) * 28 + saved);
     scene.check().await;
 
     // the pottery arrives and nobody has to take it in. The clay does too
@@ -278,11 +281,128 @@ async fn trade_with_a_player() {
     assert_eq!(scene.number("select count(*) from gates").await, 0);
     scene.check().await;
 
-    // when they offer everything again, first come those who were waiting: 20 of pottery, and 20 of clay
+    // when they offer everything again, first come those who were waiting: 28 of pottery, and 20 of clay
     scene.after(HOUR, 30).await;
-    assert_eq!(scene.number("select sum(remaining) from orders where resource = 15 and not is_sell").await, 60);
+    assert_eq!(scene.number("select sum(remaining) from orders where resource = 15 and not is_sell").await, 80 - 28);
     assert_eq!(scene.number(sql).await, 220);
-    assert_eq!(scene.number("select count(*) from orders where city = 1").await, 0);
+    assert_eq!(scene.number(&format!("{waiting}{}", governor.1)).await, 72 - 28);
+    assert_eq!(scene.number("select count(*) from orders where resource = 6 and not is_sell and city = 2").await, 0);
+    // and now they know what clay is worth
+    let cheapest = scene.number("select min(unit_price)::bigint from orders where resource = 6 and is_sell").await;
+    assert_eq!(cheapest, price(6, 134).into());
+    scene.check().await;
+}
+
+/// What they ask and pay for the first loads, as everybody sees it.
+async fn price_of(scene: &Scene, resource: Resource) -> (i32, i32, usize) {
+    let updates = super::snapshot(&scene.unit().await).await.unwrap();
+    let price = updates.into_iter().find_map(|update| match update {
+        WorldUpdate::Price(price) if price.resource == resource => Some(price),
+        _ => None,
+    });
+    let price = price.unwrap();
+    let last = price.points.last().unwrap();
+    (last.sells_at, last.buys_at, price.points.len())
+}
+
+/// Up to the beginning of the next period, and until everybody has offered everything again.
+async fn next_period(scene: &mut Scene) {
+    let period = config().period.as_millis() as Millis;
+    scene.after((period - scene.now % period) / 1000, 600).await;
+    scene.after(60, 1).await;
+}
+
+/// Before the prices moved each neighbour had its own time to renew its offers.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_market_of_an_older_realm_is_not_empty_after_the_update() {
+    let mut scene = Scene::new(100).await;
+    scene.settle().await;
+    let offering = "select count(distinct city) from orders where is_open and city in (select city from neighbours)";
+    let before = scene.number(offering).await;
+    assert_eq!(before, i64::from(config().count));
+    let times = "delete from neighbour_prices; delete from price_history; delete from news;
+                 update neighbours n set renews = n.renews + 60000 * (select count(*) from neighbours o where o.city < n.city)";
+    scene.client.batch_execute(times).await.unwrap();
+    scene.after(15, 1).await;
+    assert_eq!(scene.number(offering).await, before);
+    assert_eq!(scene.numbers("select distinct renews from neighbours").await.len(), 1, "all at once from now on");
+
+    // but who has just arrived still has to settle
+    let city = scene.number("select min(city) from neighbours").await;
+    let settles = scene.now + config().settling.as_millis() as Millis;
+    scene.client.batch_execute("delete from neighbour_prices").await.unwrap();
+    let sql = "update neighbours set settled = $1, renews = $2 where city = $3";
+    scene.client.execute(sql, &[&scene.now, &settles, &city]).await.unwrap();
+    scene.after(15, 1).await;
+    assert_eq!(scene.number(offering).await, before - 1);
+    scene.after(config().settling.as_secs() as i64, 10).await;
+    assert_eq!(scene.number(offering).await, before);
+    scene.check().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prices_follow_what_is_traded() {
+    let mut scene = Scene::new(100).await;
+    scene.settle().await;
+    scene.client.batch_execute("delete from news").await.unwrap();
+    let price = |resource: Resource, percent| GOODS.iter().find(|good| good.id == resource).unwrap().at(percent);
+    let (clay, pottery) = (6, 15);
+    let first = [price_of(&scene, clay).await, price_of(&scene, pottery).await];
+    // nobody buys, and nobody sells
+    for _ in 0..12 {
+        next_period(&mut scene).await;
+        scene.client.batch_execute("delete from news").await.unwrap();
+    }
+    let rest = [price_of(&scene, clay).await, price_of(&scene, pottery).await];
+    assert!(rest[0].0 < first[0].0 && rest[1].1 > first[1].1, "{first:?} {rest:?}");
+    assert!((price(clay, 112)..=price(clay, 113)).contains(&rest[0].0), "{rest:?}");
+    assert!((price(pottery, 105)..=price(pottery, 106)).contains(&rest[1].1), "{rest:?}");
+    assert!(rest[0].2 > first[0].2, "the graph gets longer");
+    scene.check().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_news_come_before_the_price() {
+    let mut scene = Scene::new(100).await;
+    scene.settle().await;
+    // no others meanwhile
+    for _ in 0..12 {
+        next_period(&mut scene).await;
+        scene.client.batch_execute("delete from news").await.unwrap();
+    }
+    next_period(&mut scene).await;
+    scene.client.batch_execute("delete from news").await.unwrap();
+    let timber = 7;
+    let usual = price_of(&scene, timber).await;
+    scene.outgoing(); // some of those news may have been of timber
+    let mut unit = scene.unit().await;
+    super::prices::announce(&mut unit, timber, config().prices.news.shortage).await.unwrap();
+    unit.commit().await.unwrap();
+    let news = scene.outgoing().into_iter().find_map(|outgoing| match outgoing {
+        Outgoing::World(WorldUpdate::News(news)) if news.resource == timber => Some(news),
+        _ => None,
+    });
+    let news = news.unwrap();
+    let hours = (news.starts - scene.now) as f64 / 3_600_000.0;
+    assert!((1.0..=2.0).contains(&hours) && news.ends - news.starts == 6 * HOUR * 1000, "{news:?}");
+    let snapshot = super::snapshot(&scene.unit().await).await.unwrap();
+    assert!(snapshot.contains(&WorldUpdate::News(news)), "whoever comes later knows it too");
+
+    next_period(&mut scene).await;
+    assert_eq!(price_of(&scene, timber).await.0, usual.0, "not yet");
+    let mut dear = 0;
+    while scene.now < news.ends {
+        next_period(&mut scene).await;
+        let now = price_of(&scene, timber).await;
+        if scene.now < news.ends {
+            assert!((usual.0 * 135 / 100..=usual.0 * 145 / 100).contains(&now.0), "{usual:?} {now:?}");
+            assert!(now.1 > usual.1 && now.1 < now.0);
+            dear += 1;
+        }
+    }
+    assert_eq!(dear, 6);
+    assert_eq!(price_of(&scene, timber).await.0, usual.0);
+    assert!(scene.outgoing().contains(&Outgoing::World(WorldUpdate::NewsGone(news.id))));
     scene.check().await;
 }
 

@@ -78,6 +78,24 @@ static int import_goods(resource_type resource, int amount)
     return amount - remaining;
 }
 
+int economy_room_for(int resource)
+{
+    int room = 0;
+    for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        // to know it, the warehouse counts what it has
+        short counted[RESOURCE_MAX];
+        memcpy(counted, b->resources, sizeof(counted));
+        room += building_warehouse_maximum_receptible_amount(b, resource);
+        memcpy(b->resources, counted, sizeof(counted));
+    }
+    if (resource_is_food(resource)) {
+        for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+            room += building_granary_maximum_receptible_amount(b, resource);
+        }
+    }
+    return room;
+}
+
 static void report_tribute(resource_type resource)
 {
     if (data.tributes[resource].taken) {

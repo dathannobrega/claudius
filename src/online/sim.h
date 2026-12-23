@@ -62,6 +62,9 @@ int sim_poll_event(sim_event *out);
 
 int sim_get_summary(sim_summary *out);
 
+/** @return Loads of a resource that the city would take in now, 0 if there is no city */
+int sim_get_room(int resource);
+
 /** @return Number of legions written, for both factions */
 int sim_get_legions(sim_legion *out, int max);
 

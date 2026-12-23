@@ -1,0 +1,175 @@
+# Goods that do not fit in a city, and the prices of the market: what is told before an order, what waits outside and what is lost,
+# the graph of a week and the news, and the same on the map of the empire. With the city with soldiers, see README.md
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 1000
+fake market news
+wait 300
+key_until menu Escape
+press market
+wait_window market
+# iron is in the news
+press goods 10
+wait 200
+press tab prices
+wait 300
+shot stock-prices-iron
+move 700 300
+wait 200
+hint prices of a moment
+# weapons are only bought, and nobody that Rome governs trades concrete
+press goods 19
+wait 200
+shot stock-prices-weapons
+press goods 14
+wait 200
+shot stock-prices-none
+# 212 loads of timber fit: 200 that are asked for, for too little, take their place at once
+press tab offers
+press goods 7
+press side buy
+expect_stat fitting_7 = 212
+expect_no_name only what fits
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press quantity much more
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+press price much less
+wait 200
+press place order
+wait 600
+expect_stat own_orders = 1
+expect_stat fitting_7 = 12
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+press quantity much less
+wait 200
+expect_on only what fits
+expect_explained
+shot stock-too-much
+hover only what fits
+hint only what fits
+tab_to only what fits
+key Return
+wait 200
+expect_no_name only what fits
+shot stock-only-what-fits
+# a price that nobody pays only hides the goods
+fake market outside
+press side sell
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+press price much more
+wait 200
+expect_explained
+shot stock-hidden
+# what waits outside
+fake market lost
+wait 300
+shot stock-outside
+press goods 1
+wait 200
+shot stock-outside-wheat
+press tab shipments
+wait 200
+expect_explained
+shot stock-shipments
+fake market sacked
+wait 300
+shot stock-sacked
+fake market sacks
+wait 300
+shot stock-sacks
+press close
+wait_window city
+# where the road enters the city: piles of goods, and after the sack only the fire is left
+wait 1500
+key_until city Escape
+go_to_entry
+wait 400
+shot stock-city-fire
+fake market outside
+wait 400
+shot stock-city-piles
+# what everybody sees on the map
+fake market outside of another
+key_until menu Escape
+press empire
+wait_window empire
+wait 800
+shot stock-empire
+expect_stat desyncs = 0

@@ -166,6 +166,10 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Interaction | Orders | Meets | Off without a reason, sent twice by a double click | High | Reason in the button and under the prices. `market.txt` |
 | Actions with impact | An order holds money or goods | Meets | Said before, with the amount | | P |
 | Integrity | Offers what the server refuses | Meets | Eight weapons for a city that could buy two; prices from 1 to 10000 | High | The server sends both limits and the lowest and highest price. Tests in `online/crates/world/src/economy/tests/rome.rs` |
+| Actions with impact | An order for more than fits | Meets | Goods that do not fit are lost little by little, and to whoever wins a siege | High | Says before how many do not fit, and a button orders only the others. `stock.txt`, P: `stock-too-much` |
+| Actions with impact | An offer that nobody can want | Meets | Somebody could hide his goods in the market from a siege. Now the winner takes them whole | Medium | Says so, with the price from which on it happens. `stock.txt`, P: `stock-hidden` |
+| Text | Prices | Meets | The week of a price, what others ask and pay now, the last deal and the news. Two colors that differ in brightness too, with their names, and the mark of the news is a triangle that points up or down | | `stock.txt`, P: `stock-prices-iron` |
+| Task and hierarchy | Goods outside of the walls | Meets | First in the list of shipments, with the time until some are lost. Also in the title of the good, on the map of the empire, and as piles beside the road that enters the city | | `stock.txt`, P: `stock-shipments`, `stock-empire`, `stock-city-piles` |
 | Integrity | Unknown stock out of the city | Meets | Says that it is not known | | C |
 | Accessibility | | Meets | | | `market.txt` has a half with the keyboard only |
 | Integrity | "Buy at" and "Sell at" | Meets | The own order counted as the best price, but a city never trades with itself: the price that was proposed bought nothing | Medium | Only the orders of others. `market.txt`, P: `market-own-order` |

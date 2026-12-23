@@ -35,6 +35,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `size 1920 1080`, `shot NAME`, `hide 3000` | `hide`: as if the window was minimized for this time |
 | `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |
 | `go_to_rocks 3 3` | the same with rocks that can be cleared |
+| `go_to_entry` | where the road enters the city |
 | `go_to_tile X Y`, `tile_click X Y`, `tile_rclick X Y`, `tile_drag X Y X Y` | |
 | `tool barracks` | takes a building in the hand, by its name in `src/building/properties.c` |
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
@@ -101,6 +102,9 @@ the same example, and it needs `CLAUDIUS_FAKE_KNOWN=1` too.
 `temples` for the other. Both need `CLAUDIUS_FAKE_KNOWN=1` too.
 
 `market.txt` buys from Rome until nothing is left, and then uses the market with the keyboard only. It needs the city with soldiers.
+
+`stock.txt` orders more than fits in that city, looks at what waits outside of its walls and at what a sack leaves of it, in the
+market, on the map and in the city, and at the prices and the news.
 
 `keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
 city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends

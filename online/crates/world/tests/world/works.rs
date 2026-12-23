@@ -42,6 +42,11 @@ async fn give(town: &mut Town, resource: Resource, quantity: i32) -> Result<Resu
     town.client.request(|request| ClientMessage::Works { request, what }).await
 }
 
+async fn buy(town: &mut Town, resource: Resource, loads: i32) -> Result<()> {
+    town.trade_with_rome(Side::Buy, resource, loads).await?;
+    town.receive("from Rome", |shipment| shipment.resource == resource && shipment.quantity == loads).await
+}
+
 /// What the city got and gave, from the point of view of the city, has to be what the books say.
 async fn check_city(game: &Game, town: &Town) -> Result<Replay> {
     let replay = Replay::of(game, town).await?;
@@ -83,10 +88,7 @@ async fn a_real_city_builds() -> Result<()> {
         town.client.until("nothing", |client| client.notices.contains(&missing)).await?;
     }
     // Rome sells both
-    for (resource, loads) in [(TIMBER, 10), (STONE, 15)] {
-        town.trade_with_rome(Side::Buy, resource, loads).await?;
-        town.receive("from Rome", |shipment| shipment.resource == resource && shipment.quantity == loads).await?;
-    }
+    buy(&mut town, STONE, 15).await?;
     assert_eq!(give(&mut town, STONE, 10).await?, Ok(ReplyValue::Done));
     town.client.until("ten stones", |client| given(client, STONE) == 10).await?;
     assert_eq!(give(&mut town, STONE, 100).await?, Ok(ReplyValue::Done));
@@ -99,6 +101,8 @@ async fn a_real_city_builds() -> Result<()> {
     game.start_again().await;
     town.return_to(&game).await?;
     town.client.until("the denarii", |client| given(client, DENARII) == 1500).await?;
+    // only now, because the workshops of the city use timber too
+    buy(&mut town, TIMBER, 10).await?;
     assert_eq!(give(&mut town, TIMBER, 10).await?, Ok(ReplyValue::Done));
     let is_done = |notice: &Notice| {
         matches!(notice, Notice::Works(WorkNotice::StageDone { stage: 1, stages: 3, percent: 10, .. }))

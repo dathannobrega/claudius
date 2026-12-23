@@ -337,7 +337,7 @@ static void invent_empire(void)
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         prices[r] = 20 + next_random(180);
         cn_rome_quota quota = { r, prices[r] / 2, prices[r] * 2, 40, 25, (prices[r] + 9) / 10, prices[r] * 10,
-            now + 5 * 3600000ll };
+            prices[r] * 2, now + 5 * 3600000ll };
         if (next_random(5) == 0) {
             quota.buys_at = quota.buys_left = 0;
         }
@@ -768,6 +768,9 @@ void fake_net_command(const char *command)
         fake_society_command(command + 8);
     } else if (strncmp(command, "works ", 6) == 0) {
         fake_works_command(command + 6);
+    } else if (strncmp(command, "market ", 7) == 0 && own) {
+        fake_market_command(command + 7, own, foreign_city());
+        world_changed();
     } else if (strncmp(command, "update ", 7) == 0) {
         fake_update_command(command + 7);
     } else if (strcmp(command, "old version") == 0) {
@@ -858,7 +861,9 @@ void fake_net_command(const char *command)
             { CN_MISSED_GOODS_RECEIVED, RESOURCE_WHEAT, foreign_city()->id, 0, 2, 35, 0 },
             { CN_MISSED_PEACE_ENDING, 0, net.cities[8].id, 0, 1, 0, 0 },
             { CN_MISSED_HELP_WON, 0, net.cities[6].id, 904, 1, 6, 0 },
-            { CN_MISSED_HELP_LOST, 0, net.cities[7].id, 905, 1, 19, 0 }
+            { CN_MISSED_HELP_LOST, 0, net.cities[7].id, 905, 1, 19, 0 },
+            { CN_MISSED_CARGO_SACKED, 0, own->id, 903, 1, 155, 0 },
+            { CN_MISSED_SACKED_CARGO, 0, net.cities[8].id, 901, 1, 48, 0 }
         };
         if (strcmp(command, "away quiet") != 0) {
             net.num_missed = sizeof(missed) / sizeof(missed[0]);
@@ -1111,6 +1116,7 @@ static void advance_connection(void)
     } else if (net.state == CN_STATE_LOGGING_IN) {
         invent_empire();
         fake_society_reset();
+        fake_market_reset();
         set_state(CN_STATE_ONLINE, 0);
     }
 }

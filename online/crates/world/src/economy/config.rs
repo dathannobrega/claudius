@@ -37,8 +37,26 @@ pub struct EconomyConfig {
     /// ...up to this.
     #[serde(with = "seconds")]
     pub longest_retry: Duration,
+    pub outside: OutsideConfig,
     pub rome: RomeConfig,
     pub tribute: TributeConfig,
+}
+
+/// `[economy.outside]`: goods that do not fit in a city wait outside of its walls.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OutsideConfig {
+    /// For so long nothing happens to them, with the governor in his city. Without him this time does not pass...
+    #[serde(with = "seconds")]
+    pub free: Duration,
+    /// ...and then every so often...
+    #[serde(with = "seconds")]
+    pub period: Duration,
+    /// ...these percentages of them are lost.
+    pub percent: i32,
+    pub food_percent: i32,
+    /// That each soldier who won a siege carries home. What is left burns: the city loses everything.
+    pub loads_per_soldier: i32,
 }
 
 /// `[economy.rome]`
@@ -113,9 +131,17 @@ impl Default for EconomyConfig {
             shortest_trip: seconds(60),
             first_retry: seconds(30),
             longest_retry: seconds(300),
+            outside: OutsideConfig::default(),
             rome: RomeConfig::default(),
             tribute: TributeConfig::default(),
         }
+    }
+}
+
+impl Default for OutsideConfig {
+    fn default() -> Self {
+        let half_an_hour = Duration::from_secs(1800);
+        OutsideConfig { free: half_an_hour, period: half_an_hour, percent: 5, food_percent: 10, loads_per_soldier: 4 }
     }
 }
 
@@ -170,7 +196,7 @@ pub fn millis(duration: Duration) -> Millis {
 
 impl EconomyConfig {
     pub fn check(&self) -> Result<()> {
-        let (rome, tribute) = (&self.rome, &self.tribute);
+        let (outside, rome, tribute) = (&self.outside, &self.rome, &self.tribute);
         ensure!(self.max_orders > 0, "economy.max_orders must be at least 1");
         ensure!(self.max_quantity > 0, "economy.max_quantity must be at least 1");
         let prices = 0 < self.min_price_percent && self.min_price_percent <= self.max_price_percent;
@@ -185,6 +211,11 @@ impl EconomyConfig {
         }
         ensure!(self.first_retry >= Duration::from_secs(1), "economy.first_retry must be at least 1 second");
         ensure!(self.longest_retry >= self.first_retry, "economy.longest_retry is shorter than the first one");
+        ensure!(outside.period >= Duration::from_secs(60), "economy.outside.period must be at least a minute");
+        let percent = 0..=100;
+        let percentages = percent.contains(&outside.percent) && percent.contains(&outside.food_percent);
+        ensure!(percentages, "economy.outside: percentages");
+        ensure!((0..=1000).contains(&outside.loads_per_soldier), "economy.outside.loads_per_soldier");
         ensure!(rome.period >= Duration::from_secs(1), "economy.rome.period must be at least 1 second");
         // in between everything is between both ends
         for (buys_at, sells_at) in

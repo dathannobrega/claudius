@@ -18,7 +18,7 @@ pub use society::*;
 pub use works::*;
 
 /// Bumped on any change of the messages. Client and server must match exactly.
-pub const PROTOCOL_VERSION: u16 = 9;
+pub const PROTOCOL_VERSION: u16 = 10;
 
 /// Default port, for both QUIC (UDP) and the TLS fallback (TCP).
 pub const DEFAULT_PORT: u16 = 29073;

@@ -81,7 +81,7 @@ key Space
 wait 200
 tab_to tab offers
 key Right
-expect_focus tab own orders
+expect_focus tab prices
 key Left
 tab_to side sell
 key Space

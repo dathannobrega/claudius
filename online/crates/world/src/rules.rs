@@ -105,6 +105,7 @@ impl Rules for EmpireRules {
     fn snapshot<'a>(&'a self, unit: &'a Unit, account: AccountId) -> RuleFuture<'a, Vec<WorldUpdate>> {
         Box::pin(async move {
             let mut updates = economy::snapshot(unit, account).await?;
+            updates.extend(neighbours::snapshot(unit).await?);
             updates.extend(war::snapshot(unit, account).await?);
             updates.extend(goals::snapshot(unit, account).await?);
             updates.extend(society::snapshot(unit, account).await?);

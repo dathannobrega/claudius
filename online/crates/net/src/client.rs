@@ -2,14 +2,16 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnOrder, CnRequestsState, CnRomanRequest, CnRomePart,
-    CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTribute, CnWork, CnWorkBoon,
-    CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPrice, CnPricePoint,
+    CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats,
+    CnTitle, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
+    ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
 use crate::goals;
 use crate::keys::{KnownServers, PlayerKey};
+use crate::market;
 use crate::network::{self, Command, Context, Update, UpdateKind};
 use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
@@ -450,6 +452,9 @@ impl Client {
                     self.follow_playback_as(Pending::Return);
                 }
             } else {
+                if let (WorldUpdate::News(news), None) = (&update, &self.next_world) {
+                    self.events.push_back(market::news_event(news));
+                }
                 self.next_world.as_mut().unwrap_or(&mut self.world).apply(update);
             }
         }
@@ -649,6 +654,22 @@ impl Client {
 
     pub fn blockades(&mut self) -> &[CnBlockade] {
         self.world.blockades()
+    }
+
+    pub fn prices(&self) -> &[CnPrice] {
+        self.world.market.prices()
+    }
+
+    pub fn price_point(&self, resource: i32, index: usize) -> Option<CnPricePoint> {
+        self.world.market.point(self::resource(resource)?, index)
+    }
+
+    pub fn news(&self) -> &[CnNews] {
+        self.world.market.news()
+    }
+
+    pub fn outside(&self) -> &[CnOutside] {
+        self.world.market.goods_outside()
     }
 
     pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
@@ -1035,6 +1056,12 @@ fn notice_event(notice: Notice) -> Option<Event> {
             time: until,
             ..Event::new(EventType::CargoHeld)
         },
+        Notice::CargoLost { city, resource, lost, left } => {
+            Event { city, resource: resource.into(), value: lost, extra: left, ..Event::new(EventType::CargoLost) }
+        }
+        Notice::CargoSacked { battle, city, lost, taken } => {
+            Event { id: battle, city, value: lost, extra: taken, ..Event::new(EventType::CargoSacked) }
+        }
         Notice::SeaBattle { port, won, losses, enemy_losses } => Event {
             city: port,
             value: won.into(),

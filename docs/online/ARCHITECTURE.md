@@ -149,6 +149,18 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   they can be stopped, see [At sea](#at-sea).
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
   once when more goods arrive. There is one question at a time for each city and resource.
+- **Outside of the walls** (`economy/outside.rs`, `migrations/0014_stock.sql`): the loads that the city refused the last time it was
+  asked, `gates.told`. What it was not asked about yet, because it sleeps, does not count: nobody knows whether it fits. Everybody
+  sees how many there are in all (`WorldUpdate::OutsideTotal`), and the owner of which goods, and when the next ones are lost
+  (`Outside`).
+  - Time passes for them only with the governor in his city and without a siege. After the first half an hour 5 % of them are lost,
+    10 % of food, and the same again every half an hour: `[economy.outside]`. Nobody comes back to find less than he left.
+  - What he sells, gives away or builds the great work with leaves from there first, without asking the simulation.
+  - Whoever wins a siege of the city takes all of them, `loads_per_soldier` for each soldier that is alive, the dearest first, and
+    the rest burns. The warehouses only lose their part, as before. An offer in the market at a higher price than Rome asks is a
+    hiding place and not an offer, `RomeQuota::hidden_above`: the winner takes it whole too.
+  - Before he orders, the game tells the governor how many loads fit: `sim_get_room()` runs the rules of the warehouses and changes
+    nothing, and what is outside, on its way or ordered already is taken from it. No order is refused for that: it is his risk.
 - Cancel or expiry returns what is held. An order can also be cancelled before the city has answered,
   but not during a siege: the winner also takes his share of what the loser has in the market (`economy::plunder`).
 - Tribute: `SIM_SYS_TRIBUTE` makes a part of what the land produces of one resource leave at its source, the farm or the mine, so it
@@ -361,9 +373,18 @@ the players they are cities as any other, with a sign on the map. Everything is 
   (`settling`) its place counts as free: if a player founds a city there, the neighbour goes to another place in the same unit.
   They are never taken away.
 - **Trade.** Their orders are in the market like those of others. Every `period` they are filled up again
-  (`economy/offers.rs`): each one sells what its land gives, and `buyers` of those that lack a good buy it. The amounts are of
-  all of them together, so more neighbours do not mean more goods. They sell dearer and buy cheaper than two players would
-  agree on, and pay more than Rome.
+  (`economy/offers.rs`), all at the same time: each one sells what its land gives, and `buyers` of those that lack a good buy it.
+  The amounts are of all of them together, so more neighbours do not mean more goods. They sell dearer and buy cheaper than two
+  players would agree on, and pay more than Rome.
+- **Prices** (`neighbours/prices.rs`, `[neighbours.prices]`). When a period begins, both prices of each good go a quarter of the way
+  to those that its trade in the last one deserves: from 112 % if nobody bought to 160 % if everything was sold, and from 106 % if
+  nobody sold to them to 80 % if they bought all that they wanted. The first third of the loads has that price, and the other two
+  worse ones, so a large order costs more for each load than several small ones. `price_history` keeps a week for the graph, and
+  `last_trades` the last deal between any two cities.
+  - Some news change one price for six periods. They are always true, there is one at a time, and everybody hears them two
+    periods before (`WorldUpdate::News`).
+  - The server refuses to start with numbers that would let somebody earn by carrying goods in a circle: from them to them, or
+    between them and Rome, also with news.
 - **War.** They can be besieged at any hour, and nobody needs permission: it is no act of war, so the attacker keeps his
   shield, and there is no tribute (`RequestError::Neighbour`), blockade nor escort. When a battle opens, `raise_town` founds the
   land with its own seed, and `SIM_SYS_RAISE_TOWN` fills it with streets, houses, a garrison and walls, always the same ones.
@@ -596,7 +617,7 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
   which goods are sold out. With `an_empire` or `lands` instead of `day`: the money of empires of 1 to 100 cities of every size, and what
-  each land is worth. Run them after changing the numbers of `[neighbours.goods]` or of Rome. `examples/economy` of `claudius-sim-sys`
+  each land is worth. Run them after changing the numbers of `[neighbours.goods]`, of `[neighbours.prices]` or of Rome. `examples/economy` of `claudius-sim-sys`
   measures goods, houses, stages and taxes with the engine, and `economy old` opens the cities of another version.
 - `cargo test -p claudius-world --lib works` is about the great work, with a clock that is set and cities that answer what the test says.
   `everything` does random things, with crashes and answers that come twice, and compares what each player was told with what a new

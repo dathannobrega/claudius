@@ -46,6 +46,9 @@
 #include "map/tiles.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/outside_view.h"
+#endif
 #include "scenario/property.h"
 #include "sound/city.h"
 #include "widget/city/bridge.h"
@@ -387,6 +390,16 @@ static color_t full_grid_color(void)
     }
 }
 
+/** With what only the player sees on the land: the simulation of an online city must not know about it */
+static int land_image_at(int grid_offset)
+{
+#ifdef CLAUDIUS_ONLINE
+    return window_online_outside_view_image(grid_offset, map_image_at(grid_offset));
+#else
+    return map_image_at(grid_offset);
+#endif
+}
+
 static void draw_footprint(int x, int y, int grid_offset)
 {
     sound_city_progress_ambient();
@@ -429,7 +442,7 @@ static void draw_footprint(int x, int y, int grid_offset)
         sound_city_mark_building_view(BUILDING_GARDENS, 0, SOUND_DIRECTION_CENTER, 0);
     }
 
-    int image_id = map_image_at(grid_offset);
+    int image_id = land_image_at(grid_offset);
     if (map_property_is_constructing(grid_offset)) { //&&
         //  !building_is_connectable(building_construction_type())) {
         image_id = image_group(GROUP_TERRAIN_OVERLAY);
@@ -811,7 +824,7 @@ static void draw_top(int x, int y, int grid_offset)
         draw_building_top(x, y, grid_offset, color_mask);
     } else if (!marsh_image && !beach_image) {
         // a marsh or beach overlay covers the whole tile, so the bushes of the ground top must not show through
-        image_draw_isometric_top_from_draw_tile(map_image_at(grid_offset), x, y, color_mask, draw_context.scale);
+        image_draw_isometric_top_from_draw_tile(land_image_at(grid_offset), x, y, color_mask, draw_context.scale);
     }
     if (marsh_image > 0) {
         image_draw_isometric_top_from_draw_tile(marsh_image, x, y, color_mask, draw_context.scale);
@@ -1108,6 +1121,9 @@ static void draw_neptune_fountain(int x, int y, int image_offset, color_t color_
 
 static void draw_animation(int x, int y, int grid_offset)
 {
+#ifdef CLAUDIUS_ONLINE
+    window_online_outside_view_draw_fire(x, y, grid_offset, draw_context.scale);
+#endif
     int image_id = map_image_at(grid_offset);
     const image *img = image_get(image_id);
     int building_id = map_building_at(grid_offset);
@@ -1391,6 +1407,9 @@ void city_draw(int selected_figure_id, pixel_coordinate *figure_coord, const map
     if (roamer_preview_building_id) {
         draw_context.selected_building_id = roamer_preview_building_id;//store the clicked building id
     }
+#ifdef CLAUDIUS_ONLINE
+    window_online_outside_view_prepare();
+#endif
     int x, y, width, height;
     city_view_get_viewport(&x, &y, &width, &height);
     graphics_fill_rect(x, y, width, height, COLOR_BLACK);

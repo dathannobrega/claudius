@@ -355,6 +355,8 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
         }
         // and if it won, it is there for the next one. It has no other business with anybody
     } else if siege.outcome.attacker_won {
+        let merit = siege.goods_percent * 100 / config().loot.goods_percent.max(1);
+        economy::sack(unit, battle, city, origin, after, merit).await?;
         economy::plunder(unit, city, origin, siege.goods_percent, siege.denarii_percent).await?;
         if cities::find(unit, origin).await?.is_some() {
             // the winner is free from the loser before the loser begins to pay

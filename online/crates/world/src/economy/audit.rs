@@ -137,6 +137,13 @@ const CHECKS: &[(&str, &str)] = &[
              or asked.amount > goods.amount or (gates.next_try is null) <> (asked.times is not null)",
     ),
     (
+        "more goods are outside of a city than those that wait for it",
+        "with waiting as (select destination as city, resource, sum(quantity) as amount from shipments
+                          where at_gates group by 1, 2)
+         select format('city %s, resource %s: %s of %s', city, resource, told, coalesce(amount, 0))
+         from gates left join waiting using (city, resource) where told < 0 or told > coalesce(amount, 0)",
+    ),
+    (
         "two cities agree on a price, no blockade is between them, and they did not trade",
         "with ports as (select c.id as city, s.coastal, b.id as blockade from cities c join slots s on s.id = c.slot
                         left join blockades b on b.port = c.id and b.finished is null)

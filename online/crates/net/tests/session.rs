@@ -226,6 +226,53 @@ async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     guest.send(ServerMessage::Notice(Notice::SeaBattle { port: 10, won: true, losses: 5, enemy_losses: 24 }));
     let event = player.until(EventType::SeaBattle).await;
     assert_eq!((event.city, event.value, event.extra, event.id), (10, 1, 5, 24));
+
+    // outside of the walls
+    guest.send(ServerMessage::Notice(Notice::CargoLost { city: 10, resource: 7, lost: 7, left: 129 }));
+    let event = player.until(EventType::CargoLost).await;
+    assert_eq!((event.city, event.resource, event.value, event.extra), (10, 7, 7, 129));
+    guest.send(ServerMessage::Notice(Notice::CargoSacked { battle: 7, city: 10, lost: 150, taken: 20 }));
+    let event = player.until(EventType::CargoSacked).await;
+    assert_eq!((event.id, event.city, event.value, event.extra), (7, 10, 150, 20));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_goods_cost_and_what_waits_outside() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let point = |at| PricePoint { at, sells_at: 62, buys_at: 45 };
+    let news = News { id: 3, resource: 7, percent: 140, starts: 50, ends: 90 };
+    let outside = Outside { city: 10, resource: 7, loads: 136, loses: 7, loses_at: Some(99) };
+    guest.world(vec![
+        WorldUpdate::Price(Price { resource: 7, points: vec![point(1), point(2)] }),
+        WorldUpdate::LastTrade(LastTrade { resource: 7, unit_price: 58, at: 2 }),
+        WorldUpdate::News(news),
+        WorldUpdate::Outside(outside),
+        WorldUpdate::OutsideTotal { city: 10, loads: 136 },
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let price = player.client.prices()[0];
+    assert_eq!((price.resource, price.sells_at, price.buys_at, price.last_price, price.points), (7, 62, 45, 58, 2));
+    assert_eq!(player.client.price_point(7, 0).unwrap().at, 1);
+    assert_eq!((player.client.price_point(7, 2), player.client.price_point(-1, 0)), (None, None));
+    assert_eq!((player.client.news()[0].percent, player.client.outside()[0].loses_at), (140, 99));
+
+    // only what happens from now on is told
+    guest.world(vec![WorldUpdate::News(News { id: 4, resource: 17, percent: 70, ..news })]);
+    let event = player.until(EventType::News).await;
+    assert_eq!((event.id, event.resource, event.value, event.time), (4, 17, 70, 50));
+    guest.world(vec![
+        WorldUpdate::NewsGone(3),
+        WorldUpdate::NewsGone(4),
+        WorldUpdate::Outside(Outside { loads: 0, ..outside }),
+    ]);
+    player.poll_for(100).await;
+    assert_eq!((player.client.news().len(), player.client.outside().len()), (0, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]

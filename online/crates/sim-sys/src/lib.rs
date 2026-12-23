@@ -32,6 +32,7 @@ extern "C" {
     fn sim_hash() -> u64;
     fn sim_poll_event(out: *mut RawEvent) -> c_int;
     fn sim_get_summary(out: *mut RawSummary) -> c_int;
+    fn sim_get_room(resource: c_int) -> c_int;
     fn sim_get_legions(out: *mut Legion, max: c_int) -> c_int;
     fn sim_hash_report(out: *mut c_char, max: usize) -> usize;
 }
@@ -175,6 +176,12 @@ impl Sim {
         // SAFETY: `summary` is writable
         SimError::check(unsafe { sim_get_summary(&mut summary) })?;
         Ok(summary)
+    }
+
+    /// Loads of a resource that the city would take in now.
+    pub fn room(&mut self, resource: i32) -> i32 {
+        // SAFETY: any number is good
+        unsafe { sim_get_room(resource) }
     }
 
     pub fn legions(&mut self) -> Vec<Legion> {

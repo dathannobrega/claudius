@@ -42,7 +42,8 @@ const OLD_REALM: &str = "
     insert into shipments (origin, destination, resource, quantity, by_sea, distance, departed, arrives, at_gates) values
         (1, 2, 1, 12, false, 240, 1699963100000, 1699963500000, false),
         (1, 2, 1, 4, false, 240, 1699890000000, 1699900000000, true);
-    insert into gates (city, resource) values (2, 1);
+    -- it heard about 9 loads that did not fit, and 5 of them went in later
+    insert into gates (city, resource, told) values (2, 1, 9);
     insert into tributes (payer, collector, resource, percent, started, until, loads, convoy_at)
         values (2, 1, 2, 20, 1699704000000, 1799963200000, 3, 1699963400000);
     insert into rome_quotas (resource, renews, buys, sells, bought, sold) values (10, 1699963600000, 16, 16, 3, 16);

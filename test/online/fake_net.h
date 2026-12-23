@@ -13,7 +13,7 @@
 void fake_net_command(const char *command);
 
 /**
- * What comes after "goals ", after "works ", after "society " and after "update ".
+ * What comes after "goals ", after "works ", after "society ", after "market " and after "update ".
  * Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome asks for, "first" and "first season" change the
  * rankings, "fulfil", "fulfil unpaid" and "season" are notices.
  * Works: "usual", "road", "opens", "unlimited", "many" (goods), "small", "large" (amounts), "ready", "none" and "new" (nobody
@@ -21,15 +21,19 @@ void fake_net_command(const char *command);
  * "done", "done by you" and "missing" are notices.
  * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
  * "end", "goods", "message NAME|text", "alliance NAME|text"
+ * Market: "outside" and "outside of another" are goods that did not fit in a city, "lost", "sacked" and "sacks" are notices, and
+ * "news" change two prices
  * Update: "new", "none", "checking", "installing" and "error N", see cu_error
  */
 void fake_goals_command(const char *command);
 void fake_works_command(const char *command);
 void fake_society_command(const char *command);
+void fake_market_command(const char *command, cn_city *own, cn_city *other);
 void fake_update_command(const char *command);
 
 /** Another empire is invented */
 void fake_society_reset(void);
+void fake_market_reset(void);
 
 /* What the other parts of the invented empire need */
 const char *fake_net_player(void);

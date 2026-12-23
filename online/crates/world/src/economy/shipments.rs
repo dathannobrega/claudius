@@ -3,7 +3,7 @@
 use super::config::millis;
 use super::crossing::{self, Crossing, Move, Purpose};
 use super::ledger::{self, Account, Posting};
-use super::{blockades, config, gifts, goods, place_of, places, resource_of, Places};
+use super::{blockades, config, gifts, goods, outside, place_of, places, resource_of, Places};
 use crate::empire::{Delivery, Unit};
 use anyhow::Result;
 use claudius_protocol::{AccountId, CityId, Millis, Notice, Resource, Shipment, WorldUpdate};
@@ -342,36 +342,43 @@ pub async fn on_answer(
 
     let key: [&(dyn tokio_postgres::types::ToSql + Sync); 2] = [&city, &i16::from(resource)];
     let rest: i32 = waiting.iter().map(|travelling| travelling.shipment.quantity).sum();
-    if rest == 0 {
-        unit.db().execute(&unit.prepare("delete from gates where city = $1 and resource = $2").await?, &key).await?;
-        return Ok(());
+    let sql = "select tries, told from gates where city = $1 and resource = $2";
+    let row = unit.db().query_one(&unit.prepare(sql).await?, &key).await?;
+    let told: i32 = row.get(1);
+    if rest == 0 || stored == asked {
+        if rest == 0 {
+            let sql = "delete from gates where city = $1 and resource = $2";
+            unit.db().execute(&unit.prepare(sql).await?, &key).await?;
+        } else {
+            // the rest came while the city was thinking, and nobody knows yet if it fits
+            retry(unit, city, resource, unit.now(), 0, 0).await?;
+        }
+        return if told > 0 { outside::show(unit, city, resource).await } else { Ok(()) };
     }
-    if stored == asked {
-        // the rest came while the city was thinking
-        return retry(unit, city, resource, unit.now(), 0, None).await;
-    }
-    let row = unit
-        .db()
-        .query_one(&unit.prepare("select tries, told from gates where city = $1 and resource = $2").await?, &key)
-        .await?;
     let tries: i32 = if stored > 0 { 0 } else { row.get(0) };
     let first = millis(config().first_retry);
     let wait = (first << tries.min(20)).min(millis(config().longest_retry));
-    if let Some(owner) = owner.filter(|_| row.get::<_, i32>(1) != rest) {
+    if let Some(owner) = owner.filter(|_| told != rest) {
         unit.notify(owner, Notice::WarehousesFull { city, resource, waiting: rest });
     }
-    retry(unit, city, resource, unit.now() + wait, tries + 1, Some(rest)).await
+    if told == 0 {
+        // it begins to wait outside now
+        let sql = "update gates set loses_in = $3, counted = $4,
+                       is_counting = (select governor_present and battle is null from cities where id = $1)
+                   where city = $1 and resource = $2";
+        let time = millis(config().outside.free) + millis(config().outside.period);
+        let statement = unit.prepare(sql).await?;
+        unit.db().execute(&statement, &[&city, &i16::from(resource), &time, &unit.now()]).await?;
+    }
+    retry(unit, city, resource, unit.now() + wait, tries + 1, rest).await?;
+    if told != rest {
+        outside::show(unit, city, resource).await?;
+    }
+    Ok(())
 }
 
-async fn retry(
-    unit: &mut Unit,
-    city: CityId,
-    resource: Resource,
-    at: Millis,
-    tries: i32,
-    told: Option<i32>,
-) -> Result<()> {
-    let sql = "update gates set next_try = $3, tries = $4, told = coalesce($5, told)
+async fn retry(unit: &mut Unit, city: CityId, resource: Resource, at: Millis, tries: i32, told: i32) -> Result<()> {
+    let sql = "update gates set next_try = $3, tries = $4, told = $5
                where city = $1 and resource = $2";
     let statement = unit.prepare(sql).await?;
     unit.db().execute(&statement, &[&city, &i16::from(resource), &at, &tries, &told]).await?;

@@ -71,7 +71,10 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         | Notice::Goals(GoalNotice::SeasonOver { .. })
         | Notice::Society(_)
         // who helped to build it is remembered by the work itself
-        | Notice::Works(_) => None,
+        | Notice::Works(_)
+        // only while he is there, and what is lost in a siege is another thing for each side
+        | Notice::CargoLost { .. }
+        | Notice::CargoSacked { .. } => None,
     }
 }
 

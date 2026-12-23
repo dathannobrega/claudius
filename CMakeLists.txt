@@ -625,6 +625,7 @@ if(ONLINE)
         src/online/client/empire.c
         src/online/client/geography.c
         src/online/client/goals.c
+        src/online/client/goods.c
         src/online/client/notices.c
         src/online/client/preferences.c
         src/online/client/session.c
@@ -644,6 +645,8 @@ if(ONLINE)
         src/window/online/great_work.c
         src/window/online/hud.c
         src/window/online/market.c
+        src/window/online/market_prices.c
+        src/window/online/outside_view.c
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
@@ -664,6 +667,7 @@ if(ONLINE)
     if(ONLINE_FAKE_NET)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_market.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_update.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_works.c)
