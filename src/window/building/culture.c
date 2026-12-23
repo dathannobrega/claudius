@@ -18,6 +18,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/allowed_building.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
@@ -1139,6 +1140,12 @@ void window_building_draw_arena(building_info_context *c)
     }
 }
 
+/** Online nobody bets */
+static int has_bets(void)
+{
+    return !sim_is_online();
+}
+
 int window_building_handle_mouse_hippodrome(const mouse *m, building_info_context *c)
 {
     building *b = building_get(c->building_id);
@@ -1146,7 +1153,7 @@ int window_building_handle_mouse_hippodrome(const mouse *m, building_info_contex
     if (b->monument.phase != MONUMENT_FINISHED) {
         return 0;
     }
-    if (!city_data.games.chosen_horse && generic_buttons_handle_mouse(m, c->x_offset + 88,
+    if (has_bets() && !city_data.games.chosen_horse && generic_buttons_handle_mouse(m, c->x_offset + 88,
         c->y_offset + (c->height_blocks > 27 ? 603 : 380), race_bet_button, 1, &data.focus_button_id)) {
         return 1;
     }
@@ -1161,7 +1168,7 @@ void window_building_draw_hippodrome_foreground(building_info_context *c)
         return;
     }
 
-    if (!city_data.games.chosen_horse) {
+    if (has_bets() && !city_data.games.chosen_horse) {
         button_border_draw(c->x_offset + 88, c->y_offset + (c->height_blocks > 27 ? 603 : 380),
                            300, 20, data.focus_button_id == 1);
     }
@@ -1206,7 +1213,7 @@ void window_building_draw_hippodrome_background(building_info_context *c)
             image_draw(banner_id, c->x_offset + 37, c->y_offset + y_offset + 5, COLOR_MASK_NONE, SCALE_NONE);
         }
 
-        if (city_data.games.chosen_horse) {
+        if (has_bets() && city_data.games.chosen_horse) {
             text_draw_with_money(translation_for(TR_WINDOW_RACE_YOUR_BET), city_data.games.bet_amount, " - ", "",
                 c->x_offset + 32, c->y_offset + y_offset + 215, 438, FONT_NORMAL_BLACK, 0);
             int image_id = assets_get_image_id("UI", "Hipp_Team_Blue");
@@ -1223,8 +1230,10 @@ void window_building_draw_hippodrome_background(building_info_context *c)
         } else {
             window_building_draw_description_at(c, BLOCK_SIZE * c->height_blocks - 160, 73, 1);
         }
-        text_draw_centered(translation_for(city_data.games.chosen_horse ? TR_WINDOW_IN_PROGRESS_BET_BUTTON :
-            TR_WINDOW_RACE_BET_TITLE), c->x_offset + 88, c->y_offset + y_offset + 351, 300, FONT_NORMAL_BLACK, 0);
+        if (has_bets()) {
+            text_draw_centered(translation_for(city_data.games.chosen_horse ? TR_WINDOW_IN_PROGRESS_BET_BUTTON :
+                TR_WINDOW_RACE_BET_TITLE), c->x_offset + 88, c->y_offset + y_offset + 351, 300, FONT_NORMAL_BLACK, 0);
+        }
     } else {
         window_building_draw_monument_hippodrome_construction_process(c);
     }

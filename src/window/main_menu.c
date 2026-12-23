@@ -30,6 +30,7 @@
 
 #ifdef CLAUDIUS_ONLINE
 #include "window/online/connect.h"
+#include "window/online/update.h"
 
 #define MAX_BUTTONS 7
 #define ONLINE_BUTTON_Y 170
@@ -118,10 +119,18 @@ static void draw_foreground(void)
 #endif
 
     graphics_reset_dialog();
+#ifdef CLAUDIUS_ONLINE
+    window_online_update_draw_menu();
+#endif
 }
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (window_online_update_handle_menu(m, h)) {
+        return;
+    }
+#endif
     const mouse *m_dialog = mouse_in_dialog(m);
     if (generic_buttons_handle_mouse(m_dialog, 0, 0, buttons, MAX_BUTTONS, &data.focus_button_id)) {
         return;

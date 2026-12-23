@@ -52,6 +52,12 @@ int city_emperor_demote_rank(void);
 int city_emperor_salary_rank(void);
 int city_emperor_salary_amount(void);
 
+/**
+ * An online city has a single purse, its treasury: there is no salary, and nobody bets. What the governor of a city of before
+ * had for himself goes to it, once
+ */
+void city_emperor_give_up_savings(void);
+
 int city_emperor_personal_savings(void);
 void city_emperor_add_personal_savings(int amount);
 

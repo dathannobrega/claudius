@@ -766,6 +766,12 @@ void fake_net_command(const char *command)
         fake_goals_command(command + 6);
     } else if (strncmp(command, "society ", 8) == 0) {
         fake_society_command(command + 8);
+    } else if (strncmp(command, "update ", 7) == 0) {
+        fake_update_command(command + 7);
+    } else if (strcmp(command, "old version") == 0) {
+        net.error = CN_ERROR_UPDATE_NEEDED;
+        net.is_streaming = 0;
+        set_state(CN_STATE_FAILED, 0);
     } else if (sscanf(command, "drop %d", &number) == 1) {
         net.has_dropped = 1;
         net.is_streaming = 0;
@@ -777,6 +783,8 @@ void fake_net_command(const char *command)
     } else if (strcmp(command, "resync") == 0) {
         net.is_streaming = 0;
         net.has_dropped = 1;
+    } else if (strcmp(command, "idle") == 0) {
+        close_stream(CN_CLOSE_IDLE, 0);
     } else if (strcmp(command, "lost") == 0) {
         net.error = CN_ERROR_LOST;
         net.place = 0;

@@ -629,6 +629,7 @@ if(ONLINE)
         src/online/client/session.c
         src/online/client/society.c
         src/online/client/text.c
+        src/online/client/updater.c
         src/window/online/army.c
         src/window/online/battle.c
         src/window/online/connect.c
@@ -643,12 +644,14 @@ if(ONLINE)
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
+        src/window/online/rome_advisor.c
         src/window/online/send_goods.c
         src/window/online/away.c
         src/window/online/siege.c
         src/window/online/siege_window.c
         src/window/online/talk.c
         src/window/online/ui.c
+        src/window/online/update.c
         src/window/online/upkeep.c
         src/window/online/war_view.c
     )
@@ -659,6 +662,7 @@ if(ONLINE)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_update.c)
         add_definitions(-DONLINE_FAKE_NET)
     endif()
     if(ONLINE_UI_SCRIPT)

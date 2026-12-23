@@ -121,7 +121,7 @@ typedef enum {
     CITY_CMD_WAGES = 0x0201,
     /** category (0 to 8, as listed by the labor advisor), priority: 0 none, 1 the highest, at most the number of categories in use */
     CITY_CMD_LABOR_PRIORITY = 0x0202,
-    /** rank: 0 to 10 */
+    /** rank: 0 to 10. Never online, where there is only the treasury: nor are the next two and the bet */
     CITY_CMD_SALARY = 0x0203,
     /** amount: from the savings of the governor to the city. Rules: up to the savings minus the current bet */
     CITY_CMD_DONATE = 0x0204,

@@ -22,6 +22,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "online/city_command.h"
+#include "online/sim.h"
 #include "translation/translation.h"
 #include "window/advisors.h"
 #include "window/city.h"
@@ -88,7 +89,9 @@ static void draw_background(void)
 
     int width = text_draw(translation_for(TR_WINDOW_GAMES_COST), 120, 300, FONT_NORMAL_BLACK, 0);
     width += text_draw_money(city_games_money_cost(selected_game_id), 120 + width, 300, FONT_NORMAL_BLACK);
-    text_draw(translation_for(TR_WINDOW_GAMES_PERSONAL_FUNDS), 120 + width, 300, FONT_NORMAL_BLACK, 0);
+    if (!sim_is_online()) {
+        text_draw(translation_for(TR_WINDOW_GAMES_PERSONAL_FUNDS), 120 + width, 300, FONT_NORMAL_BLACK, 0);
+    }
 
     width = 0;
     int has_resources = 1;
@@ -109,8 +112,9 @@ static void draw_background(void)
 
     if (!building_count_active(game->building_id_required)) {
         text_draw(translation_for(TR_WINDOW_GAMES_NO_VENUE), 120, 355, FONT_NORMAL_BLACK, 0);
-    } else if (city_emperor_personal_savings() < city_games_money_cost(selected_game_id)) {
-        text_draw(translation_for(TR_WINDOW_GAMES_NOT_ENOUGH_FUNDS), 120, 355, FONT_NORMAL_BLACK, 0);
+    } else if (city_games_available_money() < city_games_money_cost(selected_game_id)) {
+        text_draw(translation_for(sim_is_online() ? TR_ONLINE_GAMES_TOO_EXPENSIVE : TR_WINDOW_GAMES_NOT_ENOUGH_FUNDS),
+            120, 355, FONT_NORMAL_BLACK, 0);
     } else if (!has_resources) {
         text_draw(translation_for(TR_WINDOW_GAMES_NOT_ENOUGH_RESOURCES), 120, 355, FONT_NORMAL_BLACK, 0);
     } else if (game->water_access_required && game_building && !game_building->has_water_access) {

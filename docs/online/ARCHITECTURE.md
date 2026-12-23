@@ -71,6 +71,9 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 ## Time
 
 - A city runs at 20 ticks per second. A day has 50 ticks, a month 800, a year 9600 (8 real minutes).
+- A player who gives no order, writes nothing and asks for nothing during `simulation.attention_time` leaves his city
+  (`CloseReason::Idle`, `Session::active_at`) and is told why on the map, or a game that was left open would earn all day. What the
+  program sends by itself, such as the rankings while their window is open, does not count (`is_automatic`). Battles have no such limit.
 - A city whose governor left goes on (`simulation.idle_grace`, `absence_speed` and `absence_time`):
   1. For a minute nothing changes: he may only have lost the connection.
   2. Then the server tells the simulation with `SIM_SYS_SET_ABSENCE`, and nobody can be blamed for what he does not see:
@@ -108,6 +111,12 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 ## Money and goods
 
 Denarii and goods live inside the cities. The empire only holds them while in transit, in a double-entry ledger in Postgres.
+[ECONOMY.md](ECONOMY.md) has the numbers: where denarii come from and go to, what a city needs, and what each good is worth.
+
+- A city has a single purse, its treasury. The salary and the savings of the governor, gifts to Caesar and bets of the original game
+  are refused online (`SIM_ERR_NOT_ALLOWED`) and have no screen; the city pays its games, and the mint gives everything to it.
+  `city_emperor_give_up_savings()` brings the savings of older cities to the treasury in their first month. In the place of the imperial
+  advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute.
 
 - What a land can produce comes from its terrain and its seed: two foods, fish if there is any, and up to three raw materials.
   Everything else has to be bought, so cities need each other. Whatever can be stored can be traded, so workshops can be built
@@ -424,6 +433,10 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
   letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
   `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
+## New versions
+
+The game replaces itself with the last release: `RELEASES.md`. Nothing of it is part of the simulation.
+
 ## The world server
 
 - A **stage** is one worker process and what surrounds it: a city, or a battle on a copy of a city. It owns the clock, gives
@@ -523,7 +536,9 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
-  which goods are sold out. Run it after changing the numbers of `[neighbours.goods]` or of Rome.
+  which goods are sold out. With `an_empire` or `lands` instead of `day`: the money of empires of 1 to 100 cities of every size, and what
+  each land is worth. Run them after changing the numbers of `[neighbours.goods]` or of Rome. `examples/economy` of `claudius-sim-sys`
+  measures goods, houses, stages and taxes with the engine, and `economy old` opens the cities of another version.
 - `cargo test -p claudius-world --lib economy` is about money and goods. `CLAUDIUS_FUZZ_SEED` and `CLAUDIUS_FUZZ_STEPS` choose
   what the property test does. It must fail when a rule is broken on purpose: try it after changing the rules.
 - `cargo test --release -p claudius-world --test world measure -- --ignored --nocapture` measures a hundred cities.

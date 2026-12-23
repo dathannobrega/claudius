@@ -258,6 +258,8 @@ pub enum CloseReason {
     Besieged(BattleId),
     BattleOver,
     ServerError,
+    /// The player did nothing for so long that the city goes on as if nobody were there.
+    Idle,
 }
 
 /// Permission to simulate up to and including `until`. Inputs of tick T are applied, in order, right before simulating T.

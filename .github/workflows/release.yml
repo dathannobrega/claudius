@@ -1,0 +1,188 @@
+# The packages of the online game. Every commit of master that passes the tests of "Claudius Online" becomes a release, and the
+# games of the players replace themselves with the last one. See docs/online/RELEASES.md
+name: Release
+on:
+  workflow_run:
+    workflows: ["Claudius Online"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+  # nothing is published: it only shows that the packages can be made
+  pull_request:
+    paths: ['online/crates/update/**', '.ci_scripts/**', 'cmake/Online.cmake', '.github/workflows/release.yml', '.github/workflows/package-macos.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'master' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SDL_VERSION: 2.32.10
+  SKIP_UPLOAD: true
+
+jobs:
+  plan:
+    # a pull request of somebody else can also come from a branch with the name master
+    if: >-
+      github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      number: ${{ steps.plan.outputs.number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - if: github.event_name == 'workflow_run'
+        run: .ci_scripts/tests_passed.sh ${{ github.event.workflow_run.id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: plan
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+
+  # A program that runs replaces itself, on each system. macOS is in package-macos.yml
+  replace:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - run: cargo test --locked -p claudius-update
+        working-directory: online
+
+  windows:
+    needs: plan
+    runs-on: windows-latest
+    env:
+      SDL_MIXER_VERSION: 2.8.2
+      COMPILER: mingw-64
+      ONLINE_RELEASE: ${{ needs.plan.outputs.number }}
+      FULL_PACKAGE: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: windows-mingw-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+      - uses: ilammy/setup-nasm@v1
+      - uses: robinraju/release-downloader@v1.13
+        with:
+          repository: "rainers/cv2pdb"
+          tag: "v0.53"
+          fileName: "cv2pdb-0.53.zip"
+          out-file-path: "build"
+          extract: true
+      - run: ./.ci_scripts/install_sdl.ps1
+      - run: ./.ci_scripts/run_build.ps1
+      - run: ./.ci_scripts/build_upload.ps1
+      - shell: bash
+        run: |
+          mv deploy/*.zip claudius-windows-x64.zip
+          .ci_scripts/check_package.sh windows claudius-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: claudius-windows-x64.zip
+
+  macos:
+    needs: plan
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      os: macos-latest
+      commit: ${{ needs.plan.outputs.commit }}
+      number: ${{ needs.plan.outputs.number }}
+
+  # GitHub often has no computer of the first kind, and gives up after a quarter of an hour
+  macos-again:
+    needs: [plan, macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.macos.result != 'success' }}
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      os: macos-15-intel
+      commit: ${{ needs.plan.outputs.commit }}
+      number: ${{ needs.plan.outputs.number }}
+
+  linux:
+    needs: plan
+    runs-on: ubuntu-22.04
+    env:
+      BUILD_TARGET: appimage
+      SDL_VERSION: ''
+      ONLINE_RELEASE: ${{ needs.plan.outputs.number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0
+          submodules: recursive
+      - uses: ilammy/setup-nasm@v1
+      - run: |
+          ./.ci_scripts/setup_environment.sh
+          ./.ci_scripts/install_dependencies.sh
+          ./.ci_scripts/pack_assets.sh
+          ./.ci_scripts/run_cmake.sh
+          ./.ci_scripts/run_build.sh
+      - run: |
+          mv build/augustus.AppImage claudius-linux-x64.AppImage
+          .ci_scripts/check_package.sh linux claudius-linux-x64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: claudius-linux-x64.AppImage
+
+  server:
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          submodules: recursive
+      - run: |
+          online/deploy/debian/package.sh out
+          mv out/claudius-server-*.tar.gz claudius-server-debian-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-server
+          path: claudius-server-debian-x64.tar.gz
+
+  publish:
+    needs: [plan, replace, windows, macos, macos-again, linux, server]
+    if: >-
+      !cancelled() && needs.replace.result == 'success' && needs.windows.result == 'success' &&
+      needs.linux.result == 'success' && needs.server.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos-again.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NUMBER: ${{ needs.plan.outputs.number }}
+      COMMIT: ${{ needs.plan.outputs.commit }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - run: .ci_scripts/publish_release.sh packages

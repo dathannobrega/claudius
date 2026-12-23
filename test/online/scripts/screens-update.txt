@@ -1,0 +1,60 @@
+# The game that replaces itself with a newer one: the question, the download, what can fail, and a server that is newer or older
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+fake update new
+wait_window update
+wait 300
+shot update-offer
+press later
+wait_window main_menu
+wait 300
+shot update-menu
+press new version
+wait_window update
+press update
+wait 3000
+shot update-download
+press cancel
+wait 200
+press update
+wait 500
+fake update installing
+wait 300
+shot update-installing
+fake update error 1
+wait 300
+shot update-error-network
+fake update error 2
+wait 200
+shot update-error-damaged
+fake update error 3
+wait 200
+shot update-error-move
+fake update error 5
+wait 200
+shot update-error-file
+fake update error 6
+wait 200
+shot update-error-page
+press close
+wait_window main_menu
+fake update none
+wait 200
+dialog_click 320 182
+wait_window connect
+fake old version
+wait 400
+shot update-server-older
+fake update checking
+wait 300
+fake update new
+wait 300
+shot update-server-newer
+press update
+wait_window update
+expect_explained
+press later
+wait_window connect

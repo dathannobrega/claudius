@@ -60,6 +60,7 @@ hand, looking at each picture before the next step. The last one is `quit`.
 `screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-battle.txt` (the stages of a siege, from
 both sides), `screens-help.txt` (legions in the city of an ally, in the camp and in a siege, watched and commanded),
 `screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-society.txt` (other governors) and
+`screens-update.txt` (a new version of the game, without a city) and
 `screens-neighbours.txt` (cities that the server governs) go through all of them at 1024x768, and
 `screens-society-city.txt` through the last ones from inside of the city, at 1920x1080. They need a city with soldiers:
 
@@ -82,8 +83,14 @@ they are never in it.
 `first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
 `CLAUDIUS_FAKE_OWN_CITY=1`.
 
+`idle.txt` is what a player finds who left the game open without giving orders. It needs `CLAUDIUS_FAKE_KNOWN=1` too.
+
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
+
+`rome-advisor.txt` shows that a city has a single purse: the advisor about Rome, the finances, the games, the hippodrome and the
+mint. Its cities are made by `online/target/release/examples/economy savings <directory>`: `savings-rich` and `savings-poor`. It needs
+`CLAUDIUS_FAKE_KNOWN=1` too.
 
 `upkeep.txt` shows what legions and monuments need, and `upkeep-temples.txt` the windows of two temples. Their cities are made by
 `online/target/release/examples/upkeep snapshots <directory>`: `new`, `supplied`, `lacking` and `neglected` for the first one and
@@ -103,7 +110,7 @@ legions to an ally, calls them back and commands a siege. In each window they ch
 orders that travel. It needs neither the original game nor SDL:
 
 ```sh
-cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -o ui_test
+cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -lm -o ui_test
 ./ui_test
 ```
 

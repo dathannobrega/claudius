@@ -3,6 +3,7 @@
 #include "city/data_private.h"
 #include "city/finance.h"
 #include "city/message.h"
+#include "city/race_bet.h"
 #include "city/ratings.h"
 #include "core/calc.h"
 #include "figure/formation.h"
@@ -386,6 +387,15 @@ int city_emperor_rank_for_salary_paid(int salary)
     }
     // Return highest rank if others don't match, shouldn't happen
     return 10;
+}
+
+void city_emperor_give_up_savings(void)
+{
+    // not an income: Rome would want its part of it
+    city_finance_treasury_add(city_data.emperor.personal_savings);
+    city_data.emperor.personal_savings = 0;
+    city_emperor_set_salary_rank(0);
+    race_bet_cancel();
 }
 
 int city_emperor_personal_savings(void)

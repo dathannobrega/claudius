@@ -62,7 +62,8 @@ $deploy_file = "augustus-$version-$suffix.zip"
 
 $packed_assets = $false
 
-if ($repo -eq "release") {
+# FULL_PACKAGE: with all that the game needs, see .github/workflows/release.yml
+if ($repo -eq "release" -or $env:FULL_PACKAGE) {
     echo "Packing the assets"
 
     cd .\res\asset_packer

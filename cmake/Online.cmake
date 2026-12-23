@@ -3,6 +3,8 @@
 # Options:
 #   ONLINE              build the client with the online game
 #   ONLINE_RUST_TARGET  names of the platform for rustc, if the guess is wrong
+#   ONLINE_RELEASE      number of the release, also from the environment, for .github/workflows/release.yml. The game replaces itself with a higher one
+#   ONLINE_RELEASES_PAGE  where those are, for who publishes a game of their own
 
 find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
 find_program(RUSTC_EXECUTABLE rustc HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
@@ -82,6 +84,11 @@ endfunction()
 
 set(ONLINE_RUST_TARGET "" CACHE STRING "Rust target of the network library. Leave blank to guess it")
 mark_as_advanced(ONLINE_RUST_TARGET)
+if(DEFINED ENV{ONLINE_RELEASE})
+    set(ONLINE_RELEASE "$ENV{ONLINE_RELEASE}")
+endif()
+set(ONLINE_RELEASE "0" CACHE STRING "Number of the release. 0 = compiled at home, never looks for a newer one")
+set(ONLINE_RELEASES_PAGE "" CACHE STRING "Page of the last release. Leave blank for the one of the project")
 
 if(NOT ${TARGET_PLATFORM} STREQUAL "default" OR NINTENDO_SWITCH)
     set(ONLINE_PROBLEM "the online game is only for desktop computers")
@@ -167,6 +174,13 @@ function(online_setup target)
     set_property(SOURCE "${sim}" APPEND_STRING PROPERTY COMPILE_FLAGS " ${include_flag}")
     set_property(SOURCE "${sim}" APPEND PROPERTY OBJECT_DEPENDS "${build_id}")
 
+    # Only one file has the number: the others do not have to be compiled again for each release
+    set(updater "src/online/client/updater.c")
+    set_property(SOURCE "${updater}" APPEND PROPERTY COMPILE_DEFINITIONS "CLAUDIUS_RELEASE=${ONLINE_RELEASE}")
+    if(ONLINE_RELEASES_PAGE)
+        set_property(SOURCE "${updater}" APPEND PROPERTY COMPILE_DEFINITIONS "CLAUDIUS_RELEASES_PAGE=\"${ONLINE_RELEASES_PAGE}\"")
+    endif()
+
     target_compile_definitions(${target} PRIVATE CLAUDIUS_ONLINE)
     if(NOT MSVC)
         # The same as in online/crates/sim-sys/build.rs: the same expression must give the same result everywhere
@@ -179,7 +193,7 @@ function(online_setup target)
 
     # What "cargo rustc -p claudius-net --crate-type staticlib -- --print native-static-libs" asks for
     if(APPLE)
-        set(system_libraries iconv)
+        set(system_libraries iconv "-framework Security" "-framework CoreFoundation")
     elseif(WIN32)
         set(system_libraries bcrypt advapi32 kernel32 ntdll userenv ws2_32 dbghelp)
     else()

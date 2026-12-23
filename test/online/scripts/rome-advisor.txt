@@ -1,0 +1,82 @@
+# A city has a single purse, the treasury: the advisor about Rome, the finances, the games, the hippodrome and the mint. The city is
+# `savings-rich` or `savings-poor` of the example `economy` of claudius-sim-sys, whose governor still had a salary, savings and a bet.
+# With CLAUDIUS_FAKE_KNOWN=1
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+fake goals usual
+wait 600
+shot rome-top-menu
+key 3
+wait_window advisors
+wait 400
+shot rome-advisor
+fake goals steps
+wait 200
+dialog_click 460 407
+wait_window goals
+wait 300
+shot rome-advisor-requests
+key Escape
+wait_window advisors
+wait 300
+shot rome-advisor-first-steps
+fake goals enough
+key 4
+wait 200
+key 3
+wait 300
+shot rome-advisor-enough
+fake goals not yet
+key 4
+wait 200
+key 3
+wait 300
+shot rome-advisor-not-yet
+key -
+wait 300
+shot rome-finances
+key 9
+wait 300
+shot rome-entertainment
+dialog_click 250 380
+wait 500
+shot rome-games
+key Escape
+wait 300
+key_until city Escape
+go_to_tile 48 73
+wait 300
+tile_rclick 48 73
+wait_window building_info
+wait 300
+shot rome-hippodrome
+size 1920 1080
+wait 500
+shot rome-hippodrome-large
+key_until city Escape
+go_to_tile 49 26
+wait 300
+tile_rclick 49 26
+wait_window building_info
+wait 300
+shot rome-mint-large
+key_until city Escape
+key 3
+wait_window advisors
+wait 300
+shot rome-advisor-large

@@ -25,6 +25,9 @@ connections = 16
 worker = ""
 maps = "res/maps"
 atlas = "online/config/atlas.toml"
+# Whoever is in a city and gives no order for so many seconds goes back to the map, and the city goes on as when its governor
+# leaves: nobody earns money with a game that was left open. 0: never. Battles do not count
+attention_time = 3600
 # Seconds after which a city notices that its governor left: before that he may only have lost the connection
 idle_grace = 60
 # Then nobody could do anything about a problem, so nothing gets worse: no fires, crimes, diseases, debts or curses. The city

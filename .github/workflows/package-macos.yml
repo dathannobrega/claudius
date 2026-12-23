@@ -1,0 +1,49 @@
+# The packages for macOS, for release.yml. They work in both kinds of Mac, wherever they are made
+name: Package for macOS
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      commit: { type: string, required: true }
+      number: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.os }}
+    env:
+      SDL_VERSION: 2.32.10
+      SDL_MIXER_VERSION: 2.8.1
+      BUILD_TARGET: mac
+      ONLINE_RELEASE: ${{ inputs.number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: macos-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+      - uses: ilammy/setup-nasm@v1
+      # a program that runs replaces itself, as in the job `replace` for the other systems
+      - run: cargo test --locked -p claudius-update
+        working-directory: online
+      - run: |
+          ./.ci_scripts/setup_environment.sh
+          ./.ci_scripts/install_dependencies.sh
+          ./.ci_scripts/pack_assets.sh
+          ./.ci_scripts/run_cmake.sh
+          ./.ci_scripts/run_build.sh
+      - run: |
+          mv build/augustus.dmg claudius-macos.dmg
+          # the disk image is for people, this one is for the game that replaces itself
+          ditto -c -k --keepParent build/augustus.app claudius-macos.zip
+          .ci_scripts/check_package.sh macos claudius-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos
+          path: claudius-macos.*

@@ -66,6 +66,11 @@ int city_games_money_cost(int game_type_id)
     return cost;
 }
 
+int city_games_available_money(void)
+{
+    return sim_is_online() ? city_finance_treasury() : city_emperor_personal_savings();
+}
+
 int city_games_resource_cost(int game_type_id, resource_type resource)
 {
     games_type *game = city_games_get_game_type(game_type_id);
@@ -139,7 +144,11 @@ void city_games_schedule(int game_id)
 {
     games_type *game = city_games_get_game_type(game_id);
     city_data.games.selected_games_id = game_id;
-    city_emperor_decrement_personal_savings(city_games_money_cost(game_id));
+    if (sim_is_online()) {
+        city_finance_process_sundry(city_games_money_cost(game_id));
+    } else {
+        city_emperor_decrement_personal_savings(city_games_money_cost(game_id));
+    }
 
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
         int resource_cost = city_games_resource_cost(game_id, resource);

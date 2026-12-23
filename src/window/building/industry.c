@@ -21,6 +21,7 @@
 #include "graphics/window.h"
 #include "input/mouse.h"
 #include "online/city_command.h"
+#include "online/sim.h"
 #include "scenario/allowed_building.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
@@ -440,7 +441,7 @@ void window_building_draw_city_mint(building_info_context *c)
         window_building_draw_description_at(c, BLOCK_SIZE * c->height_blocks - 118, CUSTOM_TRANSLATION,
             b->output_resource_id == RESOURCE_DENARII ?
                 TR_BUILDING_CITY_MINT_DESC : TR_BUILDING_CITY_MINT_DESC_ALTERNATIVE);
-        if (governor_palace_is_allowed() && b->output_resource_id == RESOURCE_DENARII) {
+        if (!sim_is_online() && governor_palace_is_allowed() && b->output_resource_id == RESOURCE_DENARII) {
             window_building_draw_description_at(c, BLOCK_SIZE * c->height_blocks - 78,
                 CUSTOM_TRANSLATION, TR_BUILDING_CITY_MINT_DESC_NO_PALACE + city_buildings_has_governor_house());
         }

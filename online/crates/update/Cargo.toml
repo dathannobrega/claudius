@@ -1,0 +1,16 @@
+[package]
+name = "claudius-update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# only so that zip has something to unpack with
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+ring = "0.17"
+thiserror.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+zip = { version = "6", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+tempfile.workspace = true

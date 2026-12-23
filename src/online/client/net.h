@@ -114,7 +114,8 @@ typedef enum {
     CN_CLOSE_LEFT = 0,
     CN_CLOSE_BESIEGED,
     CN_CLOSE_BATTLE_OVER,
-    CN_CLOSE_SERVER_ERROR
+    CN_CLOSE_SERVER_ERROR,
+    CN_CLOSE_IDLE            /**< the player did nothing for a long time */
 } cn_close_reason;
 
 typedef struct {

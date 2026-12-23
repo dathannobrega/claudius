@@ -147,6 +147,7 @@ pub enum CloseCode {
     Besieged,
     BattleOver,
     ServerError,
+    Idle,
 }
 
 impl From<CloseReason> for CloseCode {
@@ -156,6 +157,7 @@ impl From<CloseReason> for CloseCode {
             CloseReason::Besieged(_) => CloseCode::Besieged,
             CloseReason::BattleOver => CloseCode::BattleOver,
             CloseReason::ServerError => CloseCode::ServerError,
+            CloseReason::Idle => CloseCode::Idle,
         }
     }
 }
@@ -629,3 +631,30 @@ pub struct RawInput {
 
 /// `const char *`
 pub type CStr = *const c_char;
+
+/// `cu_state`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    Latest,
+    Available,
+    Downloading,
+    Installing,
+    Ready,
+    Failed,
+}
+
+/// `cu_error`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateError {
+    None,
+    Network,
+    Damaged,
+    MoveTheGame,
+    DiskFull,
+    File,
+    NotPossible,
+}

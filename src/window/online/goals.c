@@ -108,25 +108,12 @@ static void layout_tabs(int x, int y)
 
 /* ---- What Rome asks for ---- */
 
-static int request_icon(const cn_roman_request *request)
-{
-    switch (request->kind) {
-        case CN_REQUEST_FOOD:
-            return RESOURCE_WHEAT;
-        case CN_REQUEST_LEGIONS:
-        case CN_REQUEST_VICTORY:
-            return RESOURCE_WEAPONS;
-        default:
-            return request->resource;
-    }
-}
-
 static void layout_request(const cn_roman_request *request, const cn_requests_state *state, int index, int x, int y,
     int width)
 {
     ui_inner_panel(x, y, width / 16, CARD_HEIGHT / 16);
     int left = x + 14;
-    int icon = request_icon(request);
+    int icon = online_goals_icon(request);
     if (icon) {
         ui_resource_icon(icon, x + 10, y + 7);
         left += 28;

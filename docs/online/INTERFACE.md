@@ -23,7 +23,8 @@ looked at, "C:" is what was only read in the code.
 - **Scripts do not photograph tooltips of the mouse**, that are drawn after the picture is taken: they print them (`hint`). The hint
   beside the focus of the keyboard is in the pictures.
 - **The windows of the original game** (advisors, buildings, menu above, questions with ✓ and ✗) are as they were: they have their
-  own keys, and stay out of this list.
+  own keys, and stay out of this list. The advisor about Rome (`rome_advisor.c`) takes the place of the imperial one and works like
+  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map.
 - The letters of the game have no Cyrillic, Greek or Asian glyphs in the western versions: names and messages in them are shown as
   `?`.
 
@@ -102,6 +103,21 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Accessibility | | Meets | Enter in a field connects | | `keyboard.txt` |
 | Adaptation | 800x600 | Meets | | | P in two languages |
 | Performance | | Does not apply | No lists, nothing that changes | | |
+
+## New version of the game: `update.c`, and its sign in the main menu
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | What is new, how large it is, what stays as it is, and two answers | | P: `update-offer` |
+| Identity | Buttons over dark panels (1.4.3) | Meets | "Update" was black on black in the menu and in the connection | High | `UI_FILLED`. P: `update-menu`, `update-server-newer` |
+| Navigation | "Later", Escape | Meets | Asks once each time that the game opens, and leaves a sign in the menu | | `screens-update.txt` |
+| Text | | Meets | Three languages, no cut texts. A version is a name: "2012", not "2,012" | Low | P in the three |
+| Interaction | Download | Meets | Bar and megabytes, and it can be cancelled. While the files are replaced there is nothing to press | | P: `update-download`, `update-installing` |
+| Forms | Checkbox | Meets | Who does not want it to look turns it off there | | C |
+| States | Network, damaged, no permission, no room, a file in use, not possible | Meets | Each says what happened, that nothing was changed, and what to do. All of them have "Try again" and the page | | P: `update-error-*` |
+| Integrity | Server with another version | Meets | Says whether the game or the server is the old one | | P: `update-server-older`, `update-server-newer` |
+| Accessibility | Keyboard | Meets | As all the windows of the toolkit | | C |
+| Performance | | Meets | Downloads and replaces in another thread: the window goes on | | `update_test.py` |
 
 ## Map of the empire: `empire.c`
 

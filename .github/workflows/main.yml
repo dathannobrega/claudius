@@ -1,11 +1,20 @@
 name: Build Augustus
 on:
   push:
+    branches: [master]
+    tags: ['v*']
     paths-ignore:
       - '**.md'
   pull_request:
     paths-ignore:
       - '**.md'
+  workflow_dispatch:
+
+# A branch with a pull request would run everything twice, and there are few computers with macOS: those that waited 15 minutes for one
+# were cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   build:

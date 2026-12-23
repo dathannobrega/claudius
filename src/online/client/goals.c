@@ -20,6 +20,19 @@ int online_goals_percent(const cn_roman_request *request)
     return request->target > 0 ? (int) ((int64_t) request->progress * 100 / request->target) : 0;
 }
 
+int online_goals_icon(const cn_roman_request *request)
+{
+    switch (request->kind) {
+        case CN_REQUEST_FOOD:
+            return RESOURCE_WHEAT;
+        case CN_REQUEST_LEGIONS:
+        case CN_REQUEST_VICTORY:
+            return RESOURCE_WEAPONS;
+        default:
+            return request->resource;
+    }
+}
+
 static int comes_before(const cn_roman_request *request, const cn_roman_request *other)
 {
     if (request->step && other->step) {

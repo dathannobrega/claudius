@@ -147,6 +147,21 @@ fn types_are_those_of_the_headers() {
         CN_ERROR_SERVER_FULL = ErrorCode::ServerFull,
         CN_ERROR_REPLACED = ErrorCode::Replaced,
         CN_ERROR_KICKED = ErrorCode::Kicked,
+        CU_STATE_IDLE = UpdateState::Idle,
+        CU_STATE_CHECKING = UpdateState::Checking,
+        CU_STATE_LATEST = UpdateState::Latest,
+        CU_STATE_AVAILABLE = UpdateState::Available,
+        CU_STATE_DOWNLOADING = UpdateState::Downloading,
+        CU_STATE_INSTALLING = UpdateState::Installing,
+        CU_STATE_READY = UpdateState::Ready,
+        CU_STATE_FAILED = UpdateState::Failed,
+        CU_ERROR_NONE = UpdateError::None,
+        CU_ERROR_NETWORK = UpdateError::Network,
+        CU_ERROR_DAMAGED = UpdateError::Damaged,
+        CU_ERROR_MOVE_THE_GAME = UpdateError::MoveTheGame,
+        CU_ERROR_DISK_FULL = UpdateError::DiskFull,
+        CU_ERROR_FILE = UpdateError::File,
+        CU_ERROR_NOT_POSSIBLE = UpdateError::NotPossible,
         CN_ERROR_LOST = ErrorCode::Lost,
         CN_EVENT_NONE = EventType::None,
         CN_EVENT_STATE_CHANGED = EventType::StateChanged,
@@ -253,6 +268,7 @@ fn types_are_those_of_the_headers() {
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,
         CN_CLOSE_SERVER_ERROR = CloseCode::ServerError,
+        CN_CLOSE_IDLE = CloseCode::Idle,
         CN_MARCH_MOBILIZING = MarchStateCode::Mobilizing,
         CN_MARCH_MARCHING = MarchStateCode::Marching,
         CN_MARCH_WAITING = MarchStateCode::Waiting,
@@ -291,7 +307,7 @@ fn types_are_those_of_the_headers() {
     let dir = TempDir::new();
     let (source, program) = (dir.0.join("abi.c"), dir.0.join("abi"));
     let code = format!(
-        "#include \"online/client/net.h\"\n#include <stdio.h>\nint main(void)\n{{\n{}    return 0;\n}}\n",
+        "#include \"online/client/net.h\"\n#include \"online/client/update.h\"\n#include <stdio.h>\nint main(void)\n{{\n{}    return 0;\n}}\n",
         all.c
     );
     std::fs::write(&source, code).unwrap();
@@ -302,21 +318,26 @@ fn types_are_those_of_the_headers() {
 
 /// Every function of the header, called with the types of the header, exists in the library.
 #[test]
-fn functions_are_those_of_the_header() {
-    let header = std::fs::read_to_string(sources().join("online/client/net.h")).unwrap();
+fn functions_are_those_of_the_headers() {
+    functions_are_those_of("net.h", "cn_", include_str!("../src/ffi.rs"));
+    functions_are_those_of("update.h", "cu_", include_str!("../src/update.rs"));
+}
+
+fn functions_are_those_of(header_name: &str, prefix: &str, source: &str) {
+    let header = std::fs::read_to_string(sources().join("online/client").join(header_name)).unwrap();
     let without_comments: String =
         header.split("/*").map(|part| part.split_once("*/").map_or(part, |(_, code)| code)).collect();
     let names: Vec<&str> = without_comments
-        .split("cn_")
+        .split(prefix)
         .skip(1)
         .filter_map(|part| part.split_once('('))
         .map(|(name, _)| name)
         .filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
         .collect();
-    assert_eq!(BTreeSet::from_iter(names.iter().copied()), exported(include_str!("../src/ffi.rs")));
-    let list: String = names.iter().map(|name| format!("    (any_function) cn_{name},\n")).collect();
+    assert_eq!(BTreeSet::from_iter(names.iter().copied()), exported(source, prefix));
+    let list: String = names.iter().map(|name| format!("    (any_function) {prefix}{name},\n")).collect();
     let code = format!(
-        "#include \"online/client/net.h\"\ntypedef void (*any_function)(void);\nany_function functions[] = {{\n{list}}};\n\
+        "#include \"online/client/{header_name}\"\ntypedef void (*any_function)(void);\nany_function functions[] = {{\n{list}}};\n\
          int main(void)\n{{\n    return functions[0] == 0;\n}}\n"
     );
     let dir = TempDir::new();
@@ -325,12 +346,12 @@ fn functions_are_those_of_the_header() {
     compile(&source, &dir.0.join("functions"), &library());
 }
 
-/// Names, without `cn_`, of the functions that the library gives to C.
-fn exported(source: &str) -> BTreeSet<&str> {
-    let functions = source.split("extern \"C\" fn cn_").skip(1).filter_map(|part| part.split_once('('));
+/// Names, without their prefix, of the functions that the library gives to C.
+fn exported<'a>(source: &'a str, prefix: &str) -> BTreeSet<&'a str> {
+    let functions = source.split("extern \"C\" fn ").skip(1).filter_map(|part| part.split_once('('));
     let lists = source.split("\nlist!(").skip(1).filter_map(|part| part.split_once(')'));
     let lists = lists.flat_map(|(names, _)| names.split(',').take(2)).map(|name| name.trim().trim_start_matches("cn_"));
-    functions.map(|(name, _)| name).chain(lists).collect()
+    functions.filter_map(|(name, _)| name.strip_prefix(prefix)).chain(lists).collect()
 }
 
 /// The static library of this same build, and what the system must add.
@@ -345,8 +366,11 @@ fn library() -> Vec<String> {
         })
         .max_by_key(|path| path.metadata().unwrap().modified().unwrap())
         .expect("cargo builds the static library together with the tests");
-    let system: &[&str] =
-        if cfg!(target_os = "macos") { &["-liconv", "-lm"] } else { &["-lpthread", "-ldl", "-lm", "-lgcc_s"] };
+    let system: &[&str] = if cfg!(target_os = "macos") {
+        &["-liconv", "-lm", "-framework", "Security", "-framework", "CoreFoundation"]
+    } else {
+        &["-lpthread", "-ldl", "-lm", "-lgcc_s"]
+    };
     let mut arguments = vec![newest.to_string_lossy().into_owned()];
     arguments.extend(system.iter().map(|argument| argument.to_string()));
     arguments

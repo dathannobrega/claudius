@@ -91,6 +91,10 @@ pub struct SimulationConfig {
     /// Whoever joins gets the last snapshot if it is not older than this, and simulates the rest.
     #[serde(with = "seconds")]
     pub join_snapshot_age: Duration,
+    /// Whoever is in a city and does not give any order for this time leaves it: nobody earns money with a game that was left
+    /// open. 0: never.
+    #[serde(with = "seconds")]
+    pub attention_time: Duration,
     /// A city goes on as always for this time after its governor leaves: he may only have lost the connection.
     #[serde(with = "seconds")]
     pub idle_grace: Duration,
@@ -188,6 +192,7 @@ impl Default for SimulationConfig {
             snapshot_interval: seconds(60.0),
             confirm_interval: seconds(3.0),
             join_snapshot_age: seconds(15.0),
+            attention_time: seconds(3600.0),
             idle_grace: seconds(60.0),
             absence_speed: 0.1,
             absence_time: seconds(86_400.0),

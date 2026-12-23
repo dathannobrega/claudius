@@ -542,12 +542,16 @@ static int labor_priority(const int32_t *args)
     return SIM_OK;
 }
 
+/** Online there is no salary, nor what it was for: savings, gifts to Caesar and bets */
 static int salary(const int32_t *args)
 {
+    if (sim_is_online()) {
+        return SIM_ERR_NOT_ALLOWED;
+    }
     if (args[0] < 0 || args[0] > MAX_SALARY_RANK) {
         return SIM_ERR_BAD_ARGS;
     }
-    if (!sim_is_online() && city_victory_has_won()) {
+    if (city_victory_has_won()) {
         return SIM_ERR_REJECTED;
     }
     city_emperor_set_salary_rank(args[0]);
@@ -563,6 +567,9 @@ static int available_savings(void)
 
 static int donate(const int32_t *args)
 {
+    if (sim_is_online()) {
+        return SIM_ERR_NOT_ALLOWED;
+    }
     if (args[0] < 0) {
         return SIM_ERR_BAD_ARGS;
     }
@@ -575,6 +582,9 @@ static int donate(const int32_t *args)
 
 static int gift(const int32_t *args)
 {
+    if (sim_is_online()) {
+        return SIM_ERR_NOT_ALLOWED;
+    }
     if (args[0] < GIFT_MODEST || args[0] > GIFT_LAVISH) {
         return SIM_ERR_BAD_ARGS;
     }
@@ -617,9 +627,7 @@ static int games(const int32_t *args)
         (game->water_access_required && !venue->has_water_access)) {
         return SIM_ERR_REJECTED;
     }
-    // The original only looks at the savings and then takes no more than what is not in a bet
-    int savings = sim_is_online() ? available_savings() : city_emperor_personal_savings();
-    if (savings < city_games_money_cost(game_id)) {
+    if (city_games_available_money() < city_games_money_cost(game_id)) {
         return SIM_ERR_REJECTED;
     }
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
@@ -644,6 +652,9 @@ static int has_finished_hippodrome(void)
 
 static int race_bet(const int32_t *args)
 {
+    if (sim_is_online()) {
+        return SIM_ERR_NOT_ALLOWED;
+    }
     if (args[0] < 1 || args[0] > 4 || args[1] <= 0) {
         return SIM_ERR_BAD_ARGS;
     }
