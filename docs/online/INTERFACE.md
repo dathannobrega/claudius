@@ -44,9 +44,31 @@ was only read in the code.
 | Integrity | Values of `-` and `+` | Meets | The ends were not explained | Medium | "At least 1", "At most 8 now" |
 | Accessibility | Keyboard (2.1.1) | Meets | Nothing online could be done without a mouse | Blocker | Tab, arrows, Enter, Space, Page Up/Down, Home, End in all windows, without one line in most of them. `ui_test`, `keyboard.txt` |
 | Accessibility | Focus that is seen (2.4.7) | Meets | There was none | Blocker | A yellow line between two black ones, over any background, with the tooltip beside it. Hidden when the mouse is used |
-| Accessibility | Targets (2.5.8) | Meets | Checkboxes had 20 | Low | 24. The buttons `-` and `+` have 22x23 with room between them |
+| Accessibility | Targets (2.5.8) | Meets | Checkboxes had 20 | Low | 24, as the buttons `-` and `+` |
 | Performance | Lists that change under the mouse | Meets | A row that came to where the mouse was got the click that was for another | High | `ui_row()`: pressed and released on the same row, and nothing for 0.4 s after a change. `ui_test` |
 | Performance | Number of parts of a window | Meets | 500 stops of the keyboard and 16 groups at most; what is not on the screen is not laid out | | C |
+
+## How long a frame takes
+
+Drawing and input, without the wait for the screen, with the processor alone (no graphics card), on a computer with an M series
+processor. A real server with 1050 places, 1001 cities, 9000 orders, 90 alliances of ten, 15 titles, 200 messages in one
+conversation and 298 conversations more. In milliseconds: the median, and 95% of 200 frames are faster than the second number. 16.7
+is a screen of 60 frames each second.
+
+| Window | 1024x768 | 3840x2160 |
+|---|---|---|
+| The city itself, to compare | 3.7, 3.9 | 39.4, 50.0 |
+| Map | 3.7, 3.8 | 22.4, 23.4 |
+| Map that looks for a product | 5.7, 6.0 | |
+| Governors | 5.5, 5.8 | 24.1, 24.6 |
+| Alliances | 5.6, 5.9 | |
+| Messages of all | 6.0, 6.3 | |
+| A conversation of 200 messages | 5.8, 6.2 | |
+| Rankings | 5.0, 5.3 | |
+| Market, before | 32.4, 33.1 | 50.9, 51.8 |
+| Market, now | 5.3, 5.7 | 23.9, 24.3 |
+
+If something in the empire changes in every single frame, that costs 0.6 to 0.9 more.
 
 ## Menu (Escape in a city or battle): `menu.c`
 
@@ -94,9 +116,9 @@ was only read in the code.
 | Integrity | Population, soldiers, times | Meets | With units. What an army carries is not known until it leaves, and it is not shown | | C |
 | Accessibility | Choosing a place (2.1.1, 2.5.7) | Meets | Only with the mouse, and moving the map only by dragging or at its borders | Blocker | The map is one stop: arrows go to the next place, Page Up/Down closer and farther, Home to the own city. P: `keyboard-map*` |
 | Accessibility | Free places | Meets | Small squares, 24 across for the mouse | | C |
-| Adaptation | 800x600 to 3840x2160 | Not verified | P at 800x600, 1024x768, 1920x1080. 4K: see "Still to be done" | | |
+| Adaptation | 640x480 to 3840x2160 | Meets | At 640x480 the name of the realm and "Who has" were three letters and dots | Low | A smaller letter, and nothing where that does not fit either: the goods have their names in the tooltips. P at 640x480, 800x600, 1024x768, 1920x1080, 3840x2160 |
 | Performance | Movements that arrive | Meets | The order changes, and the click on "Call" was for whoever came to that row | Medium | Names of rows are those of the armies, and the toolkit does not take a click that began on another |
-| Performance | 1000 cities | Not verified | Every place is compared with the mouse in each frame: cheap, but not measured | | |
+| Performance | 1000 cities | Meets | Measured, see "How long a frame takes" | | |
 
 ## Founding a city: `found_city.c`
 
@@ -127,9 +149,11 @@ was only read in the code.
 | Integrity | Offers what the server refuses | Meets | Eight weapons for a city that could buy two; prices from 1 to 10000 | High | The server sends both limits and the lowest and highest price. Tests in `online/crates/world/src/economy/tests/rome.rs` |
 | Integrity | Unknown stock out of the city | Meets | Says that it is not known | | C |
 | Accessibility | | Meets | | | `market.txt` has a half with the keyboard only |
-| Accessibility | Rows of goods and offers (2.5.8) | Fails | 21 and 20 of height, one next to the other: 22 goods have to fit at 800x600 | Low | Rows of 24 where the window is high enough, after the merge |
+| Integrity | "Buy at" and "Sell at" | Meets | The own order counted as the best price, but a city never trades with itself: the price that was proposed bought nothing | Medium | Only the orders of others. `market.txt`, P: `market-own-order` |
+| Accessibility | Rows of goods and offers (2.5.8) | Meets | 21 and 20 of height, one next to the other | Low | 24 from 656 of height on. Below that all 21 goods have to fit, and the keyboard is the other way. P |
 | Adaptation | 800x600, 1024x768 | Meets | | | P in two languages |
 | Performance | Offers that change | Meets | See `ui_row()` | | `ui_test` |
+| Performance | 9000 orders | Meets | 32 ms for each frame: every price of the list looked at all orders | High | All prices at once, and only after a change: 5 ms |
 
 ## Goals and glory: `goals.c`
 
@@ -193,7 +217,7 @@ was only read in the code.
 | Accessibility | "All", "Hear again" (2.5.8) | Meets | 22 of height | Low | 24 |
 | Adaptation | | Meets | | | P at 800x600 |
 | Performance | Conversations in the order of the last message | Meets | A new one moved the rows under the mouse | Medium | `ui_row()` with the account |
-| Performance | 500 messages | Not verified | Heights are measured once for each change, and only the lines that are seen are drawn. Not measured | | |
+| Performance | 200 messages, the most that the server keeps of a conversation | Meets | Heights are measured once for each change, and only the lines that are seen are drawn. Measured | | |
 
 ## Notices: `notices.c`
 
@@ -302,7 +326,7 @@ judged, and are corrected after that change.
 | Interaction | "Command" when the siege is over | Fails | Off without a reason | Low | |
 | Actions with impact | Hours | Meets | Says before that a change takes days, and can not be repeated soon | | P |
 | Integrity | | Meets | The chosen hours are written in large letters below | | P |
-| Accessibility | Half hours (2.5.8) | Fails | 48 targets of 10x28: too narrow, and 48 stops of the Tab key | Medium | |
+| Accessibility | Half hours (2.5.8) | Meets | 48 targets of 10x28: too narrow, and 48 stops of the Tab key | Medium | Buttons `-` and `+` beside the hours, and the day is one stop. `keyboard-war.txt`, P: `keyboard-siege-hours` |
 | Adaptation | | Meets | | | P |
 | Performance | | Does not apply | Nothing changes | | |
 
