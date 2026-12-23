@@ -232,8 +232,14 @@ async fn wars_survive_crashes() -> Result<()> {
         let empire = game.world().await.empire.clone();
         let is_help = random_range(0..5) < 2;
         let known = if is_help { allies } else { cities.len() };
-        let (account, from) = cities[random_range(0..known)];
-        let (_, to) = cities[random_range(0..known)];
+        let (mut account, mut from) = cities[random_range(0..known)];
+        let (_, mut to) = cities[random_range(0..known)];
+        // half of the attacks are of those who have no allies, against a city with a camp
+        let camp = game.count("select coalesce(min(target), 0) from marches where state = 7").await;
+        if !is_help && camp > 0 && random_range(0..2) == 0 {
+            (account, from) = cities[random_range(allies..cities.len())];
+            to = camp;
+        }
         let formations = vec![random_range(1..=3)];
         let request = if is_help {
             ClientMessage::Reinforce { request: 1, from, to, formations }

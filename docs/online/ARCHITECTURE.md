@@ -261,9 +261,9 @@ Everything is in `online/crates/world/src/war/`, its tables in `migrations/0003_
 - **Reinforcements** (`war/reinforcements.rs`, `migrations/0010_reinforcements.sql`) are a march with `Mission::Reinforce` to the
   city of an ally (`society::are_allied`), also while it is under siege. It costs nothing and does not touch the shield. The army
   camps (state 7) until its owner calls it back, the host sends it home or they are allies no more. A city takes at most
-  `reinforcements.max_legions`, and one more than it has itself, counting those on the way: checked when they leave, and refused
-  with `CampFull`, which does not say how many legions the city has. Everybody sees in `City` how many are there, and whoever
-  marches against it is told when that changes.
+  `reinforcements.max_legions`, and one more than it had forts in its last monthly report, counting those on the way: checked when
+  they are sent, and refused with `CampFull`, which does not say how many legions the city has. Everybody sees in `City` how
+  many are there, and whoever marches against it is told when that changes.
 - **In a siege** those in the camp are in the battle from its beginning (`battle_allies`), and whoever comes later enters it with
   one more input of its journal, so a replay has it too. If it is already decided, or there is no slot, he only camps. Allies of
   the attacker, by a pact or an alliance, stay out of it. Nobody leaves before the end, even if the alliance ends. Then the
