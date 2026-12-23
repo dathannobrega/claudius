@@ -3070,7 +3070,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_HELP_NOW, "%1 soldiers" },
     { TR_ONLINE_HELP_SOON, "%1, in %2" },
     { TR_ONLINE_HELP_SEND_HOME, "Send home" },
-    { TR_ONLINE_HELP_SEND_HOME_QUESTION, "Send the legions of your ally home?" },
+    { TR_ONLINE_HELP_SEND_HOME_QUESTION, "Send these legions home?" },
     { TR_ONLINE_HELP_CAMPED, "In the camp" },
     { TR_ONLINE_HELP_SOLDIERS, "Soldiers: %1, help" },
     { TR_ONLINE_HELP_PURPOSE, "Help for an ally" },

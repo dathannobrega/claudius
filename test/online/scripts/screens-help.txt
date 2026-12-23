@@ -188,5 +188,10 @@ shot help-news
 press tab movements
 wait 300
 press recall *
+wait_window popup
+wait 300
+shot help-recall
+key Return
+wait_window empire
 wait 900
 shot help-recalled

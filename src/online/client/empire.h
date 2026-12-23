@@ -35,7 +35,7 @@ typedef struct {
     uint8_t name[ONLINE_LEGION_NAME_SIZE];
 } online_legion;
 
-/** Soldiers that are in the city of an ally to help him, or on their way */
+/** Soldiers that are in the city of an ally to help him. Those on their way are not there yet */
 typedef struct {
     int mine;                        /**< Those of the player in the other city */
     int theirs;                      /**< Those of the other city in one of the player */

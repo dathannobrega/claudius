@@ -245,7 +245,7 @@ online_help online_empire_help_between(int64_t other_city)
     online_help help = { 0, 0 };
     for (int i = 0; i < cn_march_count(); i++) {
         cn_march march;
-        if (!cn_march_get(i, &march) || !online_empire_is_help(&march)) {
+        if (!cn_march_get(i, &march) || march.state != CN_MARCH_CAMPED) {
             continue;
         }
         const online_city *target = online_empire_find_city(march.to);

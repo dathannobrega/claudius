@@ -2993,7 +2993,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_HELP_NOW, "%1 soldados" },
     { TR_ONLINE_HELP_SOON, "%1, em %2" },
     { TR_ONLINE_HELP_SEND_HOME, "Dispensar" },
-    { TR_ONLINE_HELP_SEND_HOME_QUESTION, "Mandar as legiões do seu aliado para casa?" },
+    { TR_ONLINE_HELP_SEND_HOME_QUESTION, "Dispensar estas legiões?" },
     { TR_ONLINE_HELP_CAMPED, "No acampamento" },
     { TR_ONLINE_HELP_SOLDIERS, "Soldados: %1, reforço" },
     { TR_ONLINE_HELP_PURPOSE, "Reforço para um aliado" },
