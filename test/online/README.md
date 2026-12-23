@@ -94,7 +94,8 @@ land of `src/online/land.h`.
 `keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
 city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends
 legions to an ally, calls them back and commands a siege. In each window they check that every button that is off says why
-(`expect_explained`). Pictures at other sizes: change the line `size`.
+(`expect_explained`). Pictures at other sizes: change the line `size`. Only `screens.txt`, `screens-neighbours.txt` and
+`screens-sea.txt` click on cities of the map by their position at 1024x768: change those clicks too.
 
 ## What all windows are made of
 
