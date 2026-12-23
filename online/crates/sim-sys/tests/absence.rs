@@ -79,7 +79,9 @@ fn nothing_gets_worse_while_the_governor_is_away() {
     let mut sim = Sim::init(&work_dir).unwrap();
     sim.new_populated_city(&map.canonicalize().unwrap(), "", 5, 8).unwrap();
 
-    // a snapshot of the versions that did not know about this
+    // a snapshot of the versions that did not know about this. What debt.c has said about the taxes is of a later one: first without it
+    let old = sim.save_without_war();
+    sim.load(&old).unwrap();
     let hash = sim.hash();
     let old = sim.save_without_war();
     sim.load(&old).unwrap();

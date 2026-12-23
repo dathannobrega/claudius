@@ -149,7 +149,8 @@ impl Realm {
             economy::on_event(&mut unit, city, &event).await.unwrap();
             unit.commit().await.unwrap();
         }
-        let report = goals::Report { population: people, culture: 12, prosperity: 20, food_months: 4, legions: 1 };
+        let report =
+            goals::Report { population: people, culture: 12, prosperity: 20, food_months: 4, legions: 1, taxed: 80 };
         let mut unit = self.unit().await;
         unit.db().execute("update cities set population = $2 where id = $1", &[&city, &people]).await.unwrap();
         economy::on_month(&mut unit, city).await.unwrap();

@@ -19,7 +19,7 @@ async fn a_new_city_is_not_one_from_before() {
     let mut scene = Scene::new().await;
     let (owner, city) = scene.city("Roma", 0).await;
     scene.deed(Deed::Founded { city, owner }).await;
-    scene.month(city, [60, 0, 0, 2, 0]).await;
+    scene.month(city, [60, 0, 0, 2, 0, 0]).await;
     scene.after(1).await;
     assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 2, 150)]);
     let steps: Vec<u8> = scene.requests(city).await.iter().map(|request| request.step).collect();
@@ -39,13 +39,13 @@ async fn the_first_steps_guide_a_new_city() {
 
     // half way: it is only told
     scene.outgoing();
-    scene.month(city, [20, 0, 0, 0, 0]).await;
+    scene.month(city, [20, 0, 0, 0, 0, 0]).await;
     assert_eq!(scene.requests(city).await[0].progress, 20);
     assert_eq!(scene.notices(), []);
     assert_eq!(scene.credits(city).await, []);
 
     // the first two at once, and the first sale to Rome
-    scene.month(city, [60, 0, 0, 2, 0]).await;
+    scene.month(city, [60, 0, 0, 2, 0, 0]).await;
     assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 2, 150)]);
     scene.trade(Some(city), None, WHEAT, 1, 14).await;
     assert_eq!(scene.fulfilled(), [(owner, 3, 150)]);
@@ -53,19 +53,25 @@ async fn the_first_steps_guide_a_new_city() {
     let steps: Vec<_> = scene.requests(city).await.iter().map(|step| (step.step, step.progress)).collect();
     assert_eq!(steps, [(4, 0), (5, 60), (6, 0)]);
 
-    // a fort before anything else. After the steps Rome asks for whatever fits
-    scene.month(city, [60, 0, 0, 2, 1]).await;
+    // the taxes and a fort before anything else. After the steps Rome asks for whatever fits
+    scene.month(city, [60, 0, 0, 2, 0, 49]).await;
+    assert_eq!(scene.fulfilled(), []);
+    scene.month(city, [60, 0, 0, 2, 0, 50]).await;
+    assert_eq!(scene.fulfilled(), [(owner, 6, 150)]);
+    let steps: Vec<_> = scene.requests(city).await.iter().map(|step| (step.step, step.progress)).collect();
+    assert_eq!(steps, [(4, 0), (5, 60), (7, 0)]);
+    scene.month(city, [60, 0, 0, 2, 1, 50]).await;
     scene.trade(None, Some(city), IRON, 1, 120).await;
-    scene.month(city, [499, 0, 0, 2, 1]).await;
-    assert_eq!(scene.fulfilled(), [(owner, 6, 150), (owner, 4, 150)]);
-    scene.month(city, [500, 0, 0, 2, 1]).await;
+    scene.month(city, [499, 0, 0, 2, 1, 50]).await;
+    assert_eq!(scene.fulfilled(), [(owner, 7, 150), (owner, 4, 150)]);
+    scene.month(city, [500, 0, 0, 2, 1, 50]).await;
     assert_eq!(scene.fulfilled(), [(owner, 5, 150)]);
     let requests = scene.requests(city).await;
     assert_eq!(requests.iter().map(|request| request.step).collect::<Vec<_>>(), [0, 0, 0]);
     let kinds: HashSet<RequestKind> = requests.iter().map(|request| request.kind).collect();
     assert_eq!(kinds.len(), 3);
-    assert_eq!(scene.credits(city).await, [150, 150, 150]);
-    assert_eq!(scene.glory(owner).await, (30, 30));
+    assert_eq!(scene.credits(city).await, [150; 4]);
+    assert_eq!(scene.glory(owner).await, (35, 35));
     scene.check().await;
 }
 
@@ -76,12 +82,12 @@ async fn a_step_done_early_is_paid_later() {
     let (owner, city) = scene.city("Roma", 0).await;
     scene.after(1).await;
     scene.trade(None, Some(city), WHEAT, 5, 56).await;
-    scene.month(city, [10, 0, 0, 0, 1]).await;
+    scene.month(city, [10, 0, 0, 0, 1, 90]).await;
     assert_eq!(scene.fulfilled(), []);
     scene.trade(Some(city), None, WHEAT, 5, 14).await;
     assert_eq!(scene.fulfilled(), [(owner, 3, 150), (owner, 4, 150)]);
-    scene.month(city, [60, 0, 0, 0, 1]).await;
-    assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 6, 150)]);
+    scene.month(city, [60, 0, 0, 0, 1, 90]).await;
+    assert_eq!(scene.fulfilled(), [(owner, 1, 150), (owner, 6, 150), (owner, 7, 150)]);
     scene.check().await;
 }
 
@@ -92,7 +98,7 @@ async fn an_event_that_comes_again_counts_once() {
     let (buyer, roma) = scene.city("Roma", 800).await;
     scene.after(1).await;
     for city in [roma, capua] {
-        scene.month(city, [800, 20, 20, 5, 1]).await;
+        scene.month(city, [800, 20, 20, 5, 1, 90]).await;
     }
     scene.want(capua, RequestKind::Sell, IRON, 10).await;
     scene.want(roma, RequestKind::Buy, IRON, 10).await;
@@ -117,7 +123,7 @@ async fn an_event_that_comes_again_counts_once() {
     scene.credits(roma).await;
     scene.want(roma, RequestKind::People, 0, 850).await;
     for _ in 0..3 {
-        scene.month(roma, [860, 20, 20, 5, 1]).await;
+        scene.month(roma, [860, 20, 20, 5, 1, 90]).await;
     }
     assert_eq!(scene.fulfilled().len(), 1);
     assert_eq!(scene.credits(roma).await.len(), 1);
@@ -131,7 +137,7 @@ async fn nobody_grinds_and_rome_is_not_rich() {
     scene.city("Capua", 0).await;
     scene.city("Ostia", 0).await;
     scene.after(1).await;
-    let mut state = [2000, 30, 30, 5, 1];
+    let mut state = [2000, 30, 30, 5, 1, 90];
     scene.trade(Some(city), None, WHEAT, 1, 14).await;
     scene.trade(None, Some(city), WHEAT, 1, 56).await;
     scene.month(city, state).await;
@@ -169,9 +175,9 @@ async fn what_a_normal_city_gets() {
     let (_, other) = scene.city("Capua", 0).await;
     scene.city("Ostia", 0).await;
     scene.after(1).await;
-    let mut state = [0; 5];
+    let mut state = [0; 6];
     for people in [60, 200, 500, 1000] {
-        state = [people, people / 40, people / 50, 3, i32::from(people >= 500)];
+        state = [people, people / 40, people / 50, 3, i32::from(people >= 500), people / 10];
         scene.month(city, state).await;
     }
     scene.trade(Some(city), Some(other), WHEAT, 5, 25).await;
@@ -218,7 +224,7 @@ async fn one_can_be_exchanged_now_and_then() {
     // also when there was enough for today, and it is something else
     let (owner, city) = scene.city("Ostia", 900).await;
     scene.after(1).await;
-    let mut state = [900, 10, 10, 5, 1];
+    let mut state = [900, 10, 10, 5, 1, 90];
     scene.month(city, state).await;
     while scene.next(city).await.is_none() || scene.requests(city).await.len() > 1 {
         let request = scene.requests(city).await[0];
@@ -299,7 +305,7 @@ async fn a_war_counts_by_its_merit() {
     assert_eq!(war(scene.places(ostia).await), 0);
 
     // and Rome is pleased with a victory if it asked for one, also at the own walls
-    scene.month(roma_city, [2000, 20, 20, 5, 2]).await;
+    scene.month(roma_city, [2000, 20, 20, 5, 2, 90]).await;
     scene.want(roma_city, RequestKind::Victory, 0, 1).await;
     scene.outgoing();
     scene.siege(capua_city, roma_city, true).await;
@@ -322,7 +328,7 @@ async fn a_season_ends_with_ties() {
     // the last ones to found a city are the first ones to grow
     for city in [e, d, c, b, a] {
         scene.after(60).await;
-        scene.month(city, [1000, 0, 0, 0, 0]).await;
+        scene.month(city, [1000, 0, 0, 0, 0, 0]).await;
     }
     scene.trade(Some(a), Some(b), IRON, 10, 60).await;
     scene.siege(c, a, true).await;
@@ -377,7 +383,7 @@ async fn a_season_ends_while_the_server_is_stopped() {
     let (owner, city) = scene.city("Roma", 0).await;
     scene.after(1).await;
     assert_eq!(scene.season().await, (1, scene.now + 28 * DAY * 1000));
-    scene.month(city, [100, 0, 0, 0, 0]).await;
+    scene.month(city, [100, 0, 0, 0, 0, 0]).await;
     // three months later
     scene.after(90 * DAY).await;
     assert_eq!(scene.season().await, (2, scene.now + 28 * DAY * 1000));
@@ -424,14 +430,57 @@ async fn cities_from_before_skip_what_they_have_done() {
     for city in [old, young, asleep] {
         assert_eq!((scene.requests(city).await, scene.next(city).await), (vec![], None));
     }
-    scene.month(old, [810, 30, 25, 4, 0]).await;
+    scene.month(old, [810, 30, 25, 4, 0, 0]).await;
     assert_eq!((scene.fulfilled(), scene.credits(old).await), (vec![], vec![]));
     let steps: Vec<u8> = scene.requests(old).await.iter().map(|request| request.step).collect();
-    assert_eq!(steps, [6, 0, 0]);
+    assert_eq!(steps, [6, 7, 0]);
     // this one has never sold nor bought anything, and the ships of its army do not count
-    scene.month(young, [120, 0, 0, 0, 0]).await;
+    scene.month(young, [120, 0, 0, 0, 0, 0]).await;
     let steps: Vec<u8> = scene.requests(young).await.iter().map(|request| request.step).collect();
     assert_eq!(steps, [2, 3, 4]);
+    scene.check().await;
+}
+
+/// The fort was the sixth step, and nobody asked for taxes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_taxes_come_before_the_fort_in_the_cities_of_before() {
+    let mut scene = Scene::new().await;
+    let mut cities = Vec::new();
+    for name in ["Roma", "Capua", "Ostia", "Veii"] {
+        cities.push(scene.city(name, 0).await);
+    }
+    scene.after(1).await;
+    let [(_, done), (_, taxed), (_, asked), (_, young)] = cities[..] else { unreachable!() };
+    for city in [done, taxed, asked] {
+        scene.trade(Some(city), None, WHEAT, 1, 14).await;
+        scene.trade(None, Some(city), WHEAT, 1, 56).await;
+        scene.month(city, [600, 20, 20, 5, i32::from(city != asked), 90]).await;
+    }
+    scene.fulfilled();
+    let steps = |requests: Vec<RomanRequest>| requests.iter().map(|request| request.step).collect::<Vec<_>>();
+    assert_eq!(steps(scene.requests(asked).await), [7, 0, 0]);
+    // so they were in the version before
+    scene
+        .client
+        .batch_execute(
+            "alter table goal_cities drop column taxed;
+             update goal_requests set step = 6 where step = 7;
+             update goal_cities set steps = steps & 63 | (steps & 128) >> 1;
+             update goal_requests set state = 2, closed = 1 where id = (select max(id) from goal_requests where city = 1 and state = 0);
+             update goal_requests set state = 2, closed = 1 where id = (select max(id) from goal_requests where city = 2 and state = 0)",
+        )
+        .await
+        .unwrap();
+    assert_eq!((done, taxed), (1, 2));
+    scene.client.batch_execute(include_str!("../../migrations/0013_taxes.sql")).await.unwrap();
+    assert_eq!(steps(scene.requests(asked).await), [7, 0, 0]);
+    assert_eq!(steps(scene.requests(young).await), [1, 2, 3]);
+    // who has room for another one gets it, unless he collects them already
+    scene.month(done, [600, 20, 20, 5, 1, 3]).await;
+    scene.month(taxed, [600, 20, 20, 5, 1, 90]).await;
+    assert_eq!(steps(scene.requests(done).await), [0, 0, 6]);
+    assert_eq!(steps(scene.requests(taxed).await), [0, 0, 0]);
+    assert_eq!(scene.fulfilled(), []);
     scene.check().await;
 }
 
@@ -445,7 +494,7 @@ async fn a_deed_that_fails_breaks_nothing() {
     scene.client.batch_execute("alter table goal_requests add check (state <> 1)").await.unwrap();
     let mut unit = scene.unit().await;
     unit.db().execute("update cities set treasury = 77 where id = $1", &[&city]).await.unwrap();
-    let report = super::Report { population: 60, culture: 0, prosperity: 0, food_months: 0, legions: 0 };
+    let report = super::Report { population: 60, culture: 0, prosperity: 0, food_months: 0, legions: 0, taxed: 0 };
     super::on_deed(&mut unit, Deed::Month { city, report }).await.unwrap();
     unit.notify(owner, Notice::ServerRestart { at: 1 });
     unit.commit().await.unwrap();
@@ -456,7 +505,7 @@ async fn a_deed_that_fails_breaks_nothing() {
     // a city that is not there any more, or that never was
     scene.trade(Some(999), Some(city), WHEAT, 1, 20).await;
     scene.siege(999, 998, true).await;
-    scene.month(999, [1; 5]).await;
+    scene.month(999, [1; 6]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -464,7 +513,7 @@ async fn who_was_away_hears_of_it_later() {
     let mut scene = Scene::new().await;
     let (owner, city) = scene.city("Roma", 0).await;
     scene.after(1).await;
-    scene.month(city, [60, 0, 0, 1, 0]).await;
+    scene.month(city, [60, 0, 0, 1, 0, 0]).await;
     let sql = "select kind, city, times, quantity, denarii from missed where account = $1";
     let rows = scene.client.query(sql, &[&owner]).await.unwrap();
     let missed: Vec<(i16, CityId, i32, i64, i64)> =
@@ -481,10 +530,10 @@ async fn the_snapshot_is_what_was_told() {
     let (owner, city) = scene.city("Roma", 0).await;
     let (_, other) = scene.city("Capua", 0).await;
     scene.after(1).await;
-    scene.month(city, [60, 5, 5, 1, 0]).await;
+    scene.month(city, [60, 5, 5, 1, 0, 0]).await;
     scene.trade(Some(city), Some(other), WHEAT, 5, 25).await;
     scene.after(28 * DAY).await;
-    scene.month(city, [700, 5, 5, 1, 0]).await;
+    scene.month(city, [700, 5, 5, 1, 0, 0]).await;
     let key = |update: &GoalUpdate| match update {
         GoalUpdate::Season { .. } => 0,
         GoalUpdate::Titles(_) => 1,
@@ -515,7 +564,7 @@ async fn many_deals_at_once_are_one_errand() {
     for &seller in &sellers {
         scene.order(seller, Side::Sell, IRON, 1, 100).await;
         // the first steps are behind them
-        scene.month(seller.1, [800, 0, 0, 3, 1]).await;
+        scene.month(seller.1, [800, 0, 0, 3, 1, 90]).await;
         scene.trade(Some(seller.1), None, IRON, 1, 50).await;
         scene.trade(None, Some(seller.1), IRON, 1, 200).await;
     }
@@ -560,7 +609,7 @@ async fn a_large_empire() -> (Scene, Vec<(CityId, AccountId)>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_thousand_cities() {
     let (mut scene, cities) = a_large_empire().await;
-    scene.month(cities[0].0, [30, 10, 10, 0, 0]).await;
+    scene.month(cities[0].0, [30, 10, 10, 0, 0, 0]).await;
     assert!(scene.places(cities[500].1).await[&Ranking::People].0 > 10);
     // the end of a season is one unit for all of them
     scene.outgoing();
@@ -579,7 +628,7 @@ async fn speed_with_a_thousand_cities() {
     let (mut scene, cities) = a_large_empire().await;
     let timed = std::time::Instant::now();
     for (index, (city, _)) in cities.iter().enumerate().take(60) {
-        scene.month(*city, [11 + index as i32 % 30, 10, 10, 0, 0]).await;
+        scene.month(*city, [11 + index as i32 % 30, 10, 10, 0, 0, 0]).await;
     }
     let month = timed.elapsed() / 60;
     let timed = std::time::Instant::now();

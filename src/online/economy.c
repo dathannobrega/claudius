@@ -7,9 +7,11 @@
 #include "city/population.h"
 #include "city/ratings.h"
 #include "city/resource.h"
+#include "city/sentiment.h"
 #include "figure/formation.h"
 #include "game/resource.h"
 #include "game/time.h"
+#include "online/debt.h"
 #include "online/sim.h"
 #include "online/war.h"
 
@@ -189,11 +191,12 @@ void economy_report_month(void)
             report_tribute(r);
         }
     }
-    sim_emit(SIM_EVT_CITY_REPORT, 12, (int32_t[]) {
+    sim_emit(SIM_EVT_CITY_REPORT, 16, (int32_t[]) {
         game_time_year(), game_time_month(), city_population(), city_finance_treasury(),
         city_rating_culture(), city_rating_prosperity(), city_rating_peace(), city_rating_favor(),
         city_labor_unemployment_percentage(), city_resource_food_supply_months(), city_labor_wages(),
-        formation_get_num_legions()
+        formation_get_num_legions(), city_finance_tax_percentage(), city_finance_percentage_taxed_people(),
+        city_sentiment(), debt_agreement_owed()
     });
 }
 

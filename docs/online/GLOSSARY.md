@@ -52,6 +52,8 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | proposal | propuesta | proposta | An offer of peace, or an invitation |
 | to silence | silenciar | silenciar | Neither messages nor goods between two governors |
 | request of Rome | petición de Roma | pedido de Roma | A goal |
+| agreement with Rome | acuerdo con Roma | acordo com Roma | Rome takes over the debt of a city, that pays it with its profits. Not the peace of two governors |
+| tax collector | recaudador | coletor | He walks from a forum or a senate |
 | season | temporada | temporada | Of the rankings |
 | ranking | clasificación | classificação | |
 | glory | gloria | glória | The points of the requests |

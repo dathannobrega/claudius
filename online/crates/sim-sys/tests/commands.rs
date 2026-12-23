@@ -336,7 +336,7 @@ fn arguments_of(kind: u16) -> &'static [Arg] {
         GAMES => &[Range(1, 3)],
         RACE_BET => &[Range(1, 4), Range(0, 300)],
         REQUEST_DISPATCH => &[Range(0, 8), ON],
-        DISTANT_BATTLE => &[],
+        DISTANT_BATTLE | DEBT_AGREEMENT => &[],
         EMPIRE_SERVICE => &[Legion, ON],
         RESOURCE_STOCKPILE | RESOURCE_MOTHBALL => &[Resource, ON],
         RESOURCE_TRADE => &[Resource, Range(1, 2), ON],
@@ -631,8 +631,8 @@ fn hostile_commands_do_no_harm() {
     build_everything(sim, &ids);
     try_city(sim, "city with neighbors", 3);
 
-    // what a governor did with a salary, that no city has online
-    let refused = [commands::SALARY, commands::DONATE, commands::GIFT, commands::RACE_BET];
+    // what a governor did with a salary, that no city has online, and what is only for a city in debt, see debt.rs
+    let refused = [commands::SALARY, commands::DONATE, commands::GIFT, commands::RACE_BET, commands::DEBT_AGREEMENT];
     let is_wrong = |kind| accepted.contains_key(kind) == refused.contains(kind);
     let wrong: Vec<_> = commands::ALL.iter().filter(|(_, kind)| is_wrong(kind)).map(|c| c.0).collect();
     let times: Vec<_> = commands::ALL.iter().map(|(name, kind)| (name, accepted.get(kind).unwrap_or(&0))).collect();
@@ -739,6 +739,12 @@ fn no_construction_without_money() {
     assert_eq!(place(sim, "GRANARY", 54, 34), Err(SimError::Rejected));
     assert_eq!(sim.apply(&command(commands::FESTIVAL, &[0, 3])), Err(SimError::Rejected));
     assert_eq!(sim.value("treasury"), treasury);
+
+    // without collectors it would never get out of debt, so there is always a first forum
+    assert_eq!(place(sim, "SENATE", 54, 34), Err(SimError::Rejected));
+    place(sim, "FORUM", 54, 34).expect("the first forum");
+    assert!(sim.value("treasury") < treasury);
+    assert_eq!(place(sim, "FORUM", 54, 37), Err(SimError::Rejected));
 
     // the original game always lets a thirsty city have some wells
     let wells = (0..8).filter(|x| place(sim, "WELL", 53 + x, 35).is_ok()).count();

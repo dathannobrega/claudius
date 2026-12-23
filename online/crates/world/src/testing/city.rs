@@ -456,7 +456,8 @@ impl Engine for FakeCity {
             let month = (self.tick / TICKS_PER_MONTH) as i32;
             let population = 100 + self.random(50);
             let legions = self.legions.len() as i32;
-            let report = [month / 12, month % 12, population, self.treasury, 10, 20, 30, 40, 5, 6, 30, legions];
+            let report =
+                [month / 12, month % 12, population, self.treasury, 10, 20, 30, 40, 5, 6, 30, legions, 7, 0, 60, 0];
             self.emit(true, EVT_CITY_REPORT, report);
         }
         self.seq = 0;

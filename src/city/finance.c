@@ -23,6 +23,7 @@
 #include "map/data.h"
 #include "map/terrain.h"
 #include "online/absence.h"
+#include "online/debt.h"
 #include "online/sim.h"
 
 #define MAX_HOUSE_LEVELS 20
@@ -240,6 +241,9 @@ void city_finance_calculate_totals(void)
     last_year->net_in_out = last_year->income.total - last_year->expenses.total;
     this_year->net_in_out = this_year->income.total - this_year->expenses.total;
     this_year->balance = last_year->balance + this_year->net_in_out;
+    if (sim_is_online()) {
+        this_year->balance = city_data.finance.treasury; // an agreement about the debt changes it too
+    }
 
     this_year->expenses.tribute = 0;
 }
@@ -367,7 +371,8 @@ static void pay_monthly_wages(void)
 static void pay_monthly_interest(void)
 {
     if (city_data.finance.treasury < 0) {
-        int interest = calc_adjust_with_percentage(-city_data.finance.treasury, 10) / 12;
+        int debt = debt_with_interest(-city_data.finance.treasury);
+        int interest = calc_adjust_with_percentage(debt, 10) / 12;
         city_data.finance.treasury -= interest;
         city_data.finance.interest_so_far += interest;
     }
@@ -585,6 +590,11 @@ static void pay_tribute(void)
         if (pct_profit > last_year->expenses.tribute) {
             last_year->expenses.tribute = pct_profit;
         }
+    }
+
+    if (sim_is_online()) {
+        last_year->expenses.tribute +=
+            debt_agreement_pay(income - expenses, city_data.finance.treasury - last_year->expenses.tribute);
     }
 
     city_data.finance.treasury -= last_year->expenses.tribute;

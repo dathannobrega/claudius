@@ -355,6 +355,16 @@ void load_augustus_messages(void)
     set_message_parameters(m, TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TITLE,
         TR_ONLINE_UPKEEP_MONUMENTS_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
     i += 1;
+
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_DEBT_TAXES_MESSAGE_TITLE,
+        TR_ONLINE_DEBT_TAXES_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
+
+    m = &data.message_entries[i];
+    set_message_parameters(m, TR_ONLINE_DEBT_AGREEMENT_MESSAGE_TITLE,
+        TR_ONLINE_DEBT_AGREEMENT_MESSAGE_TEXT, 0, MESSAGE_TYPE_GENERAL);
+    i += 1;
 }
 
 

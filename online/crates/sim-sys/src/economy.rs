@@ -8,6 +8,7 @@ extern "C" {
     fn testkit_model_workplace(kind: c_int) -> c_int;
     fn testkit_model_open(kind: c_int, count: c_int);
     fn testkit_model_before_tick();
+    fn testkit_model_without_collectors();
     fn testkit_model_reset(also_town: c_int);
     fn testkit_set_finances(tax_rate: c_int, treasury: c_int);
     fn testkit_set_savings(savings: c_int, salary_rank: c_int, bet: c_int);
@@ -78,6 +79,11 @@ impl Sim {
     /// Before every step, instead of the walkers of the town.
     pub fn before_model_tick(&mut self) {
         unsafe { testkit_model_before_tick() }
+    }
+
+    /// Nobody collects the taxes of the town.
+    pub fn model_without_collectors(&mut self) {
+        unsafe { testkit_model_without_collectors() }
     }
 
     pub fn reset_model(&mut self, also_town: bool) {

@@ -10,6 +10,7 @@
 #include "building/rotation.h"
 #include "building/warehouse.h"
 #include "city/data_private.h"
+#include "city/message.h"
 #include "city/view.h"
 #include "core/direction.h"
 #include "empire/city.h"
@@ -26,6 +27,7 @@
 #include "online/city_command.h"
 #include "online/city_preview.h"
 #include "online/command.h"
+#include "online/debt.h"
 #include "online/land_survey.h"
 #include "scenario/map.h"
 #include "scenario/request.h"
@@ -136,6 +138,15 @@ void inspect_goods(int64_t *goods)
     }
 }
 
+static int count_messages(int type)
+{
+    int count = 0;
+    for (int i = 0; i < city_message_count(); i++) {
+        count += city_message_get(i)->message_type == type;
+    }
+    return count;
+}
+
 int inspect_value(const char *name)
 {
     const struct {
@@ -146,6 +157,14 @@ int inspect_value(const char *name)
         { "savings", city_data.emperor.personal_savings },
         { "tax", city_data.finance.tax_percentage },
         { "wages", city_data.labor.wages },
+        { "taxed", city_data.taxes.percentage_taxed_people },
+        { "tribute", city_data.finance.last_year.expenses.tribute },
+        { "interest", city_data.finance.last_year.expenses.interest },
+        { "balance", city_data.finance.this_year.balance },
+        { "prosperity", city_data.ratings.prosperity },
+        { "owed", debt_agreement_owed() },
+        { "tax_messages", count_messages(MESSAGE_NOBODY_COLLECTS_TAXES) },
+        { "agreement_messages", count_messages(MESSAGE_ROME_OFFERS_AGREEMENT) },
         { "employed", city_data.labor.workers_employed },
         { "salary", city_data.emperor.salary_rank },
         { "favor", city_data.ratings.favor },

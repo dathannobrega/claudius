@@ -521,6 +521,8 @@ message_advisor city_message_get_advisor(city_message_type message_type)
         case MESSAGE_CITY_IN_DEBT:
         case MESSAGE_CITY_IN_DEBT_AGAIN:
         case MESSAGE_CITY_STILL_IN_DEBT:
+        case MESSAGE_NOBODY_COLLECTS_TAXES:
+        case MESSAGE_ROME_OFFERS_AGREEMENT:
             return MESSAGE_ADVISOR_FINANCIAL;
 
         case MESSAGE_WORKING_COLOSSEUM:

@@ -215,6 +215,11 @@ int city_command_empire_service(int formation_id, int on)
     return SEND(CITY_CMD_EMPIRE_SERVICE, formation_id, on);
 }
 
+int city_command_debt_agreement(void)
+{
+    return command_send(CITY_CMD_DEBT_AGREEMENT, 0, 0);
+}
+
 int city_command_resource_stockpile(resource_type resource, int on)
 {
     return SEND(CITY_CMD_RESOURCE_STOCKPILE, resource, on);

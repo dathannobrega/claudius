@@ -14,6 +14,7 @@ pub mod neighbours;
 mod players;
 pub mod replay;
 pub mod rules;
+pub mod sensors;
 pub mod server;
 mod session;
 pub mod society;

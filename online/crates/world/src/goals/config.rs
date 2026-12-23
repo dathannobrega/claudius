@@ -30,9 +30,11 @@ pub struct GoalsConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StepsConfig {
-    /// People for the first step, and for the one before the last.
+    /// People for the first step, and for the fifth.
     pub settlers: i32,
     pub people: i32,
+    /// Percent of the people who pay taxes, for the sixth.
+    pub taxed: i32,
     /// For each of them.
     pub denarii: i32,
     pub glory: i32,
@@ -114,7 +116,7 @@ impl Default for GoalsConfig {
 
 impl Default for StepsConfig {
     fn default() -> Self {
-        StepsConfig { settlers: 50, people: 500, denarii: 150, glory: 5 }
+        StepsConfig { settlers: 50, people: 500, taxed: 50, denarii: 150, glory: 5 }
     }
 }
 
@@ -172,6 +174,7 @@ impl GoalsConfig {
         ensure!(self.daily_requests > 0, "goals.daily_requests must be at least 1. goals.requests = 0 turns them off");
         ensure!((0..=1_000_000).contains(&self.weekly_denarii), "goals.weekly_denarii must be from 0 to 1000000");
         ensure!(steps.settlers > 0 && steps.people > 0, "goals.first_steps: nothing would have to be done");
+        ensure!((1..=100).contains(&steps.taxed), "goals.first_steps.taxed must be from 1 to 100");
         for (name, denarii) in [
             ("first_steps.denarii", steps.denarii),
             ("first_steps.glory", steps.glory),
@@ -224,7 +227,7 @@ impl RewardsConfig {
             RequestKind::Prosperity => self.prosperity,
             RequestKind::Partners => self.partners,
             RequestKind::Victory => self.victory,
-            RequestKind::People | RequestKind::Food | RequestKind::Legions => self.people,
+            RequestKind::People | RequestKind::Food | RequestKind::Legions | RequestKind::Taxes => self.people,
         };
         let part = |whole: i64| (whole * i64::from(percent) / 100) as i32;
         let people = i64::from(population.max(0));

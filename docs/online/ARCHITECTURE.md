@@ -41,6 +41,7 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/command.{c,h}` | Everything a player can do to a city, as data |
 | `src/online/city_command.{c,h}` | Commands of the governor |
 | `src/online/economy.{c,h}` | Denarii and goods that enter and leave the city |
+| `src/online/debt.{c,h}` | What a city in debt can still do, its agreement with Rome, and the warnings about taxes and debt |
 | `src/online/land.{c,h}` | Makes lands from a kind and a seed |
 | `src/online/land_survey.{c,h}` | Measures how much room a land leaves for a city |
 | `src/online/founding.{c,h}` | Turns a scenario map or a land into an online city: no goals nor events, raw materials given by the land and the seed |
@@ -117,6 +118,21 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   are refused online (`SIM_ERR_NOT_ALLOWED`) and have no screen; the city pays its games, and the mint gives everything to it.
   `city_emperor_give_up_savings()` brings the savings of older cities to the treasury in their first month. In the place of the imperial
   advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute.
+
+- A city in debt has a way out: `src/online/debt.c`. The original game lets a city owe 5,000 Dn for what it builds, and with more
+  than that it builds nothing but wells. A city that never had a collector could not build the forum that would save it, and paid 10 %
+  of an ever larger debt. Online:
+  - only the first 5,000 Dn of a debt cost interest;
+  - the first forum of a city can always be built, as the first wells can;
+  - with so much debt that nothing can be built, Rome offers an **agreement**: `CITY_CMD_DEBT_AGREEMENT` takes the debt out of the
+    treasury, and from then on a quarter of the profit of each year pays it, besides the tribute and without interest. A year with
+    a loss pays nothing. There is one at a time, and another one only when it is paid: a city that owes more than 5,000 Dn again
+    before that builds nothing until its taxes and its sales bring it back. The debt that goes away is no profit: neither the
+    tribute nor the prosperity take it for one. The governor decides, in the window of the requests;
+  - he is told when nobody collects his taxes (300 people or more, less than 10 % of them reached), and when Rome has an offer. Each one
+    comes again every 24 months at most, and that of the taxes only to a city in debt.
+
+  It has no rules in `[rules]`, because a city keeps those that it was founded with, and the cities in debt are the old ones.
 
 - What a land can produce comes from its terrain and its seed: two foods, fish if there is any, and up to three raw materials.
   Everything else has to be bought, so cities need each other. Whatever can be stored can be traded, so workshops can be built
@@ -367,8 +383,9 @@ buys nothing. It is all in `online/crates/world/src/goals/`, its tables in `migr
 - It only counts what the rest of the server tells: `goals::on_deed` gets a `Deed` (a founding, a month of a city, the trades of
   an order, a siege with a winner) in the unit where it happened, so it counts once like the event itself. No city is asked for
   anything. If the counting fails, its part of the unit is undone and logged, and the trade or the siege goes on.
-- **Requests.** Every city has three open ones. A new city begins with six first steps, in order; one that existed before skips
-  those it has already done, which its next monthly report and the ledger tell. The others are chosen in `choice.rs`, a pure
+- **Requests.** Every city has three open ones. A new city begins with seven first steps, in order: people, food, a sale, a
+  purchase, more people, taxes and a fort. One that existed before skips those it has already done, which its next monthly report and
+  the ledger tell. The others are chosen in `choice.rs`, a pure
   function of what the city is: goods that its land gives or lacks, a bit more people, culture or prosperity than ever, some
   trading partners. Winning a siege is only for cities of 1500 people, and never chosen as the only thing to do. Nothing expires.
 - A fulfilled request pays by itself: glory, and denarii from Rome in the ledger with the name `request <id>`. After five in
@@ -498,6 +515,19 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   where it is missing, the city begins without that state. A city that cannot be loaded is given up without touching
   its snapshots, so going back to the previous version brings it back.
 - `claudius-world replay <battle>` simulates a finished battle again from `battle_replays` and compares the end.
+- **Sensors** (`src/sensors.rs`, tables in `migrations/0012_sensors.sql`): how the game goes, for whoever decides what to change
+  in it. `claudius-world sensors [DAYS]` answers who comes back, how the cities go, who gets into debt and out of it, who collects
+  taxes, what governors decide, who trades with whom, which goods some sold to Rome while others bought them there, which requests
+  are of use, and who builds the great work. It names cities by their number and players not at all, and it only reads.
+  - `city_days`: what each city of a player said in its monthly reports, added up for each day in UTC. Months with and without the
+    governor are apart, because without him nothing gets worse. It is written in the same unit as the effects of the report, so
+    a crash neither loses a month nor counts it twice.
+  - `visits`: when a governor came and left, and how the city was. How long he stayed is in ticks, that do not pass while the server
+    is stopped. `city_commands`: how often he gave each command in a day, without what it said. Both are written with the journal.
+  - Everything else was already remembered by the ledger, `goal_requests` and the tables of the great work.
+  - No rule reads them. What only the engine knows comes with the monthly report (`SIM_EVT_CITY_REPORT`): the tax rate, how many people
+    the collectors reach, the mood, and what is left to pay of the agreement with Rome.
+  - They stay for as long as the city does, and go with it.
 - **Packaging**: `online/deploy` has the Docker image of the server and a `compose.yaml` with its database. `online/deploy/debian`
   is the other way, without Docker: `package.sh` builds and packs the server for Debian 13 on Intel/AMD, and `install.sh` in the
   package installs or updates it with a systemd service, a firewall to begin from, and a copy of the empire every night. It keeps

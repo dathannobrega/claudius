@@ -5,6 +5,8 @@
 #include "core/calc.h"
 #include "core/lang.h"
 #include "graphics/arrow_button.h"
+#include "graphics/button.h"
+#include "graphics/generic_button.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "graphics/lang_text.h"
@@ -12,9 +14,14 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "online/city_command.h"
+#include "online/debt.h"
 #include "online/sim.h"
 #include "translation/translation.h"
 #include "widget/dropdown_button.h"
+
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/goals.h"
+#endif
 
 #define ADVISOR_HEIGHT 27
 #define FINANCE_YEAR_DROPDOWN_COUNT 9
@@ -23,6 +30,7 @@
 #define FINANCE_YEAR_DROPDOWN_RIGHT_CENTER 440
 
 static void button_change_taxes(int is_down, int param2);
+static void button_show_agreement(const generic_button *button);
 static void setup_year_dropdowns(void);
 static void update_year_dropdowns(void);
 static void year_dropdown_selected(dropdown_button *dd);
@@ -34,7 +42,13 @@ static arrow_button arrow_buttons_taxes[] = {
     {204, 75, 15, 24, button_change_taxes, 0, 0}
 };
 
+/** What Rome offers to a city in debt, or what the city owes it. Only online */
+static generic_button agreement_buttons[] = {
+    {392, 14, 216, 24, button_show_agreement}
+};
+
 static unsigned int arrow_button_focus;
+static unsigned int agreement_button_focus;
 static dropdown_button year_dropdowns[2];
 static int year_dropdowns_initialized;
 static int left_years_ago = 1;
@@ -130,11 +144,26 @@ static int draw_background(void)
     return ADVISOR_HEIGHT;
 }
 
+static int has_agreement(void)
+{
+#ifdef CLAUDIUS_ONLINE
+    return debt_agreement_offer() > 0 || debt_agreement_owed() > 0;
+#else
+    return 0;
+#endif
+}
+
 static void draw_foreground(void)
 {
     setup_year_dropdowns();
     update_year_dropdowns();
     arrow_buttons_draw(0, 0, arrow_buttons_taxes, 2);
+    if (has_agreement()) {
+        const generic_button *button = &agreement_buttons[0];
+        button_border_draw(button->x, button->y, button->width, button->height, agreement_button_focus);
+        text_draw_centered(translation_for(TR_ONLINE_DEBT_AGREEMENT), button->x, button->y + 7, button->width,
+            FONT_NORMAL_BLACK, 0);
+    }
     dropdown_button_draw_array(year_dropdowns, 2);
 }
 
@@ -145,6 +174,10 @@ static int handle_mouse(const mouse *m)
     if (dropdown_button_handle_mouse_array(year_dropdowns, m, 2)) {
         return 1;
     }
+    agreement_button_focus = 0;
+    if (has_agreement() && generic_buttons_handle_mouse(m, 0, 0, agreement_buttons, 1, &agreement_button_focus)) {
+        return 1;
+    }
     return arrow_buttons_handle_mouse(m, 0, 0, arrow_buttons_taxes, 2, &arrow_button_focus);
 }
 
@@ -152,6 +185,13 @@ static void button_change_taxes(int is_down, int param2)
 {
     city_command_change_tax_rate(is_down ? -1 : 1);
     window_invalidate();
+}
+
+static void button_show_agreement(const generic_button *button)
+{
+#ifdef CLAUDIUS_ONLINE
+    window_online_goals_show_requests();
+#endif
 }
 
 static void setup_year_dropdowns(void)
@@ -253,6 +293,8 @@ static void get_tooltip_text(advisor_tooltip_result *r)
 {
     if (arrow_button_focus) {
         r->text_id = 120;
+    } else if (agreement_button_focus) {
+        r->translation_key = TR_ONLINE_DEBT_SHOW_HELP;
     }
 }
 

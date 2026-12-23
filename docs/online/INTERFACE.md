@@ -185,6 +185,7 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Text | Titles in the hall | Meets | "First in Pop..." | Medium | Wider. P in two languages |
 | Interaction | "Exchange" | Meets | Sent twice by a double click | Medium | Waits. The reason when it is off was there |
 | Actions with impact | "Exchange" | Meets | Costs nothing but a wait, that the tooltip tells: no question | | C |
+| Actions with impact | "Accept agreement" | Meets | What it costs, a quarter of the profit of each year, is beside the button: no question | | P: `debt.txt` |
 | Integrity | Loading, nobody, not yet | Meets | Three texts, and none is a zero | | P |
 | Accessibility | | Meets | | | `keyboard.txt` |
 | Adaptation | 800x600, 1920x1080 | Meets | | | P |

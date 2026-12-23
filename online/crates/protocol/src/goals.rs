@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 pub type RequestId = i64;
 
 /// Requests that guide a new city, before all others.
-pub const FIRST_STEPS: u8 = 6;
+pub const FIRST_STEPS: u8 = 7;
 
 /// What Rome can ask of a city.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -27,10 +27,12 @@ pub enum RequestKind {
     Partners,
     /// Sieges that it wins, at its own walls or at those of somebody else.
     Victory,
+    /// People whose taxes are collected, in percent. Only one of the first steps.
+    Taxes,
 }
 
 impl RequestKind {
-    pub const ALL: [RequestKind; 9] = [
+    pub const ALL: [RequestKind; 10] = [
         RequestKind::People,
         RequestKind::Food,
         RequestKind::Sell,
@@ -40,6 +42,7 @@ impl RequestKind {
         RequestKind::Prosperity,
         RequestKind::Partners,
         RequestKind::Victory,
+        RequestKind::Taxes,
     ];
 }
 

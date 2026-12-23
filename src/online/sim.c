@@ -23,6 +23,7 @@
 #include "online/absence.h"
 #include "online/city_preview.h"
 #include "online/command.h"
+#include "online/debt.h"
 #include "online/economy.h"
 #include "online/extra_state.h"
 #include "online/founding.h"
@@ -80,6 +81,7 @@ static const struct {
     { absence_reset, absence_save_state, absence_load_state },
     { rock_clearing_reset, rock_clearing_save_state, rock_clearing_load_state },
     { upkeep_reset, upkeep_save_state, upkeep_load_state },
+    { debt_reset, debt_save_state, debt_load_state },
 };
 
 #define NUM_SECTIONS (sizeof(SECTIONS) / sizeof(SECTIONS[0]))
@@ -106,6 +108,7 @@ void sim_set_online(int online)
         absence_reset();
         rock_clearing_reset();
         upkeep_reset();
+        debt_reset();
         time_reset_update_stamp();
         config_stop_imposing_gameplay();
         setting_stop_imposing_rules();

@@ -93,6 +93,9 @@ land of `src/online/land.h`.
 mint. Its cities are made by `online/target/release/examples/economy savings <directory>`: `savings-rich` and `savings-poor`. It needs
 `CLAUDIUS_FAKE_KNOWN=1` too.
 
+`debt.txt` is the agreement of a city in debt with Rome, in the advisors and in the window of the requests. Its city is `savings-debt` of
+the same example, and it needs `CLAUDIUS_FAKE_KNOWN=1` too.
+
 `upkeep.txt` shows what legions and monuments need, and `upkeep-temples.txt` the windows of two temples. Their cities are made by
 `online/target/release/examples/upkeep snapshots <directory>`: `new`, `supplied`, `lacking` and `neglected` for the first one and
 `temples` for the other. Both need `CLAUDIUS_FAKE_KNOWN=1` too.

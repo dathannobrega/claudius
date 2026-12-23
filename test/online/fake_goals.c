@@ -46,7 +46,8 @@ static const cn_roman_request steps[] = {
     { 13, 0, CN_REQUEST_SELL, 0, 1, 0, 150, 5, 3 },
     { 14, 0, CN_REQUEST_BUY, 0, 1, 0, 150, 5, 4 },
     { 15, 0, CN_REQUEST_PEOPLE, 0, 500, 160, 150, 5, 5 },
-    { 16, 0, CN_REQUEST_LEGIONS, 0, 1, 0, 150, 5, 6 }
+    { 16, 0, CN_REQUEST_TAXES, 0, 50, 12, 150, 5, 6 },
+    { 17, 0, CN_REQUEST_LEGIONS, 0, 1, 0, 150, 5, 7 }
 };
 
 static int64_t own_city(void)
@@ -107,7 +108,7 @@ void fake_goals_command(const char *command)
         data.situation = GOALS_STEPS;
     } else if (strcmp(command, "last steps") == 0) {
         data.situation = GOALS_STEPS;
-        data.num_exchanged = 3;
+        data.num_exchanged = 4;
     } else if (strcmp(command, "many") == 0) {
         data.situation = GOALS_MANY;
     } else if (strcmp(command, "enough") == 0) {

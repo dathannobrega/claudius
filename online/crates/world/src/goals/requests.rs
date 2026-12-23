@@ -27,6 +27,8 @@ pub struct Report {
     pub prosperity: i32,
     pub food_months: i32,
     pub legions: i32,
+    /// Percent of the people whose taxes are collected.
+    pub taxed: i32,
 }
 
 /// A row of `goal_cities`.
@@ -40,6 +42,7 @@ struct Record {
     prosperity: i32,
     food_months: i32,
     legions: i32,
+    taxed: i32,
     best_population: i32,
     best_culture: i32,
     best_prosperity: i32,
@@ -56,7 +59,7 @@ impl Record {
     async fn load(unit: &Unit, cities: &[CityId]) -> Result<Vec<Record>> {
         let sql = "select c.owner, g.waits_for_report, g.population, g.culture, g.prosperity, g.food_months, g.legions,
                        g.best_population, g.best_culture, g.best_prosperity, g.has_sold, g.has_bought, g.steps, g.chosen,
-                       g.refill_at, g.exchange_at, g.city
+                       g.refill_at, g.exchange_at, g.city, g.taxed
                    from goal_cities g join cities c on c.id = g.city where g.city = any($1) and c.neighbour = 0
                    order by g.city";
         let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
@@ -69,6 +72,7 @@ impl Record {
             prosperity: row.get(4),
             food_months: row.get(5),
             legions: row.get(6),
+            taxed: row.get(17),
             best_population: row.get(7),
             best_culture: row.get(8),
             best_prosperity: row.get(9),
@@ -85,9 +89,10 @@ impl Record {
     async fn save(&self, unit: &Unit) -> Result<()> {
         let sql = "update goal_cities set waits_for_report = $2, population = $3, culture = $4, prosperity = $5,
                        food_months = $6, legions = $7, best_population = $8, best_culture = $9, best_prosperity = $10,
-                       has_sold = $11, has_bought = $12, steps = $13, chosen = $14, refill_at = $15, exchange_at = $16
+                       has_sold = $11, has_bought = $12, steps = $13, chosen = $14, refill_at = $15, exchange_at = $16,
+                       taxed = $17
                    where city = $1";
-        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 16] = [
+        let args: [&(dyn tokio_postgres::types::ToSql + Sync); 17] = [
             &self.city,
             &self.waits_for_report,
             &self.population,
@@ -104,6 +109,7 @@ impl Record {
             &self.chosen,
             &self.refill_at,
             &self.exchange_at,
+            &self.taxed,
         ];
         unit.db().execute(&unit.prepare(sql).await?, &args).await?;
         Ok(())
@@ -115,6 +121,7 @@ impl Record {
         self.prosperity = report.prosperity;
         self.food_months = report.food_months;
         self.legions = report.legions;
+        self.taxed = report.taxed;
         self.best_population = self.best_population.max(report.population);
         self.best_culture = self.best_culture.max(report.culture);
         self.best_prosperity = self.best_prosperity.max(report.prosperity);
@@ -128,6 +135,7 @@ impl Record {
             RequestKind::Legions => Some(self.legions),
             RequestKind::Culture => Some(self.culture),
             RequestKind::Prosperity => Some(self.prosperity),
+            RequestKind::Taxes => Some(self.taxed),
             RequestKind::Sell if wish.step > 0 => Some(self.has_sold.into()),
             RequestKind::Buy if wish.step > 0 => Some(self.has_bought.into()),
             RequestKind::Sell | RequestKind::Buy | RequestKind::Partners | RequestKind::Victory => None,
