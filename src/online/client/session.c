@@ -22,6 +22,7 @@
 #include "online/client/preferences.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
+#include "online/client/works.h"
 #include "online/command.h"
 #include "online/sim.h"
 #include "sound/effect.h"
@@ -600,6 +601,9 @@ static void handle_event(const cn_event *event)
             break;
         case CN_EVENT_SOCIETY:
             online_society_handle_event(event);
+            break;
+        case CN_EVENT_WORKS:
+            online_works_handle_event(event);
             break;
         case CN_EVENT_HELP:
             handle_help(event, city);

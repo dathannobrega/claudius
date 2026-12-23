@@ -630,6 +630,7 @@ if(ONLINE)
         src/online/client/society.c
         src/online/client/text.c
         src/online/client/updater.c
+        src/online/client/works.c
         src/window/online/army.c
         src/window/online/battle.c
         src/window/online/connect.c
@@ -639,6 +640,7 @@ if(ONLINE)
         src/window/online/found_city.c
         src/window/online/goals.c
         src/window/online/governor.c
+        src/window/online/great_work.c
         src/window/online/hud.c
         src/window/online/market.c
         src/window/online/menu.c
@@ -663,6 +665,7 @@ if(ONLINE)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_update.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_works.c)
         add_definitions(-DONLINE_FAKE_NET)
     endif()
     if(ONLINE_UI_SCRIPT)

@@ -10,6 +10,7 @@
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/text.h"
+#include "online/client/works.h"
 #include "online/sim.h"
 #include "window/online/ui.h"
 
@@ -127,6 +128,10 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
             *details = translation_for(TR_ONLINE_MISSED_TITLE_HELP);
             return online_text(TR_ONLINE_MISSED_TITLE, online_text_number(missed->battle),
                 online_goals_title(missed->resource, missed->quantity), 0);
+        case CN_MISSED_STAGE_BUILT:
+            *details = online_text(TR_ONLINE_MISSED_STAGES_HELP,
+                online_works_faster(missed->resource, missed->quantity), 0, 0);
+            return online_text(TR_ONLINE_MISSED_STAGES, online_text_number(missed->times), 0, 0);
         case CN_MISSED_GOODS_RECEIVED:
             *details = online_text(TR_ONLINE_MISSED_GIFT_FROM, city, 0, 0);
             return online_text(TR_ONLINE_MISSED_GIFT, quantity, resource, 0);
@@ -143,6 +148,9 @@ static int icon_of(const cn_missed *missed)
 {
     if (missed->kind == CN_MISSED_REQUEST_FULFILLED || missed->kind == CN_MISSED_TITLE) {
         return RESOURCE_GOLD;
+    }
+    if (missed->kind == CN_MISSED_STAGE_BUILT) {
+        return RESOURCE_STONE;
     }
     return missed->resource ? missed->resource : RESOURCE_WEAPONS; // or it is about soldiers
 }

@@ -18,6 +18,7 @@ mod playback;
 mod queue;
 mod society;
 mod text;
+mod works;
 mod world;
 
 pub mod abi;

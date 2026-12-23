@@ -9,6 +9,7 @@ use crate::client::Event;
 use crate::goals::Goals;
 use crate::society::{Governors, Society};
 use crate::text::{shorten, to_c};
+use crate::works::Works;
 use claudius_protocol::*;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -68,6 +69,7 @@ pub struct World {
     garrisons: Vec<Garrison>,
     pub goals: Goals,
     pub society: Society,
+    pub works: Works,
     /// Made again when they are needed after a change, as the lists of the tables.
     governors: Option<Governors>,
     alliances: Option<Vec<CnAlliance>>,
@@ -99,6 +101,7 @@ impl World {
             garrisons: Vec::new(),
             goals: Goals::new(account),
             society: Society::new(account),
+            works: Works::new(account),
             governors: None,
             alliances: None,
         }
@@ -165,6 +168,7 @@ impl World {
                 self.garrisons = garrisons;
             }
             WorldUpdate::Goals(update) => self.goals.apply(update),
+            WorldUpdate::Works(update) => self.works.apply(update),
             WorldUpdate::Society(update) => {
                 self.society.apply(update);
                 (self.governors, self.alliances) = (None, None);

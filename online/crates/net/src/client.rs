@@ -2,9 +2,9 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota,
-    CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, HelpEndCode,
-    HelpEvent, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnOrder, CnRequestsState, CnRomanRequest, CnRomePart,
+    CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTribute, CnWork, CnWorkBoon,
+    CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -15,6 +15,7 @@ use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
 use crate::society::conversation;
 use crate::text::{shorten, truncate};
+use crate::works;
 use crate::world::World;
 use claudius_protocol::*;
 use claudius_transport::{fingerprint, ConnectOptions, Sender};
@@ -705,6 +706,37 @@ impl Client {
         self.ask(Some(()), |request, ()| ClientMessage::Goals { request, what })
     }
 
+    // ---------------------------------------------------------------- the great work
+
+    pub fn work(&self) -> Option<CnWork> {
+        self.world.works.work()
+    }
+
+    pub fn work_needs(&self) -> &[CnWorkNeed] {
+        self.world.works.needs()
+    }
+
+    pub fn work_builders(&self) -> &[CnStanding] {
+        self.world.works.builders()
+    }
+
+    pub fn work_boons(&self) -> &[CnWorkBoon] {
+        self.world.works.boons()
+    }
+
+    pub fn monuments(&self) -> &[CnMonument] {
+        self.world.works.monuments()
+    }
+
+    /// The resource 0 is denarii.
+    pub fn give_to_work(&mut self, city: CityId, resource: i32, quantity: i32) -> i32 {
+        let what = if resource == 0 { Some(0) } else { self::resource(resource) };
+        self.ask(what, |request, resource| ClientMessage::Works {
+            request,
+            what: WorkRequest::Give { city, resource, quantity },
+        })
+    }
+
     // ---------------------------------------------------------------- requests
 
     pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
@@ -1027,6 +1059,7 @@ fn notice_event(notice: Notice) -> Option<Event> {
             Event { extra: losses, ..help(kind, battle, city, soldiers) }
         }
         Notice::Goals(notice) => goals::event(notice),
+        Notice::Works(notice) => works::event(notice),
         Notice::Society(_) => return None,
     })
 }

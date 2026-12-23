@@ -13,14 +13,18 @@
 void fake_net_command(const char *command);
 
 /**
- * What comes after "goals ", after "society " and after "update ".
+ * What comes after "goals ", after "works ", after "society " and after "update ".
  * Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome asks for, "first" and "first season" change the
  * rankings, "fulfil", "fulfil unpaid" and "season" are notices.
+ * Works: "usual", "road", "opens", "unlimited", "many" (goods), "small", "large" (amounts), "ready", "none" and "new" (nobody
+ * has given anything yet) are the great work of the season; "hand over" is the answer of the city to the gifts, and "begins",
+ * "done", "done by you" and "missing" are notices.
  * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
  * "end", "goods", "message NAME|text", "alliance NAME|text"
  * Update: "new", "none", "checking", "installing" and "error N", see cu_error
  */
 void fake_goals_command(const char *command);
+void fake_works_command(const char *command);
 void fake_society_command(const char *command);
 void fake_update_command(const char *command);
 

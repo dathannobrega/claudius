@@ -766,6 +766,8 @@ void fake_net_command(const char *command)
         fake_goals_command(command + 6);
     } else if (strncmp(command, "society ", 8) == 0) {
         fake_society_command(command + 8);
+    } else if (strncmp(command, "works ", 6) == 0) {
+        fake_works_command(command + 6);
     } else if (strncmp(command, "update ", 7) == 0) {
         fake_update_command(command + 7);
     } else if (strcmp(command, "old version") == 0) {
@@ -852,6 +854,7 @@ void fake_net_command(const char *command)
             { CN_MISSED_SEA_BATTLE_LOST, 0, own->id, 0, 1, 24, 0 },
             { CN_MISSED_REQUEST_FULFILLED, 0, own->id, 0, 3, 25, 1050 },
             { CN_MISSED_TITLE, CN_RANKING_TRADE, 0, 2, 1, 2, 0 },
+            { CN_MISSED_STAGE_BUILT, CN_WORK_LIGHTHOUSE, 0, 7, 2, 20, 0 },
             { CN_MISSED_GOODS_RECEIVED, RESOURCE_WHEAT, foreign_city()->id, 0, 2, 35, 0 },
             { CN_MISSED_PEACE_ENDING, 0, net.cities[8].id, 0, 1, 0, 0 },
             { CN_MISSED_HELP_WON, 0, net.cities[6].id, 904, 1, 6, 0 },

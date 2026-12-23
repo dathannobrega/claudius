@@ -1,0 +1,170 @@
+# The great work of the season: its tab, its ranking, what is seen of it on the map and over the city. See README.md for the
+# city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 800
+shot work-map
+fake works road
+wait 300
+shot work-map-road
+fake works usual
+move 482 425
+wait 900
+hint work-monument
+move 280 405
+wait 900
+hint work-current
+# a click on it opens its tab. Out of the city nobody knows what is stored
+click 280 405
+wait_window goals
+wait 400
+expect_explained
+shot work-outside
+press close
+wait_window empire
+press enter
+wait_window city 20000
+wait 1000
+fake works begins
+fake works missing
+wait 400
+shot work-notices
+press goal
+wait_window goals
+wait 300
+press tab work
+wait 300
+expect_explained
+shot work-building
+hover give 0
+wait 900
+hint work-enough
+hover give 1
+wait 900
+hint work-for-good
+press give 1
+wait 400
+press quantity 2 much more
+press quantity 2 more
+press give 2
+wait 600
+shot work-given
+fake works hand over
+wait 400
+shot work-handed-over
+fake refuse
+press give 1
+wait 600
+shot work-refused
+fake works unlimited
+wait 300
+shot work-unlimited
+fake works opens
+wait 300
+expect_explained
+shot work-opens
+hover give 0
+wait 900
+hint work-not-begun
+fake works usual
+fake works road
+wait 300
+shot work-road
+fake works many
+wait 300
+expect_explained
+shot work-many
+fake works usual
+fake works small
+wait 300
+expect_explained
+# less than the usual least is left to one governor: all of it, and no less
+expect_off quantity 2 less
+expect_off quantity 2 more
+expect_on give 2
+hover quantity 2 less
+wait 900
+hint work-least
+shot work-small-stage
+fake works large
+wait 300
+expect_explained
+shot work-large-stage
+fake works ready
+wait 300
+shot work-ready
+fake works none
+wait 300
+shot work-none
+fake works usual
+fake works new
+wait 300
+shot work-new
+fake works none
+wait 300
+shot work-none-new
+fake works usual
+press tab rankings
+wait 900
+press ranking 5
+wait 300
+shot work-ranking
+key_until menu Escape
+key_until city Escape
+# when Rome asks for nothing the sign over the city is that of the work
+fake goals not yet
+fake works done
+fake works done by you
+wait 500
+shot work-sign
+press goal
+wait_window goals
+wait 300
+expect_explained
+size 800 600
+wait 500
+shot work-small
+size 1920 1080
+wait 500
+shot work-large
+key Escape
+wait_window city
+fake away
+wait_window away
+wait 300
+move 960 640
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+wheel -8
+wait 300
+shot work-away
+press close
+wait_window city
+key_until menu Escape
+press empire
+wait_window empire
+wait 500
+shot work-map-large

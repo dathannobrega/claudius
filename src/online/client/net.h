@@ -80,7 +80,8 @@ typedef enum {
     CN_EVENT_AWAY,             /**< city. Before the CN_EVENT_SNAPSHOT of a city whose governor was away: see cn_away_get() */
     CN_EVENT_GOALS,            /**< side: cn_goal_event */
     CN_EVENT_SOCIETY,          /**< pacts, alliances and messages. value: cn_society_notice */
-    CN_EVENT_HELP              /**< legions in the city of an ally. side: cn_help_event */
+    CN_EVENT_HELP,             /**< legions in the city of an ally. side: cn_help_event */
+    CN_EVENT_WORKS             /**< the great work. side: cn_work_event */
 } cn_event_type;
 
 typedef enum {
@@ -261,7 +262,9 @@ typedef enum {
     CN_MISSED_GOODS_RECEIVED,   /**< loads that somebody sent for nothing. city: the one that sent them */
     CN_MISSED_PEACE_ENDING,     /**< the peace with the governor of this city is over, or will be soon */
     CN_MISSED_HELP_WON,         /**< own legions defended the city of an ally. battle, city, quantity: those that fell */
-    CN_MISSED_HELP_LOST
+    CN_MISSED_HELP_LOST,
+    CN_MISSED_STAGE_BUILT       /**< no city. battle: season, resource: cn_work_kind, times: stages of the great work that the
+                                     player helped to build, quantity: how much less time his goods take now, in percent */
 } cn_missed_kind;
 
 /** What the player was not told while he was away, added up. What does not matter for the kind is 0 */
@@ -470,6 +473,7 @@ typedef enum {
     CN_RANKING_CULTURE,        /**< culture and prosperity together, up to 200 */
     CN_RANKING_WAR,            /**< points */
     CN_RANKING_GLORY,
+    CN_RANKING_BUILDERS,       /**< denarii given to the great work, and what the goods are worth */
     CN_RANKING_MAX
 } cn_ranking;
 
@@ -535,6 +539,82 @@ int cn_title_of_city(int64_t city, cn_title *out);
 int cn_ask_hall(void);
 int cn_hall_count(void);
 int cn_hall_get(int index, cn_title *out);
+
+/* ---- the great work, that the whole empire builds together in each season ---- */
+
+/** What CN_EVENT_WORKS is about */
+typedef enum {
+    CN_WORK_STAGE_BEGINS = 0,  /**< id: cn_work_kind, name: the place, value: stage, extra: how many there are */
+    CN_WORK_STAGE_DONE,        /**< the same, request: how much less time the goods of the player take from now on, in percent,
+                                    0 if he is not one of the builders, time: until when */
+    CN_WORK_GIVEN,             /**< the city handed them over. city, resource, value: quantity, extra: glory */
+    CN_WORK_MISSING            /**< the city had nothing of it. city, resource */
+} cn_work_event;
+
+typedef enum {
+    CN_WORK_LIGHTHOUSE = 0,    /**< goods travel faster by sea */
+    CN_WORK_ROAD,              /**< goods travel faster by land */
+    CN_WORK_KIND_MAX
+} cn_work_kind;
+
+typedef struct {
+    int32_t season;
+    int32_t kind;            /**< cn_work_kind */
+    int32_t x, y;            /**< thousandths of the empire map */
+    int32_t stage, stages;   /**< the one that is being built, from 1 on. All of them are ready when it is greater */
+    int64_t opens;           /**< when this stage begins */
+    int64_t limited_until;   /**< from then on everybody may give whatever is missing */
+    int64_t ends;            /**< with the season */
+    int64_t my_value;        /**< denarii that the player has given to this stage, and what his goods are worth */
+    int64_t builder_from;    /**< with so many he is one of its builders */
+    int32_t stage_percent;   /**< how much less time the goods of its builders take, for each stage */
+    char place[CN_NAME_SIZE];
+} cn_work;
+
+/** Of the stage. The resource 0 is denarii */
+typedef struct {
+    int32_t resource;
+    int32_t asked;           /**< 0 while the stage has not begun */
+    int32_t given;           /**< by everybody */
+    int32_t most;            /**< for one governor, until cn_work.limited_until */
+    int32_t mine;            /**< given by the player... */
+    int32_t on_way;          /**< ...and what his city was asked for and has not answered yet */
+} cn_work_need;
+
+/** Goods from and to the cities of the player travel faster: they take so much less time. Armies do not */
+typedef struct {
+    int32_t kind;            /**< cn_work_kind */
+    int32_t percent;
+    int64_t until;
+} cn_work_boon;
+
+#define CN_WORK_BUILDERS 3
+
+/** The work of an earlier season, or the one of this season when it is ready */
+typedef struct {
+    int32_t season;
+    int32_t kind;            /**< cn_work_kind */
+    int32_t x, y;            /**< thousandths of the empire map */
+    int32_t stages_done, stages;
+    char place[CN_NAME_SIZE];
+    char builders[CN_WORK_BUILDERS][CN_NAME_SIZE]; /**< who gave most, the first one first. Empty if there were fewer */
+} cn_monument;
+
+/** @return 0 if there is none until the next season */
+int cn_work_get(cn_work *out);
+int cn_work_need_count(void);
+int cn_work_need_get(int index, cn_work_need *out);
+/** Who gave most, in all the stages */
+int cn_work_builder_count(void);
+int cn_work_builder_get(int index, cn_standing *out);
+/** Those that the player has now */
+int cn_work_boon_count(void);
+int cn_work_boon_get(int index, cn_work_boon *out);
+/** The last one first */
+int cn_monument_count(void);
+int cn_monument_get(int index, cn_monument *out);
+/** Loads, or denarii with the resource 0. What the city gave comes as a CN_EVENT_WORKS */
+int cn_give_to_work(int64_t city, int32_t resource, int32_t quantity);
 
 /* ---- pacts, alliances and messages ---- */
 typedef enum {

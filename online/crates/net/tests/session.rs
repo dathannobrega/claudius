@@ -4,7 +4,7 @@ mod script;
 
 use claudius_net::abi::{
     BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
-    ReplyCode, SocietyNoticeCode, State,
+    ReplyCode, SocietyNoticeCode, State, WorkEvent,
 };
 use claudius_net::Client;
 use claudius_protocol::*;
@@ -306,6 +306,114 @@ async fn what_rome_asks_for_and_who_is_the_first() {
     let event = player.until(EventType::Goals).await;
     let expected = (GoalEvent::Title as i32, 2, Ranking::Culture as i32, 3);
     assert_eq!((event.side, event.value, event.extra, event.id), expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_great_work() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    assert_eq!(player.client.work(), None);
+    let standing = |account, value| Standing { account, name: format!("Player {account}"), value };
+    let work = |stage, given| Work {
+        season: 3,
+        kind: WorkKind::Road,
+        place: "Brundisium".into(),
+        x: 540,
+        y: 470,
+        stage,
+        stages: 3,
+        opens: 11,
+        limited_until: 22,
+        ends: 33,
+        needs: vec![
+            WorkNeed { resource: 0, asked: 20_000, given, most: 9000 },
+            WorkNeed { resource: 14, asked: 100, given: 5, most: 30 },
+        ],
+        builders: vec![standing(99, 800), standing(ACCOUNT, 700)],
+    };
+    let boon = WorkBoon { kind: WorkKind::Lighthouse, percent: 20, until: 44 };
+    let share = WorkShare { resource: 0, given: 500, on_way: 200 };
+    let mine = |shares, value| {
+        let boons = vec![boon];
+        WorkUpdate::Mine { shares, value, builder_from: 4000, boons, stage_percent: 10 }
+    };
+    let monument = Monument {
+        season: 2,
+        kind: WorkKind::Lighthouse,
+        place: "Ostia".into(),
+        x: 420,
+        y: 440,
+        stages_done: 2,
+        stages: 3,
+        builders: vec!["Livia".into(), "Gaius".into()],
+    };
+    guest.world(vec![
+        WorldUpdate::Works(WorkUpdate::Work(work(1, 500))),
+        WorldUpdate::Works(mine(vec![share], 500)),
+        WorldUpdate::Works(WorkUpdate::Monuments(vec![monument])),
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let seen = player.client.work().unwrap();
+    assert_eq!((seen.season, seen.kind, seen.x, seen.y, seen.stage, seen.stages), (3, 1, 540, 470, 1, 3));
+    assert_eq!((seen.opens, seen.limited_until, seen.ends), (11, 22, 33));
+    assert_eq!((seen.my_value, seen.builder_from, seen.stage_percent), (500, 4000, 10));
+    assert_eq!(&seen.place[..11], b"Brundisium\0");
+    let needs: Vec<_> = player.client.work_needs().iter().map(|n| (n.resource, n.asked, n.mine, n.on_way)).collect();
+    assert_eq!(needs, [(0, 20_000, 500, 200), (14, 100, 0, 0)]);
+    let builders: Vec<_> = player.client.work_builders().iter().map(|b| (b.place, b.mine, b.value)).collect();
+    assert_eq!(builders, [(1, 0, 800), (2, 1, 700)]);
+    let boons: Vec<_> = player.client.work_boons().iter().map(|b| (b.kind, b.percent, b.until)).collect();
+    assert_eq!(boons, [(0, 20, 44)]);
+    let monument = player.client.monuments()[0];
+    assert_eq!((monument.season, monument.stages_done, &monument.builders[1][..6]), (2, 2, &b"Gaius\0"[..]));
+    assert_eq!(monument.builders[2][0], 0);
+
+    // denarii are the resource 0, and what is no resource does not leave
+    for resource in [0, 14] {
+        let ask = player.client.give_to_work(10, resource, 5);
+        let what = WorkRequest::Give { city: 10, resource: resource as u8, quantity: 5 };
+        assert_eq!(guest.next().await, ClientMessage::Works { request: ask as u32, what });
+        guest.reply(ask, Ok(ReplyValue::Done));
+        assert_eq!(player.reply(ask).await, (ReplyCode::Ok, 0));
+    }
+    let wrong = player.client.give_to_work(10, -3, 5);
+    assert_eq!(player.reply(wrong).await, (ReplyCode::Invalid, 0));
+
+    let (kind, place) = (WorkKind::Road, "Brundisium".to_owned());
+    for notice in [
+        WorkNotice::Given { city: 10, resource: 14, quantity: 5, glory: 2 },
+        WorkNotice::Missing { city: 10, resource: 14 },
+        WorkNotice::StageDone { kind, place: place.clone(), stage: 1, stages: 3, percent: 10, until: 55 },
+        WorkNotice::StageBegins { kind, place, stage: 2, stages: 3 },
+    ] {
+        guest.send(ServerMessage::Notice(Notice::Works(notice)));
+    }
+    let event = player.until(EventType::Works).await;
+    assert_eq!((event.side, event.city, event.resource), (WorkEvent::Given as i32, 10, 14));
+    assert_eq!((event.value, event.extra), (5, 2));
+    let event = player.until(EventType::Works).await;
+    assert_eq!((event.side, event.city, event.resource), (WorkEvent::Missing as i32, 10, 14));
+    let event = player.until(EventType::Works).await;
+    assert_eq!((event.side, event.id, event.value, event.extra), (WorkEvent::StageDone as i32, 1, 1, 3));
+    assert_eq!((event.request, event.time, &event.name[..]), (10, 55, "Brundisium"));
+    let event = player.until(EventType::Works).await;
+    assert_eq!((event.side, event.id, event.value, event.extra), (WorkEvent::StageBegins as i32, 1, 2, 3));
+
+    // the next stage has nothing of the player, and in the end there is no work. What is said after a list has it
+    let missing = || ServerMessage::Notice(Notice::Works(WorkNotice::Missing { city: 10, resource: 14 }));
+    guest.world(vec![WorldUpdate::Works(WorkUpdate::Work(work(2, 0)))]);
+    guest.send(missing());
+    player.until(EventType::Works).await;
+    assert_eq!((player.client.work_needs()[0].mine, player.client.work().unwrap().my_value), (0, 0));
+    guest.world(vec![WorldUpdate::Works(WorkUpdate::NoWork)]);
+    guest.send(missing());
+    player.until(EventType::Works).await;
+    assert_eq!((player.client.work(), player.client.work_needs().len()), (None, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]

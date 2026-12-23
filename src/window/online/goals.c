@@ -9,6 +9,8 @@
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "window/online/great_work.h"
+#include "window/online/notices.h"
 #include "window/online/ui.h"
 
 #include <string.h>
@@ -38,8 +40,10 @@
 
 enum {
     TAB_REQUESTS,
+    TAB_WORK,
     TAB_RANKINGS,
-    TAB_HALL
+    TAB_HALL,
+    TAB_MAX
 };
 
 static struct {
@@ -60,7 +64,7 @@ static void on_loaded(int reply_code, int64_t id)
 static void ask(void)
 {
     data.next_update = cn_server_time() + MILLIS_PER_UPDATE;
-    if (data.tab != TAB_REQUESTS) {
+    if (data.tab == TAB_RANKINGS || data.tab == TAB_HALL) {
         int request = data.tab == TAB_RANKINGS ? cn_ask_rankings() : cn_ask_hall();
         data.is_loading = request > 0;
         online_session_await(request, on_loaded);
@@ -91,15 +95,16 @@ static void layout_tabs(int x, int y)
     static const struct {
         const char *name;
         translation_key text;
-    } tabs[] = {
+    } tabs[TAB_MAX] = {
         { "tab requests", TR_ONLINE_GOALS_TAB_REQUESTS },
+        { "tab work", TR_ONLINE_WORK },
         { "tab rankings", TR_ONLINE_GOALS_TAB_RANKINGS },
         { "tab hall", TR_ONLINE_GOALS_TAB_HALL }
     };
-    int width = (TEXT_WIDTH - 16) / 3;
+    int width = (TEXT_WIDTH - (TAB_MAX - 1) * 4) / TAB_MAX;
     ui_group(x, y, TEXT_WIDTH, 27);
-    for (int i = 0; i < 3; i++) {
-        if (ui_button(tabs[i].name, x + i * (width + 8), y, width, 27, translation_for(tabs[i].text),
+    for (int i = 0; i < TAB_MAX; i++) {
+        if (ui_button(tabs[i].name, x + i * (width + 4), y, width, 27, translation_for(tabs[i].text),
             data.tab == i ? UI_SELECTED : 0)) {
             show_tab(i);
         }
@@ -200,8 +205,8 @@ static void layout_requests(int x, int y)
 
 static const uint8_t *value_of(int ranking, int64_t value)
 {
-    return ranking == CN_RANKING_TRADE ? online_text(TR_ONLINE_GOALS_DENARII, online_text_number(value), 0, 0) :
-        online_text_number(value);
+    return ranking == CN_RANKING_TRADE || ranking == CN_RANKING_BUILDERS ?
+        online_text(TR_ONLINE_GOALS_DENARII, online_text_number(value), 0, 0) : online_text_number(value);
 }
 
 static void layout_standing(const cn_standing *standing, int x, int y)
@@ -221,7 +226,7 @@ static void layout_rankings(int x, int y)
 {
     static const translation_key help[CN_RANKING_MAX] = {
         TR_ONLINE_RANKING_PEOPLE_HELP, TR_ONLINE_RANKING_TRADE_HELP, TR_ONLINE_RANKING_CULTURE_HELP,
-        TR_ONLINE_RANKING_WAR_HELP, TR_ONLINE_RANKING_GLORY_HELP
+        TR_ONLINE_RANKING_WAR_HELP, TR_ONLINE_RANKING_GLORY_HELP, TR_ONLINE_RANKING_BUILDERS_HELP
     };
     int width = (TEXT_WIDTH - (CN_RANKING_MAX - 1) * 4) / CN_RANKING_MAX;
     ui_group(x, y, TEXT_WIDTH, 25);
@@ -310,11 +315,16 @@ static void layout(void)
         layout_rankings(x, y + CONTENT_TOP);
     } else if (data.tab == TAB_HALL) {
         layout_hall(x, y + CONTENT_TOP);
+    } else if (data.tab == TAB_WORK) {
+        window_online_great_work_layout(x, y + CONTENT_TOP, TEXT_WIDTH);
     } else {
         layout_requests(x, y + CONTENT_TOP);
     }
     online_preferences *preferences = online_preferences_get();
-    if (ui_checkbox("show goals", x, bottom + 3, TEXT_WIDTH - 170, translation_for(TR_ONLINE_SHOW_GOALS),
+    if (data.tab == TAB_WORK) {
+        // what the city answered to the gifts, that would be hidden behind this window
+        window_online_notices_layout_last(x, bottom, TEXT_WIDTH - 170);
+    } else if (ui_checkbox("show goals", x, bottom + 3, TEXT_WIDTH - 170, translation_for(TR_ONLINE_SHOW_GOALS),
         preferences->show_goals)) {
         preferences->show_goals = !preferences->show_goals;
         online_preferences_save();
@@ -350,6 +360,7 @@ static void show(int tab)
     int ranking = data.ranking;
     memset(&data, 0, sizeof(data));
     data.ranking = ranking;
+    window_online_great_work_reset();
     show_tab(tab);
     window_type window = {
         WINDOW_ONLINE_GOALS,
@@ -369,4 +380,9 @@ void window_online_goals_show(void)
 void window_online_goals_show_requests(void)
 {
     show(TAB_REQUESTS);
+}
+
+void window_online_goals_show_great_work(void)
+{
+    show(TAB_WORK);
 }
