@@ -251,7 +251,8 @@ static void layout_goods(int x, int y)
         int sell = online_empire_best_price(resource, SIDE_SELL);
         const uint8_t *none = (const uint8_t *) "-";
         ui_text_right(buy ? online_text_number(buy) : none, x + LIST_WIDTH - 122, y + text_y, 54, FONT_NORMAL_WHITE, 0);
-        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + text_y, 54, FONT_NORMAL_WHITE, 0);
+        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + text_y, 54, FONT_NORMAL_WHITE,
+            0);
         y += row_height;
     }
 }

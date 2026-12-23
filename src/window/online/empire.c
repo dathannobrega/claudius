@@ -1251,7 +1251,8 @@ static void layout_march(const cn_march *march, int y)
         x, y + 6, width, font, color);
     int can_recall = march->mine && (march->state == CN_MARCH_MOBILIZING || march->state == CN_MARCH_MARCHING ||
         march->state == CN_MARCH_WAITING || march->state == CN_MARCH_STATIONED || march->state == CN_MARCH_CAMPED);
-    int can_send_home = !can_recall && is_for_me && (march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_CAMPED);
+    int can_send_home = !can_recall && is_for_me &&
+        (march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_CAMPED);
     // until all the soldiers are out of the city nobody knows when they arrive, nor how many they are
     int is_in_port = march->state == CN_MARCH_STATIONED;
     int has_time = march->state == CN_MARCH_MARCHING || march->state == CN_MARCH_RETURNING || is_in_port;

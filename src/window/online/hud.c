@@ -120,7 +120,8 @@ static int layout_help(int64_t city, int x, int y, int width, int height)
             online_text_number(march.soldiers), 0), x + 14, y + (is_short ? 6 : 8), width - (is_short ? 118 : 24),
             FONT_NORMAL_WHITE, 0);
         if (is_short) {
-            ui_text_right(online_text_until(march.arrives), x + width - 100, y + 6, 92, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+            ui_text_right(online_text_until(march.arrives), x + width - 100, y + 6, 92, FONT_NORMAL_PLAIN,
+                UI_COLOR_DIM);
         } else {
             ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
                 width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
