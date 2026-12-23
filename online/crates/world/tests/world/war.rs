@@ -294,8 +294,8 @@ async fn wars_survive_crashes() -> Result<()> {
     let sql = "select count(*) from marches where mission = 3 and exists (select 1 from legions where march = marches.id and departed > 0)";
     let (reinforcements, helped) = (game.count(sql).await, game.count(helped).await);
     println!(
-        "{marches} marches, {battles} battles, {reinforcements} reinforcements of which {helped} fought and {camped} \
-         stayed to the end, {} servers and {} workers killed",
+        "{marches} marches, {battles} battles, {reinforcements} reinforcements that fought {helped} times, {camped} \
+         camped at the end, {} servers and {} workers killed",
         faults[0], faults[1]
     );
     game.stop().await;
