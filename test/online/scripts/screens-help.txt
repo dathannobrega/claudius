@@ -21,9 +21,26 @@ wait_window empire
 wait 800
 fake society own alliance
 wait 300
-# the legions are known only after a visit
+# the legions are known only after a visit. At the end of the list: what a helper reads who was not there
+fake away
 press enter
-wait_window city 20000
+wait_window away 20000
+move 500 430
+wheel -8
+wait 200
+wheel -8
+wait 200
+wheel -8
+wait 200
+wheel -8
+wait 200
+wheel -8
+wait 200
+wheel -8
+wait 200
+shot help-away
+press close
+wait_window city
 wait 1000
 fake help coming
 wait 1500

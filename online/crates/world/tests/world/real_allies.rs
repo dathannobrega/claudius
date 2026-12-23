@@ -16,6 +16,14 @@ use std::collections::BTreeMap;
 const GARRISON: i32 = 32;
 const LEGION: i32 = 16;
 
+/// The notice about the end of a battle is for the two that fight it. The others know how it ended from the news.
+fn news(client: &TestClient) -> Option<BattleOutcome> {
+    client.other_updates.iter().find_map(|update| match update {
+        WorldUpdate::Battle(battle) => battle.outcome.clone(),
+        _ => None,
+    })
+}
+
 struct Siege {
     game: Game,
     attacker: Town,
@@ -49,6 +57,9 @@ impl Siege {
         }
         siege.game.start_again().await;
         siege.everybody_returns().await?;
+        // a city takes one legion more than it has forts, and the empire knows them from its monthly report
+        let report = format!("select count(*) from goal_cities where city = {} and legions >= 2", siege.host.city);
+        siege.game.eventually(&report, 1).await?;
         ally(&siege.game, &mut [&mut siege.host.client, &mut siege.helper.client]).await?;
         Ok(siege)
     }
@@ -97,7 +108,8 @@ impl Siege {
 
         let losses = [(&self.attacker, outcome.attacker_losses), (&self.helper, outcome.ally_losses)];
         for (town, losses) in losses {
-            let sql = "select sum(departed), sum(alive), sum(home) from legions l join marches m on m.id = l.march
+            let sql =
+                "select sum(l.departed), sum(l.alive), sum(l.home) from legions l join marches m on m.id = l.march
                        where m.origin = $1";
             let row = game.db.query_one(sql, &[&town.city]).await?;
             let [departed, alive, home] = [0, 1, 2].map(|column| row.get::<_, i64>(column) as i32);
@@ -137,7 +149,8 @@ async fn a_real_siege_with_the_legions_of_an_ally() -> Result<()> {
     assert_eq!(started(&helper.client), Some(battle));
     let late = reinforce(&mut helper.client, helper.city, host.city, &[3]).await?;
     let stage = StreamKey::Battle(battle);
-    tokio::try_join!(attacker.client.enter(stage), host.client.enter(stage), helper.client.enter(stage))?;
+    // the attacker stays away: a governor who comes and says nothing leaves his legions where they are
+    tokio::try_join!(host.client.enter(stage), helper.client.enter(stage))?;
 
     // the host may command the legions of the other one, and their owner may only look
     let order = helper.client.command(CMD_LEGION_MOVE, [1, 40, 40]);
@@ -148,15 +161,19 @@ async fn a_real_siege_with_the_legions_of_an_ally() -> Result<()> {
     tokio::try_join!(
         attacker.client.until("the end", is_over),
         host.client.until("the end", is_over),
-        helper.client.until("the end", is_over)
+        helper.client.until("the end", |client| news(client).is_some())
     )?;
     let result = outcome(&host.client).context("an outcome")?;
     for town in [&*attacker, helper, host] {
-        assert_eq!(outcome(&town.client).as_ref(), Some(&result));
+        assert_eq!(news(&town.client).as_ref(), Some(&result));
+    }
+    for town in [&*helper, host] {
         let mirror = &town.client.mirror;
         println!("{} hashes the same, different at {:?}", mirror.matched, mirror.mismatched);
         ensure!(mirror.mismatched.is_empty() && mirror.matched > 0, "the copies are different");
     }
+    let fallen = [result.attacker_losses, result.defender_losses + result.ally_losses];
+    assert!(fallen.iter().all(|&soldiers| soldiers > 0), "nobody fought: {result:?}");
     let came_late = host.client.notices.iter().any(|notice| match *notice {
         Notice::HelpArrived { march, battle: Some(into), .. } => march == late && into == battle,
         _ => false,
@@ -166,8 +183,12 @@ async fn a_real_siege_with_the_legions_of_an_ally() -> Result<()> {
         Notice::HelpFought { won, soldiers, losses, .. } => Some((won, soldiers, losses)),
         _ => None,
     };
+    // one for each of his armies, soon after the news
+    let armies = 1 + usize::from(came_late);
+    let has_heard = |client: &TestClient| client.notices.iter().filter_map(fought).count() >= armies;
+    helper.client.until("the thanks", has_heard).await?;
     let told: Vec<_> = helper.client.notices.iter().filter_map(fought).collect();
-    assert_eq!(told.len(), 1 + usize::from(came_late), "{told:?}");
+    assert_eq!(told.len(), armies, "{told:?}");
     assert!(told.iter().all(|army| army.0 != result.attacker_won), "{told:?}");
     assert_eq!(told.iter().map(|army| army.2).sum::<i32>(), result.ally_losses);
     assert_eq!(told.iter().map(|army| army.1 + army.2).sum::<i32>(), (told.len() as i32 + 1) * LEGION);
@@ -204,11 +225,7 @@ async fn a_real_siege_with_allies_and_a_server_that_dies() -> Result<()> {
     siege.game.eventually("select count(*) from battles where state = 2", 1).await?;
     // whoever comes later hears about it from the news
     siege.everybody_returns().await?;
-    let news = siege.helper.client.other_updates.iter().find_map(|update| match update {
-        WorldUpdate::Battle(battle) => battle.outcome.clone(),
-        _ => None,
-    });
-    let result = news.context("no news")?;
+    let result = news(&siege.helper.client).context("no news")?;
     let is_way_back = |update: &WorldUpdate| match update {
         WorldUpdate::March(march) => march.owner == siege.helper.client.account && march.mission == Mission::Reinforce,
         _ => false,
