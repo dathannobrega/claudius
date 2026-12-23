@@ -423,6 +423,9 @@ static void set_destination_at_standard(figure *f, const formation *m)
         x += ALTERNATIVE_POINTS[f->alternative_location_index].x;
         y += ALTERNATIVE_POINTS[f->alternative_location_index].y;
     }
+    if (sim_is_online()) {
+        map_grid_bound(&x, &y);
+    }
     f->destination_x = x;
     f->destination_y = y;
 }
@@ -562,8 +565,14 @@ void figure_soldier_action(figure *f)
     if (f->formation_at_rest || f->action_state == FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT) {
         layout = FORMATION_AT_REST;
     }
-    f->formation_position_x.soldier = m->x + formation_layout_position_x(layout, f->index_in_formation);
-    f->formation_position_y.soldier = m->y + formation_layout_position_y(layout, f->index_in_formation);
+    int x_place = m->x + formation_layout_position_x(layout, f->index_in_formation);
+    int y_place = m->y + formation_layout_position_y(layout, f->index_in_formation);
+    if (sim_is_online()) {
+        // next to the border a legion does not fit, and the way to a place outside is read from memory of something else
+        map_grid_bound(&x_place, &y_place);
+    }
+    f->formation_position_x.soldier = x_place;
+    f->formation_position_y.soldier = y_place;
     if (is_invader || formation_is_ally(m)) {
         // they have no fort where there is a place for each one
         int place = find_free_place(f->formation_position_x.soldier, f->formation_position_y.soldier, 0, is_invader);

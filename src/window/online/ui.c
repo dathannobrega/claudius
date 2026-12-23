@@ -12,6 +12,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "online/client/text.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -79,6 +80,13 @@ void ui_list_names(void (*callback)(const char *name))
 void ui_forget_names(void)
 {
     num_found = 0;
+}
+
+static void (*on_cut_text)(const uint8_t *text, int missing_width);
+
+void ui_watch_cut_texts(void (*callback)(const uint8_t *text, int missing_width))
+{
+    on_cut_text = callback;
 }
 #else
 static void remember_name(const char *name, int x, int y, int width, int height)
@@ -223,8 +231,8 @@ int ui_spinner(const char *name, int x, int y, int width, int value, int min, in
         value = value + step > max ? max : value + step;
     }
     if (data.is_drawing) {
-        text_draw_number_centered(value, x + SPINNER_BUTTON_WIDTH, y + 6, width - 2 * SPINNER_BUTTON_WIDTH,
-            FONT_NORMAL_BLACK);
+        ui_text_centered(online_text_number(value), x + SPINNER_BUTTON_WIDTH, y + 6, width - 2 * SPINNER_BUTTON_WIDTH,
+            FONT_NORMAL_BLACK, 0);
     }
     return value;
 }
@@ -430,6 +438,11 @@ static const uint8_t *fitting_text(const uint8_t *text, uint8_t *buffer, font_t 
     if (text_get_width(text, font) <= width) {
         return text;
     }
+#ifdef ONLINE_UI_SCRIPT
+    if (on_cut_text) {
+        on_cut_text(text, text_get_width(text, font) - width);
+    }
+#endif
     string_copy(text, buffer, TEXT_SIZE);
     text_ellipsize(buffer, font, width);
     return buffer;

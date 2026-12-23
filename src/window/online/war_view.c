@@ -3,7 +3,6 @@
 #include "city/view.h"
 #include "core/calc.h"
 #include "core/image_group.h"
-#include "core/lang.h"
 #include "core/time.h"
 #include "figure/formation.h"
 #include "figure/type.h"
@@ -215,13 +214,13 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     const uint8_t *soldiers = online_text(TR_ONLINE_SOLDIERS_OF, online_text_number(legion->alive),
         online_text_number(legion->initial), 0);
     const uint8_t *legion_does = legion_state(legion);
-    const uint8_t *name = lang_get_string(legion->name_group, legion->name_id);
+    const uint8_t *name = online_text_legion(legion->name_group, legion->name_id);
     if (legion->ally_city) {
         name = online_text(TR_ONLINE_HELP_LEGION_OF, name, online_empire_city_name(legion->ally_city), 0);
     }
     if (legion_does || (legion->ally_city && !is_gone)) {
         ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(legion_does ? legion_does : online_empire_city_name(legion->ally_city), x + 62, y + 6, width - 66,
+        ui_text_fit(legion_does ? legion_does : online_empire_city_name(legion->ally_city), x + 58, y + 6, width - 60,
             FONT_NORMAL_PLAIN, legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers, x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,

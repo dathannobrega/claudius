@@ -11,6 +11,7 @@
 #include "figure/formation.h"
 #include "figure/formation_legion.h"
 #include "figure/properties.h"
+#include "figuretype/soldier.h"
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
@@ -402,6 +403,32 @@ int testkit_count_strikes(void)
         total += building_get(id)->state == BUILDING_STATE_IN_USE && building_get(id)->strike_duration_days > 0;
     }
     return total;
+}
+
+int testkit_flee_at_border(int formation_id, int32_t *num_outside)
+{
+    formation *m = formation_get(formation_id);
+    int total = 0;
+    *num_outside = 0;
+    for (unsigned int id = 1; id < figure_count(); id++) {
+        figure *f = figure_get(id);
+        if (f->state == FIGURE_STATE_ALIVE && figure_is_legion(f) && (int) f->formation_id == formation_id) {
+            m->x = 1; // where the first soldiers are, says the game in every tick
+            m->y = 1;
+            m->layout = FORMATION_DOUBLE_LINE_1; // it has soldiers on all sides of that place
+            f->formation_at_rest = 0;
+            f->action_state = FIGURE_ACTION_148_FLEEING;
+            figure_soldier_action(f);
+            total++;
+            *num_outside += !map_grid_is_inside(f->destination_x, f->destination_y, 1);
+        }
+    }
+    return total;
+}
+
+void testkit_set_sentiment(int value)
+{
+    city_data.sentiment.value = value;
 }
 
 int testkit_get_figures(int type, int32_t *ids, int max)

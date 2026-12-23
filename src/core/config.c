@@ -153,6 +153,7 @@ static const char *ini_keys[] = {
 
 static const char *ini_string_keys[] = {
     "ui_language_dir",
+    "ui_text_language",
 };
 
 static int values[CONFIG_MAX_ENTRIES];
@@ -321,8 +322,9 @@ static void set_defaults(void)
     for (int i = 0; i < CONFIG_MAX_ENTRIES; ++i) {
         values[i] = default_values[i];
     }
-    snprintf(string_values[CONFIG_STRING_UI_LANGUAGE_DIR], CONFIG_STRING_VALUE_MAX, "%s",
-        default_string_values[CONFIG_STRING_UI_LANGUAGE_DIR]);
+    for (int i = 0; i < CONFIG_STRING_MAX_ENTRIES; ++i) {
+        snprintf(string_values[i], CONFIG_STRING_VALUE_MAX, "%s", default_string_values[i]);
+    }
 }
 
 void config_load(void)

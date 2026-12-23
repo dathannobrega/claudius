@@ -10,7 +10,6 @@
  */
 
 #define ONLINE_MAX_LEGIONS 20
-#define ONLINE_LEGION_NAME_SIZE 80
 
 typedef struct {
     cn_slot net;
@@ -32,7 +31,8 @@ typedef struct {
 typedef struct {
     sim_legion sim;
     int image_id;                    /**< Its standard */
-    uint8_t name[ONLINE_LEGION_NAME_SIZE];
+    int name_group;                  /**< For online_text_legion */
+    int name_id;
 } online_legion;
 
 /** Soldiers that are in the city of an ally to help him. Those on their way are not there yet */

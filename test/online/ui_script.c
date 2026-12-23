@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "city/population.h"
 #include "city/view.h"
+#include "core/encoding.h"
 #include "game/settings.h"
 #include "game/system.h"
 #include "graphics/renderer.h"
@@ -33,6 +34,7 @@
 #define DEFAULT_TIMEOUT 8000
 #define FRAMES_PER_KEY 20
 #define DRAG_STEPS 12
+#define MAX_CUT_TEXTS 200
 
 typedef enum {
     CONTINUE,    /* the next line in the same frame */
@@ -687,6 +689,24 @@ static int read_line(void)
     return 0;
 }
 
+/** Tells once about each text that does not fit, for whoever translates */
+static void report_cut_text(const uint8_t *text, int missing_width)
+{
+    static char reported[MAX_CUT_TEXTS][MAX_LINE];
+    static int num_reported;
+    char utf8[MAX_LINE];
+    encoding_to_utf8(text, utf8, MAX_LINE, 0);
+    for (int i = 0; i < num_reported; i++) {
+        if (strcmp(reported[i], utf8) == 0) {
+            return;
+        }
+    }
+    if (num_reported < MAX_CUT_TEXTS) {
+        snprintf(reported[num_reported++], MAX_LINE, "%s", utf8);
+        printf("cut text in %s, %d pixels too long: %s\n", window_name(), missing_width, utf8);
+    }
+}
+
 static void finish(void)
 {
     printf("script finished: %d failures\n", data.num_failures);
@@ -710,6 +730,7 @@ void ui_script_before_frame(void)
             printf("script %s not found\n", filename);
             exit(1);
         }
+        ui_watch_cut_texts(report_cut_text);
     }
     while (data.file) {
         if (!data.has_line) {

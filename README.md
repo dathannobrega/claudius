@@ -62,6 +62,9 @@ you are missing it, you can [download the update here](https://github.com/bvscha
 
 See [Running Julius](https://github.com/bvschaik/julius/wiki/Running-Julius) for further instructions and startup options.
 
+The options of the game choose the language of the texts that Augustus adds, whatever the language of your Caesar 3 is. See
+[The language of the game](docs/online/LANGUAGES.md).
+
 ## Manual
 
 Augustus changes are explained in detail in the comprehensive manual. Below you can find the links to the manual in a few language versions.
