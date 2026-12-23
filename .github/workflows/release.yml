@@ -9,10 +9,11 @@ on:
   workflow_dispatch:
   # nothing is published: it only shows that the packages can be made
   pull_request:
-    paths: ['online/crates/update/**', '.ci_scripts/**', 'cmake/Online.cmake', '.github/workflows/release.yml']
+    paths: ['online/crates/update/**', '.ci_scripts/**', 'cmake/Online.cmake', '.github/workflows/release.yml', '.github/workflows/package-macos.yml']
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release-${{ github.event_name == 'pull_request' && github.ref || 'master' }}
@@ -26,8 +27,7 @@ jobs:
   plan:
     # a pull request of somebody else can also come from a branch with the name master
     if: >-
-      github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     outputs:
@@ -38,18 +38,22 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+      - if: github.event_name == 'workflow_run'
+        run: .ci_scripts/tests_passed.sh ${{ github.event.workflow_run.id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: plan
         run: |
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
-  # A program that runs replaces itself, on each system
+  # A program that runs replaces itself, on each system. macOS is in package-macos.yml
   replace:
     needs: plan
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -98,36 +102,21 @@ jobs:
 
   macos:
     needs: plan
-    runs-on: macos-latest
-    env:
-      SDL_MIXER_VERSION: 2.8.1
-      BUILD_TARGET: mac
-      ONLINE_RELEASE: ${{ needs.plan.outputs.number }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.plan.outputs.commit }}
-          fetch-depth: 0
-          submodules: recursive
-      - uses: actions/cache@v4
-        with:
-          path: deps
-          key: macos-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
-      - run: |
-          ./.ci_scripts/setup_environment.sh
-          ./.ci_scripts/install_dependencies.sh
-          ./.ci_scripts/pack_assets.sh
-          ./.ci_scripts/run_cmake.sh
-          ./.ci_scripts/run_build.sh
-      - run: |
-          mv build/augustus.dmg claudius-macos.dmg
-          # the disk image is for people, this one is for the game that replaces itself
-          ditto -c -k --keepParent build/augustus.app claudius-macos.zip
-          .ci_scripts/check_package.sh macos claudius-macos.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: package-macos
-          path: claudius-macos.*
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      os: macos-latest
+      commit: ${{ needs.plan.outputs.commit }}
+      number: ${{ needs.plan.outputs.number }}
+
+  # GitHub often has no computer of the first kind, and gives up after a quarter of an hour
+  macos-again:
+    needs: [plan, macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.macos.result != 'success' }}
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      os: macos-15-intel
+      commit: ${{ needs.plan.outputs.commit }}
+      number: ${{ needs.plan.outputs.number }}
 
   linux:
     needs: plan
@@ -142,6 +131,7 @@ jobs:
           ref: ${{ needs.plan.outputs.commit }}
           fetch-depth: 0
           submodules: recursive
+      - uses: ilammy/setup-nasm@v1
       - run: |
           ./.ci_scripts/setup_environment.sh
           ./.ci_scripts/install_dependencies.sh
@@ -173,7 +163,11 @@ jobs:
           path: claudius-server-debian-x64.tar.gz
 
   publish:
-    needs: [plan, replace, windows, macos, linux, server]
+    needs: [plan, replace, windows, macos, macos-again, linux, server]
+    if: >-
+      !cancelled() && needs.replace.result == 'success' && needs.windows.result == 'success' &&
+      needs.linux.result == 'success' && needs.server.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos-again.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

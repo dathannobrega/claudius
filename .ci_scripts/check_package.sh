@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 case "$system" in
-    windows) unzip -q "$package"; program=augustus.exe; assets=assets; test -f SDL2.dll; test -f SDL2_mixer.dll ;;
+    windows) 7z x -bso0 "$package"; program=augustus.exe; assets=assets; test -f SDL2.dll; test -f SDL2_mixer.dll ;;
     macos) ditto -x -k "$package" .; program=augustus.app/Contents/MacOS/augustus; assets=augustus.app/Contents/Resources/assets
         codesign --verify --deep --strict augustus.app ;;
     linux) chmod +x "$package"; "$package" --appimage-extract > /dev/null; program=squashfs-root/usr/bin/augustus

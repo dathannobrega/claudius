@@ -8,7 +8,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 version=$(git -C "$root" describe --always --dirty --abbrev=9 --exclude '*')
-docker run --rm -v "$root:/claudius:ro" -v "$out:/out" -v claudius-online-package:/build \
+docker run --rm -v "$root:/claudius:ro" -v "$out:/out" -v claudius-online-package:/build -e OWNER="$(id -u):$(id -g)" \
     -e CARGO_TARGET_DIR=/build/target -e CARGO_HOME=/build/cargo -e JOBS="${JOBS:-4}" rust:1.90-slim-trixie sh -euc '
     export PATH="$PATH:/usr/local/cargo/bin" target=x86_64-unknown-linux-gnu
     export DEBIAN_FRONTEND=noninteractive
@@ -19,7 +19,9 @@ docker run --rm -v "$root:/claudius:ro" -v "$out:/out" -v claudius-online-packag
     rustup target add $target
     cd /claudius/online
     cargo build --release --locked --jobs "$JOBS" --target $target -p claudius-world -p claudius-sim-worker
-    mkdir -p /out/bin && cp /build/target/$target/release/claudius-world /build/target/$target/release/claudius-sim-worker /out/bin'
+    mkdir -p /out/bin && cp /build/target/$target/release/claudius-world /build/target/$target/release/claudius-sim-worker /out/bin
+    # in Linux they would belong to root, and could not be packed and removed
+    chown -R "$OWNER" /out/bin'
 cd "$out"
 mkdir -p res online/deploy
 cp -R "$root/res/maps" res/

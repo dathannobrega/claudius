@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -100,8 +100,10 @@ jobs:
           name: hashes-${{ matrix.os }}
           path: hashes/*.txt
 
+  # GitHub does not always have a computer of each kind of Mac: one of them is enough
   same-everywhere:
-    needs: hashes
+    needs: [cities, hashes]
+    if: ${{ !cancelled() && needs.cities.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v5
@@ -111,7 +113,8 @@ jobs:
       - run: |
           cd hashes
           if grep -r stopped .; then exit 1; fi
-          for system in ubuntu-24.04 ubuntu-24.04-arm macos-15; do
-            test -s hashes-$system/Tripontium.txt
-            diff -r hashes-ubuntu-24.04 hashes-$system
+          ls -d hashes-ubuntu-24.04-arm hashes-macos-*
+          for system in hashes-*; do
+            test -s "$system/Tripontium.txt"
+            diff -r hashes-ubuntu-24.04 "$system"
           done
