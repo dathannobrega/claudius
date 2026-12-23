@@ -48,7 +48,7 @@ async fn close(unit: &mut Unit, number: i32) -> Result<()> {
     unit.db().execute("update seasons set closed = $2 where number = $1", &[&number, &unit.now()]).await?;
     let sql = "select distinct account from standings order by account";
     let players: Vec<AccountId> = unit.db().query(sql, &[]).await?.iter().map(|row| row.get(0)).collect();
-    let counted = [Ranking::Trade, Ranking::War, Ranking::Glory].map(|ranking| ranking as i16);
+    let counted = [Ranking::Trade, Ranking::War, Ranking::Glory, Ranking::Builders].map(|ranking| ranking as i16);
     unit.db().execute("delete from standings where ranking = any($1)", &[&&counted[..]]).await?;
     unit.db().batch_execute("delete from trade_days; delete from victories").await?;
 

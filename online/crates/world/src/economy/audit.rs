@@ -93,6 +93,38 @@ const CHECKS: &[(&str, &str)] = &[
          from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
     ),
     (
+        "a gift for the great work waits for an answer that nobody was asked for, or the other way around",
+        "with waiting as (select id from work_gifts where not has_arrived),
+              asked as (select subject as id from crossings where purpose = 5)
+         select format('gift %s: %s waiting, %s asked', id, count(w.id), count(a.id))
+         from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
+    ),
+    (
+        "the great work got something else than what the ledger says",
+        "with entries as (select substr(operation, 6)::bigint as id, from_city as city, commodity, amount
+                          from ledger_entries where operation like 'work %')
+         select format('gift %s: %s of %s from the city %s, instead of %s of %s from %s', id, e.amount, e.commodity,
+                       e.city, g.quantity, g.resource, g.city)
+         from (select * from work_gifts where has_arrived) g full join entries e using (id)
+         where (g.quantity, g.resource, g.city) is distinct from (e.amount, e.commodity, e.city)",
+    ),
+    (
+        "a stage of the great work has not what the governors gave to it",
+        "with gifts as (select season, stage, resource, sum(quantity) as amount,
+                               sum(quantity) filter (where has_arrived) as arrived from work_gifts group by 1, 2, 3)
+         select format('season %s, stage %s, resource %s: %s of %s, the gifts are %s and %s', season, stage, resource,
+                       n.given, n.asked, g.arrived, g.amount)
+         from work_needs n left join gifts g using (season, stage, resource)
+         where n.given <> coalesce(g.arrived, 0) or coalesce(g.amount, 0) > n.asked",
+    ),
+    (
+        "a stage of the great work is ready and something is missing, or the other way around",
+        "select format('season %s, stage %s', season, stage) from work_stages s
+         where (s.finished is not null) <> not exists (select 1 from work_needs n
+             where n.season = s.season and n.stage = s.stage and n.given < n.asked)
+             and not exists (select 1 from works w where w.season = s.season and w.stage = s.stage and w.closed is not null)",
+    ),
+    (
         "goods at the gates that the city was not asked to take, or the other way around",
         "with goods as (select destination as city, resource, sum(quantity) as amount from shipments
                         where at_gates group by 1, 2),

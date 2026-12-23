@@ -1,6 +1,9 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
-use crate::{GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate};
+use crate::{
+    GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate, WorkNotice,
+    WorkRequest, WorkUpdate,
+};
 use serde::{Deserialize, Serialize};
 
 pub type AccountId = i64;
@@ -148,6 +151,10 @@ pub enum ClientMessage {
         from: CityId,
         to: CityId,
         formations: Vec<i32>,
+    },
+    Works {
+        request: u32,
+        what: WorkRequest,
     },
 }
 
@@ -379,6 +386,7 @@ pub enum WorldUpdate {
     Garrisons(Vec<Garrison>),
     /// What a city of the player has taken from its part of a [`RomeQuota`], see there.
     RomeUsed(RomeUsed),
+    Works(WorkUpdate),
 }
 
 /// A place in the empire where a city can be founded.
@@ -735,6 +743,7 @@ pub enum Notice {
         soldiers: i32,
         losses: i32,
     },
+    Works(WorkNotice),
 }
 
 /// Why legions leave the city of an ally.
@@ -816,10 +825,13 @@ pub enum MissedKind {
     /// His legions helped to defend `city`. Soldiers that fell.
     HelpWon,
     HelpLost,
+    /// Stages of the great work were built, `times` of them: `battle` is the season, `resource` the
+    /// [`WorkKind`](crate::WorkKind) and the quantity how much faster his goods travel since then, in percent. No city.
+    StageBuilt,
 }
 
 impl MissedKind {
-    pub const ALL: [MissedKind; 24] = [
+    pub const ALL: [MissedKind; 25] = [
         MissedKind::Bought,
         MissedKind::Sold,
         MissedKind::NoMoney,
@@ -844,6 +856,7 @@ impl MissedKind {
         MissedKind::PeaceEnding,
         MissedKind::HelpWon,
         MissedKind::HelpLost,
+        MissedKind::StageBuilt,
     ];
 }
 

@@ -1,5 +1,6 @@
 //! One player: a client of the game that founds a city and follows it.
 
+use crate::builder::{Builder, Gifts};
 use crate::governor::Governor;
 use crate::merchant::{Merchant, Trades};
 use crate::simulation::Simulation;
@@ -44,6 +45,7 @@ pub struct Report {
     pub inputs: u64,
     pub trades: Trades,
     pub wars: Wars,
+    pub gifts: Gifts,
 }
 
 pub struct Player {
@@ -63,6 +65,9 @@ pub struct Player {
     warrior: Warrior,
     march_pause: Option<Duration>,
     last_march: Instant,
+    builder: Builder,
+    gift_pause: Option<Duration>,
+    last_gift: Instant,
     /// The city or the battle that this player is in.
     place: Option<StreamKey>,
     /// The place where he asked to go, and the request.
@@ -94,6 +99,9 @@ impl Player {
             warrior: Warrior::new(number as u64 + 1),
             march_pause: (options.marches > 0.0).then(|| Duration::from_secs_f64(60.0 / options.marches)),
             last_march: Instant::now(),
+            builder: Builder::new(number as u64 + 1),
+            gift_pause: (options.gifts > 0.0).then(|| Duration::from_secs_f64(60.0 / options.gifts)),
+            last_gift: Instant::now(),
             place: None,
             entering: None,
             last_entry: None,
@@ -135,6 +143,7 @@ impl Player {
             self.govern();
             self.trade(city);
             self.attack(city);
+            self.build(city);
             self.step()?;
             std::thread::sleep(FRAME);
         }
@@ -147,6 +156,7 @@ impl Player {
         self.report.desyncs = stats.desyncs as u64;
         self.report.trades = self.merchant.trades;
         self.report.wars = self.warrior.wars;
+        self.report.gifts = self.builder.gifts;
         Ok(self.report)
     }
 
@@ -225,6 +235,7 @@ impl Player {
             }
             EventType::Reply => {
                 self.merchant.on_reply(event);
+                self.builder.on_reply(event);
                 self.warrior.on_event(&mut self.client, event);
             }
             EventType::ArmyApproaching
@@ -235,6 +246,7 @@ impl Player {
             | EventType::SeaBattle => {
                 self.warrior.on_event(&mut self.client, event);
             }
+            EventType::Works => self.builder.on_event(event),
             EventType::TradeDone => self.merchant.trades.done += 1,
             EventType::TradeFailed => self.merchant.trades.failed += 1,
             EventType::StreamClosed if event.value == CloseCode::ServerError as i32 => bail!("{:?} broke", self.place),
@@ -287,6 +299,14 @@ impl Player {
         if is_time && self.client.can_send_input() {
             self.last_march = Instant::now();
             self.warrior.attack(&mut self.client, city);
+        }
+    }
+
+    fn build(&mut self, city: CityId) {
+        let is_time = self.gift_pause.is_some_and(|pause| self.last_gift.elapsed() >= pause);
+        if is_time && self.client.can_send_input() {
+            self.last_gift = Instant::now();
+            self.builder.give(&mut self.client, city);
         }
     }
 

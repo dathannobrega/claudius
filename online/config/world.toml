@@ -374,3 +374,82 @@ per_receiver = 200               # from everybody together: many accounts cannot
 per_sender_allied = 300
 per_receiver_allied = 600
 shipments_per_day = 20           # of one player, however small they are
+
+# The great work: a lighthouse or a road that everybody builds together, one in each season. Its stages need goods and denarii,
+# and the goods of its builders travel faster. With this the denarii of the grown cities have somewhere to go
+[works]
+enabled = true
+stage_time = 604800              # 7 days: a stage lasts at least this long, and in this time nobody gives more than...
+most_shares = 3                  # ...so many equal parts, or the richest one would build it alone. After that everybody may
+# A stage grows with the governors who were in their cities in the last 7 days...
+active_time = 604800
+min_population = 500             # ...if so many people live there
+share_population = 2000          # so many people are worth one recipe of those below, twice as many two of them...
+smallest_share = 25              # ...but never less nor more than so much of one, in percent
+largest_share = 400
+# Nobody knows how rich the players will be, so each stage learns from the one before: it is larger if that was ready early in
+# its `stage_time`, and smaller if it took longer or was never ready, by so much at most, in percent
+grow_percent = 50
+shrink_percent = 60
+builder_percent = 50             # who gives half of an equal part is a builder
+boon_percent = 10                # and his goods need so much less time for each stage, until the end of the next season
+glory = 40                       # for an equal part of a stage
+
+# What the three stages need for each recipe
+[[works.lighthouse]]
+denarii = 6000
+stone = 60
+timber = 40
+[[works.lighthouse]]
+denarii = 8000
+bricks = 30
+sand = 50
+[[works.lighthouse]]
+denarii = 10000
+marble = 15
+oil = 20
+
+[[works.road]]
+denarii = 6000
+sand = 70
+stone = 50
+[[works.road]]
+denarii = 8000
+stone = 60
+bricks = 25
+[[works.road]]
+denarii = 10000
+marble = 12
+iron = 60
+
+# Where they stand, one for each season in this order, and then again. `x` and `y` are those of the map, as in atlas.toml
+[[works.places]]
+kind = "lighthouse"
+name = "Ostia"
+x = 407
+y = 452
+[[works.places]]
+kind = "road"
+name = "Brundisium"
+x = 497
+y = 457
+[[works.places]]
+kind = "lighthouse"
+name = "Alexandria"
+x = 729
+y = 736
+[[works.places]]
+kind = "road"
+name = "Dyrrachium"
+x = 595
+y = 454
+[[works.places]]
+kind = "lighthouse"
+name = "Gades"
+x = 70
+y = 601
+[[works.places]]
+kind = "road"
+name = "Londinium"
+x = 188
+y = 165

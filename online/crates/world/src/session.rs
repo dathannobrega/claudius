@@ -474,7 +474,8 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::EnterBattle { request, .. }
         | ClientMessage::SetSiegeWindow { request, .. }
         | ClientMessage::Society { request, .. }
-        | ClientMessage::Goals { request, .. } => Some(*request),
+        | ClientMessage::Goals { request, .. }
+        | ClientMessage::Works { request, .. } => Some(*request),
         ClientMessage::Hello(_)
         | ClientMessage::Auth { .. }
         | ClientMessage::LeaveCity

@@ -19,6 +19,7 @@ mod tests;
 mod tribute;
 
 use crate::empire::{Delivery, Unit};
+use crate::works;
 use anyhow::{bail, Context, Result};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
@@ -31,7 +32,7 @@ use tokio_postgres::Row;
 
 pub use audit::{audit, Audit};
 pub use config::{EconomyConfig, Quota, RomeConfig, TributeConfig};
-pub use goods::{worth as goods_worth, GOODS};
+pub use goods::{worth as goods_worth, DENARII, GOODS};
 pub use offers::{keep as keep_offers, Offer};
 pub use shipments::{distance, travel_time};
 
@@ -68,7 +69,7 @@ pub async fn handle_request(
 }
 
 /// Whether this player may send something through the gates of the city now.
-async fn governed(unit: &Unit, account: AccountId, city: CityId) -> Result<Result<(), RequestError>> {
+pub async fn governed(unit: &Unit, account: AccountId, city: CityId) -> Result<Result<(), RequestError>> {
     let statement = unit.prepare("select owner, battle is not null from cities where id = $1").await?;
     Ok(match unit.db().query_opt(&statement, &[&city]).await? {
         None => Err(RequestError::NotFound),
@@ -100,6 +101,13 @@ pub async fn on_event(unit: &mut Unit, city: CityId, event: &SimEvent) -> Result
         crossing::Purpose::Rome(id) => rome::on_answer(unit, id, asked.amount, done).await,
         crossing::Purpose::Fleet(march) => blockades::on_paid(unit, march, city, asked.amount, done).await,
         crossing::Purpose::Gift(id) => gifts::on_answer(unit, id, done).await,
+        crossing::Purpose::Work(gift) => {
+            // Rome builds with it, and nobody sees it again
+            let posting = ledger::Posting::new(format!("work {gift}"));
+            let (from, to) = (ledger::Account::City(city), ledger::Account::Rome);
+            ledger::post(unit, &[posting.with(asked.resource, done.into(), from, to)]).await?;
+            works::on_answer(unit, gift, done).await
+        }
     }
 }
 
@@ -224,6 +232,25 @@ pub async fn reward(unit: &Unit, city: CityId, request: RequestId, denarii: i32)
     crossing::send(unit, &credits, Delivery::WhenAwake).await
 }
 
+/// Asks a city for loads, or for denarii, for the great work. What it gives [`crate::works::on_answer`] hears.
+pub async fn ask_for_work(unit: &Unit, city: CityId, gift: i64, resource: Resource, amount: i32) -> Result<()> {
+    let purpose = crossing::Purpose::Work(gift);
+    let what = match resource {
+        DENARII => crossing::Move::Debit(purpose),
+        _ => crossing::Move::Export(purpose, resource),
+    };
+    crossing::send(unit, &[crossing::Crossing { city, what, amount }], Delivery::WakeUp).await
+}
+
+/// What a city can be asked for at once.
+pub fn largest_gift(resource: Resource) -> i32 {
+    if resource == DENARII {
+        MAX_AMOUNT
+    } else {
+        config().max_quantity
+    }
+}
+
 /// What the traders of the original game ask for a load. `None` if it cannot be traded.
 pub fn price(resource: Resource) -> Option<i32> {
     goods::find(resource).map(|good| good.price)
@@ -244,6 +271,8 @@ struct Place {
     position: (i16, i16),
     is_coastal: bool,
     closed: Option<Closed>,
+    /// Less time for the goods of its governor, in percent, by land and by sea. See [`crate::works`].
+    faster: [i32; 2],
 }
 
 /// The fleet in front of a port.
@@ -261,11 +290,14 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
     if cities.is_empty() {
         return Ok(Places::new());
     }
-    let sql = "select c.id, c.owner, s.x, s.y, s.coastal, b.id, b.owner, b.ends
-               from cities c join slots s on s.id = c.slot
-               left join blockades b on b.port = c.id and b.finished is null
-               where c.id = any($1)";
-    let rows = unit.db().query(&unit.prepare(sql).await?, &[&cities]).await?;
+    let sql = format!(
+        "select c.id, c.owner, s.x, s.y, s.coastal, b.id, b.owner, b.ends, {}
+         from cities c join slots s on s.id = c.slot
+         left join blockades b on b.port = c.id and b.finished is null
+         where c.id = any($1)",
+        works::faster("$2")
+    );
+    let rows = unit.db().query(&unit.prepare(&sql).await?, &[&cities, &unit.now()]).await?;
     let closed =
         |row: &Row| Some(Closed { blockade: row.get::<_, Option<_>>(5)?, owner: row.get(6), ends: row.get(7) });
     let place = |row: &Row| Place {
@@ -273,13 +305,14 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
         position: (row.get(2), row.get(3)),
         is_coastal: row.get(4),
         closed: closed(row),
+        faster: [row.get(8), row.get(9)],
     };
     Ok(rows.iter().map(|row| (row.get(0), place(row))).collect())
 }
 
 /// Rome has its harbour in Ostia.
 fn place_of(rome: &RomeConfig) -> Place {
-    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true, closed: None }
+    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true, closed: None, faster: [0; 2] }
 }
 
 fn resource_of(row: &Row, column: usize) -> Result<Resource> {

@@ -4,6 +4,7 @@
 //! simulation and compare its hashes with those of the server; the others only follow the turns, because one computer
 //! cannot simulate a hundred cities twice. It ends with an error if somebody could not play.
 
+mod builder;
 mod governor;
 mod merchant;
 mod player;
@@ -11,6 +12,7 @@ mod simulation;
 mod warrior;
 
 use anyhow::{bail, ensure, Context, Result};
+use builder::Gifts;
 use merchant::Trades;
 use player::{Player, Report};
 use std::collections::BTreeMap;
@@ -31,6 +33,7 @@ const USAGE: &str = "usage: claudius-bots --server ADDRESS --worker PROGRAM [opt
   --commands N        what each of them does to the city per second (default 0)
   --orders N          what each of them asks to the market or to Rome per second (default 0)
   --marches N         armies that each of them sends per minute, against anybody (default 0)
+  --gifts N           what each of them gives to the great work per minute (default 0)
   --ramp N            milliseconds between one player and the next (default 100)
   --data DIRECTORY    keys of the players; with the same directory the same players come back (default: bots)
   --name TEXT         beginning of their names (default: Bot)";
@@ -44,6 +47,7 @@ pub struct Options {
     pub commands: f64,
     pub orders: f64,
     pub marches: f64,
+    pub gifts: f64,
     pub ramp: Duration,
     pub data: PathBuf,
     pub name: String,
@@ -59,6 +63,7 @@ fn options() -> Result<Options> {
         commands: 0.0,
         orders: 0.0,
         marches: 0.0,
+        gifts: 0.0,
         ramp: Duration::from_millis(100),
         data: "bots".into(),
         name: "Bot".into(),
@@ -75,6 +80,7 @@ fn options() -> Result<Options> {
             "--commands" => options.commands = value.parse()?,
             "--orders" => options.orders = value.parse()?,
             "--marches" => options.marches = value.parse()?,
+            "--gifts" => options.gifts = value.parse()?,
             "--ramp" => options.ramp = Duration::from_millis(value.parse()?),
             "--data" => options.data = value.into(),
             "--name" => options.name = value,
@@ -173,6 +179,7 @@ fn show(reports: &[Report]) -> bool {
     );
     show_trades(reports);
     show_wars(reports);
+    show_gifts(reports);
     let is_compared = reports.iter().all(|r| !r.is_mirror || r.compared > 0);
     if !is_compared {
         println!("a mirror compared nothing: play for longer");
@@ -232,4 +239,26 @@ fn show_wars(reports: &[Report]) {
         sum(|w| w.played)
     );
     println!("{} notices of closed ports, {} of battles at sea", sum(|w| w.blockades), sum(|w| w.sea_battles));
+}
+
+fn show_gifts(reports: &[Report]) {
+    let sum = |value: fn(&Gifts) -> u64| reports.iter().map(|report| value(&report.gifts)).sum::<u64>();
+    if sum(|g| g.asked) == 0 {
+        return;
+    }
+    let mut refused: BTreeMap<i32, u64> = BTreeMap::new();
+    for (reason, times) in reports.iter().flat_map(|report| &report.gifts.refused) {
+        *refused.entry(*reason).or_default() += times;
+    }
+    println!(
+        "{} gifts for the great work, {} accepted, refused by ReplyCode {refused:?}",
+        sum(|g| g.asked),
+        sum(|g| g.accepted)
+    );
+    println!(
+        "{} notices of gifts that arrived, {} of cities without it, {} of stages that are ready",
+        sum(|g| g.given),
+        sum(|g| g.missing),
+        sum(|g| g.stages)
+    );
 }

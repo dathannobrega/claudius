@@ -6,7 +6,7 @@
 mod tests;
 
 use crate::empire::Unit;
-use crate::{economy, goals, neighbours, society, war};
+use crate::{economy, goals, neighbours, society, war, works};
 use anyhow::Result;
 use claudius_protocol::{
     AccountId, BattleId, CityId, ClientMessage, ReplyValue, RequestError, SimEvent, StreamKey, WorldUpdate,
@@ -66,6 +66,7 @@ impl Rules for EmpireRules {
                 | ClientMessage::TradeWithRome { .. } => economy::handle_request(unit, account, request).await,
                 ClientMessage::Society { what, .. } => society::handle_request(unit, account, what).await,
                 ClientMessage::Goals { what, .. } => goals::handle_request(unit, account, *what).await,
+                ClientMessage::Works { what, .. } => works::handle_request(unit, account, *what).await,
                 _ => war::handle_request(unit, account, request).await,
             }
         })
@@ -97,6 +98,7 @@ impl Rules for EmpireRules {
             Timer { name: "neighbours", run: |unit| Box::pin(neighbours::on_timer(unit)) },
             Timer { name: "goals", run: |unit| Box::pin(goals::on_timer(unit)) },
             Timer { name: "society", run: |unit| Box::pin(society::on_timer(unit)) },
+            Timer { name: "works", run: |unit| Box::pin(works::on_timer(unit)) },
         ]
     }
 
@@ -106,6 +108,7 @@ impl Rules for EmpireRules {
             updates.extend(war::snapshot(unit, account).await?);
             updates.extend(goals::snapshot(unit, account).await?);
             updates.extend(society::snapshot(unit, account).await?);
+            updates.extend(works::snapshot(unit, account).await?);
             Ok(updates)
         })
     }

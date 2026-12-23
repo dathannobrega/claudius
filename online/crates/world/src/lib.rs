@@ -23,4 +23,5 @@ mod supervisor;
 pub mod testing;
 pub mod war;
 pub mod worker;
+pub mod works;
 pub mod world;

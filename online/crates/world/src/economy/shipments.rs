@@ -38,6 +38,11 @@ pub fn travel_time(distance: i32, by_sea: bool) -> Millis {
     (crossing * i64::from(distance) / 1000).max(millis(config.shortest_trip))
 }
 
+/// The same with so much less time, in percent.
+fn faster_time(distance: i32, by_sea: bool, percent: i32) -> Millis {
+    (travel_time(distance, by_sea) * i64::from(100 - percent) / 100).max(millis(config().shortest_trip))
+}
+
 pub const COLUMNS: &str = "id, origin, destination, resource, quantity, by_sea, departed, arrives, at_gates,
     case when held_by is not null then arrives - way_left end";
 
@@ -113,7 +118,10 @@ pub async fn leave(unit: &mut Unit, departures: &[Departure], places: &Places) -
             (Some(a), Some(b)) if !is_home => (a.is_coastal && b.is_coastal, distance(a.position, b.position)),
             _ => (false, 0),
         };
-        let way = if length > 0 { travel_time(length, sea) } else { 0 };
+        // the road or the lighthouse that one of the two governors helped to build is good for both of them
+        let faster = [origin, places.get(&departure.destination)].into_iter().flatten();
+        let faster = faster.map(|place| place.faster[usize::from(sea)]).max().unwrap_or(0);
+        let way = if length > 0 { faster_time(length, sea, faster) } else { 0 };
         let receiver = places.get(&departure.destination).map(|place| place.owner);
         let closed = origin.filter(|_| sea).and_then(|origin| origin.closed);
         let closed = closed.filter(|closed| closed.ends > now && receiver != Some(closed.owner));
