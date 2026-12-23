@@ -62,7 +62,7 @@ wait 300
 rclick 300 300
 wait 2500
 expect_stat notices = 1
-# both at once
+# both at once. Why the last order was refused takes the place of the reason before it
 fake refuse
 tool road
 tile_click 1 1
@@ -72,7 +72,7 @@ wait 300
 rclick 300 300
 wait 500
 expect_stat warnings > 0
-expect_stat notices = 2
+expect_stat notices = 1
 shot first-steps-warning
 # soldiers at the gates, until the siege hours begin
 wait 15000
