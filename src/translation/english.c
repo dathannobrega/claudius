@@ -2986,7 +2986,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_REPLY_ALLIANCE_TAKEN, "There is already an alliance with this name." },
     { TR_ONLINE_REPLY_GOODS_REFUSED, "It can not be sent: one of the ports is closed, or one of you silenced the other." },
     { TR_ONLINE_REPLY_SENT_ENOUGH, "You can not send so much today." },
-    { TR_ONLINE_REPLY_RECEIVED_ENOUGH, "This governor has already received a lot today, or you have sent goods too many times. Try tomorrow." },
+    { TR_ONLINE_REPLY_RECEIVED_ENOUGH, "This governor has received enough today, or you have sent goods too often. Try tomorrow." },
     { TR_ONLINE_MISSED_GIFT, "Received: %1 %2" },
     { TR_ONLINE_MISSED_GIFT_FROM, "A gift from %1" },
     { TR_ONLINE_MISSED_PEACE_ENDING, "The governor of %1 ended the peace" },
