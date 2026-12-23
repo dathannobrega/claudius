@@ -465,14 +465,20 @@ async fn the_taxes_come_before_the_fort_in_the_cities_of_before() {
         .batch_execute(
             "alter table goal_cities drop column taxed;
              update goal_requests set step = 6 where step = 7;
-             update goal_cities set steps = steps & 63 | (steps & 128) >> 1;
+             update goal_cities set steps = (steps & 63) | ((steps & 128) >> 1);
              update goal_requests set state = 2, closed = 1 where id = (select max(id) from goal_requests where city = 1 and state = 0);
              update goal_requests set state = 2, closed = 1 where id = (select max(id) from goal_requests where city = 2 and state = 0)",
         )
         .await
         .unwrap();
     assert_eq!((done, taxed), (1, 2));
+    // each step is a bit, from 1 on. In PostgreSQL | and << have the same precedence: from left to right
+    let given = "select array_agg(steps order by city) from goal_cities";
+    let before: Vec<i32> = scene.client.query_one(given, &[]).await.unwrap().get(0);
+    assert_eq!(before, [0b111_1110, 0b111_1110, 0b111_1110, 0b1110]);
     scene.client.batch_execute(include_str!("../../migrations/0013_taxes.sql")).await.unwrap();
+    let after: Vec<i32> = scene.client.query_one(given, &[]).await.unwrap().get(0);
+    assert_eq!(after, [0b1011_1110, 0b1011_1110, 0b1011_1110, 0b1110], "all but the taxes");
     assert_eq!(steps(scene.requests(asked).await), [7, 0, 0]);
     assert_eq!(steps(scene.requests(young).await), [1, 2, 3]);
     // who has room for another one gets it, unless he collects them already
