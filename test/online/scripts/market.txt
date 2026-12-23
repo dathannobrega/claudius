@@ -95,4 +95,19 @@ shot market-keyboard-order
 expect_explained
 key Escape
 wait_window city
+# a city does not trade with itself, so its own cheap marble is not what the marble costs it
+key_until menu Escape
+press market
+wait_window market
+press goods 11
+expect_stat cheapest_11 = 128
+press side sell
+press price more
+wait 100
+press place order
+wait 600
+expect_stat own_orders = 1
+expect_stat cheapest_11 = 128
+shot market-own-order
+press close
 expect_stat desyncs = 0

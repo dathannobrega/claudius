@@ -306,6 +306,7 @@ static int find_rocks(int width, int height, int *area_x, int *area_y)
 
 static int64_t stat_value(const char *name)
 {
+    int resource;
     cn_stats stats;
     cn_get_stats(&stats);
     const online_driver_stats *driver = online_driver_get_stats();
@@ -348,6 +349,8 @@ static int64_t stat_value(const char *name)
             count += cn_march_get(i, &march) && march.to == own->net.id && march.state == CN_MARCH_MARCHING;
         }
         return count;
+    } else if (sscanf(name, "cheapest_%d", &resource) == 1) {
+        return online_empire_best_price(resource, 1);
     } else if (strcmp(name, "own_orders") == 0) {
         int count = 0;
         for (int i = 0; i < cn_order_count(); i++) {
