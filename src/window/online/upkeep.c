@@ -6,6 +6,7 @@
 #include "graphics/text.h"
 #include "online/client/text.h"
 #include "online/upkeep.h"
+#include "window/online/ui.h"
 
 #define MONUMENT_PANEL_BLOCKS 6
 
@@ -38,7 +39,7 @@ void window_online_upkeep_draw_legion(const formation *m, int x_title, int x_val
     int is_bad = upkeep_get_legion_condition(m->id) == UPKEEP_BAD;
     text_draw(translation_for(TR_ONLINE_UPKEEP_EQUIPMENT), x_title, y, FONT_NORMAL_BLACK, 0);
     text_draw(translation_for(get_condition_text(m)), x_value, y,
-        is_bad ? FONT_NORMAL_PLAIN : FONT_NORMAL_BLACK, is_bad ? COLOR_FONT_RED : 0);
+        is_bad ? FONT_NORMAL_PLAIN : FONT_NORMAL_BLACK, is_bad ? UI_COLOR_BAD : 0);
 }
 
 static const uint8_t *get_duration(int months)
@@ -56,7 +57,7 @@ static const uint8_t *get_duration(int months)
 static void draw_lines(const uint8_t *text, int x, int y, int width, int is_alert)
 {
     text_draw_multiline(text, x, y, width, 0, is_alert ? FONT_NORMAL_PLAIN : FONT_NORMAL_BLACK,
-        is_alert ? COLOR_FONT_RED : 0);
+        is_alert ? UI_COLOR_BAD : 0);
 }
 
 void window_online_upkeep_draw_legion_supplies(int x, int y, int width)

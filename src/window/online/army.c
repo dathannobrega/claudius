@@ -28,8 +28,8 @@ static struct {
     int demand;                              /**< Resource, 0 = only the loot */
     int formations[MAX_MARCHING];            /**< The chosen ones */
     int num_formations;
-    int is_waiting;
     ui_list list;
+    int is_sent;                       /**< From this window, and not from one that was closed since */
 } data;
 
 static int find_chosen(int formation_id)
@@ -75,12 +75,11 @@ static void drop_missing_legions(const online_legion *legions, int count)
 
 static void on_sent(int reply_code, int64_t id)
 {
-    data.is_waiting = 0;
     if (reply_code == CN_REPLY_OK) {
         translation_key key = data.mission == CN_MISSION_SIEGE ? TR_ONLINE_ARMY_SENT :
             data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SENT : TR_ONLINE_FLEET_SENT;
         online_notices_add(ONLINE_NOTICE_GOOD, online_text(key, online_empire_city_name(data.to), 0, 0));
-        if (window_is(WINDOW_ONLINE_ARMY)) {
+        if (window_is(WINDOW_ONLINE_ARMY) && data.is_sent) {
             window_go_back();
         }
     }
@@ -92,18 +91,23 @@ static void send_army(void)
     for (int i = 0; i < data.num_formations; i++) {
         formations[i] = data.formations[i];
     }
-    data.is_waiting = 1;
     int request = data.mission == CN_MISSION_SIEGE ?
         cn_send_march(data.from, data.to, formations, data.num_formations, data.demand) :
         data.mission == CN_MISSION_REINFORCE ? cn_reinforce(data.from, data.to, formations, data.num_formations) :
         cn_send_fleet(data.from, data.to, formations, data.num_formations, data.mission);
+    data.is_sent = 1;
     online_session_await(request, on_sent);
+    ui_button_waits("send it", request);
 }
 
 static void layout_legion(const online_legion *legion, int x, int y, int width)
 {
     int is_chosen = find_chosen(legion->sim.formation_id) >= 0;
     int is_available = can_march(legion);
+    if (is_available && !is_chosen && data.num_formations == MAX_MARCHING) {
+        ui_tooltip(x, y, width, ROW_HEIGHT - 2, online_text(TR_ONLINE_MOST_LEGIONS, online_text_number(MAX_MARCHING),
+            0, 0));
+    }
     int state = ui_area(ui_name("legion", legion->sim.formation_id), x, y, width, ROW_HEIGHT - 2);
     if (is_chosen) {
         ui_fill(x, y, width, ROW_HEIGHT - 2, 0xff5a2a18);
@@ -140,9 +144,21 @@ static void layout_legions(const online_legion *legions, int count, int x, int y
     int first = ui_list_begin(&data.list, x + 6, y + 6, TEXT_WIDTH - 12, list_height, ROW_HEIGHT, count);
     int visible = ui_list_visible_rows(list_height, ROW_HEIGHT);
     int width = TEXT_WIDTH - 12 - (count > visible ? 40 : 0);
-    for (int i = first; i < count && i < first + visible; i++) {
-        layout_legion(&legions[i], x + 6, y + 7 + (i - first) * ROW_HEIGHT, width);
+    // first those that can march
+    int index = 0;
+    for (int is_ready = 1; is_ready >= 0; is_ready--) {
+        for (int i = 0; i < count; i++) {
+            if (can_march(&legions[i]) != is_ready) {
+                continue;
+            }
+            if (index >= first && index < first + visible) {
+                ui_row(legions[i].sim.formation_id);
+                layout_legion(&legions[i], x + 6, y + 7 + (index - first) * ROW_HEIGHT, width);
+            }
+            index++;
+        }
     }
+    ui_row(0);
 }
 
 /** Legions of allies in the city that will be attacked */
@@ -337,11 +353,12 @@ static void layout(void)
     ui_text(summary, x, bottom - 22, is_too_small ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
-    int cannot_send = data.is_waiting || !data.num_formations || is_too_small;
-    if (ui_button("send it", x, bottom, width, 27, translation_for(data.is_waiting ? TR_ONLINE_WAITING :
-        data.mission == CN_MISSION_SIEGE ? TR_ONLINE_SEND_ARMY :
-        data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SEND : TR_ONLINE_SEND_FLEET),
-        cannot_send ? UI_DISABLED : UI_IMPORTANT)) {
+    const uint8_t *why_not = is_too_small ? summary : data.num_formations ? 0 :
+        translation_for(count > 0 ? TR_ONLINE_CHOOSE_LEGIONS : count < 0 ? TR_ONLINE_LEGIONS_UNKNOWN :
+            TR_ONLINE_NO_LEGIONS);
+    if (ui_button_unless("send it", x, bottom, width, 27, translation_for(data.mission == CN_MISSION_SIEGE ?
+        TR_ONLINE_SEND_ARMY : data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SEND : TR_ONLINE_SEND_FLEET),
+        UI_IMPORTANT, why_not)) {
         send_army();
     }
     if (ui_button("cancel", x + width + 16, bottom, width, 27, translation_for(TR_ONLINE_CANCEL), 0)) {

@@ -1,6 +1,8 @@
 #ifndef CITY_WARNING_H
 #define CITY_WARNING_H
 
+#include "core/time.h"
+
 #include <stdint.h>
 
 typedef enum {
@@ -109,8 +111,12 @@ int city_warning_show(warning_type type, int id);
 int city_warning_show_custom(const uint8_t *text, int id);
 
 int city_has_warnings(void);
+int city_has_warning_at(int position);
 
 const uint8_t *city_warning_get(int position);
+
+/** Whether something was told since then, new or again */
+int city_warning_was_shown_since(time_millis since);
 
 void city_warning_clear_id(int id);
 void city_warning_clear_all(void);

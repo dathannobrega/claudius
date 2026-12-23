@@ -113,7 +113,12 @@ const uint8_t *online_goals_ranking(int ranking)
 
 const uint8_t *online_goals_title(int ranking, int place)
 {
-    return online_text(TR_ONLINE_GOALS_TITLE, online_goals_ranking(ranking), online_text_number(place), 0);
+    // in words, because the fonts of the game have no ordinal signs
+    static const translation_key titles[] = {
+        TR_ONLINE_GOALS_TITLE_FIRST, TR_ONLINE_GOALS_TITLE_SECOND, TR_ONLINE_GOALS_TITLE_THIRD
+    };
+    int index = place < 1 ? 0 : place > 3 ? 2 : place - 1;
+    return online_text(titles[index], online_goals_ranking(ranking), 0, 0);
 }
 
 void online_goals_handle_event(const cn_event *event)

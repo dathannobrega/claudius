@@ -61,6 +61,8 @@ typedef struct {
 } conversation;
 
 static uint8_t typed[250];
+static uint8_t sent[sizeof(typed)];   /**< Until the server answers */
+static int64_t sent_to;
 static input_box typed_box = {
     .font = FONT_NORMAL_WHITE, .allow_punctuation = 1, .text = typed, .text_length = sizeof(typed)
 };
@@ -198,9 +200,26 @@ static void layout_lines(int x, int y, int width, int height)
 
 /* ---- What the player says ---- */
 
+static void on_sent(int reply_code, int64_t id)
+{
+    // nobody should have to write it again
+    if (reply_code != CN_REPLY_OK && !typed[0] && data.room != ROOM_EMPIRE && data.account == sent_to) {
+        int is_writing = ui_has_keyboard();
+        ui_release_keyboard();
+        string_copy(sent, typed, sizeof(typed));
+        if (is_writing) {
+            ui_focus_text_field(&typed_box);
+        }
+    }
+}
+
 static void send_typed(void)
 {
     char message[4 * sizeof(typed)];
+    if (cn_get_state() != CN_STATE_ONLINE) {
+        online_notices_add(ONLINE_NOTICE_BAD, translation_for(TR_ONLINE_NOT_CONNECTED));
+        return;
+    }
     encoding_to_utf8(typed, message, sizeof(message), 0);
     int has_text = 0;
     for (const char *c = message; *c; c++) {
@@ -209,7 +228,9 @@ static void send_typed(void)
     if (has_text && data.room == ROOM_EMPIRE) {
         cn_send_chat(message);
     } else if (has_text) {
-        online_society_write(data.account, message);
+        string_copy(typed, sent, sizeof(sent));
+        sent_to = data.account;
+        online_society_write(data.account, message, on_sent);
     }
     typed[0] = 0;
     ui_release_keyboard();
@@ -266,6 +287,7 @@ static void layout_people(int x, int y, int width, int height)
             continue;
         }
         int top = y + (i - first) * PERSON_HEIGHT;
+        ui_row(governor.account); // whoever writes now goes up
         int state = ui_area(ui_name("conversation", i - first), x, top, row_width, PERSON_HEIGHT);
         if (ui_is_drawing() && (state & UI_HOVERED)) {
             ui_frame(x, top, row_width, PERSON_HEIGHT - 1, COLOR_WHITE);
@@ -284,6 +306,7 @@ static void layout_people(int x, int y, int width, int height)
             return;
         }
     }
+    ui_row(0);
 }
 
 static void layout_private(int x, int y, int width, int height)
@@ -293,20 +316,20 @@ static void layout_private(int x, int y, int width, int height)
         layout_people(x, y, width, height);
         return;
     }
-    if (ui_button("all conversations", x, y, BACK_WIDTH, 22, translation_for(TR_ONLINE_ALL_CONVERSATIONS), UI_FILLED)) {
+    if (ui_button("all conversations", x, y, BACK_WIDTH, 24, translation_for(TR_ONLINE_ALL_CONVERSATIONS), UI_FILLED)) {
         go_to(ROOM_PRIVATE, 0);
         return;
     }
     const uint8_t *name = online_text_from_utf8(governor.name);
     if (governor.silenced) {
         name = online_text(TR_ONLINE_TALK_SILENCED, name, 0, 0);
-        if (ui_button("hear again", x + width - 130, y, 130, 22, translation_for(TR_ONLINE_HEAR_AGAIN), UI_FILLED)) {
-            online_society_silence(governor.account, 0);
+        if (ui_button("hear again", x + width - 130, y, 130, 24, translation_for(TR_ONLINE_HEAR_AGAIN), UI_FILLED)) {
+            ui_button_waits("hear again", online_society_silence(governor.account, 0));
         }
     }
     ui_text_fit(name, x + BACK_WIDTH + 8, y + 6, width - BACK_WIDTH - 8 - (governor.silenced ? 138 : 0),
         FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
-    layout_conversation(x, y + 26, width, height - 26);
+    layout_conversation(x, y + 28, width, height - 28);
 }
 
 /* ---- The three together ---- */
@@ -321,6 +344,7 @@ static void layout_tabs(int x, int y, int width, const cn_society *society)
         online_chat_unread(), society->unread_alliance, society->unread - society->unread_alliance
     };
     int tab_width = (width - 8) / 3;
+    ui_group(x, y, width, TAB_HEIGHT);
     for (int i = 0; i < 3; i++) {
         const uint8_t *title = translation_for(titles[i]);
         if (unread[i] > 0) {

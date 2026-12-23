@@ -89,7 +89,7 @@ static void layout_orders(int x, int y, int width)
         ui_text_lines(translation_for(TR_ONLINE_CHOOSE_RALLY), x, y, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    int layout = war_view_layout_formations(legion, rally_layout, x, y, width);
+    int layout = war_view_layout_formations(legion, rally_layout, x, y, width, 0);
     if (layout >= 0) {
         send_rally_point(data.selected, rally_x, rally_y, layout);
     }

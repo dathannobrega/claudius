@@ -1,0 +1,123 @@
+# The siege hours, armies and sieges with nothing but the keyboard: see README.md for the city
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+tab_to name
+erase 30
+text Quintus
+tab_to address
+erase 40
+text example.org
+key Return
+wait_name accept @20000
+wait 200
+tab_to accept
+key Return
+wait_window empire 20000
+wait 1000
+# the day is one stop, and the arrows go through its half hours
+tab_to siege window
+key Return
+wait_window siege_window
+wait 200
+tab_to half hour 18
+shot keyboard-siege-hours
+key Right
+key Space
+wait 100
+expect_focus half hour 19
+key Tab
+expect_focus earlier
+key Space
+key Space
+key Space
+key Shift+Tab
+expect_focus half hour 16
+tab_to save hours
+key Return
+wait 50
+expect_off save hours
+wait_window empire
+# into the city, whose legions are known only after a visit, and back to the map
+tab_to enter
+key Return
+wait_window city 20000
+wait 1000
+key_until menu Escape
+tab_to empire
+key Return
+wait_window empire
+wait 500
+# diplomacy: a member of the alliance gets help
+fake society own alliance
+wait 300
+tab_to diplomacy
+key Return
+wait_window diplomacy
+wait 300
+tab_to tab governors
+key Return
+wait 200
+tab_to governor 0
+key Return
+wait 200
+expect_explained
+shot keyboard-governor
+tab_to reinforce
+key Return
+wait_window army
+wait 300
+# nobody is chosen yet
+expect_off send it
+expect_explained
+shot keyboard-army
+tab_to legion 1
+key Space
+wait 100
+expect_on send it
+tab_to send it
+key Return
+wait 50
+expect_off send it
+wait_window diplomacy
+wait 500
+tab_to close
+key Return
+wait_window empire
+# and comes home again
+tab_to tab place
+key Right
+key Space
+wait 200
+tab_to recall *
+key Return
+wait_window popup
+wait 200
+shot keyboard-recall
+key Return
+wait_window empire
+wait 500
+expect_no_name recall *
+# a siege of the own city, commanded with the keyboard
+fake siege
+wait_window siege
+wait 300
+expect_explained
+tab_to command battle
+key Return
+wait_window battle 20000
+wait 2500
+tab_to legion 1
+key Return
+wait 200
+expect_on retreat legion
+expect_explained
+shot keyboard-battle
+tab_to retreat legion
+key Return
+wait 700
+shot keyboard-battle-retreat

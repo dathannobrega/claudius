@@ -3,6 +3,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "online/client/notices.h"
+#include "online/client/session.h"
 #include "window/online/ui.h"
 
 #define MAX_WIDTH 420
@@ -20,7 +21,11 @@ int window_online_notices_layout(int x, int y, int width)
     int top = y;
     // behind a dialog they would be seen twice, and could not be read
     int count = window_is_drawing_underlying() ? 0 : online_notices_count();
+    int is_battle = online_session_is_open() && online_session_place() == ONLINE_PLACE_BATTLE;
     for (int i = 0; i < count; i++) {
+        if (is_battle && !online_notices_is_news(i)) {
+            continue;
+        }
         const online_notice *notice = online_notices_get(i);
         int text_width = width - 2 * PADDING - STRIPE_WIDTH - (notice->on_click ? BUTTON_WIDTH + PADDING : 0);
         int largest;
@@ -42,6 +47,8 @@ int window_online_notices_layout(int x, int y, int width)
             break;
         }
         int state = ui_area(ui_name("notice", i), x, y, width, height);
+        ui_tooltip(x, y, width - (notice->on_click ? BUTTON_WIDTH + PADDING : 0), height,
+            translation_for(TR_ONLINE_NOTICE_DISMISS));
         if (!ui_is_drawing() && state) {
             ui_use_input();
             if (state & UI_CLICKED) {
@@ -56,8 +63,8 @@ int window_online_notices_layout(int x, int y, int width)
 
 void window_online_notices_layout_last(int x, int y, int width)
 {
-    static const color_t colors[] = { COLOR_BLACK, 0xff1f5a0c, 0xffa01000 };
-    int count = online_notices_count();
+    static const color_t colors[] = { COLOR_BLACK, 0xff1f5a0c, UI_COLOR_BAD };
+    int count = window_is_drawing_underlying() ? 0 : online_notices_count();
     if (!count) {
         return;
     }

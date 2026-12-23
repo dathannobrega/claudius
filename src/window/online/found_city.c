@@ -11,7 +11,7 @@
 #include "window/online/ui.h"
 
 #define WIDTH_BLOCKS 28
-#define HEIGHT_BLOCKS 22
+#define HEIGHT_BLOCKS 24
 #define MARGIN 24
 #define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
 
@@ -56,8 +56,10 @@ static void found_city(void)
         return;
     }
     ui_release_keyboard();
-    data.is_waiting = 1;
-    online_session_await(cn_found_city(data.slot, utf8), on_founded);
+    int request = cn_found_city(data.slot, utf8);
+    data.is_waiting = request > 0;
+    ui_button_waits("found it", request);
+    online_session_await(request, on_founded);
 }
 
 static void close_window(void)
@@ -100,6 +102,8 @@ static void layout(void)
     y += 54;
     ui_text(translation_for(TR_ONLINE_CITY_NAME), x, y, FONT_NORMAL_BLACK, 0);
     int is_accepted = ui_text_field("city name", &name_box, x, y + 16, TEXT_WIDTH / 16);
+    char utf8[CN_NAME_SIZE];
+    data.is_name_missing = data.is_name_missing && !online_text_name_to_utf8(name, utf8);
     if (data.is_name_missing) {
         ui_text(translation_for(TR_ONLINE_NAME_MISSING), x, y + 54, FONT_NORMAL_RED, 0);
     }
@@ -109,9 +113,10 @@ static void layout(void)
     ui_text_lines(translation_for(TR_ONLINE_FOUND_EXPLANATION), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
-    int is_founding = ui_button("found it", x, bottom, width, 27,
-        translation_for(data.is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_FOUND_CITY), data.is_waiting ? UI_DISABLED : 0);
-    int is_cancelled = ui_button("cancel", x + width + 16, bottom, width, 27, translation_for(TR_ONLINE_CANCEL), 0);
+    int is_founding = ui_button("found it", x, bottom, width, 27, translation_for(TR_ONLINE_FOUND_CITY), 0);
+    // the city is founded even if nobody waits for the answer
+    int is_cancelled = ui_button("cancel", x + width + 16, bottom, width, 27,
+        translation_for(data.is_waiting ? TR_ONLINE_CLOSE : TR_ONLINE_CANCEL), 0);
     if (is_cancelled) {
         close_window();
     } else if ((is_founding || is_accepted) && !data.is_waiting) {

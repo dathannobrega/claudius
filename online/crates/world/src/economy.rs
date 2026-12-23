@@ -146,7 +146,7 @@ pub async fn on_month(unit: &mut Unit, city: CityId) -> Result<()> {
 /// the beginning.
 pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let mut updates = orders::snapshot(unit, account).await?;
-    updates.extend(rome::snapshot(unit).await?);
+    updates.extend(rome::snapshot(unit, account).await?);
     updates.extend(shipments::snapshot(unit, account).await?);
     updates.extend(tribute::snapshot(unit).await?);
     Ok(updates)

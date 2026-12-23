@@ -3,6 +3,7 @@
 #include "building/construction.h"
 #include "city/view.h"
 #include "graphics/screen.h"
+#include "graphics/warning.h"
 #include "graphics/window.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
@@ -21,12 +22,14 @@
 #define MARGIN 8
 #define ARMY_WIDTH 420
 #define ARMY_HEIGHT 44
+#define ONE_LINE_HEIGHT 24
 #define MAX_ARMIES 3
 #define COLOR_HELP 0xff40a860
 #define BANNER_WIDTH 380
 #define ALERT_HEIGHT 24
 #define GOAL_WIDTH 420
 #define GOAL_HEIGHT 32
+#define MILLIS_PER_TICK 50
 
 static int is_alert_shown;
 
@@ -77,7 +80,8 @@ static int layout_armies(int x, int y, int width)
         ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_FONT_RED);
         // the defence orders are for those who come over land
         int has_button = march.mission == CN_MISSION_SIEGE && !window_is(WINDOW_ONLINE_DEFENCE);
-        int button_width = width >= 360 && has_button ? 130 : 0;
+        int button_width = width >= 360 && has_button ?
+            ui_text_width(translation_for(TR_ONLINE_DEFENCE_ORDERS), FONT_NORMAL_BLACK) + 24 : 0;
         int text_width = width - 24 - button_width;
         int is_fleet = march.mission != CN_MISSION_SIEGE;
         const uint8_t *when = march.state == CN_MARCH_WAITING ?
@@ -97,8 +101,9 @@ static int layout_armies(int x, int y, int width)
     return y;
 }
 
-/** Legions of allies on their way to the city, or to the battle in it */
-static int layout_help(int64_t city, int x, int y, int width)
+/** Legions of allies on their way to the city, or to the battle in it
+ *  @param height One line in a battle, to hide less of it, or two */
+static int layout_help(int64_t city, int x, int y, int width, int height)
 {
     int num_shown = 0;
     for (int i = 0; i < cn_march_count() && num_shown < MAX_ARMIES; i++) {
@@ -107,15 +112,23 @@ static int layout_help(int64_t city, int x, int y, int width)
             march.state != CN_MARCH_MARCHING) {
             continue;
         }
-        ui_glass(x, y, width, ARMY_HEIGHT);
-        ui_glass(x, y, width, ARMY_HEIGHT);
-        ui_fill(x + 1, y + 1, 5, ARMY_HEIGHT - 2, COLOR_HELP);
+        int is_short = height < ARMY_HEIGHT;
+        ui_glass(x, y, width, height);
+        ui_glass(x, y, width, height);
+        ui_fill(x + 1, y + 1, 5, height - 2, COLOR_HELP);
         ui_text_fit(online_text(TR_ONLINE_HELP_OF, online_empire_city_name(march.from),
-            online_text_number(march.soldiers), 0), x + 14, y + 8, width - 24, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
-            width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
-        ui_block_mouse(x, y, width, ARMY_HEIGHT);
-        y += ARMY_HEIGHT + 4;
+            online_text_number(march.soldiers), 0), x + 14, y + (is_short ? 6 : 8), width - (is_short ? 118 : 24),
+            FONT_NORMAL_WHITE, 0);
+        if (is_short) {
+            ui_text_right(online_text_until(march.arrives), x + width - 100, y + 6, 92, FONT_NORMAL_PLAIN,
+                UI_COLOR_DIM);
+        } else {
+            ui_text_fit(online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0), x + 14, y + 25,
+                width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        }
+        ui_tooltip(x, y, width, height, online_text(TR_ONLINE_ARMY_ARRIVES_IN, online_text_until(march.arrives), 0, 0));
+        ui_block_mouse(x, y, width, height);
+        y += height + 4;
         num_shown++;
     }
     return y;
@@ -129,7 +142,7 @@ static void layout_status(void)
     cn_stats stats;
     cn_get_stats(&stats);
     const uint8_t *text = online_text(stats.is_quic ? TR_ONLINE_STATUS : TR_ONLINE_STATUS_TCP,
-        online_text_number(stats.rtt_ms), online_text_number(stats.buffered_ticks), 0);
+        online_text_number(stats.rtt_ms), online_text_number(stats.buffered_ticks * MILLIS_PER_TICK), 0);
     int width = ui_text_width(text, FONT_NORMAL_WHITE) + 16;
     int y = view.y + view.height - 26;
     ui_glass(view.x + MARGIN, y, width, 22);
@@ -173,7 +186,7 @@ static void layout_goal(void)
     if (!ui_is_drawing() && state) {
         ui_use_input();
         if (state & UI_CLICKED) {
-            window_online_goals_show();
+            window_online_goals_show_requests();
         }
     }
 }
@@ -203,14 +216,17 @@ static void layout(void)
     int y = view.y + MARGIN;
     int width = view.width - 2 * MARGIN < ARMY_WIDTH ? view.width - 2 * MARGIN : ARMY_WIDTH;
     if (online_session_place() == ONLINE_PLACE_CITY) {
+        // what the game itself says is drawn over everything
+        int bottom = warning_bottom_left_of(x + width);
+        y = bottom + 4 > y ? bottom + 4 : y;
         y = layout_blockade(x, y, width);
         y = layout_armies(x, y, width);
-        y = layout_help(online_session_place_id(), x, y, width);
+        y = layout_help(online_session_place_id(), x, y, width, ARMY_HEIGHT);
     } else {
         y += WAR_STATUS_HEIGHT + 4;
         cn_battle battle;
         if (online_empire_find_battle(online_session_place_id(), &battle) && !battle.is_over) {
-            y = layout_help(battle.city, x, y, width);
+            y = layout_help(battle.city, x, y, width, ONE_LINE_HEIGHT);
         }
     }
     window_online_notices_layout(x, y, width);
@@ -239,6 +255,7 @@ void window_online_hud_draw(void)
 int window_online_hud_handle_input(const mouse *m, const hotkeys *h)
 {
     if (!online_session_is_open()) {
+        ui_forget_keys();
         return 0;
     }
     find_view();

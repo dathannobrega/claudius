@@ -153,6 +153,8 @@ static void layout_connecting(void)
 static void layout_status(int y)
 {
     int width = data.width - 2 * MARGIN;
+    char utf8[CN_NAME_SIZE];
+    data.is_name_missing = data.is_name_missing && !online_text_name_to_utf8(name, utf8);
     if (cn_get_state() != CN_STATE_FAILED && !data.is_name_missing) {
         y += ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
         if (language_choice_is_possible() && language_choice_get() != LANGUAGE_CHOICE_AUTOMATIC) {
@@ -166,7 +168,7 @@ static void layout_status(int y)
     ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
     translation_key title = is_dangerous ? TR_ONLINE_DANGER :
         was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
-    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_RED, 0);
+    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 
@@ -179,6 +181,7 @@ static int layout_languages(int y)
     int width = (data.width - 2 * MARGIN - (LANGUAGE_CHOICE_MAX - 1) * LANGUAGE_GAP) / LANGUAGE_CHOICE_MAX;
     language_choice current = language_choice_get();
     ui_text(translation_for(TR_ONLINE_LANGUAGE), data.x + MARGIN, y, FONT_NORMAL_BLACK, 0);
+    ui_group(data.x + MARGIN, y + 16, data.width - 2 * MARGIN, 26);
     for (int i = 0; i < LANGUAGE_CHOICE_MAX; i++) {
         if (ui_button(ui_name("language", i), data.x + MARGIN + i * (width + LANGUAGE_GAP), y + 16, width, 26,
             language_choice_name(i), i == current ? UI_SELECTED : 0) && i != current) {

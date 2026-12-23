@@ -333,6 +333,9 @@ pub enum RequestError {
     NotAllied,
     #[error("no more legions of allies fit in the city")]
     CampFull,
+    /// Of Rome, for the whole empire. `QuotaExceeded` is about the part of one city.
+    #[error("the empire has used up what Rome trades")]
+    EmpireQuotaExceeded,
 }
 
 // ---------------------------------------------------------------- shared state of the empire
@@ -372,6 +375,8 @@ pub enum WorldUpdate {
     Society(SocietyUpdate),
     /// What defends the cities of the server, by their strength from 1 on. They never change while the server runs.
     Garrisons(Vec<Garrison>),
+    /// What a city of the player has taken from its part of a [`RomeQuota`], see there.
+    RomeUsed(RomeUsed),
 }
 
 /// A place in the empire where a city can be founded.
@@ -567,14 +572,34 @@ pub struct BattleOutcome {
     pub loot: Vec<(Resource, i32)>,
 }
 
-/// What Rome still buys and sells this month.
+/// What Rome still buys and sells until `renews`. There are two limits, one for the whole empire and one for each city,
+/// and a trade must fit in both of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RomeQuota {
     pub resource: Resource,
     pub buys_at: i32,
     pub sells_at: i32,
+    /// In the whole empire.
     pub buys_left: i32,
     pub sells_left: i32,
+    pub renews: Millis,
+    /// The part of each city, from one renewal to the next. What it has used of it, only its owner hears: [`RomeUsed`].
+    pub city_buys: i32,
+    pub city_sells: i32,
+    /// What an order of a city may ask or offer for a load.
+    pub lowest_price: i32,
+    pub highest_price: i32,
+}
+
+/// Only for the period of the [`RomeQuota`] that `renews` at the same time. A city that has none has used nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RomeUsed {
+    pub city: CityId,
+    pub resource: Resource,
+    /// By Rome, from the city.
+    pub bought: i32,
+    /// By Rome, to the city.
+    pub sold: i32,
     pub renews: Millis,
 }
 

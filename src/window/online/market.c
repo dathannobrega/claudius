@@ -1,6 +1,7 @@
 #include "market.h"
 
 #include "game/resource.h"
+#include "graphics/panel.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/input.h"
@@ -17,10 +18,12 @@
 #include <string.h>
 
 #define WIDTH_BLOCKS 49
-#define HEIGHT_BLOCKS 37
+#define HEIGHT_BLOCKS 37        /* All that fits on the smallest screen */
+#define MORE_BLOCKS 4           /* Rows that are easier to hit, where there is room */
 #define MARGIN 16
 #define LIST_WIDTH 256
 #define LIST_ROW_HEIGHT 21
+#define LARGE_ROW_HEIGHT 24
 #define RIGHT_X (MARGIN + LIST_WIDTH + 12)
 #define RIGHT_WIDTH (WIDTH_BLOCKS * 16 - RIGHT_X - MARGIN)
 #define ROW_HEIGHT 20
@@ -28,7 +31,7 @@
 #define MOVEMENT_ROW_HEIGHT 40
 #define MAX_SHOWN_ORDERS 200
 #define MAX_QUANTITY 200
-#define MAX_PRICE 10000
+#define USUAL_QUANTITY 10
 
 enum { SIDE_BUY = 0, SIDE_SELL = 1 };
 
@@ -47,14 +50,18 @@ static struct {
     int price;
     int rome_quantity;
     int is_waiting;
-    int64_t order_to_cancel;
     ui_list sell_list;
     ui_list buy_list;
     ui_list own_list;
     ui_list shipment_list;
-} data = { 0, RESOURCE_WHEAT, TAB_OFFERS, SIDE_BUY, 10, 0, 10 };
+} data = { 0, RESOURCE_WHEAT, TAB_OFFERS, SIDE_BUY, USUAL_QUANTITY, 0, USUAL_QUANTITY };
 
 static cn_order sorted[MAX_SHOWN_ORDERS];
+
+static int more_blocks(void)
+{
+    return screen_height() >= (HEIGHT_BLOCKS + MORE_BLOCKS) * BLOCK_SIZE ? MORE_BLOCKS : 0;
+}
 
 /* ---- What there is ---- */
 
@@ -101,20 +108,44 @@ static int find_rome(int resource, cn_rome_quota *quota)
     return 0;
 }
 
-/** Only known inside of the city. @return -1 if not */
-static int stored_in_city(int resource)
+/** Only known inside of the city. @return 0 if not */
+static int get_city(sim_summary *summary)
 {
     if (!data.city || !online_session_is_open() || online_session_place() != ONLINE_PLACE_CITY ||
         online_session_place_id() != data.city) {
-        return -1;
+        return 0;
     }
-    sim_summary summary;
-    sim_get_summary(&summary);
-    return summary.stored[resource];
+    return sim_get_summary(summary) == SIM_OK;
 }
 
-static void suggest_price(void)
+/** @return -1 if not known */
+static int stored_in_city(int resource)
 {
+    sim_summary summary;
+    return get_city(&summary) ? summary.stored[resource] : -1;
+}
+
+/** Those that the server accepts for an order */
+static void find_prices(int *lowest, int *highest)
+{
+    cn_rome_quota quota;
+    *lowest = *highest = 1;
+    if (find_rome(data.resource, &quota)) {
+        *lowest = quota.lowest_price;
+        *highest = quota.highest_price;
+    }
+}
+
+/** The server cuts a sale down to what is stored */
+static int most_to_order(void)
+{
+    int stored = data.side == SIDE_SELL ? stored_in_city(data.resource) : -1;
+    return stored > 0 && stored < MAX_QUANTITY ? stored : MAX_QUANTITY;
+}
+
+static void suggest_order(void)
+{
+    data.quantity = most_to_order() < USUAL_QUANTITY ? most_to_order() : USUAL_QUANTITY;
     // what would be served at once, or else what Rome pays
     int price = online_empire_best_price(data.resource, data.side == SIDE_BUY ? SIDE_SELL : SIDE_BUY);
     if (!price) {
@@ -150,56 +181,156 @@ static void on_rome_traded(int reply_code, int64_t id)
     }
 }
 
-static void wait_for(int request, void (*callback)(int reply_code, int64_t id))
+static void wait_for(const char *button, int request, void (*callback)(int reply_code, int64_t id))
 {
     if (request > 0) {
         data.is_waiting = 1;
         online_session_await(request, callback);
+        ui_button_waits(button, request);
     }
 }
 
-static int can_trade(void)
+/** @return 0 if the player can ask for something */
+static const uint8_t *why_no_trade(void)
 {
-    return data.city && !data.is_waiting && !online_session_is_reconnecting();
+    return !data.city ? translation_for(TR_ONLINE_MARKET_NEEDS_CITY) :
+        online_session_is_reconnecting() ? translation_for(TR_ONLINE_NOT_CONNECTED) :
+        data.is_waiting ? translation_for(TR_ONLINE_WAITING_HELP) : 0;
+}
+
+/** Of what the city does not have it can neither sell nor pay anything */
+static const uint8_t *why_no_order(void)
+{
+    sim_summary summary;
+    int lowest, highest;
+    find_prices(&lowest, &highest);
+    if (why_no_trade()) {
+        return why_no_trade();
+    } else if (highest <= 1) {
+        return translation_for(TR_ONLINE_NOT_TRADED);
+    } else if (!get_city(&summary)) {
+        return 0;
+    } else if (data.side == SIDE_SELL) {
+        return summary.stored[data.resource] > 0 ? 0 : online_text_reply(CN_REPLY_NO_GOODS);
+    }
+    return summary.treasury >= (int64_t) data.quantity * data.price ? 0 : online_text_reply(CN_REPLY_NO_MONEY);
 }
 
 /* ---- The list of goods ---- */
 
 static void layout_goods(int x, int y)
 {
+    const int row_height = more_blocks() ? LARGE_ROW_HEIGHT : LIST_ROW_HEIGHT;
+    const int text_y = (row_height - 11) / 2;
     ui_text(translation_for(TR_ONLINE_GOODS), x + 28, y, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_BUY), x + LIST_WIDTH - 127, y, 58, FONT_NORMAL_BLACK, 0);
     ui_text_right(translation_for(TR_ONLINE_BEST_SELL), x + LIST_WIDTH - 62, y, 58, FONT_NORMAL_BLACK, 0);
     ui_tooltip(x + LIST_WIDTH - 122, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_BUY_TOOLTIP));
     ui_tooltip(x + LIST_WIDTH - 62, y - 4, 58, 18, translation_for(TR_ONLINE_BEST_SELL_TOOLTIP));
     y += 16;
-    ui_inner_panel(x, y, LIST_WIDTH / 16, 29);
+    ui_inner_panel(x, y, LIST_WIDTH / 16, 29 + more_blocks());
     y += 9;
+    ui_group(x, y, LIST_WIDTH, row_height * (RESOURCE_MAX - RESOURCE_MIN));
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
-        int state = ui_area(ui_name("goods", resource), x + 4, y, LIST_WIDTH - 8, LIST_ROW_HEIGHT);
+        int state = ui_area(ui_name("goods", resource), x + 4, y, LIST_WIDTH - 8, row_height);
         int is_selected = resource == data.resource;
         if (is_selected) {
-            ui_fill(x + 5, y, LIST_WIDTH - 10, LIST_ROW_HEIGHT, 0xff7a3018);
+            ui_mark_selected();
+            ui_fill(x + 5, y, LIST_WIDTH - 10, row_height, 0xff7a3018);
         }
         if (is_selected || (ui_is_drawing() && (state & UI_HOVERED))) {
-            ui_frame(x + 5, y, LIST_WIDTH - 10, LIST_ROW_HEIGHT, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
+            ui_frame(x + 5, y, LIST_WIDTH - 10, row_height, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
         }
         if (state & UI_CLICKED) {
             data.resource = resource;
-            suggest_price();
+            suggest_order();
         }
-        ui_image_in(resource_get_data(resource)->image.icon, x + 8, y + 1, 20, 19);
-        ui_text_fit(online_text_resource(resource), x + 32, y + 5, LIST_WIDTH - 156, FONT_NORMAL_WHITE, 0);
+        ui_image_in(resource_get_data(resource)->image.icon, x + 8, y + (row_height - 19) / 2, 20, 19);
+        ui_text_fit(online_text_resource(resource), x + 32, y + text_y, LIST_WIDTH - 156, FONT_NORMAL_WHITE, 0);
         int buy = online_empire_best_price(resource, SIDE_BUY);
         int sell = online_empire_best_price(resource, SIDE_SELL);
         const uint8_t *none = (const uint8_t *) "-";
-        ui_text_right(buy ? online_text_number(buy) : none, x + LIST_WIDTH - 122, y + 5, 54, FONT_NORMAL_WHITE, 0);
-        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + 5, 54, FONT_NORMAL_WHITE, 0);
-        y += LIST_ROW_HEIGHT;
+        ui_text_right(buy ? online_text_number(buy) : none, x + LIST_WIDTH - 122, y + text_y, 54, FONT_NORMAL_WHITE, 0);
+        ui_text_right(sell ? online_text_number(sell) : none, x + LIST_WIDTH - 66, y + text_y, 54, FONT_NORMAL_WHITE,
+            0);
+        y += row_height;
     }
 }
 
 /* ---- Rome ---- */
+
+typedef struct {
+    int side;                   /**< what the city does */
+    int price;                  /**< 0 if Rome never does it */
+    int part;                   /**< of each city, from one renewal to the next */
+    int left_of_city;
+    int left_of_empire;
+    int most;                   /**< that this city can trade now */
+    const uint8_t *why_not;     /**< if that is nothing */
+} rome_side;
+
+/** Both limits of Rome, and what the city has to give if we are inside of it: what is offered is never refused */
+static void find_rome_side(const cn_rome_quota *quota, int side, rome_side *result)
+{
+    int is_sale = side == SIDE_SELL;
+    cn_rome_part part = { 0, 0, 0, 0 };
+    cn_rome_part_get(data.city, data.resource, &part);
+    result->side = side;
+    result->price = is_sale ? quota->buys_at : quota->sells_at;
+    result->part = is_sale ? part.buys : part.sells;
+    result->left_of_city = is_sale ? part.buys_left : part.sells_left;
+    result->left_of_empire = is_sale ? quota->buys_left : quota->sells_left;
+    result->most = result->left_of_city < result->left_of_empire ? result->left_of_city : result->left_of_empire;
+    result->why_not = 0;
+    sim_summary summary;
+    if (!result->price) {
+        result->most = 0;
+        result->why_not = translation_for(is_sale ? TR_ONLINE_ROME_DOES_NOT_BUY : TR_ONLINE_ROME_DOES_NOT_SELL);
+    } else if (result->most <= 0) {
+        result->most = 0;
+        result->why_not = online_text_reply(result->left_of_city <= result->left_of_empire ?
+            CN_REPLY_QUOTA_EXCEEDED : CN_REPLY_EMPIRE_QUOTA_EXCEEDED);
+    } else if (get_city(&summary)) {
+        int available = is_sale ? summary.stored[data.resource] : summary.treasury / result->price;
+        if (available <= 0) {
+            result->most = 0;
+            result->why_not = online_text_reply(is_sale ? CN_REPLY_NO_GOODS : CN_REPLY_NO_MONEY);
+        } else if (available < result->most) {
+            result->most = available;
+        }
+    }
+}
+
+static void layout_rome_side(const rome_side *rome, const char *name, int x, int y, int width)
+{
+    int is_sale = rome->side == SIDE_SELL;
+    int quantity = data.rome_quantity < rome->most ? data.rome_quantity : rome->most;
+    const uint8_t *text = translation_for(is_sale ? TR_ONLINE_SELL : TR_ONLINE_BUY);
+    if (!rome->price) {
+        text = translation_for(is_sale ? TR_ONLINE_ROME_DOES_NOT_BUY : TR_ONLINE_ROME_DOES_NOT_SELL);
+    } else if (quantity) {
+        text = online_text(is_sale ? TR_ONLINE_SELL_TO_ROME : TR_ONLINE_BUY_FROM_ROME, online_text_number(quantity),
+            online_text_number((int64_t) quantity * rome->price), 0);
+    }
+    // which of the two limits is in the way: waiting for the others or using less are not the same
+    const uint8_t *why_not = rome->why_not ? rome->why_not : why_no_trade();
+    const uint8_t *limits = online_text(TR_ONLINE_ROME_LIMITS, online_text_number(rome->part),
+        online_text_number(rome->left_of_empire), 0);
+    ui_tooltip(x, y, width, 48, why_not ? why_not : limits);
+    if (ui_button_unless(name, x, y, width, 26, text, 0, why_not)) {
+        wait_for(name, cn_trade_with_rome(data.city, rome->side, data.resource, quantity), on_rome_traded);
+    }
+    if (!rome->price) {
+        return;
+    }
+    int is_of_city = data.city && rome->left_of_city <= rome->left_of_empire;
+    int left = is_of_city ? rome->left_of_city : rome->left_of_empire;
+    const uint8_t *limit = left > 0 ?
+        online_text(is_of_city ? TR_ONLINE_ROME_QUOTA : TR_ONLINE_ROME_QUOTA_OF_EMPIRE, online_text_number(rome->price),
+            online_text_number(left), 0) :
+        translation_for(is_of_city ? TR_ONLINE_ROME_PART_USED : TR_ONLINE_ROME_EMPIRE_USED);
+    ui_text_centered(limit, x, y + 32, width, FONT_NORMAL_BLACK, 0);
+}
 
 static void layout_rome(int x, int y)
 {
@@ -209,36 +340,22 @@ static void layout_rome(int x, int y)
         ui_text_fit(translation_for(TR_ONLINE_ROME_NO_TRADE), x + 60, y + 6, RIGHT_WIDTH - 60, FONT_NORMAL_BLACK, 0);
         return;
     }
-    int most = quota.sells_left > quota.buys_left ? quota.sells_left : quota.buys_left;
+    rome_side buy, sell;
+    find_rome_side(&quota, SIDE_BUY, &buy);
+    find_rome_side(&quota, SIDE_SELL, &sell);
+    int most = buy.most > sell.most ? buy.most : sell.most;
+    // what was chosen comes back with the next goods or the next quota
+    int shown = data.rome_quantity < most ? data.rome_quantity : most;
     ui_text(translation_for(TR_ONLINE_QUANTITY), x + 60, y + 6, FONT_NORMAL_BLACK, 0);
-    data.rome_quantity = ui_large_spinner("rome quantity", x + 150, y, 170, data.rome_quantity, 1, most > 1 ? most : 1,
-        1, 10);
+    int quantity = ui_large_spinner("rome quantity", x + 150, y, 170, shown, most ? 1 : 0, most, 1, 10);
+    if (quantity != shown) {
+        data.rome_quantity = quantity;
+    }
     ui_text_fit(online_text(TR_ONLINE_ROME_RENEWS, online_text_until_short(quota.renews), 0, 0), x + 332, y + 6,
         RIGHT_WIDTH - 332, FONT_NORMAL_BLACK, 0);
-    y += 30;
     int width = (RIGHT_WIDTH - 8) / 2;
-    int quantity = data.rome_quantity;
-    int can_buy = can_trade() && quota.sells_at > 0 && quota.sells_left >= quantity;
-    int can_sell = can_trade() && quota.buys_at > 0 && quota.buys_left >= quantity;
-    if (ui_button("buy from rome", x, y, width, 26, quota.sells_at > 0 ? online_text(TR_ONLINE_BUY_FROM_ROME,
-        online_text_number((int64_t) quantity * quota.sells_at), 0, 0) : translation_for(TR_ONLINE_ROME_DOES_NOT_SELL),
-        can_buy ? 0 : UI_DISABLED)) {
-        wait_for(cn_trade_with_rome(data.city, SIDE_BUY, data.resource, quantity), on_rome_traded);
-    }
-    if (ui_button("sell to rome", x + width + 8, y, width, 26, quota.buys_at > 0 ? online_text(TR_ONLINE_SELL_TO_ROME,
-        online_text_number((int64_t) quantity * quota.buys_at), 0, 0) : translation_for(TR_ONLINE_ROME_DOES_NOT_BUY),
-        can_sell ? 0 : UI_DISABLED)) {
-        wait_for(cn_trade_with_rome(data.city, SIDE_SELL, data.resource, quantity), on_rome_traded);
-    }
-    y += 32;
-    if (quota.sells_at > 0) {
-        ui_text_centered(online_text(TR_ONLINE_ROME_QUOTA, online_text_number(quota.sells_at),
-            online_text_number(quota.sells_left), 0), x, y, width, FONT_NORMAL_BLACK, 0);
-    }
-    if (quota.buys_at > 0) {
-        ui_text_centered(online_text(TR_ONLINE_ROME_QUOTA, online_text_number(quota.buys_at),
-            online_text_number(quota.buys_left), 0), x + width + 8, y, width, FONT_NORMAL_BLACK, 0);
-    }
+    layout_rome_side(&buy, "buy from rome", x, y + 30, width);
+    layout_rome_side(&sell, "sell to rome", x + width + 8, y + 30, width);
 }
 
 /* ---- The offers of the players ---- */
@@ -250,7 +367,7 @@ static void take_offer(const cn_order *order)
     }
     data.side = order->side == SIDE_SELL ? SIDE_BUY : SIDE_SELL;
     data.price = order->unit_price;
-    data.quantity = order->remaining > MAX_QUANTITY ? MAX_QUANTITY : order->remaining;
+    data.quantity = order->remaining > most_to_order() ? most_to_order() : order->remaining;
 }
 
 /** Cities that the server governs sell what their land gives, and buy the rest but concrete, which has no price */
@@ -271,6 +388,8 @@ static int is_traded_by_neighbours(int resource, int side)
 
 static void layout_offers_side(int side, ui_list *list, int x, int y, int width, int height)
 {
+    const int row_height = more_blocks() ? LARGE_ROW_HEIGHT : ROW_HEIGHT;
+    const int text_y = (row_height - 10) / 2;
     ui_text_fit(translation_for(side == SIDE_SELL ? TR_ONLINE_OFFERS_SELL : TR_ONLINE_OFFERS_BUY), x, y, width,
         FONT_NORMAL_BLACK, 0);
     y += 16;
@@ -285,32 +404,33 @@ static void layout_offers_side(int side, ui_list *list, int x, int y, int width,
         return;
     }
     int list_height = height - 12;
-    int visible = ui_list_visible_rows(list_height, ROW_HEIGHT);
-    int first = ui_list_begin(list, x + 6, y + 6, width - 10, list_height, ROW_HEIGHT, count);
+    int visible = ui_list_visible_rows(list_height, row_height);
+    int first = ui_list_begin(list, x + 6, y + 6, width - 10, list_height, row_height, count);
     int row_width = width - 12 - (count > visible ? 30 : 0);
     for (int i = first; i < count && i < first + visible; i++) {
-        int row_y = y + 7 + (i - first) * ROW_HEIGHT;
+        int row_y = y + 7 + (i - first) * row_height;
+        ui_row(sorted[i].id);
         int state = ui_area(ui_name(side == SIDE_SELL ? "sell offer" : "buy offer", i), x + 6, row_y, row_width,
-            ROW_HEIGHT);
+            row_height);
         if (ui_is_drawing() && (state & UI_HOVERED) && !sorted[i].mine) {
-            ui_frame(x + 6, row_y, row_width, ROW_HEIGHT, COLOR_WHITE);
+            ui_frame(x + 6, row_y, row_width, row_height, COLOR_WHITE);
         }
         const online_city *trader = online_empire_find_city(sorted[i].city);
         int is_neighbour = trader && trader->net.neighbour;
         font_t font = sorted[i].mine ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE;
         color_t color = sorted[i].mine ? UI_COLOR_DIM : 0;
-        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + 5, 40, font, color);
-        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + 5,
-            48,
-            font, color);
-        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + 5, row_width - 102,
+        ui_text_right(online_text_number(sorted[i].unit_price), x + 6, row_y + text_y, 40, font, color);
+        ui_text_right(online_text(TR_ONLINE_TIMES, online_text_number(sorted[i].remaining), 0, 0), x + 48, row_y + text_y,
+            48, font, color);
+        ui_text_fit(online_empire_city_name(sorted[i].city), x + 104, row_y + text_y, row_width - 102,
             is_neighbour ? FONT_NORMAL_PLAIN : font, is_neighbour ? UI_COLOR_NEIGHBOUR : color);
-        ui_tooltip(x + 6, row_y, row_width, ROW_HEIGHT, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
+        ui_tooltip(x + 6, row_y, row_width, row_height, translation_for(sorted[i].mine ? TR_ONLINE_OWN_OFFER :
             is_neighbour ? TR_ONLINE_NEIGHBOUR_OFFER : TR_ONLINE_TAKE_OFFER));
         if (state & UI_CLICKED) {
             take_offer(&sorted[i]);
         }
     }
+    ui_row(0);
 }
 
 static void layout_new_order(int x, int y)
@@ -324,23 +444,28 @@ static void layout_new_order(int x, int y)
         if (ui_button(names[i], x + 150 + i * (width + 6), y, width, 25, translation_for(texts[i]),
             data.side == sides[i] ? UI_SELECTED : 0)) {
             data.side = sides[i];
+            suggest_order();
         }
     }
     y += 32;
     ui_text(translation_for(TR_ONLINE_QUANTITY), x, y + 6, FONT_NORMAL_BLACK, 0);
-    data.quantity = ui_large_spinner("quantity", x + 84, y, 160, data.quantity, 1, MAX_QUANTITY, 1, 10);
+    data.quantity = ui_large_spinner("quantity", x + 84, y, 160, data.quantity, 1, most_to_order(), 1, 10);
     ui_text(translation_for(TR_ONLINE_PRICE), x + 256, y + 6, FONT_NORMAL_BLACK, 0);
-    data.price = ui_large_spinner("price", x + 316, y, 160, data.price, 1, MAX_PRICE, 1, 10);
+    int lowest, highest;
+    find_prices(&lowest, &highest);
+    data.price = data.price < lowest ? lowest : data.price > highest ? highest : data.price;
+    data.price = ui_large_spinner("price", x + 316, y, 160, data.price, lowest, highest, 1, 10);
     y += 34;
     const uint8_t *total = online_text_number((int64_t) data.quantity * data.price);
     const uint8_t *explanation = data.side == SIDE_BUY ? online_text(TR_ONLINE_ESCROW_BUY, total, 0, 0) :
         online_text(TR_ONLINE_ESCROW_SELL, online_text_number(data.quantity), online_text_resource(data.resource),
             total);
-    ui_text_lines(explanation, x, y, RIGHT_WIDTH - 170, FONT_NORMAL_BLACK, 0);
-    int can_place = can_trade();
-    if (ui_button("place order", x + RIGHT_WIDTH - 156, y, 156, 28,
-        translation_for(data.is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_PLACE_ORDER), can_place ? 0 : UI_DISABLED)) {
-        wait_for(cn_place_order(data.city, data.side, data.resource, data.quantity, data.price), on_order_placed);
+    const uint8_t *why_not = why_no_order();
+    ui_text_lines(why_not && !data.is_waiting ? why_not : explanation, x, y, RIGHT_WIDTH - 170, FONT_NORMAL_BLACK, 0);
+    if (ui_button_unless("place order", x + RIGHT_WIDTH - 156, y, 156, 28, translation_for(TR_ONLINE_PLACE_ORDER), 0,
+        why_not)) {
+        wait_for("place order", cn_place_order(data.city, data.side, data.resource, data.quantity, data.price),
+            on_order_placed);
     }
 }
 
@@ -366,17 +491,20 @@ static void layout_own_orders(int x, int y, int height)
     for (int i = first; i < count && i < first + visible; i++) {
         const cn_order *order = &sorted[i];
         int row_y = y + 8 + (i - first) * MOVEMENT_ROW_HEIGHT;
+        ui_row(order->id);
         ui_resource_icon(order->resource, x + 12, row_y + 5);
         ui_text_fit(online_text(order->side == SIDE_SELL ? TR_ONLINE_OWN_SELL : TR_ONLINE_OWN_BUY,
             online_text_number(order->remaining), online_text_resource(order->resource),
             online_text_number(order->unit_price)), x + 48, row_y + 5, RIGHT_WIDTH - 210, FONT_NORMAL_WHITE, 0);
         ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN,
             UI_COLOR_DIM);
-        if (ui_button(ui_name("cancel order", i), x + RIGHT_WIDTH - 156, row_y + 6, 100, 25,
-            translation_for(TR_ONLINE_CANCEL), can_trade() ? 0 : UI_DISABLED)) {
-            wait_for(cn_cancel_order(order->id), on_reply);
+        const char *name = ui_name("cancel order", i);
+        if (ui_button_unless(name, x + RIGHT_WIDTH - 156, row_y + 6, 100, 25, translation_for(TR_ONLINE_CANCEL), 0,
+            why_no_trade())) {
+            wait_for(name, cn_cancel_order(order->id), on_reply);
         }
     }
+    ui_row(0);
 }
 
 static int is_own_city(int64_t id)
@@ -440,7 +568,7 @@ static void layout_messages(int x, int y, int width)
     cn_blockade blockade;
     if (data.city && online_notices_count() < 2 && online_empire_find_blockade(data.city, &blockade)) {
         ui_text_fit(online_text(TR_ONLINE_MARKET_CLOSED, online_text_until(blockade.ends), 0, 0), x, y, width,
-            FONT_NORMAL_PLAIN, 0xffa01000);
+            FONT_NORMAL_PLAIN, UI_COLOR_BAD);
         y += 16;
     }
     window_online_notices_layout_last(x, y, width);
@@ -460,7 +588,8 @@ static void layout_resource_title(int x, int y)
 static void layout(void)
 {
     int x, y;
-    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, (const uint8_t *) "", &x, &y);
+    const int more = more_blocks() * BLOCK_SIZE;
+    ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS + more_blocks(), (const uint8_t *) "", &x, &y);
     layout_header(x, y);
     if (ui_button("close", x + WIDTH_BLOCKS * 16 - 116, y + 12, 100, 26, translation_for(TR_ONLINE_CLOSE), 0)) {
         window_go_back();
@@ -472,6 +601,7 @@ static void layout(void)
     static const translation_key names[] = { TR_ONLINE_TAB_OFFERS, TR_ONLINE_TAB_OWN_ORDERS, TR_ONLINE_TAB_SHIPMENTS };
     static const char *tabs[] = { "tab offers", "tab own orders", "tab shipments" };
     int tab_width = (RIGHT_WIDTH - 12) / 3;
+    ui_group(right, y + 48, RIGHT_WIDTH, 26);
     for (int i = 0; i < 3; i++) {
         if (ui_button(tabs[i], right + i * (tab_width + 6), y + 48, tab_width, 26, translation_for(names[i]),
             data.tab == (market_tab) i ? UI_SELECTED : 0)) {
@@ -479,7 +609,7 @@ static void layout(void)
         }
     }
     int top = y + 84;
-    int bottom = y + HEIGHT_BLOCKS * 16 - NOTICES_HEIGHT;
+    int bottom = y + HEIGHT_BLOCKS * 16 + more - NOTICES_HEIGHT;
     layout_messages(x + MARGIN + 4, bottom + 5, WIDTH_BLOCKS * 16 - 2 * MARGIN - 8);
     if (data.tab == TAB_OWN_ORDERS) {
         layout_own_orders(right, top, bottom - top);
@@ -491,8 +621,9 @@ static void layout(void)
     }
     layout_resource_title(right, top);
     int list_width = (RIGHT_WIDTH - 8) / 2 / 16 * 16;
-    layout_offers_side(SIDE_SELL, &data.sell_list, right, top + 28, list_width, 196);
-    layout_offers_side(SIDE_BUY, &data.buy_list, right + RIGHT_WIDTH - list_width, top + 28, list_width, 196);
+    layout_offers_side(SIDE_SELL, &data.sell_list, right, top + 28, list_width, 196 + more);
+    layout_offers_side(SIDE_BUY, &data.buy_list, right + RIGHT_WIDTH - list_width, top + 28, list_width, 196 + more);
+    top += more;
     ui_line(right, top + 232, RIGHT_WIDTH);
     layout_new_order(right, top + 240);
     ui_line(right, top + 356, RIGHT_WIDTH);
@@ -524,7 +655,7 @@ void window_online_market_show(int64_t city)
     }
     data.city = city;
     data.is_waiting = 0;
-    suggest_price();
+    suggest_order();
     window_type window = {
         WINDOW_ONLINE_MARKET,
         draw_background,

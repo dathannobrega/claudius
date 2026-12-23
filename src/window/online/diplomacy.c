@@ -49,6 +49,7 @@ static struct {
     int64_t account;           /**< The chosen governor and the chosen alliance */
     int64_t alliance;
     int64_t member_to_remove;
+    int row_to_remove;
     int is_founding;
     int is_name_missing;
     ui_list governors;
@@ -146,15 +147,17 @@ static int layout_proposals(int x, int y)
             online_text(TR_ONLINE_INVITED, name, online_text_from_utf8(governor.alliance_name), 0) :
             online_text(TR_ONLINE_PEACE_OFFERED, name, 0, 0);
         ui_text_fit(text, x + 10, row_y + 8, right - x - 210, FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
-        if (ui_button(ui_name("accept", i - first), right - 192, row_y + 2, 94, 24, translation_for(TR_ONLINE_ACCEPT),
-            UI_FILLED)) {
-            online_society_answer(found[i].id, 1);
+        ui_row(found[i].id);
+        const char *accept = ui_name("accept", i - first);
+        if (ui_button(accept, right - 192, row_y + 2, 94, 24, translation_for(TR_ONLINE_ACCEPT), UI_FILLED)) {
+            ui_button_waits(accept, online_society_answer(found[i].id, 1));
         }
-        if (ui_button(ui_name("decline", i - first), right - 94, row_y + 2, 94, 24, translation_for(TR_ONLINE_DECLINE),
-            UI_FILLED)) {
-            online_society_answer(found[i].id, 0);
+        const char *decline = ui_name("decline", i - first);
+        if (ui_button(decline, right - 94, row_y + 2, 94, 24, translation_for(TR_ONLINE_DECLINE), UI_FILLED)) {
+            ui_button_waits(decline, online_society_answer(found[i].id, 0));
         }
     }
+    ui_row(0);
     return blocks * 16 + 8;
 }
 
@@ -163,6 +166,7 @@ static int layout_proposals(int x, int y)
 static void layout_governor_row(const cn_governor *governor, int index, int x, int y)
 {
     int is_selected = governor->account == data.account;
+    ui_row(governor->account);
     if (list_row(ui_name("governor", index), x, y, LIST_ROW_WIDTH, ROW_HEIGHT, is_selected) & UI_CLICKED) {
         ui_use_input();
         data.account = governor->account;
@@ -173,7 +177,7 @@ static void layout_governor_row(const cn_governor *governor, int index, int x, i
     }
     ui_text_fit(name, x + 8, y + 5, LIST_ROW_WIDTH - 126, FONT_NORMAL_PLAIN, COLOR_WHITE);
     ui_text_right(translation_for(governor->online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT), x + LIST_ROW_WIDTH - 118,
-        y + 5, 110, FONT_NORMAL_PLAIN, governor->online ? COLOR_FONT_GREEN : COLOR_FONT_LIGHT_GRAY);
+        y + 5, 110, FONT_NORMAL_PLAIN, governor->online ? UI_COLOR_NEIGHBOUR : COLOR_FONT_LIGHT_GRAY);
     if (governor->alliance) {
         ui_text_fit(online_text_from_utf8(governor->alliance_name), x + 8, y + 20, LIST_ROW_WIDTH - 156,
             FONT_NORMAL_PLAIN, UI_COLOR_DIM);
@@ -226,13 +230,13 @@ static void layout_governor(const cn_governor *governor, int x, int y, int botto
     ui_tooltip(x + RIGHT_WIDTH - half, y, half, 25, translation_for(TR_ONLINE_SILENCE_EXPLANATION));
     if (ui_button("silence", x + RIGHT_WIDTH - half, y, half, 25,
         translation_for(governor->silenced ? TR_ONLINE_HEAR_AGAIN : TR_ONLINE_SILENCE), 0)) {
-        online_society_silence(governor->account, !governor->silenced);
+        ui_button_waits("silence", online_society_silence(governor->account, !governor->silenced));
     }
     y += 29;
     if (is_ally) {
         ui_tooltip(x, y, RIGHT_WIDTH, 25, translation_for(TR_ONLINE_HELP_HINT));
-        if (ui_button("reinforce", x, y, RIGHT_WIDTH, 25, translation_for(TR_ONLINE_HELP_REINFORCE),
-            governor->city && online_empire_first_own_city() ? 0 : UI_DISABLED)) {
+        if (ui_button_unless("reinforce", x, y, RIGHT_WIDTH, 25, translation_for(TR_ONLINE_HELP_REINFORCE), 0,
+            online_empire_first_own_city() ? 0 : translation_for(TR_ONLINE_DIPLOMACY_NEEDS_CITY))) {
             ui_release_keyboard();
             window_online_army_show_help(governor->city);
             return;
@@ -271,8 +275,11 @@ static void layout_governors(int x, int y, int bottom)
             layout_governor_row(&governor, i - first, x + 6, y + 8 + (i - first) * ROW_HEIGHT);
         }
     }
+    ui_row(0);
     if (cn_governor_find(data.account, &governor) && !governor.is_me) {
+        ui_row(governor.account);
         layout_governor(&governor, x + LIST_WIDTH + 14, y, bottom);
+        ui_row(0);
     } else if (cn_governor_get(skipped, &governor)) {
         data.account = governor.account;
     }
@@ -283,14 +290,16 @@ static void layout_governors(int x, int y, int bottom)
 static void on_leave_confirmed(int is_accepted, int is_checked)
 {
     if (is_accepted) {
-        online_society_leave_alliance();
+        ui_button_waits("leave alliance", online_society_leave_alliance());
     }
 }
 
 static void on_remove_confirmed(int is_accepted, int is_checked)
 {
     if (is_accepted) {
-        online_society_remove_member(data.member_to_remove);
+        ui_row(data.member_to_remove);
+        ui_button_waits(ui_name("remove", data.row_to_remove), online_society_remove_member(data.member_to_remove));
+        ui_row(0);
     }
 }
 
@@ -321,7 +330,9 @@ static void found_alliance(void)
         ui_focus_text_field(&name_box);
         return;
     }
-    data.is_founding = online_society_found_alliance(name, on_founded);
+    int request = online_society_found_alliance(name, on_founded);
+    data.is_founding = request > 0;
+    ui_button_waits("found alliance", request);
 }
 
 static void layout_foundation(int x, int y)
@@ -332,6 +343,8 @@ static void layout_foundation(int x, int y)
     if (!has_city) {
         return;
     }
+    char name[CN_NAME_SIZE];
+    data.is_name_missing = data.is_name_missing && !online_text_name_to_utf8(alliance_name, name);
     if (data.is_name_missing) {
         ui_text_fit(translation_for(TR_ONLINE_ALLIANCE_NAME_MISSING), x, y, LIST_WIDTH, FONT_NORMAL_RED, 0);
     } else {
@@ -339,9 +352,8 @@ static void layout_foundation(int x, int y)
     }
     y += 18;
     int is_accepted = ui_text_field("alliance name", &name_box, x, y, LIST_BLOCKS);
-    int is_clicked = ui_button("found alliance", x, y + 38, LIST_WIDTH, 26,
-        translation_for(data.is_founding ? TR_ONLINE_WAITING : TR_ONLINE_FOUND_ALLIANCE),
-        data.is_founding ? UI_DISABLED : 0);
+    int is_clicked = ui_button("found alliance", x, y + 38, LIST_WIDTH, 26, translation_for(TR_ONLINE_FOUND_ALLIANCE),
+        0);
     if (!data.is_founding && (is_accepted || is_clicked)) {
         found_alliance();
     }
@@ -366,6 +378,7 @@ static void layout_alliance_list(int x, int y, int bottom, int max_members)
         }
         int left = x + 6;
         int top = y + 8 + (i - first) * ROW_HEIGHT;
+        ui_row(alliance.id);
         int state = list_row(ui_name("alliance", i - first), left, top, LIST_ROW_WIDTH, ROW_HEIGHT,
             alliance.id == data.alliance);
         if (state & UI_CLICKED) {
@@ -380,6 +393,7 @@ static void layout_alliance_list(int x, int y, int bottom, int max_members)
         ui_text_fit(online_text(TR_ONLINE_FOUNDED_BY, online_text_from_utf8(alliance.founder_name), 0, 0), left + 8,
             top + 20, LIST_ROW_WIDTH - 16, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     }
+    ui_row(0);
 }
 
 /** Who has legions where: those of the player and of the member with each other, or else how many others are with him.
@@ -407,20 +421,27 @@ static int layout_member(const cn_governor *member, const cn_alliance *alliance,
     if (can_remove && ui_button(ui_name("remove", index), x + width - 84, y + 6, 82, 23,
         translation_for(TR_ONLINE_REMOVE_MEMBER), UI_FILLED)) {
         data.member_to_remove = member->account;
+        data.row_to_remove = index;
         confirm(TR_ONLINE_REMOVE_MEMBER_QUESTION, online_text(TR_ONLINE_REMOVE_MEMBER_TEXT,
             online_text_from_utf8(member->name), online_society_notice_time(), 0), on_remove_confirmed);
         return 1;
     }
     int state = list_row(ui_name("member", index), x, y, width, MEMBER_ROW_HEIGHT, 0);
     const uint8_t *name = member->is_me ? translation_for(TR_ONLINE_YOU) : online_text_from_utf8(member->name);
-    ui_text_fit(name, x + 6, y + 5, width - 100, FONT_NORMAL_PLAIN,
-        member->online ? COLOR_FONT_GREEN : COLOR_WHITE);
+    // full or empty, and not only the colour
+    if (member->online) {
+        ui_fill(x + 6, y + 7, 9, 9, UI_COLOR_NEIGHBOUR);
+    } else {
+        ui_frame(x + 6, y + 7, 9, 9, COLOR_FONT_LIGHT_GRAY);
+    }
+    ui_tooltip(x, y, width, MEMBER_ROW_HEIGHT, translation_for(member->online ? TR_ONLINE_PRESENT : TR_ONLINE_ABSENT));
+    ui_text_fit(name, x + 22, y + 5, width - 116, FONT_NORMAL_PLAIN, member->is_me ? COLOR_FONT_YELLOW : COLOR_WHITE);
     if (member->account == alliance->founder) {
         ui_text_right(translation_for(TR_ONLINE_FOUNDER), x + width - 94, y + 5, 88, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     }
     const uint8_t *help = legions_of_member(member);
     if (help) {
-        ui_text_fit(help, x + 6, y + 20, width - (can_remove ? 96 : 12), FONT_NORMAL_PLAIN, UI_COLOR_NEIGHBOUR);
+        ui_text_fit(help, x + 22, y + 20, width - (can_remove ? 112 : 28), FONT_NORMAL_PLAIN, UI_COLOR_NEIGHBOUR);
     }
     if ((state & UI_CLICKED) && !member->is_me) {
         ui_use_input();
@@ -449,8 +470,14 @@ static void layout_alliance(const cn_alliance *alliance, const cn_society *socie
     int row_width = width - 12 - (count > visible ? 24 : 0);
     for (int i = first; i < count && i < first + visible; i++) {
         cn_governor member;
-        if (cn_member_get(alliance->id, i, &member) && layout_member(&member, alliance, society, i - first, x + 6,
-            y + 8 + (i - first) * MEMBER_ROW_HEIGHT, row_width)) {
+        if (!cn_member_get(alliance->id, i, &member)) {
+            continue;
+        }
+        ui_row(member.account);
+        int is_elsewhere = layout_member(&member, alliance, society, i - first, x + 6,
+            y + 8 + (i - first) * MEMBER_ROW_HEIGHT, row_width);
+        ui_row(0);
+        if (is_elsewhere) {
             return;
         }
     }
@@ -460,7 +487,7 @@ static void layout_alliance(const cn_alliance *alliance, const cn_society *socie
     ui_text_lines(translation_for(TR_ONLINE_INVITE_HINT), x, bottom - 68, RIGHT_WIDTH, FONT_NORMAL_BLACK, 0);
     if (ui_button("leave alliance", x, bottom - 28, RIGHT_WIDTH, 26, translation_for(TR_ONLINE_LEAVE_ALLIANCE), 0)) {
         confirm(TR_ONLINE_LEAVE_ALLIANCE_QUESTION, online_text(TR_ONLINE_LEAVE_ALLIANCE_TEXT,
-            online_society_notice_time(), 0, 0), on_leave_confirmed);
+            online_society_notice_time(), online_text_from_utf8(alliance->name), 0), on_leave_confirmed);
     }
 }
 
@@ -508,12 +535,9 @@ static void layout(void)
 {
     int x, y;
     ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, (const uint8_t *) "", &x, &y);
-    int right = x + WIDTH_BLOCKS * 16 - MARGIN;
+    int close_x = x + WIDTH_BLOCKS * 16 - MARGIN - 100;
+    int close_y = y + 12;
     ui_text_fit(translation_for(TR_ONLINE_DIPLOMACY), x + MARGIN + 2, y + 16, 400, FONT_LARGE_BLACK, 0);
-    if (ui_button("close", right - 100, y + 12, 100, 26, translation_for(TR_ONLINE_CLOSE), 0)) {
-        close_window();
-        return;
-    }
     static const char *tabs[] = { "tab governors", "tab alliances", "tab messages" };
     int tab_width = (INNER_BLOCKS * 16 - 12) / 3;
     x += MARGIN;
@@ -530,13 +554,17 @@ static void layout(void)
         int blocks = (bottom - top) / 16;
         ui_inner_panel(x, top, INNER_BLOCKS, blocks);
         window_online_talk_layout(x + 8, top + 8, INNER_BLOCKS * 16 - 16, blocks * 16 - 16, 0);
-        return;
-    }
-    top += layout_proposals(x, top);
-    if (data.tab == TAB_GOVERNORS) {
-        layout_governors(x, top, bottom);
     } else {
-        layout_alliances(x, top, bottom);
+        top += layout_proposals(x, top);
+        if (data.tab == TAB_GOVERNORS) {
+            layout_governors(x, top, bottom);
+        } else {
+            layout_alliances(x, top, bottom);
+        }
+    }
+    // the last one for the Tab key
+    if (ui_button("close", close_x, close_y, 100, 26, translation_for(TR_ONLINE_CLOSE), 0)) {
+        close_window();
     }
 }
 

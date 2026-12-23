@@ -14,7 +14,9 @@ use super::{config, governed, places, resource_of};
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed, Trade};
 use anyhow::{Context, Result};
-use claudius_protocol::{AccountId, CityId, Notice, ReplyValue, RequestError, Resource, RomeQuota, Side, WorldUpdate};
+use claudius_protocol::{
+    AccountId, CityId, Notice, ReplyValue, RequestError, Resource, RomeQuota, RomeUsed, Side, WorldUpdate,
+};
 use tokio_postgres::Row;
 
 /// `cities` are those of players, here and below.
@@ -35,8 +37,23 @@ const COLUMNS: &str = "resource, renews, buys - bought, sells - sold, cities";
 fn quota(row: &Row) -> Result<RomeQuota> {
     let resource = resource_of(row, 0)?;
     let good = goods::find(resource).context("a good that was removed")?;
-    let (buys_at, sells_at) = config().rome.prices(good, row.get(4));
-    Ok(RomeQuota { resource, buys_at, sells_at, buys_left: row.get(2), sells_left: row.get(3), renews: row.get(1) })
+    let rome = &config().rome;
+    let (buys_at, sells_at) = rome.prices(good, row.get(4));
+    let Quota { buys: city_buys, sells: city_sells } = city_quota(rome, good, row.get(4));
+    let (renews, buys_left, sells_left) = (row.get(1), row.get(2), row.get(3));
+    let (lowest_price, highest_price) = config().prices(good);
+    Ok(RomeQuota {
+        resource,
+        buys_at,
+        sells_at,
+        buys_left,
+        sells_left,
+        renews,
+        city_buys,
+        city_sells,
+        lowest_price,
+        highest_price,
+    })
 }
 
 /// Begins the next period if the present one is over, or the first one.
@@ -70,17 +87,29 @@ pub async fn renew(unit: &mut Unit) -> Result<()> {
 }
 
 /// Takes loads from the quotas, or gives them back with a negative quantity. The caller has checked that there are enough.
-async fn take(unit: &mut Unit, city: CityId, side: Side, resource: Resource, quantity: i32) -> Result<()> {
+async fn take(
+    unit: &mut Unit,
+    owner: Option<AccountId>,
+    city: CityId,
+    side: Side,
+    resource: Resource,
+    quantity: i32,
+) -> Result<()> {
     let (bought, sold) = if side == Side::Sell { (quantity, 0) } else { (0, quantity) };
     let sql = "insert into rome_used (city, resource) values ($1, $2) on conflict do nothing";
     unit.db().execute(&unit.prepare(sql).await?, &[&city, &i16::from(resource)]).await?;
-    let sql = "update rome_used set bought = bought + $3, sold = sold + $4 where city = $1 and resource = $2";
-    unit.db().execute(&unit.prepare(sql).await?, &[&city, &i16::from(resource), &bought, &sold]).await?;
+    let sql = "update rome_used set bought = bought + $3, sold = sold + $4 where city = $1 and resource = $2
+               returning bought, sold";
+    let used = unit.db().query_one(&unit.prepare(sql).await?, &[&city, &i16::from(resource), &bought, &sold]).await?;
     let sql = format!(
         "update rome_quotas set bought = bought + $2, sold = sold + $3 where resource = $1 returning {COLUMNS}"
     );
     let row = unit.db().query_one(&unit.prepare(&sql).await?, &[&i16::from(resource), &bought, &sold]).await?;
     unit.publish(WorldUpdate::Rome(quota(&row)?));
+    if let Some(owner) = owner {
+        let used = RomeUsed { city, resource, bought: used.get(0), sold: used.get(1), renews: row.get(1) };
+        unit.publish_to(owner, WorldUpdate::RomeUsed(used));
+    }
     Ok(())
 }
 
@@ -114,10 +143,12 @@ pub async fn trade(
         Side::Sell => (row.get(1), limit.buys - row.get::<_, i32>(3), buys_at),
         Side::Buy => (row.get(2), limit.sells - row.get::<_, i32>(4), sells_at),
     };
+    // which one is in the way: waiting for others does not help who has used up his own part
     if quantity > empire_left.min(city_left) {
-        return Ok(Err(RequestError::QuotaExceeded));
+        let is_own = city_left <= empire_left;
+        return Ok(Err(if is_own { RequestError::QuotaExceeded } else { RequestError::EmpireQuotaExceeded }));
     }
-    take(unit, city, side, resource, quantity).await?;
+    take(unit, Some(account), city, side, resource, quantity).await?;
     let sql = "insert into rome_trades (city, is_sell, resource, quantity, unit_price, renews)
                values ($1, $2, $3, $4, $5, $6) returning id";
     let is_sell = side == Side::Sell;
@@ -145,15 +176,15 @@ pub async fn on_answer(unit: &mut Unit, id: i64, asked: i32, given: i32) -> Resu
         Side::Buy if given == asked => quantity,
         Side::Buy => 0,
     };
+    let places = places(unit, &[city]).await?;
+    let owner = places.get(&city).map(|place| place.owner);
     if done < quantity {
         let sql = "select 1 from rome_quotas where resource = $1 and renews = $2";
         let is_same_period = unit.db().query_opt(&unit.prepare(sql).await?, &[&i16::from(resource), &renews]).await?;
         if is_same_period.is_some() {
-            take(unit, city, side, resource, done - quantity).await?;
+            take(unit, owner, city, side, resource, done - quantity).await?;
         }
     }
-    let places = places(unit, &[city]).await?;
-    let owner = places.get(&city).map(|place| place.owner);
     let denarii = i64::from(done) * i64::from(unit_price);
     // in case the simulation ever takes a part of the denarii
     let mut credit = if side == Side::Buy { i64::from(given) - denarii } else { 0 };
@@ -198,11 +229,20 @@ pub async fn on_answer(unit: &mut Unit, id: i64, asked: i32, given: i32) -> Resu
     Ok(())
 }
 
-/// The same for everybody. What a city has left of its own part, only the refusals tell.
-pub async fn snapshot(unit: &Unit) -> Result<Vec<WorldUpdate>> {
+/// The same for everybody, and then what the cities of this player have used.
+pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate>> {
     let sql = format!("select {COLUMNS} from rome_quotas order by resource");
     let rows = unit.db().query(&unit.prepare(&sql).await?, &[]).await?;
-    rows.iter().map(|row| Ok(WorldUpdate::Rome(quota(row)?))).collect()
+    let mut updates = rows.iter().map(|row| Ok(WorldUpdate::Rome(quota(row)?))).collect::<Result<Vec<_>>>()?;
+    let sql = "select u.city, u.resource, u.bought, u.sold, q.renews
+               from rome_used u join cities c on c.id = u.city join rome_quotas q on q.resource = u.resource
+               where c.owner = $1 order by u.city, u.resource";
+    for row in unit.db().query(&unit.prepare(sql).await?, &[&account]).await? {
+        let (city, resource) = (row.get(0), resource_of(&row, 1)?);
+        let used = RomeUsed { city, resource, bought: row.get(2), sold: row.get(3), renews: row.get(4) };
+        updates.push(WorldUpdate::RomeUsed(used));
+    }
+    Ok(updates)
 }
 
 #[cfg(test)]

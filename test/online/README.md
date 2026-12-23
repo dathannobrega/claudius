@@ -28,16 +28,24 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
 | `dialog_click X Y` | in the classic windows of 640x480 |
 | `key_until menu Escape` | presses the key again and again until this window appears |
-| `key Escape`, `text Nova Roma`, `erase 10` | |
+| `key Escape`, `key Shift+Tab`, `text Nova Roma`, `erase 10` | |
+| `tab_to NAME [@ms]`, `expect_focus NAME` | the Tab key until this has the focus. The arrows go to what is beside it |
+| `hint NOTE` | prints the tooltip, or what is written beside the focus: pictures do not have the first one |
+| `expect_on NAME`, `expect_off NAME`, `expect_explained` | whether a button can be pressed. The last one: whatever is off says why |
 | `size 1920 1080`, `shot NAME`, `hide 3000` | `hide`: as if the window was minimized for this time |
 | `go_to_area 6 6` | looks for free land of this size beside the road. The next tiles are relative to it |
 | `go_to_rocks 3 3` | the same with rocks that can be cleared |
 | `go_to_tile X Y`, `tile_click X Y`, `tile_rclick X Y`, `tile_drag X Y X Y` | |
+| `tool barracks` | takes a building in the hand, by its name in `src/building/properties.c` |
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
+| `measure 100 NOTE` | how long the game takes for each of the next frames, without the wait for the screen |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
 | `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
+
+With `CLAUDIUS_UI_FOLLOW=1` the game does not end with the script, but waits for more lines at the end of the file: to play by
+hand, looking at each picture before the next step. The last one is `quit`.
 
 ## Variables of the invented empire
 
@@ -71,12 +79,33 @@ script that chooses it (`press language 2` in the window `connect`; 1 is English
 be cut. Look at the pictures too: lines that end below their window are not found. Tooltips are drawn after the picture is taken, so
 they are never in it.
 
+`first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
+`CLAUDIUS_FAKE_OWN_CITY=1`.
+
 `land.txt` takes a picture of a whole land, and `rocks.txt` clears some rocks. They need `CLAUDIUS_FAKE_MAP=land:hills` or another
 land of `src/online/land.h`.
 
 `upkeep.txt` shows what legions and monuments need, and `upkeep-temples.txt` the windows of two temples. Their cities are made by
 `online/target/release/examples/upkeep snapshots <directory>`: `new`, `supplied`, `lacking` and `neglected` for the first one and
 `temples` for the other. Both need `CLAUDIUS_FAKE_KNOWN=1` too.
+
+`market.txt` buys from Rome until nothing is left, and then uses the market with the keyboard only. It needs the city with soldiers.
+
+`keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
+city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends
+legions to an ally, calls them back and commands a siege. In each window they check that every button that is off says why
+(`expect_explained`). Pictures at other sizes: change the line `size`. Only `screens.txt`, `screens-neighbours.txt` and
+`screens-sea.txt` click on cities of the map by their position at 1024x768: change those clicks too.
+
+## What all windows are made of
+
+`ui_test.c` tests `src/window/online/ui.c` alone: the keyboard, buttons that are off and say why, clicks in lists that change, and
+orders that travel. It needs neither the original game nor SDL:
+
+```sh
+cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -o ui_test
+./ui_test
+```
 
 ## A siege between two games
 

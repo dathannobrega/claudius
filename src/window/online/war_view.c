@@ -329,7 +329,8 @@ void war_view_draw_order_mark(void)
     war_view_draw_area(data.order.x, data.order.y, age / 150 % 2, COLOR_FONT_YELLOW);
 }
 
-int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width)
+int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width,
+    const uint8_t *why_not)
 {
     // the images show the lines as they are seen, and they turn with the camera
     int is_turned = city_view_orientation() == DIR_2_RIGHT || city_view_orientation() == DIR_6_LEFT;
@@ -356,14 +357,17 @@ int war_view_layout_formations(const online_battle_legion *legion, int current, 
         }
         int left = x + num_shown % per_row * FORMATION_IMAGE_SIZE;
         int top = y + num_shown / per_row * FORMATION_IMAGE_SIZE;
-        if (ui_button(ui_name("formation", layout), left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2, 0,
-            UI_FILLED | (current == layout ? UI_SELECTED : 0))) {
+        if (ui_button_unless(ui_name("formation", layout), left, top, FORMATION_IMAGE_SIZE - 2,
+            FORMATION_IMAGE_SIZE - 2, 0, UI_FILLED | (current == layout ? UI_SELECTED : 0), why_not)) {
             clicked = layout;
         }
         ui_image_in(image_group(GROUP_FORT_FORMATIONS) +
             (is_turned ? formations[i].turned_image : formations[i].image), left + 3, top + 3,
             FORMATION_IMAGE_SIZE - 8, FORMATION_IMAGE_SIZE - 8);
-        ui_tooltip(left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2, translation_for(formations[i].name));
+        if (!why_not) {
+            ui_tooltip(left, top, FORMATION_IMAGE_SIZE - 2, FORMATION_IMAGE_SIZE - 2,
+                translation_for(formations[i].name));
+        }
         num_shown++;
     }
     return clicked;

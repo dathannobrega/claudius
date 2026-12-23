@@ -2,9 +2,9 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomeQuota, CnShipment, CnSlot,
-    CnSociety, CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
-    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnOrder, CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota,
+    CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTribute, ErrorCode, EventType, HelpEndCode,
+    HelpEvent, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -628,6 +628,10 @@ impl Client {
 
     pub fn rome(&mut self) -> &[CnRomeQuota] {
         self.world.rome()
+    }
+
+    pub fn rome_part(&self, city: i64, resource: i32) -> Option<CnRomePart> {
+        self.world.rome_part(city, resource)
     }
 
     pub fn tributes(&mut self) -> &[CnTribute] {

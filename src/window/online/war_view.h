@@ -55,7 +55,8 @@ void war_view_mark_order(int x, int y);
 void war_view_draw_order_mark(void);
 
 /** Buttons with the formations that the legion can take. @return the FORMATION_* that was clicked, or -1 */
-int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width);
+int war_view_layout_formations(const online_battle_legion *legion, int current, int x, int y, int width,
+    const uint8_t *why_not);
 
 /** Moves the camera. @return 1 if the tile was clicked */
 int war_view_handle_map_input(const mouse *m, const hotkeys *h, map_tile *tile, int *is_right_clicked);

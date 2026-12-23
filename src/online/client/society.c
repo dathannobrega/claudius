@@ -301,52 +301,52 @@ static int ask(int request, void (*on_reply)(int reply_code, int64_t id), const 
         return 0;
     }
     online_session_await_explained(request, on_reply, explain);
-    return 1;
+    return request;
 }
 
-void online_society_offer_peace(int64_t account)
+int online_society_offer_peace(int64_t account)
 {
-    ask(cn_offer_pact(account), 0, explain_offer);
+    return ask(cn_offer_pact(account), 0, explain_offer);
 }
 
-void online_society_end_peace(int64_t account)
+int online_society_end_peace(int64_t account)
 {
-    ask(cn_end_pact(account), 0, 0);
+    return ask(cn_end_pact(account), 0, 0);
 }
 
-void online_society_answer(int64_t proposal, int is_accepted)
+int online_society_answer(int64_t proposal, int is_accepted)
 {
-    ask(cn_answer_proposal(proposal, is_accepted), 0, explain_answer);
+    return ask(cn_answer_proposal(proposal, is_accepted), 0, explain_answer);
 }
 
-void online_society_withdraw(int64_t proposal)
+int online_society_withdraw(int64_t proposal)
 {
-    ask(cn_withdraw_proposal(proposal), 0, explain_answer);
+    return ask(cn_withdraw_proposal(proposal), 0, explain_answer);
 }
 
-void online_society_invite(int64_t account)
+int online_society_invite(int64_t account)
 {
-    ask(cn_invite(account), 0, explain_invitation);
+    return ask(cn_invite(account), 0, explain_invitation);
 }
 
-void online_society_leave_alliance(void)
+int online_society_leave_alliance(void)
 {
-    ask(cn_leave_alliance(), 0, 0);
+    return ask(cn_leave_alliance(), 0, 0);
 }
 
-void online_society_remove_member(int64_t account)
+int online_society_remove_member(int64_t account)
 {
-    ask(cn_remove_member(account), 0, 0);
+    return ask(cn_remove_member(account), 0, 0);
 }
 
-void online_society_silence(int64_t account, int is_silent)
+int online_society_silence(int64_t account, int is_silent)
 {
-    ask(cn_silence(account, is_silent), 0, 0);
+    return ask(cn_silence(account, is_silent), 0, 0);
 }
 
-void online_society_write(int64_t with, const char *text)
+int online_society_write(int64_t with, const char *text, void (*on_reply)(int reply_code, int64_t id))
 {
-    ask(cn_send_message(with, text), 0, explain_message);
+    return ask(cn_send_message(with, text), on_reply, explain_message);
 }
 
 int online_society_found_alliance(const char *name, void (*on_reply)(int reply_code, int64_t id))

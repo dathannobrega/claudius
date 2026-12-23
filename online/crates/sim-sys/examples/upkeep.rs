@@ -1,6 +1,6 @@
 //! What legions and monuments use, and what happens to a city that never gives it to them.
 //!
-//! upkeep costs|battles|neglect|seeds|snapshots DIRECTORY
+//! upkeep costs|balance|battles|neglect|seeds|snapshots DIRECTORY
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -92,6 +92,39 @@ fn costs() {
     for monuments in [0, 1, 2, 5] {
         let marble = measure_use(0, monuments, "RESOURCE_IRON").1 * YEARS_PER_HOUR;
         println!("{monuments:9} {marble:9.2} {:10.0}", marble * 400.0);
+    }
+}
+
+/// What a town with workshops pays in one hour of its governor, by its people and its legions.
+fn balance() {
+    println!("people legions   wages/h  levies/h  weapons/h  denarii/h, all of it with weapons from Rome");
+    let legions = [0, 2, 6].map(|legions| (legions, measure_use(legions as usize, 0, "RESOURCE_WEAPONS").0));
+    for people in [800, 1500, 2000] {
+        for (legions, weapons) in legions {
+            with_city(move |sim| {
+                sim.new_city(Path::new("land:coast"), "starting_treasury=1000000\nupkeep_grace_years=0", 15)
+                    .expect("city");
+                system(sim, RAISE_TOWN, &[people, legions, 16, 0, 0]).expect("town");
+                let (mut wages, mut levies) = (0, 0);
+                for _ in 0..8 {
+                    for _ in 0..YEAR {
+                        sim.before_test_tick(false);
+                        sim.step();
+                        poll(sim);
+                    }
+                    let look = sim.upkeep();
+                    wages += look.wages;
+                    levies += look.levies;
+                }
+                let per_hour = |n: i32| f64::from(n) / 8.0 * YEARS_PER_HOUR;
+                let (wages, levies, weapons) = (per_hour(wages), per_hour(levies), weapons * YEARS_PER_HOUR);
+                println!(
+                    "{:6} {legions:7} {wages:9.0} {levies:9.0} {weapons:10.2} {:10.0}",
+                    sim.stats().population,
+                    wages + levies + weapons * 500.0
+                );
+            });
+        }
     }
 }
 
@@ -287,6 +320,7 @@ fn main() {
     let what = std::env::args().nth(1).unwrap_or_default();
     match what.as_str() {
         "costs" => costs(),
+        "balance" => balance(),
         "battles" => battles(),
         "neglect" => {
             for is_helped in [true, false] {

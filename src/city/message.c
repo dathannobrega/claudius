@@ -22,6 +22,7 @@
 
 #define MAX_MESSAGES 1000
 #define MAX_QUEUE 20
+#define MONTHS_TO_POPUP_ONLINE 2
 #define MAX_ONLINE_SEQUENCE 32000
 #define MAX_MESSAGE_CATEGORIES 20
 
@@ -130,9 +131,21 @@ static void enqueue_message(int sequence)
     for (int i = 0; i < MAX_QUEUE; i++) {
         if (!data.queue[i]) {
             data.queue[i] = sequence;
-            break;
+            return;
         }
     }
+    if (sim_is_online()) {
+        // the news are worth more than what waits since long ago
+        memmove(&data.queue[0], &data.queue[1], (MAX_QUEUE - 1) * sizeof(int));
+        data.queue[MAX_QUEUE - 1] = sequence;
+    }
+}
+
+/** Online nothing stops while a message is read. Those that came long ago are only in the list of messages */
+static int is_old_news(const city_message *msg)
+{
+    int months = (game_time_year() - msg->year) * 12 + game_time_month() - msg->month;
+    return sim_is_online() && months >= MONTHS_TO_POPUP_ONLINE;
 }
 
 static void play_sound(int text_id)
@@ -332,7 +345,7 @@ void city_message_process_queue(void)
             break;
         }
     }
-    if (message_id >= 0) {
+    if (message_id >= 0 && !is_old_news(&data.messages[message_id])) {
         show_message_popup(message_id);
     }
 }

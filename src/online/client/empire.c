@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/string.h"
 #include "figure/formation.h"
+#include "game/resource.h"
 #include "online/client/geography.h"
 #include "online/client/text.h"
 #include "online/sim.h"
@@ -31,6 +32,8 @@ static struct {
     online_city *cities;
     int num_cities;
     int max_cities;
+    int are_prices_valid;
+    int best_prices[RESOURCE_MAX][2]; /**< By resource and side, 0 if nobody trades it */
     city_legions legions[MAX_REMEMBERED_CITIES];
     int next_legions;
 } data;
@@ -164,11 +167,12 @@ static void refresh(void)
 void online_empire_invalidate(void)
 {
     data.is_valid = 0;
+    data.are_prices_valid = 0;
 }
 
 void online_empire_clear(void)
 {
-    data.is_valid = 0;
+    online_empire_invalidate();
     data.next_legions = 0;
     memset(data.legions, 0, sizeof(data.legions));
 }
@@ -309,19 +313,31 @@ int online_empire_slot_produces(const online_slot *slot, int resource)
     return resource > 0 && resource < 63 && ((slot->net.produces >> resource) & 1);
 }
 
-int online_empire_best_price(int resource, int side)
+/** All of them at once: the market shows every one in each frame, and there may be thousands of orders */
+static void find_best_prices(void)
 {
-    int best = 0;
+    memset(data.best_prices, 0, sizeof(data.best_prices));
     for (int i = 0; i < cn_order_count(); i++) {
         cn_order order;
-        if (!cn_order_get(i, &order) || order.resource != resource || order.side != side) {
+        // a city never trades with itself
+        if (!cn_order_get(i, &order) || order.mine || order.resource <= RESOURCE_NONE ||
+            order.resource >= RESOURCE_MAX) {
             continue;
         }
-        if (!best || (side ? order.unit_price < best : order.unit_price > best)) {
-            best = order.unit_price;
+        int *best = &data.best_prices[order.resource][order.side != 0];
+        if (!*best || (order.side ? order.unit_price < *best : order.unit_price > *best)) {
+            *best = order.unit_price;
         }
     }
-    return best;
+    data.are_prices_valid = 1;
+}
+
+int online_empire_best_price(int resource, int side)
+{
+    if (!data.are_prices_valid) {
+        find_best_prices();
+    }
+    return resource > RESOURCE_NONE && resource < RESOURCE_MAX ? data.best_prices[resource][side != 0] : 0;
 }
 
 static city_legions *find_legions(int64_t city_id)

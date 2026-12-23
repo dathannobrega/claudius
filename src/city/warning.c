@@ -181,6 +181,11 @@ int city_has_warnings(void)
     return 0;
 }
 
+int city_has_warning_at(int position)
+{
+    return warnings[position].in_use;
+}
+
 const uint8_t *city_warning_get(int position)
 {
     if (warnings[position].in_use) {
@@ -191,6 +196,16 @@ const uint8_t *city_warning_get(int position)
             }
         } else {
             return warnings[position].text;
+        }
+    }
+    return 0;
+}
+
+int city_warning_was_shown_since(time_millis since)
+{
+    for (int i = 0; i < MAX_WARNINGS; i++) {
+        if (warnings[i].in_use && warnings[i].time >= since) {
+            return 1;
         }
     }
     return 0;

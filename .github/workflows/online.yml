@@ -49,6 +49,15 @@ jobs:
       - run: cargo build --release --locked -p claudius-sim-sys --features testkit --examples
       - run: cargo test --release --locked --workspace --no-fail-fast
 
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          cc -std=c11 -g -fsanitize=address,undefined -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c \
+            src/window/online/ui.c src/core/string.c src/core/calc.c -o ui_test
+          ./ui_test
+
   cities:
     runs-on: ubuntu-24.04
     steps:

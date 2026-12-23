@@ -8,6 +8,8 @@
 
 #define NOTICE_MILLIS 9000
 #define BUTTON_MILLIS 40000
+#define NEWS_MILLIS 5000
+#define MAX_NEWS 2
 
 static struct {
     online_notice notices[ONLINE_MAX_NOTICES];
@@ -62,7 +64,8 @@ static online_notice *add_notice(online_notice_kind kind, const uint8_t *text, i
     online_notice *notice = &data.notices[data.num_notices++];
     memset(notice, 0, sizeof(online_notice));
     notice->kind = kind;
-    notice->until = system_get_ticks() + millis;
+    notice->since = system_get_ticks();
+    notice->until = notice->since + millis;
     string_copy(text, notice->text, ONLINE_NOTICE_SIZE);
     return notice;
 }
@@ -70,6 +73,21 @@ static online_notice *add_notice(online_notice_kind kind, const uint8_t *text, i
 void online_notices_add(online_notice_kind kind, const uint8_t *text)
 {
     add_notice(kind, text, NOTICE_MILLIS);
+}
+
+void online_notices_forget_refusal(void)
+{
+    for (int i = data.num_notices - 1; i >= 0; i--) {
+        if (data.notices[i].is_refusal) {
+            online_notices_dismiss(i);
+        }
+    }
+}
+
+void online_notices_add_refusal(const uint8_t *text)
+{
+    online_notices_forget_refusal();
+    add_notice(ONLINE_NOTICE_BAD, text, NOTICE_MILLIS)->is_refusal = 1;
 }
 
 void online_notices_add_with_button(online_notice_kind kind, const uint8_t *text, translation_key button,
@@ -113,6 +131,12 @@ int online_notices_count(void)
 const online_notice *online_notices_get(int index)
 {
     return index >= 0 && index < data.num_notices ? &data.notices[index] : 0;
+}
+
+int online_notices_is_news(int index)
+{
+    return index >= data.num_notices - MAX_NEWS && index < data.num_notices &&
+        system_get_ticks() - data.notices[index].since < NEWS_MILLIS;
 }
 
 void online_chat_add(const char *name, const char *text, int64_t time, int is_old)
