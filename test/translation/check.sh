@@ -13,5 +13,5 @@ trap 'rm -rf "$build"' EXIT
 sources=$(find "$root/src/translation" -name '*.c' ! -name language_choice.c)
 # shellcheck disable=SC2086 # one word for each file
 "${CC:-cc}" -std=c99 -Wall -I"$root/src" -I"$root/res" -o "$build/check" "$root/test/translation/check.c" \
-    $sources "$root"/src/core/encoding*.c "$root/src/core/string.c" "$root/src/core/calc.c" "$root/src/graphics/font.c"
+    $sources "$root"/src/core/encoding*.c "$root/src/core/string.c" "$root/src/core/calc.c" "$root/src/graphics/font.c" -lm
 "$build/check" "$root/src/translation/translation.h" "$@"
