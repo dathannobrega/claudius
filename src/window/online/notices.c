@@ -42,6 +42,8 @@ int window_online_notices_layout(int x, int y, int width)
             break;
         }
         int state = ui_area(ui_name("notice", i), x, y, width, height);
+        ui_tooltip(x, y, width - (notice->on_click ? BUTTON_WIDTH + PADDING : 0), height,
+            translation_for(TR_ONLINE_NOTICE_DISMISS));
         if (!ui_is_drawing() && state) {
             ui_use_input();
             if (state & UI_CLICKED) {
@@ -56,8 +58,8 @@ int window_online_notices_layout(int x, int y, int width)
 
 void window_online_notices_layout_last(int x, int y, int width)
 {
-    static const color_t colors[] = { COLOR_BLACK, 0xff1f5a0c, 0xffa01000 };
-    int count = online_notices_count();
+    static const color_t colors[] = { COLOR_BLACK, 0xff1f5a0c, UI_COLOR_BAD };
+    int count = window_is_drawing_underlying() ? 0 : online_notices_count();
     if (!count) {
         return;
     }

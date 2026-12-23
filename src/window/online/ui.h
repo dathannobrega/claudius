@@ -30,13 +30,16 @@
 #define UI_COLOR_DIM 0xffece0bc
 #define UI_COLOR_ALERT 0xffffa080
 #define UI_COLOR_NEIGHBOUR 0xffb8f0a0
+/** With the same font on parchment, where COLOR_FONT_RED has a contrast of 3:1 */
+#define UI_COLOR_BAD 0xffa01000
 
 typedef enum {
     UI_NORMAL = 0,
     UI_DISABLED = 1,
     UI_SELECTED = 2,
     UI_IMPORTANT = 4,    /**< Attack, retreat: what deserves a second look */
-    UI_FILLED = 8        /**< With its own background, for the buttons that are not over a stone panel */
+    UI_FILLED = 8,       /**< With its own background, for the buttons that are not over a stone panel */
+    UI_NEWS = 16         /**< Something waits for the player there. Red is for what is lost or dangerous */
 } ui_flags;
 
 /** What a visible part of the screen that reacts to the mouse is doing. Bits */
@@ -98,8 +101,12 @@ void ui_group(int x, int y, int width, int height);
  * that was meant for the one before does nothing
  */
 void ui_row(int64_t id);
-/** Something that is used with the arrows, such as a map. @return the key that was pressed in it */
-ui_key ui_key_area(const char *name, int x, int y, int width, int height);
+/**
+ * Something large that is used with the arrows, such as a map
+ * @param help What the keys do in it, seen while it has the focus
+ * @return the key that was pressed in it
+ */
+ui_key ui_key_area(const char *name, int x, int y, int width, int height, const uint8_t *help);
 int ui_checkbox(const char *name, int x, int y, int width, const uint8_t *text, int is_checked);
 /** - value +. @return the new value */
 int ui_spinner(const char *name, int x, int y, int width, int value, int min, int max, int step);

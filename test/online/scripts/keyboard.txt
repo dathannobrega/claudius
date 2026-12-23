@@ -1,0 +1,168 @@
+# From the main menu into a city and back with the keyboard only: nothing here uses the mouse but the menu of the game itself.
+# See README.md for the city it needs. In each window no button may be off without saying why
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 300
+dialog_click 320 182
+wait_window connect
+tab_to address
+erase 40
+text example.org
+tab_to name
+erase 30
+text Quintus
+tab_to connect
+key Return
+wait_name accept
+wait 300
+expect_explained
+shot keyboard-fingerprint
+tab_to accept
+key Return
+wait_window empire
+wait 800
+# who comes with the keyboard has the map at once: the arrows go from place to place
+expect_focus map
+wait 300
+hint the keys of the map
+shot keyboard-map
+key Up
+wait 200
+shot keyboard-map-up
+key Right
+key Right
+wait 200
+shot keyboard-map-right
+expect_explained
+key PageUp
+key PageUp
+wait 200
+shot keyboard-map-closer
+key PageDown
+key PageDown
+key Home
+wait 200
+key Tab
+expect_focus tab place
+key Right
+expect_focus tab movements
+key Space
+wait 300
+expect_explained
+shot keyboard-movements
+key Right
+key Space
+wait 300
+shot keyboard-tributes
+key Left
+key Left
+key Space
+tab_to filter 1
+key Right
+key Right
+expect_focus filter 3
+hint who has it
+key Space
+wait 300
+shot keyboard-filter
+key Space
+fake society busy
+wait 300
+tab_to open chat
+key Return
+wait 300
+tab_to talk empire
+key Right
+key Right
+expect_focus talk private
+key Return
+wait 300
+tab_to conversation 0
+shot keyboard-conversations
+key Return
+wait 300
+tab_to chat
+text Salve
+key Return
+wait 400
+shot keyboard-written
+tab_to close chat
+key Return
+wait 200
+# other governors
+tab_to diplomacy
+key Return
+wait_window diplomacy
+wait 400
+shot keyboard-diplomacy
+tab_to governor 0
+key Down
+key Down
+key Down
+key Return
+wait 200
+expect_focus governor 3
+tab_to send goods
+key Return
+wait_window send_goods
+wait 300
+tab_to goods 1
+key Down
+key Right
+key Space
+tab_to quantity more
+key Space
+expect_explained
+shot keyboard-send-goods
+key Escape
+wait_window diplomacy
+# back to the button that opened it
+wait 200
+expect_focus send goods
+key Escape
+wait_window empire
+wait 200
+tab_to goals
+key Return
+wait_window goals
+wait 400
+expect_explained
+tab_to tab requests
+key Right
+key Space
+wait 500
+tab_to ranking 0
+key Right
+key Space
+wait 200
+shot keyboard-goals
+key Escape
+wait_window empire
+wait 200
+tab_to enter
+key Return
+wait_window city 20000
+wait 1000
+# in the city the arrows move the view until the Tab key is used
+key Tab
+wait 200
+shot keyboard-city
+tab_to goal
+key Return
+wait_window goals
+wait 300
+expect_focus tab requests
+expect_explained
+key Escape
+wait_window city
+key Escape
+key_until menu Escape
+wait 200
+expect_explained
+tab_to defence
+shot keyboard-menu
+key Escape
+wait_window city
+expect_stat desyncs = 0

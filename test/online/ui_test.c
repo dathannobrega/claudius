@@ -294,6 +294,16 @@ static void lay_out_city_sign(void)
     button("sign", 10, 560, 0, 0);
 }
 
+static ui_key map_key;
+
+static void lay_out_map(void)
+{
+    ui_key pressed_key = ui_key_area("map", 0, 60, 800, 540, string_from_ascii("arrows"));
+    map_key = pressed_key ? pressed_key : map_key;
+    button("sign", 10, 560, 0, "off");
+    button("market", 600, 10, 0, 0);
+}
+
 /* ---- What is expected ---- */
 
 static void test_mouse(void)
@@ -556,6 +566,13 @@ static void test_city(void)
     CHECK(!key(KEY_TYPE_UP)); // moves the map
     CHECK(key(KEY_TYPE_SPACE));
     CHECK(PRESSED("sign"));
+    // the mouse lies on it, but whoever uses the keyboard does not mean what is there
+    m.x = 60;
+    m.y = 570;
+    frame();
+    CHECK(ui_handle_input(lay_out_city_sign, &m, &no_hotkeys));
+    key(KEY_TYPE_TAB);
+    CHECK(!ui_handle_input(lay_out_city_sign, &m, &no_hotkeys));
     // the first Escape only gives the keys back to the city
     CHECK(key(KEY_TYPE_ESCAPE));
     CHECK(FOCUS(""));
@@ -581,6 +598,30 @@ static void test_cut_texts(void)
     CHECK(HINT(""));
 }
 
+static void test_map(void)
+{
+    open_window(WINDOW_ONLINE_EMPIRE, lay_out_map);
+    // the mouse uses it as always: nothing explains the keys to it
+    m.x = 400;
+    m.y = 300;
+    frame();
+    CHECK(HINT(""));
+    key(KEY_TYPE_TAB);
+    // what lies over the map does not explain the map
+    CHECK(FOCUS("map") && HINT("arrows"));
+    map_key = UI_KEY_NONE;
+    CHECK(key(KEY_TYPE_RIGHT) && map_key == UI_KEY_RIGHT && FOCUS("map"));
+    CHECK(key(KEY_TYPE_PAGEDOWN) && map_key == UI_KEY_PAGE_DOWN && FOCUS("map"));
+    CHECK(key(KEY_TYPE_HOME) && map_key == UI_KEY_HOME && FOCUS("map"));
+    map_key = UI_KEY_NONE;
+    key(KEY_TYPE_TAB);
+    CHECK(FOCUS("sign") && HINT("off"));
+    key(KEY_TYPE_TAB);
+    CHECK(FOCUS("market") && HINT(""));
+    key(KEY_TYPE_LEFT);
+    CHECK(map_key == UI_KEY_NONE);
+}
+
 int main(void)
 {
     open_window(WINDOW_ONLINE_MARKET, lay_out_window);
@@ -595,6 +636,7 @@ int main(void)
     test_windows();
     test_city();
     test_cut_texts();
+    test_map();
     printf("%d checks, %d failures\n", num_checks, num_failures);
     return num_failures != 0;
 }

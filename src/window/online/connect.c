@@ -149,6 +149,8 @@ static void layout_connecting(void)
 static void layout_status(int y)
 {
     int width = data.width - 2 * MARGIN;
+    char utf8[CN_NAME_SIZE];
+    data.is_name_missing = data.is_name_missing && !online_text_name_to_utf8(name, utf8);
     if (cn_get_state() != CN_STATE_FAILED && !data.is_name_missing) {
         ui_text_lines(translation_for(TR_ONLINE_KEY_EXPLANATION), data.x + MARGIN, y, width, FONT_NORMAL_BLACK, 0);
         return;
@@ -159,7 +161,7 @@ static void layout_status(int y)
     ui_inner_panel(data.x + MARGIN - 8, y - 4, (width + 16) / 16, is_dangerous ? 9 : 6);
     translation_key title = is_dangerous ? TR_ONLINE_DANGER :
         was_inside ? TR_ONLINE_DISCONNECTED : TR_ONLINE_NOT_POSSIBLE;
-    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_RED, 0);
+    ui_text(translation_for(title), data.x + MARGIN + 4, y + 6, FONT_NORMAL_PLAIN, UI_COLOR_ALERT);
     ui_text_lines(online_text_error(error), data.x + MARGIN + 4, y + 26, width - 8, FONT_NORMAL_WHITE, 0);
 }
 

@@ -27,6 +27,7 @@
 #define ALERT_HEIGHT 24
 #define GOAL_WIDTH 420
 #define GOAL_HEIGHT 32
+#define MILLIS_PER_TICK 50
 
 static int is_alert_shown;
 
@@ -106,7 +107,7 @@ static void layout_status(void)
     cn_stats stats;
     cn_get_stats(&stats);
     const uint8_t *text = online_text(stats.is_quic ? TR_ONLINE_STATUS : TR_ONLINE_STATUS_TCP,
-        online_text_number(stats.rtt_ms), online_text_number(stats.buffered_ticks), 0);
+        online_text_number(stats.rtt_ms), online_text_number(stats.buffered_ticks * MILLIS_PER_TICK), 0);
     int width = ui_text_width(text, FONT_NORMAL_WHITE) + 16;
     int y = view.y + view.height - 26;
     ui_glass(view.x + MARGIN, y, width, 22);
@@ -150,7 +151,7 @@ static void layout_goal(void)
     if (!ui_is_drawing() && state) {
         ui_use_input();
         if (state & UI_CLICKED) {
-            window_online_goals_show();
+            window_online_goals_show_requests();
         }
     }
 }

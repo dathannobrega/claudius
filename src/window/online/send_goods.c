@@ -14,19 +14,18 @@
 #include "window/online/ui.h"
 
 #define WIDTH_BLOCKS 30
-#define HEIGHT_BLOCKS 35
+#define HEIGHT_BLOCKS 37
 #define MARGIN 16
 #define TEXT_WIDTH (WIDTH_BLOCKS * 16 - 2 * MARGIN)
 #define COLUMNS 2
 #define COLUMN_WIDTH (TEXT_WIDTH / COLUMNS)
-#define ROW_HEIGHT 21
+#define ROW_HEIGHT 24
 #define NUM_ROWS ((RESOURCE_MAX - RESOURCE_MIN + COLUMNS - 1) / COLUMNS)
 
 static struct {
     int64_t city;
     int resource;
     int quantity;
-    int is_waiting;
 } data = { 0, RESOURCE_WHEAT, 10 };
 
 /** The city that gives: the one where the player is, or the oldest one */
@@ -51,7 +50,6 @@ static int stored_in_city(int resource)
 
 static void on_reply(int reply_code, int64_t id)
 {
-    data.is_waiting = 0;
     if (reply_code != CN_REPLY_OK) {
         return;
     }
@@ -64,6 +62,7 @@ static void on_reply(int reply_code, int64_t id)
 static void layout_goods(int x, int y)
 {
     ui_inner_panel(x, y, TEXT_WIDTH / 16, (NUM_ROWS * ROW_HEIGHT + 16 + 15) / 16);
+    ui_group(x, y, TEXT_WIDTH, NUM_ROWS * ROW_HEIGHT + 16);
     for (int resource = RESOURCE_MIN; resource < RESOURCE_MAX; resource++) {
         int position = resource - RESOURCE_MIN;
         int left = x + 6 + position / NUM_ROWS * (COLUMN_WIDTH - 4);
@@ -77,17 +76,32 @@ static void layout_goods(int x, int y)
         if (is_selected || (ui_is_drawing() && (state & UI_HOVERED))) {
             ui_frame(left, top, width, ROW_HEIGHT, is_selected ? COLOR_FONT_YELLOW : COLOR_WHITE);
         }
+        if (is_selected) {
+            ui_mark_selected();
+        }
         if (state & UI_CLICKED) {
             data.resource = resource;
         }
-        ui_image_in(resource_get_data(resource)->image.icon, left + 3, top + 1, 20, 19);
+        ui_image_in(resource_get_data(resource)->image.icon, left + 3, top + 2, 20, 20);
         int stored = stored_in_city(resource);
-        ui_text_fit(online_text_resource(resource), left + 28, top + 5, width - 74, FONT_NORMAL_PLAIN,
-            stored ? COLOR_WHITE : COLOR_FONT_LIGHT_GRAY);
+        ui_text_fit(online_text_resource(resource), left + 28, top + 7, width - 74, FONT_NORMAL_PLAIN,
+            stored ? COLOR_WHITE : UI_COLOR_DIM);
         if (stored > 0) {
-            ui_text_right(online_text_number(stored), left + width - 46, top + 5, 40, FONT_NORMAL_PLAIN, COLOR_WHITE);
+            ui_text_right(online_text_number(stored), left + width - 46, top + 7, 40, FONT_NORMAL_PLAIN, COLOR_WHITE);
         }
     }
+}
+
+/** @return 0 if some can be sent */
+static const uint8_t *why_nothing(int is_known, int left)
+{
+    if (!is_known) {
+        return translation_for(TR_ONLINE_REPLY_NOT_FOUND);
+    }
+    if (left <= 0) {
+        return translation_for(TR_ONLINE_NO_GOODS_LEFT);
+    }
+    return stored_in_city(data.resource) ? 0 : translation_for(TR_ONLINE_NO_GOODS_STORED);
 }
 
 static int most_loads(int left)
@@ -141,10 +155,10 @@ static void layout(void)
         window_go_back();
         return;
     }
-    int can_send = most > 0 && !data.is_waiting && is_known;
-    if (ui_button("send", x + TEXT_WIDTH - width, bottom - 44, width, 27,
-        translation_for(data.is_waiting ? TR_ONLINE_WAITING : TR_ONLINE_SEND), can_send ? 0 : UI_DISABLED)) {
-        data.is_waiting = online_society_send_goods(own_city(), data.city, data.resource, data.quantity, on_reply);
+    if (ui_button_unless("send", x + TEXT_WIDTH - width, bottom - 44, width, 27, translation_for(TR_ONLINE_SEND), 0,
+        why_nothing(is_known, left))) {
+        ui_button_waits("send",
+            online_society_send_goods(own_city(), data.city, data.resource, data.quantity, on_reply));
     }
 }
 
@@ -169,7 +183,6 @@ static void handle_input(const mouse *m, const hotkeys *h)
 void window_online_send_goods_show(int64_t city)
 {
     data.city = city;
-    data.is_waiting = 0;
     data.quantity = 10;
     // what the city has most of
     int most = 0;

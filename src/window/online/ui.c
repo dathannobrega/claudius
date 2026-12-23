@@ -38,6 +38,7 @@
 #define MAX_PRESSED 4
 #define MAX_WAITING 8
 #define MOUSE_TOLERANCE 8
+#define COLOR_NEWS 0xffe8b020
 #define MILLIS_TO_SEE_A_CHANGE 400
 
 typedef struct {
@@ -94,6 +95,7 @@ static struct {
     int num_groups;
     char focus_name[NAME_SIZE];
     area focus_area;
+    int is_focus_on_keys;    /**< On something large that is used with the arrows */
     int mouse_x;
     int mouse_y;
 
@@ -394,6 +396,7 @@ static void set_focus(const stop *target)
 {
     snprintf(data.focus_name, NAME_SIZE, "%s", target->name);
     data.focus_area = target->where;
+    data.is_focus_on_keys = target->wants_keys;
     if (target->box) {
         ui_focus_text_field(target->box);
     } else {
@@ -543,6 +546,7 @@ static void move_focus(void)
     }
     if (current >= 0) {
         data.focus_area = data.stops[current].where;
+        data.is_focus_on_keys = data.stops[current].wants_keys;
         if (data.stops[current].wants_keys && data.key != UI_KEY_TAB && data.key != UI_KEY_BACK_TAB) {
             return;
         }
@@ -651,6 +655,10 @@ static void draw_focus(void)
     if (y + height > screen_height() - 4) {
         y = where->y - height - 6;
     }
+    if (data.is_focus_on_keys) {
+        x = where->x + where->width - width - 6;
+        y = where->y + 6;
+    }
     x = x < 4 ? 4 : x;
     y = y < 4 ? 4 : y;
     graphics_draw_rect(x, y, width, height, COLOR_BLACK);
@@ -741,7 +749,9 @@ static int is_pointed_at(int x, int y, int width, int height)
         return is_inside(x, y, width, height);
     }
     area where = { x, y, width, height };
-    return data.focus_area.width && (has_center_in(&data.focus_area, &where) || has_center_in(&where, &data.focus_area));
+    // what lies over a map does not belong to it
+    return data.focus_area.width && !data.is_focus_on_keys &&
+        (has_center_in(&data.focus_area, &where) || has_center_in(&where, &data.focus_area));
 }
 
 /** @return 1 if a list has just put another row where the mouse is: nobody can have meant it */
@@ -780,7 +790,8 @@ static int state_of(const char *name, int x, int y, int width, int height)
         data.key = UI_KEY_NONE;
         return UI_HOVERED | UI_CLICKED;
     }
-    if (data.is_used || !is_inside(x, y, width, height)) {
+    // where the mouse was left does not matter to who uses the keyboard
+    if (data.is_used || data.is_keyboard_used || !is_inside(x, y, width, height)) {
         return 0;
     }
     int result = UI_HOVERED;
@@ -832,13 +843,14 @@ void ui_row(int64_t id)
     data.row = id;
 }
 
-ui_key ui_key_area(const char *name, int x, int y, int width, int height)
+ui_key ui_key_area(const char *name, int x, int y, int width, int height, const uint8_t *help)
 {
     remember_name(name, x, y, width, height);
     add_stop(name, x, y, width, height)->wants_keys = 1;
     if (data.is_drawing || !is_focused(name)) {
         return UI_KEY_NONE;
     }
+    string_copy(help, data.tooltip, TOOLTIP_SIZE);
     ui_key key = data.key;
     data.key = UI_KEY_NONE;
     return key;
@@ -901,6 +913,9 @@ int ui_button_unless(const char *name, int x, int y, int width, int height, cons
         button_border_draw(x, y, width, height, is_focused);
         if (flags & UI_SELECTED) {
             graphics_tint_rect(x + 3, y + 3, width - 6, height - 6, COLOR_FONT_YELLOW, 28);
+        }
+        if (is_enabled && (flags & UI_NEWS)) {
+            graphics_tint_rect(x + 3, y + 3, width - 6, height - 6, COLOR_NEWS, 130);
         }
         if (is_enabled && (state & UI_HOVERED) && !data.is_keyboard_used && ui_mouse()->left.is_down) {
             graphics_shade_rect(x + 3, y + 3, width - 6, height - 6, 2);
@@ -981,6 +996,13 @@ int ui_large_spinner(const char *name, int x, int y, int width, int value, int m
         step);
 }
 
+/** On the bare stone white text has a contrast of 3:1, and coloured text less */
+static void draw_dark_panel(int x, int y, int width_blocks, int height_blocks)
+{
+    inner_panel_draw(x, y, width_blocks, height_blocks);
+    graphics_shade_rect(x + 2, y + 2, width_blocks * BLOCK_SIZE - 4, height_blocks * BLOCK_SIZE - 4, 8);
+}
+
 /* ---- Text fields: only one of them has the keyboard ---- */
 
 void ui_release_keyboard(void)
@@ -1024,11 +1046,11 @@ int ui_text_field(const char *name, input_box *box, int x, int y, int width_bloc
             input_box_draw(box);
             return 0;
         }
-        inner_panel_draw(x, y, width_blocks, 2);
+        draw_dark_panel(x, y, width_blocks, 2);
         if (*box->text) {
             ui_text_fit(box->text, x + 16, y + 10, width - 32, box->font, 0);
         } else if (box->placeholder) {
-            ui_text_fit(box->placeholder, x + 16, y + 10, width - 32, FONT_NORMAL_PLAIN, COLOR_FONT_LIGHT_GRAY);
+            ui_text_fit(box->placeholder, x + 16, y + 10, width - 32, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
         }
         return 0;
     }
@@ -1150,7 +1172,7 @@ void ui_get_tooltip(tooltip_context *c)
 
 void ui_block_mouse(int x, int y, int width, int height)
 {
-    if (!data.is_drawing && is_inside(x, y, width, height)) {
+    if (!data.is_drawing && !data.is_keyboard_used && is_inside(x, y, width, height)) {
         data.is_used = 1;
     }
 }
@@ -1173,7 +1195,7 @@ void ui_panel(int x, int y, int width_blocks, int height_blocks)
 void ui_inner_panel(int x, int y, int width_blocks, int height_blocks)
 {
     if (data.is_drawing) {
-        inner_panel_draw(x, y, width_blocks, height_blocks);
+        draw_dark_panel(x, y, width_blocks, height_blocks);
     }
 }
 

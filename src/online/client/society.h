@@ -23,17 +23,18 @@ int online_society_attention(void);
 /** Text for the button that leads to them, with their number if there are any */
 const uint8_t *online_society_title(void);
 
-void online_society_offer_peace(int64_t account);
-void online_society_end_peace(int64_t account);
-void online_society_answer(int64_t proposal, int is_accepted);
-void online_society_withdraw(int64_t proposal);
-void online_society_invite(int64_t account);
-void online_society_leave_alliance(void);
-void online_society_remove_member(int64_t account);
-void online_society_silence(int64_t account, int is_silent);
+/* All of them: @return the number of the request, or 0 without a connection, and then a notice says so */
+
+int online_society_offer_peace(int64_t account);
+int online_society_end_peace(int64_t account);
+int online_society_answer(int64_t proposal, int is_accepted);
+int online_society_withdraw(int64_t proposal);
+int online_society_invite(int64_t account);
+int online_society_leave_alliance(void);
+int online_society_remove_member(int64_t account);
+int online_society_silence(int64_t account, int is_silent);
 /** @param with an account, or 0 for the own alliance */
-void online_society_write(int64_t with, const char *text);
-/** @return 1 if it was asked for, and then `on_reply` is called */
+int online_society_write(int64_t with, const char *text, void (*on_reply)(int reply_code, int64_t id));
 int online_society_found_alliance(const char *name, void (*on_reply)(int reply_code, int64_t id));
 int online_society_send_goods(int64_t from, int64_t to, int resource, int quantity,
     void (*on_reply)(int reply_code, int64_t id));

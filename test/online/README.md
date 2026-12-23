@@ -84,6 +84,10 @@ land of `src/online/land.h`.
 
 `market.txt` buys from Rome until nothing is left, and then uses the market with the keyboard only. It needs the city with soldiers.
 
+`keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
+city, and `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`. In each window they check that every button that is
+off says why (`expect_explained`). Pictures at other sizes: change the line `size`.
+
 ## What all windows are made of
 
 `ui_test.c` tests `src/window/online/ui.c` alone: the keyboard, buttons that are off and say why, clicks in lists that change, and

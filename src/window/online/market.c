@@ -556,7 +556,7 @@ static void layout_messages(int x, int y, int width)
     cn_blockade blockade;
     if (data.city && online_notices_count() < 2 && online_empire_find_blockade(data.city, &blockade)) {
         ui_text_fit(online_text(TR_ONLINE_MARKET_CLOSED, online_text_until(blockade.ends), 0, 0), x, y, width,
-            FONT_NORMAL_PLAIN, 0xffa01000);
+            FONT_NORMAL_PLAIN, UI_COLOR_BAD);
         y += 16;
     }
     window_online_notices_layout_last(x, y, width);

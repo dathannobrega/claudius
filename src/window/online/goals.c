@@ -21,6 +21,8 @@
 #define CONTENT_TOP 108
 #define SEASON_WIDTH 288
 
+#define HEADER_HEIGHT 16
+
 #define CARD_HEIGHT 118
 #define VISIBLE_CARDS 3
 #define EXCHANGE_WIDTH 124
@@ -28,7 +30,7 @@
 
 #define TOP_ROWS 10
 #define ROW_HEIGHT 22
-#define HALL_BLOCKS 22
+#define HALL_BLOCKS 21
 #define MILLIS_PER_UPDATE 60000
 
 #define COLOR_GOAL_GOLD 0xffe8c040
@@ -95,6 +97,7 @@ static void layout_tabs(int x, int y)
         { "tab hall", TR_ONLINE_GOALS_TAB_HALL }
     };
     int width = (TEXT_WIDTH - 16) / 3;
+    ui_group(x, y, TEXT_WIDTH, 27);
     for (int i = 0; i < 3; i++) {
         if (ui_button(tabs[i].name, x + i * (width + 8), y, width, 27, translation_for(tabs[i].text),
             data.tab == i ? UI_SELECTED : 0)) {
@@ -149,13 +152,17 @@ static void layout_request(const cn_roman_request *request, const cn_requests_st
     int must_wait = state->exchange > cn_server_time();
     int button_x = x + width - 14 - EXCHANGE_WIDTH;
     int button_y = y + 70;
-    ui_tooltip(button_x, button_y, EXCHANGE_WIDTH, 25, must_wait ?
-        online_text(TR_ONLINE_GOALS_EXCHANGE_WAIT, online_text_until(state->exchange), 0, 0) :
-        translation_for(TR_ONLINE_GOALS_EXCHANGE_HELP));
-    if (ui_button(ui_name("exchange", index), button_x, button_y, EXCHANGE_WIDTH, 25,
-        translation_for(TR_ONLINE_GOALS_EXCHANGE), must_wait ? UI_DISABLED | UI_FILLED : UI_FILLED)) {
-        online_session_await(cn_exchange_request(request->id), 0);
+    const char *name = ui_name("exchange", index);
+    ui_row(request->id);
+    ui_tooltip(button_x, button_y, EXCHANGE_WIDTH, 25, translation_for(TR_ONLINE_GOALS_EXCHANGE_HELP));
+    if (ui_button_unless(name, button_x, button_y, EXCHANGE_WIDTH, 25, translation_for(TR_ONLINE_GOALS_EXCHANGE),
+        UI_FILLED, must_wait ? online_text(TR_ONLINE_GOALS_EXCHANGE_WAIT, online_text_until(state->exchange), 0, 0) :
+        0)) {
+        int exchange = cn_exchange_request(request->id);
+        ui_button_waits(name, exchange);
+        online_session_await(exchange, 0);
     }
+    ui_row(0);
 }
 
 static void layout_requests(int x, int y)
@@ -230,6 +237,7 @@ static void layout_rankings(int x, int y)
         TR_ONLINE_RANKING_WAR_HELP, TR_ONLINE_RANKING_GLORY_HELP
     };
     int width = (TEXT_WIDTH - (CN_RANKING_MAX - 1) * 4) / CN_RANKING_MAX;
+    ui_group(x, y, TEXT_WIDTH, 25);
     for (int i = 0; i < CN_RANKING_MAX; i++) {
         if (ui_button(ui_name("ranking", i), x + i * (width + 4), y, width, 25, online_goals_ranking(i),
             data.ranking == i ? UI_SELECTED : 0)) {
@@ -239,6 +247,10 @@ static void layout_rankings(int x, int y)
     y += 34;
     ui_text_lines(translation_for(help[data.ranking]), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
     y += 40;
+    ui_text_right(translation_for(TR_ONLINE_GOALS_COLUMN_PLACE), x, y, 52, FONT_NORMAL_BROWN, 0);
+    ui_text(translation_for(TR_ONLINE_GOVERNOR), x + 72, y, FONT_NORMAL_BROWN, 0);
+    ui_text_right(online_goals_ranking(data.ranking), x + TEXT_WIDTH - 176, y, 150, FONT_NORMAL_BROWN, 0);
+    y += HEADER_HEIGHT;
     ui_inner_panel(x, y, PANEL_BLOCKS, 17);
     int rows = 0;
     for (int i = 0; i < cn_standing_count(); i++) {
@@ -263,6 +275,11 @@ static void layout_hall(int x, int y)
 {
     ui_text_lines(translation_for(TR_ONLINE_GOALS_HALL_HELP), x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0);
     y += 40;
+    ui_text_right(translation_for(TR_ONLINE_GOALS_COLUMN_SEASON), x, y, 94, FONT_NORMAL_BROWN, 0);
+    ui_text(translation_for(TR_ONLINE_GOALS_TITLE_ROW), x + 118, y, FONT_NORMAL_BROWN, 0);
+    ui_text(translation_for(TR_ONLINE_GOVERNOR), x + 336, y, FONT_NORMAL_BROWN, 0);
+    ui_text_right(translation_for(TR_ONLINE_GOALS_COLUMN_RESULT), x + 500, y, 100, FONT_NORMAL_BROWN, 0);
+    y += HEADER_HEIGHT;
     ui_inner_panel(x, y, PANEL_BLOCKS, HALL_BLOCKS);
     int count = cn_hall_count();
     if (!count) {
@@ -286,11 +303,10 @@ static void layout_hall(int x, int y)
         color_t color = title.mine ? COLOR_GOAL_GOLD : title.place == 1 ? COLOR_WHITE : UI_COLOR_DIM;
         if (title.season != season) {
             season = title.season;
-            ui_text_fit(online_text(TR_ONLINE_GOALS_SEASON_NUMBER, online_text_number(season), 0, 0), x + 14, top, 110,
-                FONT_NORMAL_PLAIN, COLOR_WHITE);
+            ui_text_right(online_text_number(season), x + 14, top, 80, FONT_NORMAL_PLAIN, COLOR_WHITE);
         }
-        ui_text_fit(online_goals_title(title.ranking, title.place), x + 130, top, 180, FONT_NORMAL_PLAIN, color);
-        ui_text_fit(online_text_from_utf8(title.name), x + 318, top, 186, FONT_NORMAL_PLAIN, color);
+        ui_text_fit(online_goals_title(title.ranking, title.place), x + 118, top, 212, FONT_NORMAL_PLAIN, color);
+        ui_text_fit(online_text_from_utf8(title.name), x + 336, top, 168, FONT_NORMAL_PLAIN, color);
         ui_text_right(value_of(title.ranking, title.value), x + 500, top, 100, FONT_NORMAL_PLAIN, color);
     }
 }
@@ -342,10 +358,12 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
 }
 
-void window_online_goals_show(void)
+static void show(int tab)
 {
+    int ranking = data.ranking;
     memset(&data, 0, sizeof(data));
-    ask();
+    data.ranking = ranking;
+    show_tab(tab);
     window_type window = {
         WINDOW_ONLINE_GOALS,
         draw_background,
@@ -354,4 +372,14 @@ void window_online_goals_show(void)
         ui_get_tooltip
     };
     window_show(&window);
+}
+
+void window_online_goals_show(void)
+{
+    show(data.tab);
+}
+
+void window_online_goals_show_requests(void)
+{
+    show(TAB_REQUESTS);
 }

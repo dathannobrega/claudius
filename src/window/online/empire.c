@@ -59,6 +59,9 @@
 #define ROME_X 400
 #define ROME_Y 512
 
+/** With the keys: what is nearer to the border is brought to the middle */
+#define KEY_MARGIN 70
+
 #define CHAT_HEIGHT 236
 #define CHAT_MAX_WIDTH 468
 
@@ -626,6 +629,86 @@ static void handle_map_input(const mouse *m, const hotkeys *h)
     }
 }
 
+static void select_place(const online_slot *slot)
+{
+    data.selected_slot = slot->net.id;
+    data.tab = TAB_PLACE;
+    int x = screen_x(slot->map_x);
+    int y = screen_y(slot->map_y);
+    if (x < KEY_MARGIN || x > data.width - KEY_MARGIN || y < MAP_TOP + KEY_MARGIN ||
+        y > MAP_TOP + data.height - KEY_MARGIN) {
+        go_to(slot->map_x, slot->map_y);
+    }
+}
+
+/** The nearest place in that direction, rather one straight ahead than one at the side */
+static void select_beside(int dx, int dy)
+{
+    const online_slot *selected = find_slot(data.selected_slot);
+    int from_x = selected ? screen_x(selected->map_x) : data.width / 2;
+    int from_y = selected ? screen_y(selected->map_y) : MAP_TOP + data.height / 2;
+    const online_slot *best = 0;
+    int64_t best_distance = 0;
+    for (int i = 0; i < online_empire_slot_count(); i++) {
+        const online_slot *slot = online_empire_slot(i);
+        int64_t x = screen_x(slot->map_x) - from_x;
+        int64_t y = screen_y(slot->map_y) - from_y;
+        int64_t ahead = x * dx + y * dy;
+        int64_t aside = 2 * (x * dy + y * dx);
+        int64_t distance = ahead * ahead + aside * aside;
+        if (slot != selected && ahead > 0 && (!best || distance < best_distance)) {
+            best = slot;
+            best_distance = distance;
+        }
+    }
+    if (best) {
+        select_place(best);
+    }
+}
+
+/** What the player looks at stays where it is */
+static void change_zoom_with_keys(float factor)
+{
+    const online_slot *slot = find_slot(data.selected_slot);
+    int x = slot ? screen_x(slot->map_x) : -1;
+    int y = slot ? screen_y(slot->map_y) : -1;
+    int is_seen = x >= 0 && x < data.width && y >= MAP_TOP && y < MAP_TOP + data.height;
+    change_zoom(factor, is_seen ? x : data.width / 2, is_seen ? y : MAP_TOP + data.height / 2);
+}
+
+static void layout_map_keys(void)
+{
+    const online_city *own;
+    switch (ui_key_area("map", 0, MAP_TOP, data.width, data.height, translation_for(TR_ONLINE_MAP_KEYS))) {
+        case UI_KEY_LEFT:
+            select_beside(-1, 0);
+            break;
+        case UI_KEY_RIGHT:
+            select_beside(1, 0);
+            break;
+        case UI_KEY_UP:
+            select_beside(0, -1);
+            break;
+        case UI_KEY_DOWN:
+            select_beside(0, 1);
+            break;
+        case UI_KEY_PAGE_UP:
+            change_zoom_with_keys(ZOOM_STEP);
+            break;
+        case UI_KEY_PAGE_DOWN:
+            change_zoom_with_keys(1 / ZOOM_STEP);
+            break;
+        case UI_KEY_HOME:
+            own = online_empire_first_own_city();
+            if (own && online_empire_slot(own->slot_index)) {
+                select_place(online_empire_slot(own->slot_index));
+            }
+            break;
+        default:
+            break;
+    }
+}
+
 /* ---- What the panel tells ---- */
 
 static int panel_x(void)
@@ -649,6 +732,13 @@ static int paragraph(const uint8_t *text, int y, font_t font)
 static int panel_button(const char *name, translation_key text, int y, int flags)
 {
     return ui_button(name, panel_x(), y, PANEL_TEXT_WIDTH, 25, translation_for(text), flags);
+}
+
+/** @param why_not 0 if the button can be pressed */
+static int panel_button_unless(const char *name, translation_key text, int y, int flags, translation_key why_not)
+{
+    return ui_button_unless(name, panel_x(), y, PANEL_TEXT_WIDTH, 25, translation_for(text), flags,
+        why_not ? translation_for(why_not) : 0);
 }
 
 static int products(const online_slot *slot, int y)
@@ -697,7 +787,7 @@ static void layout_free_place(const online_slot *slot, int y)
     y = row(TR_ONLINE_COAST, translation_for(slot->net.coastal ? TR_ONLINE_HAS_COAST : TR_ONLINE_NO_COAST), y) + 6;
     y = products(slot, y);
     int has_city = online_empire_first_own_city() != 0;
-    if (panel_button("found", TR_ONLINE_FOUND_CITY, y, has_city ? UI_DISABLED : 0)) {
+    if (panel_button_unless("found", TR_ONLINE_FOUND_CITY, y, 0, has_city ? TR_ONLINE_FOUND_ONLY_ONE : 0)) {
         window_online_found_city_show(slot->net.id);
         return;
     }
@@ -741,7 +831,8 @@ static int port_state(const online_city *city, int y)
 /** The same button for the own port and for that of another governor. @return 1 if the panel is no longer there */
 static int escort_button(const online_city *city, int y)
 {
-    if (!panel_button("escort port", TR_ONLINE_ESCORT_PORT, y, online_empire_first_own_port() ? 0 : UI_DISABLED)) {
+    if (!panel_button_unless("escort port", TR_ONLINE_ESCORT_PORT, y, 0,
+        online_empire_first_own_port() ? 0 : TR_ONLINE_NEEDS_COAST)) {
         return 0;
     }
     window_online_army_show_fleet(city->net.id, CN_MISSION_ESCORT);
@@ -874,8 +965,9 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
     }
     int has_shield = city->net.shield_until > cn_server_time();
     int has_city = online_empire_first_own_city() != 0;
-    int is_safe = has_shield || has_peace;
-    if (panel_button("send army", TR_ONLINE_SEND_ARMY, y, is_safe || !has_city ? UI_DISABLED : UI_IMPORTANT)) {
+    translation_key why_not = has_peace ? TR_ONLINE_PEACE_NO_WAR : has_shield ? TR_ONLINE_SHIELD_EXPLANATION :
+        !has_city ? TR_ONLINE_NEEDS_CITY : 0;
+    if (panel_button_unless("send army", TR_ONLINE_SEND_ARMY, y, UI_IMPORTANT, why_not)) {
         window_online_army_show(city->net.id);
         return;
     }
@@ -883,9 +975,11 @@ static void layout_foreign_city(const online_city *city, const online_slot *slot
     if (slot->net.coastal && !city->net.neighbour) {
         cn_blockade blockade;
         int is_mine = online_empire_find_blockade(city->net.id, &blockade) && is_own_city(blockade.from);
-        int can_close = !is_safe && !is_mine && online_empire_first_own_port() &&
-            city->net.truce_until <= cn_server_time();
-        if (panel_button("close port", TR_ONLINE_CLOSE_PORT, y, can_close ? UI_IMPORTANT : UI_DISABLED)) {
+        if (!why_not) {
+            why_not = !online_empire_first_own_port() ? TR_ONLINE_NEEDS_COAST : is_mine ? TR_ONLINE_PORT_CLOSED_BY_YOU :
+                city->net.truce_until > cn_server_time() ? TR_ONLINE_REPLY_TRUCE : 0;
+        }
+        if (panel_button_unless("close port", TR_ONLINE_CLOSE_PORT, y, UI_IMPORTANT, why_not)) {
             window_online_army_show_fleet(city->net.id, CN_MISSION_BLOCKADE);
             return;
         }
@@ -952,8 +1046,8 @@ static void layout_place_tab(int y)
     const online_city *city = online_empire_city(slot->city_index);
     ui_text_fit(city ? city->name : slot->name, panel_x(), y, PANEL_TEXT_WIDTH, FONT_LARGE_BLACK, 0);
     y += 26;
-    if (city) {
-        // a city that the server governs has the name of its place
+    // a city that the server governs has the name of its place, and so do those whose founder kept it
+    if (city && (city->net.neighbour || !string_equals(city->name, slot->name))) {
         ui_text_fit(city->net.neighbour ? translation_for(TR_ONLINE_NEIGHBOUR) : slot->name, panel_x(), y,
             PANEL_TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
         y += ROW_HEIGHT;
@@ -1073,7 +1167,7 @@ static void layout_movements_tab(int y)
             FONT_NORMAL_WHITE, 0);
         ui_text_fit(online_text(shipment.held_until ? TR_ONLINE_SHIPMENT_HELD : TR_ONLINE_SHIPMENT_TIME,
             online_text_number(shipment.quantity), online_text_resource(shipment.resource),
-            online_text_until(shipment.arrives)), panel_x() + 36, row_y + 24, PANEL_TEXT_WIDTH - 70,
+            online_text_until_short(shipment.arrives)), panel_x() + 36, row_y + 24, PANEL_TEXT_WIDTH - 70,
             FONT_NORMAL_PLAIN, shipment.held_until ? UI_COLOR_ALERT : UI_COLOR_DIM);
     }
 }
@@ -1185,7 +1279,7 @@ static void layout_bar(void)
         return;
     }
     x -= 138;
-    if (ui_button("diplomacy", x, 7, 130, 26, online_society_title(), online_society_attention() ? UI_IMPORTANT : 0)) {
+    if (ui_button("diplomacy", x, 7, 130, 26, online_society_title(), online_society_attention() ? UI_NEWS : 0)) {
         ui_release_keyboard();
         window_online_diplomacy_show();
         return;
@@ -1217,10 +1311,14 @@ static void layout_filter(void)
         title = data.resource ? online_text_resource(data.resource) : translation_for(TR_ONLINE_WHO_HAS);
     }
     ui_text_fit(title, 8, y + 10, x - 12, FONT_NORMAL_WHITE, 0);
+    ui_group(x, y, count * size, size);
     for (int i = 0; i < count; i++) {
         int left = x + i * size;
         int top = y + 1;
         int state = ui_area(ui_name("filter", resources[i]), left, top, size, size);
+        if (data.resource == resources[i]) {
+            ui_mark_selected();
+        }
         if (ui_is_drawing()) {
             if (data.resource == resources[i]) {
                 graphics_tint_rect(left + 1, top + 1, size - 2, size - 2, COLOR_FONT_YELLOW, 90);
@@ -1249,7 +1347,7 @@ static void layout_chat(void)
         if (ui_is_drawing()) {
             large_label_draw_bg(x, y, 130, 26);
         }
-        if (ui_button("open chat", x, y, 130, 26, text, unread ? UI_IMPORTANT : 0)) {
+        if (ui_button("open chat", x, y, 130, 26, text, unread ? UI_NEWS : 0)) {
             data.is_chat_open = 1;
         }
         return;
@@ -1274,6 +1372,7 @@ static void layout_panel(void)
     static const translation_key names[] = { TR_ONLINE_TAB_PLACE, TR_ONLINE_TAB_MOVEMENTS, TR_ONLINE_TAB_TRIBUTES };
     static const char *tabs[] = { "tab place", "tab movements", "tab tributes" };
     int width = (PANEL_TEXT_WIDTH - 8) / 3;
+    ui_group(panel_x(), BAR_HEIGHT + 12, PANEL_TEXT_WIDTH, 25);
     for (int i = 0; i < 3; i++) {
         if (ui_button(tabs[i], panel_x() + i * (width + 4), BAR_HEIGHT + 12, width, 25, translation_for(names[i]),
             data.tab == (panel_tab) i ? UI_SELECTED : 0)) {
@@ -1349,13 +1448,13 @@ static void layout(void)
         window_online_notices_layout(8, MAP_TOP + 8, data.width - 16);
         return;
     }
-    layout_chat();
+    // in the order in which who has no mouse needs them
+    layout_map_keys();
+    layout_panel();
     if (window_get_id() == WINDOW_ONLINE_EMPIRE || ui_is_drawing()) {
+        layout_chat();
         layout_filter();
         layout_bar();
-    }
-    if (window_get_id() == WINDOW_ONLINE_EMPIRE || ui_is_drawing()) {
-        layout_panel();
     }
     window_online_notices_layout(8, MAP_TOP + 8, data.width - 16);
     layout_tooltip();
