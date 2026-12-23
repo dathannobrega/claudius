@@ -3002,7 +3002,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ATTACK_TRUCE, "Nadie puede luchar durante %1. Elige por dónde entrar." },
     { TR_ONLINE_ATTACK_APPROACH, "Reúne tus legiones y entra con todas juntas." },
     { TR_ONLINE_ATTACK_BREACH, "Manda infantería a una muralla o puerta. Las demás esperan lejos." },
-    { TR_ONLINE_ATTACK_STREETS, "Ya están dentro. Lucha dos contra una y toma el centro." },
+    { TR_ONLINE_ATTACK_STREETS, "Ya estás dentro. Lucha con dos contra una y toma el centro." },
     { TR_ONLINE_ATTACK_HEART, "Quédate en el centro y no dejes entrar a los defensores." },
     { TR_ONLINE_ATTACK_GARRISON_BROKEN, "Ninguna legión defiende ya la ciudad. Será tuya en %1." },
     { TR_ONLINE_DEFEND_TRUCE, "Nadie puede luchar durante %1. Coloca tus legiones." },
