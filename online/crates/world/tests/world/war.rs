@@ -206,17 +206,21 @@ async fn wars_survive_crashes() -> Result<()> {
         config.server.cities_per_account = 1;
     })
     .await;
-    let (mut cities, mut governors, mut clients) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut cities, mut governors) = (Vec::new(), Vec::new());
     for slot in 1..=PLACES {
         let (player, client, city) = game.settle(&format!("Player {slot}"), slot).await?;
         cities.push((client.account, city));
         governors.push((player, city));
-        clients.push(client);
     }
     // half of them help each other against the others
     let allies = cities.len() / 2;
-    ally(&game, &mut clients.iter_mut().take(allies).collect::<Vec<_>>()).await?;
-    drop(clients);
+    let mut friends = Vec::new();
+    for (player, _) in &governors[..allies] {
+        // without entering their cities: there is no place for all
+        friends.push(game.join(player).await);
+    }
+    ally(&game, &mut friends.iter_mut().collect::<Vec<_>>()).await?;
+    drop(friends);
     let started = Instant::now();
     let mut faults = [0, 0];
     let over = "select count(*) from battles where state = 2";
