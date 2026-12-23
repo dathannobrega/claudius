@@ -175,6 +175,8 @@ const uint8_t *ui_hint(void);
 void ui_list_names(void (*callback)(const char *name));
 /** Before a new frame is drawn */
 void ui_forget_names(void);
+/** The callback gets every text that is drawn cut, and the pixels that it lacks */
+void ui_watch_cut_texts(void (*callback)(const uint8_t *text, int missing_width));
 #endif
 
 #endif // WINDOW_ONLINE_UI_H

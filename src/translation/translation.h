@@ -3066,6 +3066,38 @@ typedef enum {
     TR_ONLINE_UPKEEP_LOSS_STOCKS,
     TR_ONLINE_UPKEEP_LOSS_TEMPLE_COSTS,
     TR_ONLINE_UPKEEP_LOSS_FUN,
+    // languages. The order of the legions is that of the original game
+    TR_ONLINE_LANGUAGE,
+    TR_ONLINE_LANGUAGE_OPTION,
+    TR_ONLINE_LANGUAGE_AUTOMATIC,
+    TR_ONLINE_LANGUAGE_HELP,
+    TR_ONLINE_THOUSANDS_SEPARATOR,
+    TR_ONLINE_RESOURCE_WHEAT,
+    TR_ONLINE_RESOURCE_VEGETABLES,
+    TR_ONLINE_RESOURCE_FRUIT,
+    TR_ONLINE_RESOURCE_OLIVES,
+    TR_ONLINE_RESOURCE_VINES,
+    TR_ONLINE_RESOURCE_MEAT,
+    TR_ONLINE_RESOURCE_WINE,
+    TR_ONLINE_RESOURCE_OIL,
+    TR_ONLINE_RESOURCE_IRON,
+    TR_ONLINE_RESOURCE_TIMBER,
+    TR_ONLINE_RESOURCE_CLAY,
+    TR_ONLINE_RESOURCE_MARBLE,
+    TR_ONLINE_RESOURCE_WEAPONS,
+    TR_ONLINE_RESOURCE_FURNITURE,
+    TR_ONLINE_RESOURCE_POTTERY,
+    TR_ONLINE_RESOURCE_DENARII,
+    TR_ONLINE_LEGION_NAME_FIRST,
+    TR_ONLINE_LEGION_NAME_RABBITS,
+    TR_ONLINE_LEGION_NAME_SNAKES,
+    TR_ONLINE_LEGION_NAME_FISH,
+    TR_ONLINE_LEGION_NAME_STALLIONS,
+    TR_ONLINE_LEGION_NAME_WOLVES,
+    TR_ONLINE_LEGION_NAME_HEROES,
+    TR_ONLINE_LEGION_NAME_BOARS,
+    TR_ONLINE_LEGION_NAME_HYDRAS,
+    TR_ONLINE_LEGION_NAME_LIONS,
     TRANSLATION_MAX_KEY
 } translation_key;
 
@@ -3074,7 +3106,14 @@ typedef struct {
     const char *string;
 } translation_string;
 
+/** Bytes for all the texts of one language, and the English ones that it lacks. test/translation/check.sh says how full it is */
+#define TRANSLATION_BUFFER_SIZE 200000
+
 void translation_load(language_type language);
+/** The one that is loaded, which may be another one than that of the original game */
+language_type translation_language(void);
+/** @return how many bytes of the buffer are used */
+int translation_size(void);
 
 const uint8_t *translation_for(translation_key key);
 

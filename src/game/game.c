@@ -37,6 +37,7 @@
 #include "scenario/scenario.h"
 #include "sound/city.h"
 #include "sound/system.h"
+#include "translation/language_choice.h"
 #include "translation/translation.h"
 #include "window/editor/map.h"
 #include "window/logo.h"
@@ -53,6 +54,9 @@ static void errlog(const char *msg)
 // Saves the last successfully detected game language so the editor can fall back to it
 // if language detection fails (e.g. if c3.eng is temporarily unavailable).
 static language_type saved_game_language = LANGUAGE_UNKNOWN;
+
+// The language of the original texts that are loaded now, which may not be the one of our own texts
+static language_type original_language = LANGUAGE_UNKNOWN;
 
 static encoding_type update_encoding(int is_editor)
 {
@@ -81,7 +85,8 @@ static encoding_type update_encoding(int is_editor)
     encoding_type encoding = encoding_determine(language);
     log_info("Detected encoding:", 0, encoding);
     font_set_encoding(encoding);
-    translation_load(language);
+    original_language = language;
+    translation_load(language_choice_apply(language));
     return encoding;
 }
 
@@ -228,6 +233,17 @@ void game_exit_editor(void)
 int game_reload_language(void)
 {
     return reload_language(editor_is_active(), 1);
+}
+
+void game_choose_text_language(language_choice choice)
+{
+    config_set_string(CONFIG_STRING_UI_TEXT_LANGUAGE, language_choice_code(choice));
+    translation_load(language_choice_apply(original_language));
+    // these keep pointers to the texts. The encoding is the same, so the fonts stay
+    if (!editor_is_active()) {
+        load_augustus_messages();
+    }
+    resource_init_texts();
 }
 
 void game_run(void)

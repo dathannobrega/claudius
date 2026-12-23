@@ -1,6 +1,5 @@
 #include "empire.h"
 
-#include "core/lang.h"
 #include "core/log.h"
 #include "core/string.h"
 #include "figure/formation.h"
@@ -329,8 +328,8 @@ void online_empire_remember_legions(int64_t city_id)
             online_legion *legion = &list->legions[list->count++];
             legion->sim = legions[i];
             legion->image_id = m->legion_flag_id;
-            string_copy(lang_get_string(m->legion_name_group, m->legion_name_id), legion->name,
-                ONLINE_LEGION_NAME_SIZE);
+            legion->name_group = m->legion_name_group;
+            legion->name_id = m->legion_name_id;
         }
     }
 }

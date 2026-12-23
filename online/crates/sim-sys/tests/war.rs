@@ -283,6 +283,30 @@ fn the_end_of_a_strike_sends_only_the_strikers_away() {
     });
 }
 
+/// A legion takes more room than there is next to the border.
+#[test]
+fn nobody_flees_to_a_place_outside_of_the_map() {
+    with_city(|sim| {
+        let id = garrison(sim, 1, 16);
+        assert_eq!(sim.flee_at_border(id), (16, 0));
+    });
+}
+
+/// In a city that is neither angry nor happy four days pass at once, and what is left need not be a multiple of four.
+#[test]
+fn a_strike_ends_in_a_city_that_is_almost_content() {
+    with_city(|sim| {
+        for days in 4..8 {
+            assert!(sim.strike(days, None) > 0);
+            for _ in 0..3 * 50 {
+                sim.set_sentiment(58);
+                run(sim, 1);
+            }
+            assert_eq!(sim.count_strikes(), 0, "a strike of {days} days goes on");
+        }
+    });
+}
+
 /// Cities of before have those ids in their snapshots.
 #[test]
 fn a_strike_of_an_old_snapshot_takes_no_soldier() {
@@ -996,7 +1020,7 @@ fn damage_has_a_limit() {
     for (cap, max_percent) in [(0, 0), (1, 1), (4, 4), (100, 100)] {
         with_city(move |sim| {
             garrison(sim, 3, 16);
-            begin(sim, 6_000, cap, AI, AI, &army(8));
+            begin(sim, LONG, cap, AI, AI, &army(8));
             let result = fight(sim);
             assert!(result.before > 300, "{result:?}");
             assert!(result.destroyed * 100 <= result.before * max_percent, "limit {cap}: {result:?}");

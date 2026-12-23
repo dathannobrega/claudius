@@ -33,6 +33,7 @@
 #include "sound/effect.h"
 #include "sound/music.h"
 #include "sound/speech.h"
+#include "translation/language_choice.h"
 #include "translation/translation.h"
 #include "window/hotkey_config.h"
 #include "window/main_menu.h"
@@ -85,7 +86,8 @@ enum {
 enum {
     SELECT_LANGUAGE,
     SELECT_PLAYER_NAME,
-    SELECT_USER_DIRECTORY
+    SELECT_USER_DIRECTORY,
+    SELECT_TEXT_LANGUAGE
 };
 
 enum {
@@ -164,6 +166,7 @@ static const translation_key size_labels[] = {
 };
 
 static const uint8_t *display_text_language(void);
+static const uint8_t *display_text_text_language(void);
 static const uint8_t *display_text_user_directory(void);
 static const uint8_t *display_text_player_name(void);
 static const uint8_t *display_text_game_speed(void);
@@ -193,6 +196,7 @@ static const uint8_t *display_text_snowflake_size(void);
 static const uint8_t *display_text_weather_duration(void);
 
 // page-related helpers
+static void offer_text_language(void);
 static int get_widget_count_for(unsigned int page);
 static void set_page(unsigned int page);
 static int page_is_category(unsigned int page);
@@ -209,6 +213,7 @@ static int preview_weather_radio_buttons(int selected_key);
 static config_widget page_general[] = {
     {TYPE_SELECT, SELECT_USER_DIRECTORY, TR_USER_DIRECTORIES_WINDOW_USER_PATH, display_text_user_directory, 0, 1, ITEM_BASE_H, 8},
     {TYPE_SELECT, SELECT_LANGUAGE, TR_CONFIG_LANGUAGE_LABEL, display_text_language, 0, 1, ITEM_BASE_H, 8},
+    {TYPE_SELECT, SELECT_TEXT_LANGUAGE, TR_ONLINE_LANGUAGE_OPTION, display_text_text_language, 0, 1, ITEM_BASE_H, 8},
     {TYPE_SELECT, SELECT_PLAYER_NAME, TR_CONFIG_DEFAULT_PLAYER_NAME, display_text_player_name, 0, 1, ITEM_BASE_H, 8},
 
     {TYPE_NUMERICAL_DESC, RANGE_GAME_SPEED, TR_CONFIG_GAME_SPEED, NULL, 0, 1, ITEM_BASE_H, 10},
@@ -516,10 +521,12 @@ static const unsigned char page_is_category_helper[CONFIG_PAGES] = {
 static void button_language_select(const generic_button *button);
 static void button_edit_player_name(const generic_button *button);
 static void button_change_user_directory(const generic_button *button);
+static void button_text_language_select(const generic_button *button);
 static generic_button select_buttons[] = {
     {225, 0, 200, 24, button_language_select},
     {225, 0, 200, 24, button_edit_player_name},
     {225, 0, 200, 24, button_change_user_directory},
+    {225, 0, 200, 24, button_text_language_select},
 };
 
 //  Numeric ranges (slider bar geometry + value binding populated in set_range_values()).
@@ -937,6 +944,24 @@ static int config_enable_gods_effects(int key)
 
 //  Strings
 
+/** Some texts were copied when the window opened */
+static void update_texts(void)
+{
+    string_copy(translation_for(TR_CONFIG_LANGUAGE_DEFAULT), data.language_options.data[0], CONFIG_STRING_VALUE_MAX);
+    data.volume_offset = string_copy(translation_for(TR_CONFIG_VOLUME), data.volume_text, 63);
+    data.volume_offset = string_copy(string_from_ascii(" "), data.volume_offset,
+                                     (int) (data.volume_offset - data.volume_text - 1));
+}
+
+static int config_change_string_text_language(int key)
+{
+    game_choose_text_language(language_choice_from_code(data.config_string_values[key].new_value));
+    memcpy(data.config_string_values[key].original_value, data.config_string_values[key].new_value,
+           CONFIG_STRING_VALUE_MAX);
+    update_texts();
+    return 1;
+}
+
 static int config_change_string_language(int key)
 {
     config_set_string(CONFIG_STRING_UI_LANGUAGE_DIR, data.config_string_values[key].new_value);
@@ -951,10 +976,8 @@ static int config_change_string_language(int key)
     system_change_window_title(title);
     memcpy(data.config_string_values[key].original_value, data.config_string_values[key].new_value,
            CONFIG_STRING_VALUE_MAX);
-    string_copy(translation_for(TR_CONFIG_LANGUAGE_DEFAULT), data.language_options.data[0], CONFIG_STRING_VALUE_MAX);
-    data.volume_offset = string_copy(translation_for(TR_CONFIG_VOLUME), data.volume_text, 63);
-    data.volume_offset = string_copy(string_from_ascii(" "), data.volume_offset,
-                                     (int) (data.volume_offset - data.volume_text - 1));
+    update_texts();
+    offer_text_language();
     return 1;
 }
 
@@ -1023,6 +1046,12 @@ static const uint8_t *display_text_video_volume(void)
 static const uint8_t *display_text_language(void)
 {
     return data.language_options.options[data.language_options.selected];
+}
+
+static const uint8_t *display_text_text_language(void)
+{
+    return language_choice_name(
+        language_choice_from_code(data.config_string_values[CONFIG_STRING_UI_TEXT_LANGUAGE].new_value));
 }
 
 static const uint8_t *display_text_user_directory(void)
@@ -1193,6 +1222,7 @@ static void set_custom_config_changes(void)
     //  strings
 
     data.config_string_values[CONFIG_STRING_UI_LANGUAGE_DIR].change_action = config_change_string_language;
+    data.config_string_values[CONFIG_STRING_UI_TEXT_LANGUAGE].change_action = config_change_string_text_language;
     data.config_string_values[CONFIG_STRING_ORIGINAL_PLAYER_NAME].change_action = config_change_string_player_name;
 
     //  display / input
@@ -1408,6 +1438,22 @@ static void button_language_select(const generic_button *button)
     int height = button->parameter1;
     window_select_list_show_text(screen_dialog_offset_x(), screen_dialog_offset_y() + height, button,
         data.language_options.options, data.language_options.total, set_language);
+}
+
+static void set_text_language(int index)
+{
+    snprintf(data.config_string_values[CONFIG_STRING_UI_TEXT_LANGUAGE].new_value, CONFIG_STRING_VALUE_MAX, "%s",
+        language_choice_code(index));
+}
+
+static void button_text_language_select(const generic_button *button)
+{
+    static const uint8_t *names[LANGUAGE_CHOICE_MAX];
+    for (int i = 0; i < LANGUAGE_CHOICE_MAX; i++) {
+        names[i] = language_choice_name(i);
+    }
+    window_select_list_show_text(screen_dialog_offset_x(), screen_dialog_offset_y() + button->parameter1, button,
+        names, LANGUAGE_CHOICE_MAX, set_text_language);
 }
 
 static void set_player_name(const uint8_t *name)
@@ -2256,6 +2302,11 @@ static void get_tooltip(tooltip_context *c)
             c->type = TOOLTIP_BUTTON;
         }
     }
+    const config_widget *w = data.focus_button ? data.layout.rows[data.focus_button - 1] : 0;
+    if (w && w->type == TYPE_SELECT && w->subtype == SELECT_TEXT_LANGUAGE) {
+        c->translation_key = TR_ONLINE_LANGUAGE_HELP;
+        c->type = TOOLTIP_BUTTON;
+    }
 }
 //    Page setup, disabling unavailable widgets, init
 
@@ -2313,6 +2364,19 @@ static void choose_widgets_for_online(void)
 }
 #endif
 
+/** Not with the fonts of an original game that lacks the letters of these languages */
+static void offer_text_language(void)
+{
+    int is_possible = language_choice_is_possible();
+    for (int i = 0; page_general[i].type != TYPE_NONE; i++) {
+        config_widget *widget = &page_general[i];
+        if (widget->type == TYPE_SELECT && widget->subtype == SELECT_TEXT_LANGUAGE && widget->enabled != is_possible) {
+            widget->enabled = is_possible;
+            set_page(data.page);
+        }
+    }
+}
+
 static void set_page(unsigned int page)
 {
     data.page = page;
@@ -2330,6 +2394,7 @@ static void init(unsigned int page, unsigned int category, int show_background_i
     choose_widgets_for_online();
 #endif
     data.page = page;
+    offer_text_language();
     if (page == CONFIG_PAGE_UI_CHANGES) {
         if (category >= CATEGORY_UI_COUNT) {
             category = 0;

@@ -128,6 +128,8 @@ typedef struct {
 } resource_data;
 
 void resource_init(void);
+/** Only the names: the rates of production of the current game stay as they are */
+void resource_init_texts(void);
 
 int resource_is_food(resource_type resource);
 
