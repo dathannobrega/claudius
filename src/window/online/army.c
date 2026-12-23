@@ -29,6 +29,7 @@ static struct {
     int formations[MAX_MARCHING];            /**< The chosen ones */
     int num_formations;
     ui_list list;
+    int is_sent;                       /**< From this window, and not from one that was closed since */
 } data;
 
 static int find_chosen(int formation_id)
@@ -78,7 +79,7 @@ static void on_sent(int reply_code, int64_t id)
         translation_key key = data.mission == CN_MISSION_SIEGE ? TR_ONLINE_ARMY_SENT :
             data.mission == CN_MISSION_REINFORCE ? TR_ONLINE_HELP_SENT : TR_ONLINE_FLEET_SENT;
         online_notices_add(ONLINE_NOTICE_GOOD, online_text(key, online_empire_city_name(data.to), 0, 0));
-        if (window_is(WINDOW_ONLINE_ARMY)) {
+        if (window_is(WINDOW_ONLINE_ARMY) && data.is_sent) {
             window_go_back();
         }
     }
@@ -94,6 +95,7 @@ static void send_army(void)
         cn_send_march(data.from, data.to, formations, data.num_formations, data.demand) :
         data.mission == CN_MISSION_REINFORCE ? cn_reinforce(data.from, data.to, formations, data.num_formations) :
         cn_send_fleet(data.from, data.to, formations, data.num_formations, data.mission);
+    data.is_sent = 1;
     online_session_await(request, on_sent);
     ui_button_waits("send it", request);
 }

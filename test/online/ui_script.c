@@ -426,6 +426,17 @@ static int find_name(const char *name, int *x, int *y)
     return search.name[0] && ui_find(search.name, x, y);
 }
 
+/** @return the name as it is on the screen, also of one that ends in * */
+static const char *full_name(const char *name)
+{
+    int x, y;
+    size_t length = strlen(name);
+    if (!length || name[length - 1] != '*') {
+        return name;
+    }
+    return find_name(name, &x, &y) ? search.name : name;
+}
+
 static void print_name(const char *name)
 {
     printf("  \"%s\"", name);
@@ -498,7 +509,7 @@ static result go_with_tab(const char *text)
     char name[MAX_LINE];
     int timeout = split_timeout(text, name);
     if (data.step % FRAMES_PER_TAB == 0) {
-        if (strcmp(ui_focus_name(), name) == 0) {
+        if (strcmp(ui_focus_name(), full_name(name)) == 0) {
             return CONTINUE;
         }
         if (line_age() > (uint64_t) timeout) {
@@ -571,9 +582,9 @@ static result run_line(void)
     } else if (strcmp(command, "expect_window") == 0) {
         return strcmp(window_name(), rest) == 0 ? CONTINUE : fail("it is another window");
     } else if (strcmp(command, "expect_no_name") == 0) {
-        return ui_find(rest, &x, &y) ? fail("it is there") : CONTINUE;
+        return find_name(rest, &x, &y) ? fail("it is there") : CONTINUE;
     } else if (strcmp(command, "expect_on") == 0 || strcmp(command, "expect_off") == 0) {
-        a = ui_is_off(rest);
+        a = ui_is_off(full_name(rest));
         return a < 0 ? fail("there is nothing with this name") :
             a == (strcmp(command, "expect_off") == 0) ? CONTINUE : fail(a ? "it is off" : "it is on");
     } else if (strcmp(command, "expect_explained") == 0) {
@@ -584,7 +595,7 @@ static result run_line(void)
         printf("\"%s\" is off\n", name);
         return fail("a button does not say why it is off");
     } else if (strcmp(command, "expect_focus") == 0) {
-        if (strcmp(ui_focus_name(), rest) == 0) {
+        if (strcmp(ui_focus_name(), full_name(rest)) == 0) {
             return CONTINUE;
         }
         printf("the focus is on \"%s\"\n", ui_focus_name());
