@@ -1392,10 +1392,11 @@ static void layout_march(const cn_march *march, int y)
     int is_fleet_waiting = march->state == CN_MARCH_WAITING && march->mission != CN_MISSION_SIEGE;
     const uint8_t *state = translation_for(is_fleet_waiting ? TR_ONLINE_FLEET_WAITING :
         states[march->state >= 0 && march->state <= CN_MARCH_CAMPED ? march->state : 0]);
-    // hours in a port, and the button leaves little space
-    const uint8_t *time = is_in_port ? online_text_until_short(march->until) :
-        can_send_home ? online_text_until_short(march->arrives) : online_text_until(march->arrives);
     int button_width = can_recall ? 80 : can_send_home ? SEND_HOME_WIDTH : 0;
+    // hours in a port, and a button leaves no space for minutes with seconds
+    int is_short = button_width && march->arrives - cn_server_time() > 60000;
+    const uint8_t *time = is_in_port ? online_text_until_short(march->until) :
+        is_short ? online_text_until_short(march->arrives) : online_text_until(march->arrives);
     ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, time, 0) : state, x, y + 40,
         button_width ? width - button_width - 4 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     ui_row(march->id);
