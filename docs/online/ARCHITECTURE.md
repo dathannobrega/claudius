@@ -25,7 +25,8 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
    The simulation must not read: the wall clock, `rand()`, the camera or its orientation, open windows, the player's own config,
    image ids, uninitialized memory, or addresses.
 4. **Save/load is exact.** `sim_load(sim_save())` followed by N ticks gives the same hash as not reloading. Recovery, resync,
-   hibernation and battles all depend on it.
+   hibernation and battles all depend on it. Also in a process that never had the city: what founding it or a window leaves in
+   static variables is not in the copy, so a command must not read it.
 5. **Durable before visible.** An input is written to the journal before the worker applies it and before any client sees it.
    A city is recovered by loading its last snapshot and running the journal again.
 6. **Exactly once.** Whatever crosses between a city and the empire carries a unique `ref`. A city ignores a ref it has already
