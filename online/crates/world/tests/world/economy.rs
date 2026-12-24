@@ -384,8 +384,8 @@ async fn two_real_cities_trade_by_their_rules() -> Result<()> {
     for town in [&mut seller, &mut buyer] {
         town.client.follow(TICKS_PER_MONTH).await?;
         ensure!(town.client.mirror.mismatched.is_empty() && town.client.mirror.matched > 0, "the copies are different");
-        let is_trade = |notice: &&Notice| matches!(notice, Notice::TradeDone { .. });
-        ensure!(town.client.notices.iter().find(is_trade).is_none(), "a rule makes noise: {:?}", town.client.notices);
+        let is_trade = |notice: &Notice| matches!(notice, Notice::TradeDone { .. });
+        ensure!(!town.client.notices.iter().any(is_trade), "a rule makes noise: {:?}", town.client.notices);
     }
     game.stop().await;
     assert_eq!(game.count(on_the_way).await, 0);
