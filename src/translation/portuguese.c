@@ -2813,7 +2813,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_RULE_LAST_HOUR, "%1 por %2 Dn" },
     { TR_ONLINE_RULE_LAST_HOUR_HELP, "O que esta regra negociou na última hora" },
     { TR_ONLINE_RULE_ON_WAY, "%1 a caminho" },
-    { TR_ONLINE_RULE_SHORT, "Faltam %1 Dn" },
+    { TR_ONLINE_RULE_SHORT, "{1:Falta|Faltam} %1 Dn" },
     { TR_ONLINE_RULE_STOPPED_SELL, "Espera no mercado. O melhor comprador paga %1 Dn, e a sua regra pede %2." },
     { TR_ONLINE_RULE_STOPPED_BUY, "Espera no mercado. O vendedor mais barato pede %1 Dn, e a sua regra paga %2." },
     { TR_ONLINE_RULE_ACCEPT, "Aceitar %1" },

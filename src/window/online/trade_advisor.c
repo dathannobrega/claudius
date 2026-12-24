@@ -32,10 +32,10 @@
 
 /* From the left of the list */
 #define NAME_X 40
-#define NAME_WIDTH 94
-#define STOCK_X 134
+#define NAME_WIDTH 90
+#define STOCK_X 130
 #define STOCK_WIDTH 48
-#define RULE_X 188
+#define RULE_X 190
 #define RULE_WIDTH 142
 #define MARKET_X 336
 #define MARKET_WIDTH 80
@@ -144,7 +144,8 @@ static void layout_situation(const cn_trade_rule *rule, int x, int y, int width)
     online_rule_situation situation;
     online_rules_describe(rule, &situation);
     int has_second_line = situation.detail || situation.accept_price;
-    ui_text_fit(situation.title, x, y + (has_second_line ? 3 : 14), width, FONT_NORMAL_PLAIN, colors[situation.mood]);
+    int title_y = situation.accept_price ? 1 : has_second_line ? 3 : 14;
+    ui_text_fit(situation.title, x, y + title_y, width, FONT_NORMAL_PLAIN, colors[situation.mood]);
     if (situation.help) {
         ui_tooltip(x, y, width, situation.accept_price ? 15 : ROW_HEIGHT - 4, situation.help);
     }
@@ -156,8 +157,8 @@ static void layout_situation(const cn_trade_rule *rule, int x, int y, int width)
     }
     const char *name = ui_name("accept", rule->resource);
     const uint8_t *price = online_text_number(situation.accept_price);
-    ui_tooltip(x, y + 15, width, 24, online_text(TR_ONLINE_RULE_ACCEPT_HELP, price, 0, 0));
-    if (ui_button_unless(name, x, y + 15, width, 24, online_text(TR_ONLINE_RULE_ACCEPT, price, 0, 0), UI_FILLED,
+    ui_tooltip(x, y + 16, width, 23, online_text(TR_ONLINE_RULE_ACCEPT_HELP, price, 0, 0));
+    if (ui_button_unless(name, x, y + 16, width, 23, online_text(TR_ONLINE_RULE_ACCEPT, price, 0, 0), UI_FILLED,
         why_not())) {
         cn_trade_rule accepted = *rule;
         accepted.unit_price = situation.accept_price;
