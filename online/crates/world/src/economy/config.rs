@@ -37,9 +37,22 @@ pub struct EconomyConfig {
     /// ...up to this.
     #[serde(with = "seconds")]
     pub longest_retry: Duration,
+    pub rules: RulesConfig,
     pub outside: OutsideConfig,
     pub rome: RomeConfig,
     pub tribute: TributeConfig,
+}
+
+/// `[economy.rules]`: what a city buys and sells by itself, as its governor told it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RulesConfig {
+    /// Loads that a rule leaves in the market for whoever wants them, at the most. The rest stays inside of the walls.
+    pub lot: i32,
+    /// Denarii that the rules of a city spend in an hour, until its governor says something else.
+    pub budget: i32,
+    /// Denarii that they always leave in the treasury, for the wages of the next month.
+    pub treasury: i32,
 }
 
 /// `[economy.outside]`: goods that do not fit in a city wait outside of its walls.
@@ -131,10 +144,17 @@ impl Default for EconomyConfig {
             shortest_trip: seconds(60),
             first_retry: seconds(30),
             longest_retry: seconds(300),
+            rules: RulesConfig::default(),
             outside: OutsideConfig::default(),
             rome: RomeConfig::default(),
             tribute: TributeConfig::default(),
         }
+    }
+}
+
+impl Default for RulesConfig {
+    fn default() -> Self {
+        RulesConfig { lot: 10, budget: 6000, treasury: 500 }
     }
 }
 
@@ -211,6 +231,9 @@ impl EconomyConfig {
         }
         ensure!(self.first_retry >= Duration::from_secs(1), "economy.first_retry must be at least 1 second");
         ensure!(self.longest_retry >= self.first_retry, "economy.longest_retry is shorter than the first one");
+        ensure!((1..=self.max_quantity).contains(&self.rules.lot), "economy.rules.lot must fit in an order");
+        ensure!((0..=MAX_AMOUNT).contains(&self.rules.budget), "economy.rules.budget");
+        ensure!((0..=MAX_AMOUNT).contains(&self.rules.treasury), "economy.rules.treasury");
         ensure!(outside.period >= Duration::from_secs(60), "economy.outside.period must be at least a minute");
         let percent = 0..=100;
         let percentages = percent.contains(&outside.percent) && percent.contains(&outside.food_percent);
@@ -306,6 +329,7 @@ mod tests {
         assert!(refuses(|config| config.rome.small_buys_at_percent = 151).contains("would pay"));
         assert!(refuses(|config| config.rome.small_quota_percent = 300).contains("economy.rome.goods"));
         assert!(refuses(|config| config.tribute.percent = 51).contains("percent"));
+        assert!(refuses(|config| config.rules.lot = 201).contains("economy.rules.lot"));
         assert!(refuses(|config| config.longest_retry = Duration::from_secs(1)).contains("longest_retry"));
     }
 }

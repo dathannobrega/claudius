@@ -197,7 +197,8 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
     let [low, high] = ref_args(id);
     let args = [low, high, config.battle_ticks(), config.damage_cap_percent, CONTROL_AI, CONTROL_AI];
     siege.push(unit, &SimInput::new(SYS_BATTLE_BEGIN, FACTION_CITY, args)).await?;
-    let mut inputs = Vec::new();
+    // those of this moment: they stay the same until the battle is over
+    let mut inputs = config.numbers_of(id);
     let sql = "select slot, figure_type, alive, max, morale, training from legions
                where march = $1 and state = 1 and alive > 0 order by slot";
     for row in unit.db().query(&unit.prepare(sql).await?, &[&army.id]).await? {

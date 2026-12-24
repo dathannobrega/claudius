@@ -12,10 +12,12 @@
 
 #include <string.h>
 
-#define MILLIS_PER_TICK 50
 
 /** In tiles, between a legion that fights and the soldiers that it fights against */
 #define DISTANCE_OF_FIGHT 8
+
+/** In tiles, from the standard: whoever finds his place taken stands beside the others */
+#define DISTANCE_IN_PLACE 8
 
 static struct {
     int64_t battle;
@@ -141,6 +143,38 @@ static int has_enemy_soldiers_near(const online_battle_legion *legion, int is_in
     return 0;
 }
 
+static int is_alive(const figure *f)
+{
+    return f->state == FIGURE_STATE_ALIVE && f->action_state != FIGURE_ACTION_149_CORPSE;
+}
+
+/** A soldier in a fight keeps the order that he had before, and most of what a player takes for disobedience is this */
+static void count_soldiers(online_battle_legion *legion, const formation *m)
+{
+    legion->is_at_fort = m->is_at_fort && !formation_is_invader(m);
+    legion->going_x = legion->is_at_fort ? m->x : m->standard_x;
+    legion->going_y = legion->is_at_fort ? m->y : m->standard_y;
+    legion->num_fighting = legion->num_marching = legion->num_in_place = legion->distance_left = 0;
+    for (int i = 0; i < MAX_FORMATION_FIGURES; i++) {
+        const figure *f = figure_get(m->figures[i]);
+        if (!m->figures[i] || !is_alive(f)) {
+            continue;
+        }
+        int distance = calc_maximum_distance(f->x, f->y, legion->going_x, legion->going_y);
+        if (f->action_state == FIGURE_ACTION_150_ATTACK) {
+            legion->num_fighting++;
+        } else if (f->action_state == FIGURE_ACTION_80_SOLDIER_AT_REST ||
+            (f->action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD && distance <= DISTANCE_IN_PLACE)) {
+            legion->num_in_place++;
+            continue;
+        } else if (f->action_state == FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT ||
+            f->action_state == FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD) {
+            legion->num_marching++;
+        }
+        legion->distance_left += distance;
+    }
+}
+
 static void fill_legion(online_battle_legion *legion, const formation *m)
 {
     legion->formation_id = (int) m->id;
@@ -152,7 +186,13 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
     legion->can_rally = 0;
     legion->is_under_fire = m->missile_attack_timeout > 0;
     legion->is_retreating = 0;
+    legion->is_cursed = m->cursed_by_mars > 0;
     legion->layout = m->layout;
+    legion->direction = m->layout == FORMATION_MOP_UP || m->direction < DIR_0_TOP || m->direction > DIR_7_TOP_LEFT ?
+        -1 : m->direction;
+    war_stance_info stance;
+    war_get_stance(m->id, &stance);
+    legion->holds_place = stance.stance == SIM_STANCE_HOLD;
     // where it is, not where it goes
     legion->x = m->x_home;
     legion->y = m->y_home;
@@ -164,6 +204,7 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
             break;
         }
     }
+    count_soldiers(legion, m);
     legion->is_fighting = m->recent_fight > 0 && !war_is_truce() &&
         has_enemy_soldiers_near(legion, formation_is_invader(m));
     legion->ally_city = 0;
@@ -227,6 +268,20 @@ int online_battle_info_own_legion_at(int grid_offset)
     const formation *m = formation_get(formation_id);
     int is_mine = formation_is_invader(m) == (online_battle_info_my_faction() == SIM_FACTION_ATTACKER);
     return is_mine && !m->in_distant_battle ? formation_id : 0;
+}
+
+int online_battle_info_soldiers(int formation_id, map_point *tiles, int max)
+{
+    const formation *m = formation_get(formation_id);
+    int count = 0;
+    for (int i = 0; i < MAX_FORMATION_FIGURES && count < max; i++) {
+        const figure *f = figure_get(m->figures[i]);
+        if (m->figures[i] && is_alive(f)) {
+            tiles[count].x = f->x;
+            tiles[count++].y = f->y;
+        }
+    }
+    return count;
 }
 
 int online_battle_info_can_use_layout(int formation_id, int layout)

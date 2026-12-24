@@ -1,0 +1,163 @@
+# The rules with which a city buys and sells by itself: the trade advisor, its rules and the market. See README.md for the city
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu 30000
+wait 300
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 600
+press enter
+wait_window city 20000
+wait 800
+# nobody has rules at first
+key 5
+wait_window advisors
+wait 400
+expect_stat rules = 0
+expect_no_name budget
+shot rules-none
+# a rule that sells
+press rule 2
+wait_window trade_rule
+wait 200
+expect_off save
+expect_explained
+shot rule-none
+press side sell
+wait 200
+expect_on save
+shot rule-sell
+press amount more
+press price more
+press save
+wait_window advisors 3000
+wait 300
+expect_stat rules = 1
+shot rules-first
+# everything that a rule can be doing
+fake market rules
+wait 400
+expect_stat rules = 10
+# those with a rule come first, but nothing changes its place while he looks at it
+key 4
+wait 200
+key 5
+wait 300
+expect_explained
+shot rules-all
+size 800 600
+wait 400
+shot rules-all-small
+move 400 300
+wheel -1
+wheel -1
+wait 200
+shot rules-all-small-end
+wheel 1
+wheel 1
+wait 200
+size 1024 768
+wait 300
+# the price that somebody pays now, with one click
+press accept *
+wait 600
+expect_stat rule_price_10 = 40
+shot rules-accepted
+# nothing by itself until he resumes
+press pause
+wait 600
+expect_stat rules_paused = 1
+expect_stat own_orders = 0
+shot rules-paused
+press pause
+wait 600
+expect_stat rules_paused = 0
+fake market month
+wait 300
+expect_stat own_orders > 0
+shot rules-month
+# how much they may spend
+press budget
+wait_window trade_rule
+wait 200
+shot rules-budget
+press budget much more
+press save
+wait_window advisors 3000
+wait 200
+expect_stat rules_budget = 7000
+# what they have in the market says so, and is changed there
+press market
+wait_window market
+wait 200
+press tab own orders
+wait 300
+shot rules-market
+press rule of order 15 @3000
+wait_window trade_rule
+key Escape
+wait_window market
+press tab offers
+wait 200
+press goods 1
+wait 200
+shot rules-market-offers
+press rule
+wait_window trade_rule
+wait 200
+shot rule-buy
+press settings
+wait 500
+shot rule-industry
+key Escape
+key_until advisors Escape
+wait 200
+# with the keyboard only
+tab_to budget
+key Return
+wait_window trade_rule
+key Escape
+wait_window advisors
+wait 200
+# the list is one stop, and the arrows go through it
+tab_to rule 1
+key Down
+key Down
+key Down
+expect_focus rule 7
+hint what the row does
+shot rules-keyboard
+key Return
+wait_window trade_rule
+tab_to amount more
+key Space
+tab_to save
+key Return
+wait_window advisors 3000
+wait 300
+expect_stat rules = 10
+expect_focus rule 7
+key Right
+expect_focus market of 7
+key Return
+wait_window market
+key_until advisors Escape
+wait 200
+# without its rule it is only traded by hand
+fake market rules none
+wait 300
+expect_stat rules = 0
+expect_stat own_orders = 0
+key_until city Escape
+expect_stat desyncs = 0

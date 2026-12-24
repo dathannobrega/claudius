@@ -14,6 +14,7 @@
 #include "map/orientation.h"
 #include "map/terrain.h"
 #include "online/client/battle_info.h"
+#include "online/client/battle_orders.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/goals.h"
@@ -212,17 +213,29 @@ static int is_online_window_over_city(void)
         case WINDOW_ONLINE_GOALS:
         case WINDOW_ONLINE_DIPLOMACY:
         case WINDOW_ONLINE_SEND_GOODS:
+        case WINDOW_ONLINE_TRADE_RULE:
             return 1;
         default:
             return 0;
     }
 }
 
-/** The soldiers would only stand there, and the player would not know why */
-static void explain_refused_order(const sim_input *input)
+static void tell_refusal(int reply_code)
 {
-    if (input->type == SIM_CMD_LEGION_MOVE && input->faction == online_battle_info_my_faction() &&
-        !online_battle_info_is_watching() && online_battle_info_obeys(input->args[0])) {
+    online_notices_add_refusal(online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
+}
+
+/** The soldiers would only stand there, and the player would not know why */
+static void explain_refused_order(const sim_input *input, int result)
+{
+    if (data.place == ONLINE_PLACE_BATTLE) {
+        online_battle_orders_handle_result(input, result); // the screen of the battle tells the player
+        if (input->type == SIM_CMD_BATTLE_RETREAT_ALL && input->faction == online_battle_info_my_faction() &&
+            result == SIM_ERR_REJECTED) {
+            tell_refusal(CN_REPLY_REFUSED);
+        }
+    } else if (input->type == SIM_CMD_LEGION_MOVE && result == SIM_ERR_REJECTED && !online_driver_is_catching_up() &&
+        online_battle_info_obeys(input->args[0])) {
         online_notices_add(ONLINE_NOTICE_BAD, translation_for(TR_ONLINE_ORDER_NO_WAY));
     }
 }
@@ -255,6 +268,7 @@ static void open_snapshot(const cn_event *event)
     data.next_redraw_behind = 0;
     command_set_online_sender(send_command);
     online_battle_info_start(place == ONLINE_PLACE_BATTLE ? event->id : 0);
+    online_battle_orders_start(is_same);
     int has_camera = restore_camera();
     if (!has_camera) {
         go_to_first_view();
@@ -443,11 +457,6 @@ static void handle_sea_event(const cn_event *event, const uint8_t *port)
     }
 }
 
-static void tell_refusal(int reply_code)
-{
-    online_notices_add_refusal(online_text(TR_ONLINE_COMMAND_REFUSED, online_text_reply(reply_code), 0, 0));
-}
-
 /** The rules of the game refuse the order here too, some ticks later, and mostly say why: blocked terrain, no money...
  *  Only without this the player needs to be told that nothing happened */
 static void explain_refusal(void)
@@ -530,8 +539,10 @@ static void handle_event(const cn_event *event)
         case CN_EVENT_COMMAND_REFUSED:
             if (event->value == CN_REPLY_REFUSED && data.place == ONLINE_PLACE_CITY) {
                 data.refused_at = data.refused_at ? data.refused_at : time_get_millis();
-            } else {
+            } else if (event->value != CN_REPLY_REFUSED || online_battle_info_is_watching()) {
+                // what the rules refuse comes in a turn as well, and is explained when it is tried here
                 tell_refusal(event->value);
+                online_battle_orders_drop_sent();
             }
             break;
         case CN_EVENT_STREAM_CLOSED:
@@ -593,6 +604,10 @@ static void handle_event(const cn_event *event)
         case CN_EVENT_CARGO_SACKED:
         case CN_EVENT_NEWS:
             online_goods_handle_event(event);
+            break;
+        case CN_EVENT_PANEL_IGNORED:
+            // the player can do nothing about it, and misses nothing that the game needs
+            log_error("The server sent a panel that this game does not understand. It is left out:", event->text, 0);
             break;
         case CN_EVENT_ARMY_TOO_SMALL:
             online_notices_add(ONLINE_NOTICE_BAD, event->value ? online_text(TR_ONLINE_ARMY_TOO_SMALL, city,
@@ -664,6 +679,9 @@ void online_session_run(void)
     sim_event city_event;
     while (sim_poll_event(&city_event)) {
         online_battle_info_handle_event(&city_event);
+    }
+    if (data.place == ONLINE_PLACE_BATTLE) {
+        online_battle_orders_update();
     }
     if (sim_tick() >= data.next_redraw_behind && !window_is(WINDOW_CITY) && !window_is(WINDOW_CITY_MILITARY)) {
         // the windows of the game draw what is behind them once, because there it stops until they are closed

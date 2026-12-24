@@ -1,0 +1,78 @@
+# Orders for the defence without the mouse: a legion, and where it waits
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+fake army
+wait 700
+key_until menu Escape
+press defence
+wait_name legion 1 @20000
+wait 300
+expect_stat rally_1 == 0
+# what is said below the list has its room also in the smallest window
+size 800 600
+wait 500
+shot battle-rally-small-nobody
+tab_to legion 1
+key Return
+wait 200
+shot battle-rally-small-chosen
+size 1024 768
+wait 500
+tab_to field
+wait 200
+expect_explained
+hint the field of the defence
+shot battle-rally-keyboard-start
+key Home
+key PageDown
+key Down
+key Down
+key Right
+key Return
+wait_stat rally_1 > 0 5000
+wait 300
+shot battle-rally-keyboard-set
+# the place of now can be found again
+key Up
+key End
+wait 200
+shot battle-rally-keyboard-found
+size 800 600
+wait 500
+shot battle-rally-small
+# and what it does there while the governor is away
+expect_stat holds_place_1 == 0
+tab_to hold place
+hint what it does without the governor
+key Return
+wait_stat holds_place_1 == 1 5000
+wait 700
+shot battle-rally-small-holds
+size 1024 768
+wait 500
+shot battle-rally-holds
+press hold place
+wait_stat holds_place_1 == 0 5000
+press done
+wait_window city 5000
+names

@@ -4,8 +4,9 @@
 #   apt-get install -y postgresql nftables
 #   mkdir /tmp/new && tar -xzf claudius-server-VERSION.tar.gz -C /tmp/new && sh /tmp/new/online/deploy/debian/install.sh
 #
-# Settings are in /etc/claudius/world.toml and the firewall in /etc/nftables.conf: neither is replaced when it is already
-# there. What the settings say differently from those of the new version is shown. To go back to the version before:
+# Settings are in /etc/claudius/world.toml, what the server tells the players in /etc/claudius/panels.toml and the firewall in
+# /etc/nftables.conf: none is replaced when it is already there. What the settings say differently from those of the new
+# version is shown. To go back to the version before:
 # ln -sfn /opt/claudius/releases/OLD /opt/claudius/current, and restore the copy of the database that is made here, because a
 # newer version may have changed it.
 set -eu
@@ -29,8 +30,11 @@ chmod 755 "$to"/bin/* "$to"/online/deploy/debian/*.sh
 if [ ! -e /etc/claudius/world.toml ]; then
     sed -e 's|^data_dir = .*|data_dir = "/var/lib/claudius"|' \
         -e 's|^#: url = .*|url = "host=/run/postgresql user=claudius dbname=claudius"|' \
+        -e 's|^file = "online/config/panels.toml"|file = "/etc/claudius/panels.toml"|' \
         "$to/online/config/world.toml" > /etc/claudius/world.toml
 fi
+# a server that was there before only reads it after [panels] in its settings says so: see RELEASES.md
+[ -e /etc/claudius/panels.toml ] || install -m 644 "$to/online/config/panels.toml" /etc/claudius/panels.toml
 # what the file that is kept says wins over the numbers of this version, also those that a version before put there
 settings() { (cd "$to" && runuser -u claudius -- bin/claudius-world --config "$1" check-config); }
 settings "$to/online/config/world.toml" > "$to/settings.new"

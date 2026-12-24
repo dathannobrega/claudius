@@ -39,6 +39,15 @@ press legion 1
 expect_no_name demand 0
 wait 300
 shot neighbour-attack
+# the server does not let them go: the window says why, until something else is chosen
+fake refuse
+press send it
+wait 700
+expect_window army
+shot army-refused
+press legion 1
+press legion 1
+wait 200
 press send it
 wait_window empire
 wait 600

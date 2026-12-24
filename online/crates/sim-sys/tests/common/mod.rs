@@ -14,6 +14,9 @@ pub const RETURN: u16 = 0x4002;
 pub const RETREAT_ALL: u16 = 0x4003;
 pub const RALLY: u16 = 0x4004;
 pub const DOCTRINE: u16 = 0x4005;
+pub const WITHDRAW: u16 = 0x4006;
+pub const STANCE: u16 = 0x4007;
+pub const NUMBERS: u16 = 0x8107;
 pub const DISPATCH: u16 = 0x8100;
 pub const LEGION_RETURN: u16 = 0x8101;
 pub const BEGIN: u16 = 0x8102;
@@ -115,7 +118,15 @@ pub fn army(legions: usize) -> Army {
 }
 
 pub fn begin(sim: &mut Sim, duration: i32, damage_cap: i32, defender: i32, attacker: i32, army: &Army) {
-    system(sim, BEGIN, &[BATTLE, 0, duration, damage_cap, defender, attacker]).expect("begin");
+    begin_with(sim, [duration, damage_cap, defender, attacker], &[], army);
+}
+
+/// With some numbers of the fights that are not the usual ones: pairs of `sim_war_number` and value.
+pub fn begin_with(sim: &mut Sim, rules: [i32; 4], numbers: &[[i32; 2]], army: &Army) {
+    system(sim, BEGIN, &[&[BATTLE, 0], &rules[..]].concat()).expect("begin");
+    for pairs in numbers.chunks(claudius_protocol::WAR_NUMBERS_IN_INPUT) {
+        system(sim, NUMBERS, &[&[BATTLE, 0], pairs.as_flattened()].concat()).expect("numbers");
+    }
     for (slot, &(kind, alive, max, morale, training)) in army.iter().enumerate() {
         system(sim, ADD_LEGION, &[BATTLE, 0, slot as i32, kind, alive, max, morale, training]).expect("add legion");
     }

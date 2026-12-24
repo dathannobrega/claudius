@@ -1,7 +1,7 @@
 //! Builds populated cities for the tests. Mirror of `testkit/testkit.h`.
 
 use crate::{Sim, SimError};
-use std::ffi::c_int;
+use std::ffi::{c_char, c_int, CStr};
 use std::path::Path;
 
 extern "C" {
@@ -22,6 +22,7 @@ extern "C" {
     fn testkit_count_foreigners() -> c_int;
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
     fn testkit_count_resting(formation_id: c_int) -> c_int;
+    fn testkit_look_at_legion(formation_id: c_int, out: *mut i32) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
     fn testkit_count_strikes() -> c_int;
@@ -42,6 +43,10 @@ extern "C" {
     fn war_in_battle() -> c_int;
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_remove_tactics_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_describe_war_number(number: c_int, values: *mut i32) -> *const c_char;
+    fn war_get_withdrawal(formation_id: c_int, withdrawal: *mut Withdrawal);
+    fn war_get_stance(formation_id: c_int, stance: *mut Stance);
     fn sim_set_online(online: c_int);
 }
 
@@ -115,6 +120,53 @@ pub struct BattleLegion {
     pub is_broken: i32,
     pub can_rally: i32,
     pub is_retreating: i32,
+}
+
+/// Mirror of `war_withdrawal` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Withdrawal {
+    /// `war_withdrawal_state`: 0 impossible, 1 no fight, 2 ready, 3 goes on, 4 too soon, 5 broken.
+    pub state: i32,
+    pub ticks_left: i32,
+    pub morale_cost: i32,
+}
+
+/// Mirror of `war_stance_info` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stance {
+    pub can_choose: i32,
+    /// `sim_stance`: 0 none, 1 holds its place.
+    pub stance: i32,
+    /// `war_stance_action`: 0 in place, 1 obeys, 2 attacks.
+    pub action: i32,
+    /// Direction, or -1 while it does not stand in line.
+    pub front: i32,
+    pub damage_in_line: i32,
+    pub damage_behind_line: i32,
+}
+
+/// Name of a `sim_war_number`, with its usual value, the least and the most.
+pub fn describe_war_number(number: i32) -> Option<(String, [i32; 3])> {
+    let mut values = [0; 3];
+    // SAFETY: three values are written, and the name is a constant
+    let name = unsafe { testkit_describe_war_number(number, values.as_mut_ptr()) };
+    // SAFETY: as above
+    (!name.is_null()).then(|| (unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned(), values))
+}
+
+/// Where the soldiers of a legion are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Whereabouts {
+    pub x: i32,
+    pub y: i32,
+    pub alive: i32,
+    pub fighting: i32,
+    /// Where the legion looks, 0 to 7 from the north clockwise.
+    pub direction: i32,
+    /// They are neither on their way nor in a fight.
+    pub standing: i32,
 }
 
 /// Unusual things that can happen to a city. Same order as in `testkit.h`.
@@ -238,6 +290,15 @@ impl Sim {
         snapshot
     }
 
+    /// A snapshot as the versions wrote it in which a legion could not leave its fight.
+    pub fn save_without_tactics(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_tactics_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
+    }
+
     /// Figures and formations of other players, invaders or allies.
     pub fn count_foreigners(&mut self) -> i32 {
         // SAFETY: a city is loaded
@@ -254,6 +315,14 @@ impl Sim {
     pub fn count_resting(&mut self, formation_id: i32) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_resting(formation_id) }
+    }
+
+    pub fn look_at_legion(&mut self, formation_id: i32) -> Whereabouts {
+        let mut out = [0; 5];
+        // SAFETY: writes five numbers, and it returns nobody for a legion that does not exist
+        let alive = unsafe { testkit_look_at_legion(formation_id, out.as_mut_ptr()) };
+        let [x, y, fighting, direction, standing] = out;
+        Whereabouts { x, y, alive, fighting, direction, standing }
     }
 
     /// Towers that have a sentry and a ballista.
@@ -341,6 +410,20 @@ impl Sim {
         // SAFETY: the engine writes at most `len` entries
         let count = unsafe { war_get_legions(faction.into(), legions.as_mut_ptr(), legions.len() as c_int) };
         legions[..count.max(0) as usize].to_vec()
+    }
+
+    pub fn withdrawal(&mut self, formation_id: i32) -> Withdrawal {
+        let mut withdrawal = Withdrawal::default();
+        // SAFETY: `withdrawal` is writable
+        unsafe { war_get_withdrawal(formation_id, &mut withdrawal) };
+        withdrawal
+    }
+
+    pub fn stance(&mut self, formation_id: i32) -> Stance {
+        let mut stance = Stance::default();
+        // SAFETY: `stance` is writable
+        unsafe { war_get_stance(formation_id, &mut stance) };
+        stance
     }
 
     /// Tile and layout chosen by the governor for a legion.

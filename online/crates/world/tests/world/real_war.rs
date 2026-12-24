@@ -6,8 +6,8 @@ use crate::war::{check_books, outcome, send, started, states, NOBODY_ON_THE_ROAD
 use crate::Game;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Request, Response};
-use claudius_protocol::kinds::FACTION_CITY;
-use claudius_protocol::{BattleOutcome, CloseReason, MarchState, Resource, StreamKey, WorldUpdate};
+use claudius_protocol::kinds::{FACTION_CITY, SYS_BATTLE_BEGIN, SYS_BATTLE_NUMBERS};
+use claudius_protocol::{BattleOutcome, CloseReason, MarchState, Resource, SimInput, StreamKey, WorldUpdate};
 use claudius_world::testing::TestClient;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -88,6 +88,11 @@ impl War {
         game.stop().await;
         check_books(&game).await?;
         assert_eq!(game.count("select count(*) from test_journal where quarantined").await, 0);
+        let sql = "select input from test_journal where kind = 1 order by tick, idx limit 2";
+        let rows = game.db.query(sql, &[]).await?;
+        let first: Vec<SimInput> = rows.iter().map(|row| postcard::from_bytes(row.get(0))).collect::<Result<_, _>>()?;
+        assert_eq!([first[0].kind, first[1].kind], [SYS_BATTLE_BEGIN, SYS_BATTLE_NUMBERS]);
+        assert_eq!(first[1].args[2..], [1, game.config.war.fights["march_speed"]]);
 
         let sql = "select sum(departed), sum(alive), sum(home), max(tries)::bigint from legions";
         let row = game.db.query_one(sql, &[]).await?;

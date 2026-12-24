@@ -597,6 +597,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
     ${PROJECT_SOURCE_DIR}/src/online/portable_math.c
     ${PROJECT_SOURCE_DIR}/src/online/presentation.c
+    ${PROJECT_SOURCE_DIR}/src/online/query/room.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/land.c
@@ -614,6 +615,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/war_march.c
     ${PROJECT_SOURCE_DIR}/src/online/war_path.c
     ${PROJECT_SOURCE_DIR}/src/online/war_rules.c
+    ${PROJECT_SOURCE_DIR}/src/online/war_tactics.c
 )
 # What only the game of the player has. The server worker does not compile it
 # Without PROJECT_SOURCE_DIR: the scripts that compile the simulation alone take the files that have it
@@ -621,16 +623,20 @@ set(ONLINE_CLIENT_FILES "")
 if(ONLINE)
     set(ONLINE_CLIENT_FILES
         src/online/client/battle_info.c
+        src/online/client/battle_orders.c
         src/online/client/driver.c
         src/online/client/empire.c
+        src/online/client/formation_effects.c
         src/online/client/geography.c
         src/online/client/goals.c
         src/online/client/goods.c
         src/online/client/notices.c
+        src/online/client/panels.c
         src/online/client/preferences.c
         src/online/client/session.c
         src/online/client/society.c
         src/online/client/text.c
+        src/online/client/trade_rules.c
         src/online/client/updater.c
         src/online/client/works.c
         src/window/online/army.c
@@ -647,6 +653,7 @@ if(ONLINE)
         src/window/online/market.c
         src/window/online/market_prices.c
         src/window/online/outside_view.c
+        src/window/online/panel.c
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
@@ -656,6 +663,8 @@ if(ONLINE)
         src/window/online/siege.c
         src/window/online/siege_window.c
         src/window/online/talk.c
+        src/window/online/trade_advisor.c
+        src/window/online/trade_rule.c
         src/window/online/ui.c
         src/window/online/update.c
         src/window/online/upkeep.c
@@ -668,6 +677,7 @@ if(ONLINE)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_market.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_panels.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_update.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_works.c)

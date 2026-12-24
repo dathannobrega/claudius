@@ -20,6 +20,7 @@
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
+#include "online/client/panels.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
@@ -34,6 +35,7 @@
 #include "window/online/great_work.h"
 #include "window/online/market.h"
 #include "window/online/notices.h"
+#include "window/online/panel.h"
 #include "window/online/siege_window.h"
 #include "window/online/talk.h"
 #include "window/online/ui.h"
@@ -1390,10 +1392,11 @@ static void layout_march(const cn_march *march, int y)
     int is_fleet_waiting = march->state == CN_MARCH_WAITING && march->mission != CN_MISSION_SIEGE;
     const uint8_t *state = translation_for(is_fleet_waiting ? TR_ONLINE_FLEET_WAITING :
         states[march->state >= 0 && march->state <= CN_MARCH_CAMPED ? march->state : 0]);
-    // hours in a port, and the button leaves little space
-    const uint8_t *time = is_in_port ? online_text_until_short(march->until) :
-        can_send_home ? online_text_until_short(march->arrives) : online_text_until(march->arrives);
     int button_width = can_recall ? 80 : can_send_home ? SEND_HOME_WIDTH : 0;
+    // hours in a port, and a button leaves no space for minutes with seconds
+    int is_short = button_width && march->arrives - cn_server_time() > 60000;
+    const uint8_t *time = is_in_port ? online_text_until_short(march->until) :
+        is_short ? online_text_until_short(march->arrives) : online_text_until(march->arrives);
     ui_text_fit(has_time ? online_text(TR_ONLINE_STATE_TIME, state, time, 0) : state, x, y + 40,
         button_width ? width - button_width - 4 : width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     ui_row(march->id);
@@ -1617,6 +1620,25 @@ static void layout_filter(void)
     ui_block_mouse(0, y, data.width, FILTER_HEIGHT);
 }
 
+/** Only if the realm has something to say */
+static void layout_panels_button(int x, int y)
+{
+    if (!online_panels_count()) {
+        return;
+    }
+    int unread = online_panels_unread();
+    const uint8_t *text = unread ? online_text(TR_ONLINE_PANELS_UNREAD, online_text_number(unread), 0, 0) :
+        translation_for(TR_ONLINE_PANELS);
+    int width = ui_text_width(text, FONT_NORMAL_BLACK) + 24;
+    if (ui_is_drawing()) {
+        large_label_draw_bg(x, y, width, 26);
+    }
+    if (ui_button("panels", x, y, width, 26, text, unread ? UI_NEWS : 0)) {
+        ui_release_keyboard();
+        window_online_panel_show();
+    }
+}
+
 static void layout_chat(void)
 {
     int width = data.width - 16 < CHAT_MAX_WIDTH ? data.width - 16 : CHAT_MAX_WIDTH;
@@ -1632,6 +1654,7 @@ static void layout_chat(void)
         if (ui_button("open chat", x, y, 130, 26, text, unread ? UI_NEWS : 0)) {
             data.is_chat_open = 1;
         }
+        layout_panels_button(x + 138, y);
         return;
     }
     int y = screen_height() - CHAT_HEIGHT - 8;

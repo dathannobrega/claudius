@@ -10,6 +10,7 @@ mod lockstep;
 mod login;
 mod measure;
 mod operation;
+mod panels;
 mod program;
 mod real;
 mod real_allies;
@@ -17,6 +18,7 @@ mod real_neighbours;
 mod real_war;
 mod sieges;
 mod society;
+mod versions;
 mod war;
 mod works;
 

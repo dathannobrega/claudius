@@ -17,6 +17,8 @@
 #include "online/war.h"
 #include "scenario/distant_battle.h"
 
+#define WIDTH_OF_LEGION 8
+
 int formation_legion_create_for_fort(building *fort)
 {
     formation_calculate_legion_totals();
@@ -139,6 +141,67 @@ static int can_move_to(const formation *m, const map_tile *tile)
     return 1;
 }
 
+/**
+ * In a siege a soldier in a duel does what he was told as soon as it is over. In the other battles he goes on with what he did
+ * before, and an order is only for those who do not fight.
+ */
+static void remember_order(const formation *m, figure *f, int action_state)
+{
+    if (war_in_battle() && f->action_state == FIGURE_ACTION_150_ATTACK && !m->months_very_low_morale &&
+        m->months_low_morale <= 1) {
+        f->alternative_location_index = 0;
+        f->wait_ticks = 0;
+        f->action_state_before_attack = action_state;
+    }
+}
+
+static int get_action_after_duel(const figure *f)
+{
+    return f->action_state == FIGURE_ACTION_150_ATTACK ? f->action_state_before_attack : f->action_state;
+}
+
+static int is_going_home(const figure *f)
+{
+    int action_state = get_action_after_duel(f);
+    return action_state == FIGURE_ACTION_80_SOLDIER_AT_REST || action_state == FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT;
+}
+
+/** He may also stand there already, although his place in the line is another one now */
+static int is_going_to_standard(const figure *f)
+{
+    int action_state = get_action_after_duel(f);
+    return action_state == FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD ||
+        (action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD &&
+            calc_maximum_distance(f->x, f->y, f->destination_x, f->destination_y) <= WIDTH_OF_LEGION);
+}
+
+static int do_all(const formation *m, int (*is_doing)(const figure *f))
+{
+    for (int i = 0; i < formation_num_listed_figures(m); i++) {
+        const figure *f = figure_get(m->figures[i]);
+        if (f->state == FIGURE_STATE_ALIVE && f->action_state != FIGURE_ACTION_149_CORPSE &&
+            f->formation_id == m->id && !is_doing(f)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int is_repeated_order(const formation *m, int x, int y)
+{
+    return war_in_battle() && m->standard_x == x && m->standard_y == y;
+}
+
+int formation_legion_is_going_to(const formation *m, int x, int y)
+{
+    return is_repeated_order(m, x, y) && do_all(m, is_going_to_standard);
+}
+
+int formation_legion_is_going_home(const formation *m)
+{
+    return war_in_battle() && do_all(m, is_going_home);
+}
+
 void formation_legion_move_to(formation *m, const map_tile *tile)
 {
     if (!can_move_to(m, tile)) {
@@ -147,12 +210,16 @@ void formation_legion_move_to(formation *m, const map_tile *tile)
     if (m->cursed_by_mars) {
         return;
     }
+    // in a siege the same order again is only for those who did not obey the first one
+    int is_repeated = is_repeated_order(m, tile->x, tile->y);
     m->standard_x = tile->x;
     m->standard_y = tile->y;
     m->is_at_fort = 0;
-    m->target_formation_id = 0;
-
-    int figure_id = map_figure_at(tile->grid_offset);
+    int figure_id = 0;
+    if (!is_repeated) {
+        m->target_formation_id = 0;
+        figure_id = map_figure_at(tile->grid_offset);
+    }
     while (figure_id) {
         figure *f = figure_get(figure_id);
         if (f->formation_id) {
@@ -171,8 +238,12 @@ void formation_legion_move_to(formation *m, const map_tile *tile)
     }
     for (int i = 0; i < MAX_FORMATION_FIGURES && m->figures[i]; i++) {
         figure *f = figure_get(m->figures[i]);
+        if (is_repeated && is_going_to_standard(f)) {
+            continue;
+        }
         if (f->action_state == FIGURE_ACTION_149_CORPSE ||
             f->action_state == FIGURE_ACTION_150_ATTACK) {
+            remember_order(m, f, FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD);
             continue;
         }
         if (prepare_to_move(m)) {
@@ -229,6 +300,7 @@ void formation_legion_return_home(formation *m)
         figure *f = figure_get(m->figures[i]);
         if (f->action_state == FIGURE_ACTION_149_CORPSE ||
             f->action_state == FIGURE_ACTION_150_ATTACK) {
+            remember_order(m, f, FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT);
             continue;
         }
         if (prepare_to_move(m)) {

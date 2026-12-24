@@ -6,13 +6,14 @@
 
 use super::journal::{lock_stage, StageId, LOCK_STAGE};
 use super::snapshot::Snapshot;
-use crate::empire::{stage_key, Unit};
+use crate::economy::Stock;
+use crate::empire::{now, stage_key, Unit};
 use crate::goals::{self, Deed};
 use crate::sensors::{self, Month};
 use crate::world::World;
 use crate::{db, economy, stage::Backoff};
 use anyhow::{anyhow, Context, Result};
-use claudius_protocol::{kinds, BattleId, SimEvent, StreamKey, WorldUpdate};
+use claudius_protocol::{kinds, BattleId, RuleUpdate, SimEvent, StreamKey, WorldUpdate};
 use futures_util::FutureExt;
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
@@ -29,6 +30,8 @@ const MAX_ATTEMPTS: u32 = 5;
 pub enum Job {
     /// Everything that happened after the previous job, up to and including this tick.
     Events { up_to: u32, events: Vec<SimEvent> },
+    /// What the city has at the end of a month, after everything before: its rules of trade may do something.
+    Stock(Stock),
     /// Allowed only now: the effects of everything before are committed.
     Store(Arc<Snapshot>),
     /// The battle is over: its last events, and the state that the city goes on with.
@@ -58,7 +61,7 @@ impl Effects {
         let (jobs, jobs_rx) = mpsc::unbounded_channel();
         let (reports_tx, reports) = mpsc::unbounded_channel();
         let (confirmed_tx, confirmed) = watch::channel(confirmed);
-        let work = Work { world, stage, reports: reports_tx, confirmed: confirmed_tx };
+        let work = Work { world, stage, reports: reports_tx, confirmed: confirmed_tx, rules: Vec::new() };
         Effects { jobs, reports, confirmed, task: tokio::spawn(work.run(jobs_rx)) }
     }
 
@@ -100,10 +103,12 @@ struct Work {
     stage: StageId,
     reports: mpsc::UnboundedSender<Report>,
     confirmed: watch::Sender<u32>,
+    /// What the governor knows about the rules of his city.
+    rules: Vec<RuleUpdate>,
 }
 
 impl Work {
-    async fn run(self, mut jobs: mpsc::UnboundedReceiver<Job>) {
+    async fn run(mut self, mut jobs: mpsc::UnboundedReceiver<Job>) {
         let interval = self.world.config.simulation.confirm_interval;
         // simulated without events, not yet written
         let mut quiet_until = None;
@@ -144,6 +149,12 @@ impl Work {
                     }
                     self.apply(&events, up_to, None).await
                 }
+                Some(Job::Stock(stock)) => {
+                    if self.trade(&stock).await {
+                        continue;
+                    }
+                    false
+                }
                 Some(Job::Store(snapshot)) => self.store(&snapshot).await,
                 Some(Job::CloseBattle { snapshot, events, hash }) => {
                     self.apply(&events, snapshot.tick, Some((&snapshot, hash))).await
@@ -165,6 +176,38 @@ impl Work {
             *confirmed = tick.max(*confirmed);
             grows
         });
+    }
+
+    /// The rules of the city buy and sell. `false` if fenced. If something goes wrong they try again next month.
+    async fn trade(&mut self, stock: &Stock) -> bool {
+        let trade = AssertUnwindSafe(self.try_trade(stock)).catch_unwind();
+        match trade.await.unwrap_or_else(|_| Err(anyhow!("a rule of trade panicked"))) {
+            Ok(Some(rules)) => self.rules = rules,
+            Ok(None) => return false,
+            Err(error) => {
+                tracing::warn!(stage = ?self.stage.key, error = format!("{error:#}"), "the rules of trade did nothing")
+            }
+        }
+        true
+    }
+
+    async fn try_trade(&self, stock: &Stock) -> Result<Option<Vec<RuleUpdate>>> {
+        let city = self.stage.city;
+        // out of the way of everybody else: most cities have nothing to do most months
+        let client = self.world.pool.get().await?;
+        let question = client.prepare_cached(economy::rules_question()).await?;
+        if economy::are_rules_idle(&client, &question, now(), city, stock, &self.rules).await? {
+            return Ok(Some(self.rules.clone()));
+        }
+        drop(client);
+        let mut unit = self.world.empire.begin().await?;
+        let lock = unit.prepare(LOCK_STAGE).await?;
+        if lock_stage(unit.db(), &lock, &self.stage).await?.is_none() {
+            return Ok(None);
+        }
+        let rules = economy::follow_rules(&mut unit, city, stock, &self.rules).await?;
+        unit.commit().await?;
+        Ok(Some(rules))
     }
 
     /// `false` if fenced. Does not give up: without its effects the city cannot be saved either.
@@ -476,6 +519,15 @@ mod tests {
 
     const CITIES: i64 = 1000;
 
+    /// Each city has a rule for everything that is traded, and a lot in the market for each of them.
+    const RULES_OF_ALL: &str = "
+        insert into trade_rules (city, resource, is_sell, unit_price, amount, state)
+            select c.id, r, c.id % 2 = 0, case when c.id % 2 = 0 then 200 else 20 end, 50, 2
+            from cities c, generate_series(1, 19) r;
+        insert into orders (city, is_sell, resource, remaining, unit_price, is_open, by_rule, placed, expires)
+            select city, is_sell, resource, 10, unit_price, true, true, 0, 9000000000000 from trade_rules;
+        analyze";
+
     /// An empire as large as it can be, where every city has its requests.
     async fn full_empire(database: &TestDatabase) -> Arc<World> {
         let empire = database.empire().await;
@@ -508,10 +560,7 @@ mod tests {
 
     /// What a city says every 40 seconds.
     async fn month(world: &Arc<World>, city: i64, number: i32) {
-        let (reports, _) = mpsc::unbounded_channel();
-        let (confirmed, _) = watch::channel(0);
-        let stage = StageId { key: StreamKey::City(city), city, epoch: 1 };
-        let work = Work { world: world.clone(), stage, reports, confirmed };
+        let work = work(world, city);
         let (people, culture) = (800 + number * 3, 10 + number / 6);
         let args = vec![number, 0, people, 5000, culture, 20, 50, 50, 5, 6, 30, 2, 9, 80, 60, 0];
         let tick = number as u32 * 800;
@@ -539,6 +588,59 @@ mod tests {
         assert!(questions <= 14, "{questions}");
     }
 
+    fn work(world: &Arc<World>, city: i64) -> Work {
+        let (reports, _) = mpsc::unbounded_channel();
+        let (confirmed, _) = watch::channel(0);
+        let stage = StageId { key: StreamKey::City(city), city, epoch: 1 };
+        Work { world: world.clone(), stage, reports, confirmed, rules: Vec::new() }
+    }
+
+    /// Many cities with many rules hold the empire only while they really trade.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rules_with_nothing_to_do_ask_nothing_of_the_empire() {
+        let database = TestDatabase::create().await;
+        let world = full_empire(&database).await;
+        let client = database.client().await;
+        let before = world.empire.questions();
+        let stock = stock_of(50);
+        // no rules at all
+        let mut without = work(&world, 9);
+        assert!(without.trade(&stock).await);
+        assert_eq!((world.empire.questions() - before, without.rules.len()), (0, 0));
+
+        client.batch_execute(RULES_OF_ALL).await.unwrap();
+        // the first month tells the governor how they are, and the others do nothing
+        let mut city = work(&world, 8);
+        let mut asked = Vec::new();
+        for _ in 0..3 {
+            let before = world.empire.questions();
+            assert!(city.trade(&stock).await);
+            asked.push(world.empire.questions() - before);
+        }
+        println!("{asked:?} questions");
+        assert_eq!(asked[1..], [0, 0]);
+        assert!(asked[0] <= 4, "{asked:?}");
+        assert_eq!(city.rules.len(), 20);
+
+        // everybody wants everything: the loads are asked for in one trip
+        client.batch_execute("update orders set remaining = 3 where city = 8").await.unwrap();
+        let before = world.empire.questions();
+        assert!(city.trade(&stock_of(100)).await);
+        let questions = world.empire.questions() - before;
+        println!("{questions} questions to ask for 19 goods");
+        assert!(questions <= 26, "{questions}");
+        let sql = "select count(*) from crossings where city = 8";
+        assert_eq!(client.query_one(sql, &[]).await.unwrap().get::<_, i64>(0), 19);
+
+        // a stage that somebody else took over does nothing more
+        client.batch_execute("update stages set epoch = 2 where id = 10").await.unwrap();
+        assert!(!work(&world, 10).trade(&stock_of(100)).await);
+    }
+
+    fn stock_of(loads: i32) -> Stock {
+        Stock { treasury: 100_000, stored: vec![loads; 22] }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "a measurement, it needs a computer that does nothing else"]
     async fn speed_of_a_month() {
@@ -560,10 +662,34 @@ mod tests {
             }
         }
         for (what, times) in ["a month of a city", "a trip to the database"].iter().zip(&mut times) {
-            times.sort();
-            let at = |part: usize| times[(times.len() - 1) * part / 100];
-            let mean = times.iter().sum::<Duration>() / times.len() as u32;
-            println!("{what}: mean {mean:.2?}, median {:.2?}, p99 {:.2?}", at(50), at(99));
+            show(what, times);
+        }
+    }
+
+    fn show(what: &str, times: &mut [Duration]) {
+        times.sort();
+        let at = |part: usize| times[(times.len() - 1) * part / 100];
+        let mean = times.iter().sum::<Duration>() / times.len() as u32;
+        println!("{what}: mean {mean:.2?}, median {:.2?}, p99 {:.2?}", at(50), at(99));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "a measurement, it needs a computer that does nothing else"]
+    async fn speed_of_the_rules() {
+        let database = TestDatabase::create().await;
+        let world = full_empire(&database).await;
+        database.client().await.batch_execute(RULES_OF_ALL).await.unwrap();
+        let mut cities: Vec<Work> = (1..=CITIES).map(|city| work(&world, city)).collect();
+        for (what, loads) in [("the first month", 50), ("nothing to do", 50), ("19 goods to sell", 100)] {
+            let mut times = Vec::new();
+            for city in cities.iter_mut().filter(|work| work.stage.city % 2 == 0) {
+                let started = Instant::now();
+                assert!(city.trade(&stock_of(loads)).await);
+                times.push(started.elapsed());
+            }
+            show(what, &mut times);
+            let sql = "update orders set remaining = 3 where by_rule";
+            database.client().await.batch_execute(sql).await.unwrap();
         }
     }
 }

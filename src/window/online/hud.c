@@ -9,6 +9,7 @@
 #include "online/client/empire.h"
 #include "online/client/goals.h"
 #include "online/client/net.h"
+#include "online/client/panels.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
@@ -16,6 +17,7 @@
 #include "window/online/defence.h"
 #include "window/online/goals.h"
 #include "window/online/notices.h"
+#include "window/online/panel.h"
 #include "window/online/ui.h"
 #include "window/online/war_view.h"
 
@@ -30,6 +32,8 @@
 #define ALERT_HEIGHT 24
 #define GOAL_WIDTH 420
 #define GOAL_HEIGHT 32
+#define PANEL_SIGN_HEIGHT 24
+#define COLOR_NEWS 0xffe8b020
 #define MILLIS_PER_TICK 50
 
 static int is_alert_shown;
@@ -155,11 +159,33 @@ static int is_banner_shown(void)
     return online_session_is_reconnecting() || online_driver_is_catching_up();
 }
 
+/** The lowest place for a sign, above the state of the connection */
+static int bottom_of_signs(void)
+{
+    return view.y + view.height - (online_preferences_get()->show_status ? 30 : 4);
+}
+
+/** @return 1 if it was clicked */
+static int layout_sign_area(const char *name, int x, int y, int width, int height, const uint8_t *help)
+{
+    // a road that is being built may end below it
+    if (building_construction_in_progress()) {
+        return 0;
+    }
+    int state = ui_area(name, x, y, width, height);
+    ui_tooltip(x, y, width, height, help);
+    if (!ui_is_drawing() && state) {
+        ui_use_input();
+        return state & UI_CLICKED;
+    }
+    return 0;
+}
+
 /** @return 1 if it was clicked */
 static int layout_goal_sign(const uint8_t *text, const uint8_t *progress, int percent, const uint8_t *help)
 {
     int x = view.x + MARGIN;
-    int y = view.y + view.height - GOAL_HEIGHT - (online_preferences_get()->show_status ? 30 : 4);
+    int y = bottom_of_signs() - GOAL_HEIGHT;
     int progress_width = ui_text_width(progress, FONT_NORMAL_PLAIN);
     int width = ui_text_width(text, FONT_NORMAL_WHITE) + progress_width + 36;
     int most = view.width - 2 * MARGIN < GOAL_WIDTH ? view.width - 2 * MARGIN : GOAL_WIDTH;
@@ -169,24 +195,15 @@ static int layout_goal_sign(const uint8_t *text, const uint8_t *progress, int pe
     ui_text_fit(text, x + 8, y + 7, width - 28 - progress_width, FONT_NORMAL_WHITE, 0);
     ui_text_right(progress, x + width - 8 - progress_width, y + 7, progress_width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     ui_bar(x + 6, y + GOAL_HEIGHT - 9, width - 12, 5, percent, 0xffe8c040);
-    // a road that is being built may end below it
-    if (building_construction_in_progress()) {
-        return 0;
-    }
-    int state = ui_area("goal", x, y, width, GOAL_HEIGHT);
-    ui_tooltip(x, y, width, GOAL_HEIGHT, help);
-    if (!ui_is_drawing() && state) {
-        ui_use_input();
-        return state & UI_CLICKED;
-    }
-    return 0;
+    return layout_sign_area("goal", x, y, width, GOAL_HEIGHT, help);
 }
 
-/** One line above the state of the connection: the next request of Rome, or the great work when Rome asks for nothing */
-static void layout_goal(void)
+/** One line above the state of the connection: the next request of Rome, or the great work when Rome asks for nothing
+ *  @return the height that it takes */
+static int layout_goal(void)
 {
-    if (!online_preferences_get()->show_goals || online_session_place() != ONLINE_PLACE_CITY || is_banner_shown()) {
-        return;
+    if (!online_preferences_get()->show_goals) {
+        return 0;
     }
     cn_roman_request request;
     if (online_goals_next_request(online_session_place_id(), &request)) {
@@ -196,7 +213,7 @@ static void layout_goal(void)
             online_goals_percent(&request), translation_for(TR_ONLINE_GOALS_SIGN_HELP))) {
             window_online_goals_show_requests();
         }
-        return;
+        return GOAL_HEIGHT + 4;
     }
     cn_work work;
     if (cn_work_get(&work) && online_works_is_open(&work)) {
@@ -206,6 +223,37 @@ static void layout_goal(void)
             translation_for(TR_ONLINE_WORK_SIGN_HELP))) {
             window_online_goals_show_great_work();
         }
+        return GOAL_HEIGHT + 4;
+    }
+    return 0;
+}
+
+/** The title of what the realm has to say, until the player has seen it. Then it is in the menu and on the map */
+static void layout_panel_sign(int bottom)
+{
+    cn_panel panel;
+    if (!online_panels_unread() || !online_panels_get(online_panels_first_unread(), &panel)) {
+        return;
+    }
+    const uint8_t *title = online_text_from_utf8(panel.title);
+    int x = view.x + MARGIN;
+    int y = bottom - PANEL_SIGN_HEIGHT;
+    int most = view.width - 2 * MARGIN < GOAL_WIDTH ? view.width - 2 * MARGIN : GOAL_WIDTH;
+    int width = ui_text_width(title, FONT_NORMAL_WHITE) + 26;
+    width = width > most ? most : width;
+    ui_glass(x, y, width, PANEL_SIGN_HEIGHT);
+    ui_glass(x, y, width, PANEL_SIGN_HEIGHT);
+    ui_fill(x + 1, y + 1, 5, PANEL_SIGN_HEIGHT - 2, COLOR_NEWS);
+    ui_text_fit(title, x + 14, y + 7, width - 22, FONT_NORMAL_WHITE, 0);
+    if (layout_sign_area("panel", x, y, width, PANEL_SIGN_HEIGHT, translation_for(TR_ONLINE_PANEL_SIGN_HELP))) {
+        window_online_panel_show();
+    }
+}
+
+static void layout_signs(void)
+{
+    if (online_session_place() == ONLINE_PLACE_CITY && !is_banner_shown()) {
+        layout_panel_sign(bottom_of_signs() - layout_goal());
     }
 }
 
@@ -249,7 +297,7 @@ static void layout(void)
     }
     window_online_notices_layout(x, y, width);
     layout_status();
-    layout_goal();
+    layout_signs();
     layout_banner();
 }
 
@@ -278,6 +326,15 @@ int window_online_hud_handle_input(const mouse *m, const hotkeys *h)
     }
     find_view();
     return ui_handle_input(layout, m, h);
+}
+
+int window_online_hud_get_tooltip(tooltip_context *c)
+{
+    if (!online_session_is_open()) {
+        return 0;
+    }
+    ui_get_tooltip(c);
+    return c->type != TOOLTIP_NONE;
 }
 
 static const uint8_t *find_alert(void)

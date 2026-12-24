@@ -135,7 +135,7 @@ static void hit_opponent(figure *f)
     if (net_attack < 0) {
         net_attack = 0;
     }
-    opponent->damage += war_blow_damage(opponent, net_attack);
+    opponent->damage += war_blow_damage(f, opponent, net_attack);
     if (opponent->damage <= max_damage) {
         figure_play_hit_sound(f->type);
     } else {

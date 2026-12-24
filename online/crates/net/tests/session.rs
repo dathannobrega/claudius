@@ -3,8 +3,8 @@
 mod script;
 
 use claudius_net::abi::{
-    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
-    ReplyCode, SocietyNoticeCode, State, WorkEvent,
+    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, Language, MissionCode,
+    PeaceCode, ReplyCode, SocietyNoticeCode, State, WorkEvent, SIDE_BUY, SIDE_SELL,
 };
 use claudius_net::Client;
 use claudius_protocol::*;
@@ -125,6 +125,37 @@ async fn refusals_at_the_door_are_explained() {
     }
     let accepting = tokio::time::timeout(Duration::from_millis(500), server.listener.accept());
     assert!(accepting.await.is_err(), "it must not try again by itself");
+}
+
+/// The new version of a game comes out before the server is updated. The next version of these tests brings the great works.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_is_not_asked_for_what_it_does_not_know() {
+    let server = Server::start(Limits::default()).await;
+    let future = Dialect::of_the_future(&[("ClientMessage", "Works")]);
+    let dir = TempDir::new();
+    let mut player = Player::who_speaks(&dir, future);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    assert_eq!(guest.hello.protocol, PROTOCOL_VERSION + 1);
+    player.state(State::Online).await;
+
+    let gift = player.client.give_to_work(1, 7, 10);
+    assert_eq!(player.reply(gift).await, (ReplyCode::RealmTooOld, 0));
+    let order = player.client.cancel_order(5);
+    // this is the first thing that the server hears
+    let ClientMessage::CancelOrder { order: 5, .. } = guest.next().await else { panic!("something else came") };
+    guest.reply(order, Ok(ReplyValue::Done));
+    assert_eq!(player.reply(order).await, (ReplyCode::Ok, 0));
+
+    // it needs something that this server does not have
+    let mut demanding = future;
+    demanding.oldest = PROTOCOL_VERSION + 1;
+    let dir = TempDir::new();
+    let mut player = Player::who_speaks(&dir, demanding);
+    player.client.connect(&invitation(&server), "Marcus");
+    let _guest = Guest::greet(&server, PROTOCOL_VERSION).await;
+    player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::UpdateNeeded);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -273,6 +304,57 @@ async fn what_goods_cost_and_what_waits_outside() {
     ]);
     player.poll_for(100).await;
     assert_eq!((player.client.news().len(), player.client.outside().len()), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_that_buy_and_sell_by_themselves() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let rule = TradeRule { resource: 7, side: Side::Sell, unit_price: 70, amount: 10 };
+    let status = RuleStatus { city: 10, rule, state: RuleState::Trading, loads: 32, denarii: 5790 };
+    let limits = RuleLimits { city: 10, budget: 6000, is_paused: false, spent: 1850, treasury: 500 };
+    let order = |id| Order { id, city: 10, side: Side::Sell, resource: 7, remaining: 10, unit_price: 70 };
+    guest.world(vec![
+        WorldUpdate::Order(order(3)),
+        WorldUpdate::Order(order(4)),
+        WorldUpdate::TradeRules(RuleUpdate::Rule(status)),
+        WorldUpdate::TradeRules(RuleUpdate::Limits(limits)),
+        WorldUpdate::TradeRules(RuleUpdate::Order(4)),
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let known = player.client.trade_rules()[0];
+    assert_eq!((known.city, known.resource, known.side, known.unit_price, known.amount), (10, 7, SIDE_SELL, 70, 10));
+    assert_eq!((known.state, known.loads, known.denarii), (RuleState::Trading as i32, 32, 5790));
+    let known = player.client.rule_limits(10).unwrap();
+    assert_eq!((known.budget, known.is_paused, known.spent, known.treasury), (6000, 0, 1850, 500));
+    assert_eq!((player.client.is_of_rule(3), player.client.is_of_rule(4)), (false, true));
+
+    let asked = [
+        player.client.set_trade_rule(10, SIDE_BUY, 7, 62, 40),
+        player.client.remove_trade_rule(10, 7),
+        player.client.limit_trade_rules(10, 2000, true),
+    ];
+    let rule = TradeRule { resource: 7, side: Side::Buy, unit_price: 62, amount: 40 };
+    let expected = [
+        RuleRequest::Set { city: 10, rule },
+        RuleRequest::Remove { city: 10, resource: 7 },
+        RuleRequest::Limit { city: 10, budget: 2000, is_paused: true },
+    ];
+    for (asked, expected) in asked.into_iter().zip(expected) {
+        assert_eq!(guest.next().await, ClientMessage::TradeRules { request: asked as u32, what: expected });
+    }
+    // neither a good that does not exist nor a side
+    for asked in [player.client.set_trade_rule(10, 5, 7, 62, 40), player.client.remove_trade_rule(10, 99)] {
+        assert_eq!(player.reply(asked).await.0, ReplyCode::Invalid);
+    }
+    guest.world(vec![WorldUpdate::OrderGone(4), WorldUpdate::TradeRules(RuleUpdate::Gone { city: 10, resource: 7 })]);
+    player.poll_for(100).await;
+    assert!(player.client.trade_rules().is_empty() && !player.client.is_of_rule(4));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -461,6 +543,61 @@ async fn the_great_work() {
     guest.send(missing());
     player.until(EventType::Works).await;
     assert_eq!((player.client.work(), player.client.work_needs().len()), (None, 0));
+}
+
+/// The game goes on without a panel that it can not show, and a button that nobody ever described is not pressed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_panel_is_left_out() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    let words = |text: &str| Words { en: text.into(), es: format!("{text} es"), pt: format!("{text} pt") };
+    let panel = |name: &str| Panel {
+        name: name.into(),
+        title: words("Title"),
+        parts: vec![PanelPart::Number {
+            name: "loads".into(),
+            text: words("Loads"),
+            min: 1,
+            max: 9,
+            step: 1,
+            start: 2,
+        }],
+        buttons: vec![PanelButton { name: "sell".into(), text: words("Sell"), act: PanelAct::Ask, why_not: None }],
+    };
+    let good = |name| WorldUpdate::Panel(SealedPanel::new(&panel(name)).unwrap());
+    // half of one, a kind of part that nobody knows, and one whose text is an address
+    let bytes = encode(&panel("bad"));
+    let half = bytes[..bytes.len() / 2].to_vec();
+    let mut unknown = bytes.clone();
+    let part = unknown.windows(6).position(|bytes| bytes == b"\x05loads").unwrap() - 1;
+    unknown[part] = 77;
+    let address = encode(&Panel { title: words("www.example.org"), ..panel("bad") });
+    let wrong = [half, unknown, address].map(|bytes| WorldUpdate::Panel(SealedPanel::from_bytes(bytes)));
+    let [half, unknown, address] = wrong;
+    guest.world(vec![good("first"), half, unknown, address, good("second")]);
+    let mut reasons = Vec::new();
+    for _ in 0..3 {
+        reasons.push(player.until(EventType::PanelIgnored).await.text);
+    }
+    assert!(reasons[2].contains("address"), "{reasons:?}");
+    assert_eq!((player.client.panel_count(), player.client.state()), (2, State::Online));
+    let second = player.client.panel(1, Language::Portuguese).unwrap();
+    assert!(second.name.starts_with(b"second\0") && second.title.starts_with(b"Title pt\0"));
+
+    let numbers = || vec![PanelNumber { name: "loads".into(), value: 4 }];
+    let request = player.client.press_panel_button("second".into(), "sell".into(), numbers());
+    let what = PanelRequest::Press { panel: "second".into(), button: "sell".into(), numbers: numbers() };
+    assert_eq!(guest.next().await, ClientMessage::Panel { request: request as u32, what });
+    guest.reply(request, Err(RequestError::NoGoods));
+    assert_eq!(player.reply(request).await, (ReplyCode::NoGoods, 0));
+    for (panel, button) in [("", "sell"), ("second", ""), ("second", &"x".repeat(MAX_PANEL_NAME + 1)[..])] {
+        let request = player.client.press_panel_button(panel.into(), button.into(), numbers());
+        assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

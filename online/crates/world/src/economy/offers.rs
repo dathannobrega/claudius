@@ -1,10 +1,11 @@
 //! The orders of a city that the server governs. They are like any other, but nobody has to ask the city for what they need:
 //! its account of the ledger gives it, and goes as far below 0 as it has to.
 
+use super::config;
 use super::config::millis;
 use super::goods::DENARII;
 use super::ledger::{self, Account, Posting};
-use super::{config, orders};
+use super::orders::{self, Incoming};
 use crate::empire::Unit;
 use anyhow::Result;
 use claudius_protocol::{CityId, Order, Resource, Side, WorldUpdate};
@@ -56,7 +57,7 @@ pub async fn offer(unit: &mut Unit, city: CityId, offers: &[Offer]) -> Result<()
     }
     for order in wanted {
         let posting = entering(&order);
-        orders::enter(unit, order, posting, true).await?;
+        orders::enter(unit, Incoming { order, by_rule: false, is_new: true }, posting).await?;
     }
     Ok(())
 }

@@ -56,12 +56,13 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/presentation.{c,h}` | Calculating the images of the map again, because the camera turned or a city was loaded, does not change the city |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
+| `src/online/query/` | What the game asks its copy of the city, and changes nothing in it. [Not in the identity](#what-has-to-be-the-same) |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
 | `src/window/online/` | Screens of the online game. All are made with `ui.c`, which also gives them the keyboard: a layout only names its parts, and `ui_button_unless()` says why a button is off |
 | `src/translation/language_choice.{c,h}` | [Which language](#languages) our texts are in |
-| `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
+| `online/crates/sim-id` | [Identity of the simulation](#what-has-to-be-the-same), a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
-| `online/crates/protocol` | Messages between client and world, limits, framing |
+| `online/crates/protocol` | Messages between client and world, limits, framing. `messages.txt`: [since which version](#what-has-to-be-the-same) each one exists |
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
@@ -117,7 +118,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - A city has a single purse, its treasury. The salary and the savings of the governor, gifts to Caesar and bets of the original game
   are refused online (`SIM_ERR_NOT_ALLOWED`) and have no screen; the city pays its games, and the mint gives everything to it.
   `city_emperor_give_up_savings()` brings the savings of older cities to the treasury in their first month. In the place of the imperial
-  advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute.
+  advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute. In the place of the one of
+  trade, whose limits are for caravans that never come, there is `trade_advisor.c`: the [rules](#rules-of-trade) of the city.
 
 - A city in debt has a way out: `src/online/debt.c`. The original game lets a city owe 5,000 Dn for what it builds, and with more
   than that it builds nothing but wells. A city that never had a collector could not build the forum that would save it, and paid 10 %
@@ -144,7 +146,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   `Notice::TradeFailed`, because the request itself was answered long before.
 - Match: best price first, then the oldest order, at the price of the order that was waiting. The ledger moves the denarii to the
   seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment. A buyer who offered more gets the difference back at once. A city
-  never trades with itself: its own orders are skipped.
+  never trades with itself: its own orders are skipped. Between a player and a [neighbour](#neighbours) it is always the price of the
+  neighbour, whoever was there first.
 - Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long. By sea
   they can be stopped, see [At sea](#at-sea).
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
@@ -197,6 +200,35 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
   (`src/economy/tests/everything.rs`) does thousands of random things to some cities, with crashes in the middle, and at the
   end nothing may be missing.
 
+### Rules of trade
+
+`economy/rules.rs`, `migrations/0015_trade_rules.sql`: "sell what there is above 10 loads for 170 or more", "buy for 62 or less until there
+are 40". One for each good of a city at the most, and `[economy.rules]` has the [numbers](ECONOMY.md#rules-of-trade).
+
+- **When.** After the report of each month the simulation is asked what the city has (`Request::Summary`), if its governor is there or it goes
+  on slowly without him (`Stage::is_watched`, `is_resting`). It answers after everything that it was asked before, so what is in its
+  warehouses and what is still in `crossings` are never counted twice. No rule wakes up a city, and none works during a siege.
+- **Out of the way of others.** One question to the database, outside of any unit, tells whether the rules have something to do
+  (`economy::rules::is_idle`). A city without rules, or whose rules wait or have enough, does not take the turn of anybody in the empire.
+- **How much.** To sell: what is stored and outside of the walls, less what was asked for and has no answer yet, less what is kept.
+  To buy: the amount, less what is stored, outside, on its way, asked for and in the market. It ends at what is left in the
+  hour, and of the treasury. If loads of that good are outside of the walls the rule waits: the city has just said that they do not fit.
+- **An order as any other**, through `orders`, `crossings` and the ledger. The rule asks for as much as others want now at its price or a better one,
+  plus what is missing in its lot, and when the city has answered the order meets those of the others, the best price first. What is left
+  joins the lot, which is a new order with a new place in the row, and what is more than a lot goes home. The market never shows how
+  much a city has.
+- **Its lot is not one of the orders that a governor may have** (`max_orders`), and he is told which orders are of his rules
+  (`RuleUpdate::Order`). To the others they look like any order.
+- **It follows the rule.** With another side or price, a pause or without the rule the lot goes home at once, and what was asked for is given back
+  when the city answers. With another amount it stays, and the next month corrects it. If the city has less than what it keeps, the
+  lot gives back what is missing. During a siege no rule changes, as no order is cancelled.
+- **Little noise.** A trade by a rule is no notice. `trade_rule_deals` keeps the sums of the last hour in steps of five minutes for the
+  advisor, and the summary of what happened while he was away counts them as the others. Who traded with it by hand is told.
+  A rule that does not work says why (`RuleState`), and is never `TradeFailed`.
+- What the others offer changes sooner than a month passes, so the client compares it with the rule by itself
+  (`src/online/client/trade_rules.c`).
+- `economy::audit` also checks that a rule has one lot at the most and asks for one thing at a time.
+
 ## War
 
 1. The governor sends legions. `SIM_SYS_LEGION_DISPATCH` marches them out of the city; `SIM_EVT_LEGION_DEPARTED` tells who left.
@@ -217,9 +249,10 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 ### In the engine
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
-`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, and `war_path.c` the way in
-through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
-state goes at its end, because an older snapshot is read as its beginning.
+`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, `war_tactics.c` what a
+commander can do in it besides sending his legions somewhere, and `war_path.c` the way in through the walls. Everything they
+keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New state goes at its end, because an
+older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
@@ -242,14 +275,35 @@ state goes at its end, because an older snapshot is read as its beginning.
   online city in peace have those of upstream. Soldiers march at half of their speed and a blow takes about a fifth, a
   little more from those of the city, who have all the advantages of the place. Nobody but the cavalry stops a legion that
   runs. Walls, gates and towers fall in minutes under heavy infantry, and in twice that under the others. A bolt of a tower
-  hurts but does not kill at once, so towers without soldiers only win time. All these numbers are constants with a comment.
-  Measure with `battles` after touching one.
+  hurts but does not kill at once, so towers without soldiers only win time.
+- **The numbers of the fights** are data. The usual ones are the table of `war_rules.c`, and `[war.fights]` in `world.toml` has
+  those that a realm wants different: they go into the simulation with `SIM_SYS_BATTLE_NUMBERS`, between `BEGIN` and the first
+  legion, so everybody who sees that battle has the same ones and no player needs a new version. They stay until the battle
+  is over, whatever happens to the file. A battle that began before a number existed has the usual one. A new number goes at
+  the end of `sim_war_number`, with its range in the table and in `WAR_NUMBERS` of `claudius-protocol`. Measure before touching
+  one: `battles --numbers march_speed=70`.
 - **The truce.** In the first minute no soldier nor tower fights (`war_is_truce()`): a camp may be beside a fort, and
   whoever has just been told of the siege needs time to look and to give orders. Everybody can march, and the attackers can
   dig.
 - **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes
   back to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost
   battle.
+- **Orders in a fight.** An order to move does not take a soldier out of his duel, as in the original game, but he remembers it and
+  goes there as soon as the duel is over. To give the same order again to a legion that is obeying it changes nothing at all, so
+  no screen has to repeat one. `SIM_CMD_LEGION_WITHDRAW` takes them out: for five seconds its soldiers run, at the speed of
+  the other battles and without hitting anybody, and only horses catch them. It costs 5 points of courage, never the last ones,
+  and a legion can do it again after 15 seconds. It is another order and not what every move does, because somebody who
+  corrects the place of a legion while it wins must not lose for that. Without a fight it is a move like any other and free, so
+  a late order does no harm. `war_get_withdrawal()` tells the screens whether it can be given. The computer uses it when it waits
+  for its broken legions.
+- **Holding a place.** `SIM_CMD_LEGION_STANCE` with `SIM_STANCE_HOLD` tells a legion to stand where it was sent and to do the
+  rest by itself. It turns to the closest enemy until it fights, comes back to its place after it broke, and only leaves it
+  for somebody who throws at it and is alone. While it stands in line there a blow takes less from it
+  (`damage_in_line_of_...`), but on its back a quarter more. So a few in a good place can stop many. Without that order
+  nothing changes, the computer that attacks does not use it and neither do the neighbours, so whoever does not know it finds
+  the battles that he knows. In a siege it is for that siege. In peace it is a plan, like the rally points: the legion does it
+  when the computer defends the city of an absent governor, unless the enemies are already near the heart of the city.
+  `war_get_stance()` tells the screens what a legion was told, what it does, and where it looks.
 - **The stage** (`war_stage`: approach, walls, streets, heart) is what the screens explain, together with the wall that the
   attackers dig. The officers of the city also use it, to look again at where the attack comes from.
 - **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can
@@ -495,14 +549,89 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - Goods and legions have names in `c3.eng`. The online windows ask `online_text_resource()` and `online_text_legion()`, which use our
   own names (`TR_ONLINE_RESOURCE_*`, `TR_ONLINE_LEGION_NAME_*`) when the chosen language is not that of the original game.
 - `online_text()` puts the arguments in a text and chooses between one and many, `online_text_number()` writes a number as the language
-  does. The server sends numbers, ids and what players wrote: the sentences are in the tables.
+  does. The server sends numbers, ids and what players wrote: the sentences are in the tables. [Panels](#panels) are the only
+  exception.
 - `test/translation/check.sh` compiles the tables and names every text that is missing, that lacks or adds an argument, or that has a
   letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
   `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
+## Panels
+
+Windows that the server describes and the game only draws, so that a new one needs neither a new game nor a new simulation: a notice,
+or something to choose. The player reads "notices of the empire". They are in `online/config/panels.toml`, which says all that can be
+in one, and are read when the server starts; `check-config` says what is wrong in them. A mistake in a panel keeps the server from
+starting, also in one that is not enabled, so look before you stop it. Settings of before the panels are fine: then there are those of
+the file that comes with the server, all of them off. Whoever is playing comes back by himself and has the new ones.
+
+```
+ panels.toml ─► world/src/panels.rs ─► WorldUpdate::Panel ─► net/src/panels.rs ─► net.h ─► client/panels.c ─► window/online/panel.c
+                        ▲                                                                                          │
+   the same rules ◄─────┴──────────── ClientMessage::Panel (names of the panel and the button, numbers chosen) ◄───┘
+```
+
+- **The server says what, the game says where.** A panel is a title, some parts one below the other (paragraph, product, bar, row of a
+  list, number to choose) and three buttons at most. There are no coordinates, colours, fonts, pictures of its own, addresses, files or
+  programs. `panel.c` is made with `ui.c`, so keyboard, focus and the reason of a button that is off are as in every other window,
+  and what does not fit goes to another page.
+- **The texts are the only sentences that the server sends**, in English, Spanish and Portuguese at once, all of them required. It is an
+  exception for what is not known when a game is made. Everything else goes on sending codes: a text in a panel cannot be corrected by
+  `test/translation/check.sh`, and does not exist in the other languages that the game may have. Do not use panels for what a
+  notice or a window of the game says already.
+- **A button can do nothing that its player could not do.** Either the game does it (close, open one of six windows), or the server is told
+  which button it was. What it does then is only written in the server, and ends in a `ClientMessage` that goes through the same
+  rules, limits and books as if the game had sent it. `on_press` does not trust the numbers, the names nor that the button could be
+  pressed. `tests/world/panels.rs` compares the journal of a city whose governor pressed a button with that of one who did it by hand.
+- **Both sides look at everything**: `Panel::check` in `protocol/src/panels.rs` has the limits of size, number and letters. The game does
+  not open a panel that breaks one or has a part of a kind that it does not know: it writes the reason in its log and goes on
+  without it. This is why a panel travels sealed, as bytes with a length: a bad one cannot spoil the message around it. `Dialect`
+  looks inside, so that a new kind of part does not go to a game that came before it.
+- **Nothing jumps in front of anybody.** A sign over the city has the title until the player opened it. Then it is in the menu and on the
+  map. The game remembers what was read by the content (`read_panels` in `online.ini`), so a panel that changes is new again.
+
+To add a kind of part, a window that can be opened or something that a button does:
+
+1. Something that a button does: `Button` and `Deed` in `world/src/panels.rs`, and a line in `panels.toml`. Nothing changes in the game.
+2. A part or a window: a variant at the end of `PanelPart` or `PanelScreen`, [as in any message](#what-has-to-be-the-same), and then
+   `abi.rs`, `net.h` and `panel.c`. Games of before do not get the panels that use it.
+3. A panel that is not the same for everybody: a rule can send `WorldUpdate::Panel` to one account with `Unit::publish_to`, and a new one
+   with the same name takes its place. Its buttons need a name that `on_press` knows. Nobody does it yet.
+
+Pictures and animations that the server sends are not there: they need a limit for what is downloaded, a place to keep it, and
+somebody who looks at them.
+
 ## New versions
 
 The game replaces itself with the last release: `RELEASES.md`. Nothing of it is part of the simulation.
+
+### What has to be the same
+
+A game enters a server when two things are right. The less that they ask for, the fewer the days on which everybody is updated together.
+
+- **The simulation is the same.** `online/crates/sim-id` makes its identity from the C sources that can change a city. Two directories of
+  `src/online` do not count: `client`, and `query`, which has what the game asks its copy of the city, such as how many loads would
+  still fit. A new question goes to `query` if only the game asks it and if it leaves the city as it was; what the city itself needs
+  to go on is simulation. Two tests guard the border: nothing of the simulation includes something from there (`sim-id`), and
+  `sim-sys/tests/queries.rs` asks every question that is declared in those headers in each of 1700 ticks and compares the city with
+  one that nobody asked. A question that is not in the test makes it fail.
+- **Each side understands the protocol of the other.** `PROTOCOL_VERSION` is what a program speaks, and `OLDEST_PROTOCOL` the oldest version
+  of the other side that it still talks to. The game says its version in `Hello` and the server in `Challenge`, and both keep to the
+  lower one. Whoever knows more leaves out what the other does not know: the server in `Peer`, through which everything passes that
+  a player gets, and the game in `Client::send`, where the player reads that the server is of an older version.
+
+How to add something to the messages:
+
+1. A new variant at the end of an enum (postcard writes its place, not its name). What already exists never changes, not even with one
+   more field: a new variant is the way to say it in another manner.
+2. If the players already have the current version, `PROTOCOL_VERSION` grows by one.
+3. `UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages` writes in `messages.txt` since which version it exists. From
+   there `Dialect` knows what an older game cannot read. Nobody has to remember it: without this the test fails.
+4. An older game does not hear of it, so the rules cannot count on that it did. If somebody waits for an answer, the older game gets
+   the nearest one that it knows (`Dialect::translate`).
+
+`.ci_scripts/messages_check.sh` compares the list with that of the last release. If something has to change that the players already have,
+`OLDEST_PROTOCOL` grows too, and that is an update day. `Hello` and `Goodbye` never change, so that also then each side can say what is
+wrong. `tests/world/versions.rs` plays with a game of the last version on a server of the next one, and
+`Dialect::of_the_future` makes such a server from what exists today.
 
 ## The world server
 
@@ -556,7 +685,8 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
   regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
   the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.
-- The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
+- The configuration is `online/config/world.toml`, the places of the empire are in `online/config/atlas.toml` and the
+  [panels](#panels) in `online/config/panels.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
 
@@ -573,13 +703,20 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
-- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands,
+- `online/target/release/examples/battles --leave` says what happens to a legion that is told to leave its fight, with each order.
+- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on sixteen lands,
   without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
   and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are
   those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
-  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: ten minutes, the attacker
-  wins half of the times without walls and one of five or six against eight towers. A battle is over in other places after a
-  change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
+  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: eight minutes, the attacker
+  wins half of the times without walls and one of five against four towers.
+  With `--types all` each army has only one kind of soldiers. With `--plans formation,flank` one side is not the computer but
+  a plan of `tests/common/plans.rs`, which gives two orders every two seconds as somebody with a mouse does: `3v4` are three
+  legions with the plan against four without it, and in half of the battles they attack. That says whether the better
+  commander can win with fewer soldiers. Each percentage has its interval, because 48 battles say it with an error of 14
+  points: compare two versions with the same samples, and with `--samples 48` or more, since on some lands one side nearly
+  always wins. A battle is over in other places after a change of the rules, so `claudius-world replay` only repeats those of
+  the same version. `cargo test --release -p
   claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.
@@ -597,7 +734,7 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
-  `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
+  `tests/world/economy.rs` makes two of those cities trade, by hand and by their rules, and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
   With `--garrison` it makes peace with the natives for 228 days: they may kill a soldier on his way to or from his fort, which is
   a rule of the game, and the tests of wars count every soldier.
@@ -612,7 +749,9 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
   orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
   second for the end of a season. It also says which tables were read without an index.
-  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms. With a rule for
+  every good in each of the 1000 cities a month with nothing to do takes 3 ms and nobody else waits for it. The worst one, when all 19 place
+  an order, takes 25 ms and 26 questions.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and

@@ -15,10 +15,12 @@ mod goals;
 mod keys;
 mod market;
 mod network;
+mod panels;
 mod playback;
 mod queue;
 mod society;
 mod text;
+mod trade_rules;
 mod works;
 mod world;
 

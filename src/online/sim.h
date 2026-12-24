@@ -60,10 +60,10 @@ uint64_t sim_hash(void);
 /** @return 1 and fills `out` while there are pending events, in order */
 int sim_poll_event(sim_event *out);
 
-int sim_get_summary(sim_summary *out);
+/** @return 1 from when a city was founded or loaded. What else the game wants to know of it is in online/query */
+int sim_has_city(void);
 
-/** @return Loads of a resource that the city would take in now, 0 if there is no city */
-int sim_get_room(int resource);
+int sim_get_summary(sim_summary *out);
 
 /** @return Number of legions written, for both factions */
 int sim_get_legions(sim_legion *out, int max);

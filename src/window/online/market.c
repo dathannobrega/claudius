@@ -11,9 +11,11 @@
 #include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "online/client/trade_rules.h"
 #include "online/sim.h"
 #include "window/online/market_prices.h"
 #include "window/online/notices.h"
+#include "window/online/trade_rule.h"
 #include "window/online/ui.h"
 
 #include <stdlib.h>
@@ -34,6 +36,7 @@
 #define MAX_SHOWN_ORDERS 200
 #define MAX_QUANTITY 200
 #define USUAL_QUANTITY 10
+#define RULE_BUTTON_WIDTH 72
 
 enum { SIDE_BUY = 0, SIDE_SELL = 1 };
 
@@ -516,6 +519,16 @@ static void layout_new_order(int x, int y)
 
 /* ---- Own orders and shipments ---- */
 
+/** Cancelled, it would be there again the next month */
+static void layout_own_lot(const cn_order *order, int x, int y)
+{
+    ui_tooltip(x + RIGHT_WIDTH - 156, y + 6, 100, 25, translation_for(TR_ONLINE_RULE_LOT_HELP));
+    if (ui_button(ui_name("rule of order", order->resource), x + RIGHT_WIDTH - 156, y + 6, 100, 25,
+        translation_for(TR_ONLINE_RULE_BUTTON), UI_FILLED)) {
+        window_online_trade_rule_show(order->city, order->resource);
+    }
+}
+
 static void layout_own_orders(int x, int y, int height)
 {
     height = height / 16 * 16;
@@ -541,8 +554,13 @@ static void layout_own_orders(int x, int y, int height)
         ui_text_fit(online_text(order->side == SIDE_SELL ? TR_ONLINE_OWN_SELL : TR_ONLINE_OWN_BUY,
             online_text_number(order->remaining), online_text_resource(order->resource),
             online_text_number(order->unit_price)), x + 48, row_y + 5, RIGHT_WIDTH - 210, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN,
-            UI_COLOR_DIM);
+        ui_text_fit(cn_order_is_of_rule(order->id) ?
+            online_text(TR_ONLINE_RULE_LOT, online_empire_city_name(order->city), 0, 0) :
+            online_empire_city_name(order->city), x + 48, row_y + 21, RIGHT_WIDTH - 210, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+        if (cn_order_is_of_rule(order->id)) {
+            layout_own_lot(order, x, row_y);
+            continue;
+        }
         const char *name = ui_name("cancel order", i);
         if (ui_button_unless(name, x + RIGHT_WIDTH - 156, row_y + 6, 100, 25, translation_for(TR_ONLINE_CANCEL), 0,
             why_no_trade())) {
@@ -642,13 +660,23 @@ static void layout_messages(int x, int y, int width)
 
 static void layout_resource_title(int x, int y)
 {
+    int lowest, highest;
+    const uint8_t *why_no_rule = !data.city ? translation_for(TR_ONLINE_MARKET_NEEDS_CITY) :
+        online_rules_price_range(data.resource, &lowest, &highest) ? 0 : translation_for(TR_ONLINE_NOT_TRADED);
+    ui_tooltip(x + RIGHT_WIDTH - RULE_BUTTON_WIDTH, y - 3, RULE_BUTTON_WIDTH, 25,
+        why_no_rule ? why_no_rule : translation_for(TR_ONLINE_RULE_BUTTON_HELP));
+    if (ui_button_unless("rule", x + RIGHT_WIDTH - RULE_BUTTON_WIDTH, y - 3, RULE_BUTTON_WIDTH, 25,
+        translation_for(TR_ONLINE_RULE_BUTTON), 0, why_no_rule)) {
+        window_online_trade_rule_show(data.city, data.resource);
+    }
     ui_resource_icon(data.resource, x, y - 4);
-    ui_text(online_text_resource(data.resource), x + 34, y + 4, FONT_NORMAL_BROWN, 0);
+    const uint8_t *name = online_text_resource(data.resource);
+    ui_text(name, x + 34, y + 4, FONT_NORMAL_BROWN, 0);
     int stored = online_goods_stored(data.city, data.resource);
     cn_outside outside;
     int num_outside = online_goods_outside(data.city, data.resource, &outside);
-    const int left = x + RIGHT_WIDTH / 3;
-    const int width = RIGHT_WIDTH - RIGHT_WIDTH / 3;
+    const int left = x + 34 + ui_text_width(name, FONT_NORMAL_BROWN) + 8;
+    const int width = x + RIGHT_WIDTH - RULE_BUTTON_WIDTH - 8 - left;
     if (stored >= 0 && num_outside) {
         ui_text_right(online_text(TR_ONLINE_STORED_AND_OUTSIDE, online_text_number(stored),
             online_text_number(num_outside), 0), left, y + 4, width, FONT_NORMAL_PLAIN, UI_COLOR_BAD);
@@ -725,6 +753,13 @@ static void handle_input(const mouse *m, const hotkeys *h)
     if (window_is(WINDOW_ONLINE_MARKET) && input_go_back_requested(m, h)) {
         window_go_back();
     }
+}
+
+void window_online_market_show_goods(int64_t city, int resource)
+{
+    data.resource = resource;
+    data.tab = TAB_OFFERS;
+    window_online_market_show(city);
 }
 
 void window_online_market_show(int64_t city)

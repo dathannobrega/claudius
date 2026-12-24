@@ -14,9 +14,10 @@ pub mod snapshot;
 mod turns;
 mod watcher;
 
+use crate::economy::Stock;
 use crate::worker::Worker;
 use crate::world::World;
-use claudius_ipc::{Request, Response};
+use claudius_ipc::{Request, Response, Summary};
 use claudius_protocol::{kinds, BattleId, CloseReason, RequestError, SimEvent, SimInput, StreamKey};
 use clock::Clock;
 use effects::{Effects, Job, Report};
@@ -146,8 +147,13 @@ enum Stop {
 
 /// Something asked to the worker.
 enum Question {
-    Run { until: u32, inputs: Vec<Past> },
+    Run {
+        until: u32,
+        inputs: Vec<Past>,
+    },
     Save,
+    /// What the city has, for the rules of its trade.
+    Summary,
 }
 
 /// A snapshot on its way.
@@ -400,6 +406,10 @@ impl Stage {
                 self.saving.as_mut().expect("checked").compressing = Some(compressing);
                 Ok(())
             }
+            (Some(Question::Summary), Response::Summary(Summary { treasury, stored, .. })) => {
+                self.effects.push(Job::Stock(Stock { treasury, stored }));
+                Ok(())
+            }
             (_, Response::Failed { code, message }) => {
                 Err(Trouble::Crash(Crash::new(format!("the simulation refused to go on: {message} ({code})"))))
             }
@@ -444,6 +454,12 @@ impl Stage {
         }
         // after a recovery the past happens again
         events.retain(|event| event.tick > self.handed);
+        // a city that only woke up for an errand has to be able to go to sleep again
+        let is_alive = self.stop.is_none() && (self.is_watched() || self.is_resting());
+        let has_report = events.iter().any(|event| event.kind == kinds::EVT_CITY_REPORT);
+        if has_report && is_alive && matches!(self.id.key, StreamKey::City(_)) {
+            self.ask(&Request::Summary, Question::Summary);
+        }
         if self.farewell.is_empty() && matches!(self.id.key, StreamKey::Battle(_)) {
             if let Some(index) = events.iter().position(|event| event.kind == kinds::EVT_BATTLE_FINISHED) {
                 self.farewell = events.split_off(index);

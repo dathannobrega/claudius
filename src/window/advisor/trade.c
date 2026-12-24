@@ -21,9 +21,13 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "online/city_command.h"
+#include "online/sim.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/empire.h"
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/trade_advisor.h"
+#endif
 #include "window/option_popup.h"
 #include "window/resource_settings.h"
 #include "window/trade_prices.h"
@@ -385,6 +389,11 @@ static void get_tooltip_text(advisor_tooltip_result *r)
 
 const advisor_window_type *window_advisor_trade(void)
 {
+#ifdef CLAUDIUS_ONLINE
+    if (sim_is_online()) {
+        return window_online_trade_advisor();
+    }
+#endif
     static const advisor_window_type window = {
         draw_background,
         draw_foreground,

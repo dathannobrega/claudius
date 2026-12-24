@@ -80,6 +80,19 @@ const CHECKS: &[(&str, &str)] = &[
          from waiting w full join asked a using (id) group by id having count(w.id) <> 1 or count(a.id) <> 1",
     ),
     (
+        "an order was placed by a rule that does not say so, or that rests",
+        "select format('order %s of the city %s: resource %s for %s', o.id, o.city, o.resource, o.unit_price)
+         from orders o left join trade_rules r on (r.city, r.resource, r.is_sell, r.unit_price)
+                                                = (o.city, o.resource, o.is_sell, o.unit_price)
+         left join trade_rule_limits l on l.city = o.city
+         where o.by_rule and not o.is_cancelled and (r.city is null or l.is_paused)",
+    ),
+    (
+        "a rule has more than one lot in the market, or asks twice at once",
+        "select format('city %s, resource %s: %s times', city, resource, count(*)) from orders
+         where by_rule and not is_cancelled group by city, resource, is_open having count(*) > 1",
+    ),
+    (
         "a trade with Rome waits for an answer that nobody was asked for, or the other way around",
         "with waiting as (select id from rome_trades), asked as (select subject as id from crossings where purpose = 1)
          select format('trade %s: %s waiting, %s asked', id, count(w.id), count(a.id))

@@ -1,0 +1,85 @@
+# Panels: windows that the server describes and every game can show, without a new version of the game.
+#
+# Nothing jumps in front of anybody. A sign over the city says the title, and the player opens it if he wants to. From then on it is in
+# the menu and on the map. If anything in a panel changes, its sign comes back.
+#
+# `claudius-world --config FILE check-config` says what is wrong in this file, also in the panels that are not enabled. It is read when the
+# server starts. Whoever is playing comes back by himself and has the new ones.
+#
+# A panel:
+#   name      nobody sees it: small letters, digits, - and _
+#   enabled   true: everybody has it. 8 at most
+#   title     up to 40 letters
+#   [[panel.part]], from top to bottom, 16 at most. The game puts them below each other, and makes pages if they do not fit:
+#     kind = "paragraph"   text (400)
+#     kind = "product"     text (44) beside the picture of a product: product = "timber", or any other name in [economy.rome.goods] of
+#                          world.toml, or "denarii"
+#     kind = "bar"         text (44), percent = 0 to 100
+#     kind = "row"         text (44) and at its right value (20): a line of a list
+#     kind = "number"      text (44) and - and +: name, min, max, step, start. The player chooses it for one of the buttons. 4 at most
+#   [[panel.button]], 3 at most. Without one that closes the window the game adds it. Each has a name and a text (32):
+#     does = "close"
+#     does = "open"            screen = "map", "market", "requests" (of Rome), "great_work", "diplomacy" or "defence"
+#     does = "give_to_work"    product, quantity: what the player could give to the great work by himself...
+#     does = "buy_from_rome"   product, quantity: ...or buy...
+#     does = "sell_to_rome"    product, quantity: ...or sell. The quantity is a number, or the name of a part of the kind "number"
+#     why_not = { ... }        the button is off, and this is why (120)
+#
+# Every text is in English, Spanish and Portuguese. Letters, digits, spaces and . , ; : ! ? ' " ( ) - + % are fine. There are no
+# addresses, files, pictures or programs in a panel, and a point in the middle of a word looks like an address.
+
+[[panel]]
+name = "notice"
+enabled = false
+title = { en = "A notice of the empire", es = "Un aviso del imperio", pt = "Um aviso do império" }
+
+[[panel.part]]
+kind = "paragraph"
+[panel.part.text]
+en = "The empire closes for some minutes tonight, to be updated. Nothing is lost: each city goes on from where it was, and your game comes back by itself."
+es = "El imperio cierra unos minutos esta noche para actualizarse. No se pierde nada: cada ciudad sigue desde donde estaba, y tu juego vuelve solo."
+pt = "O império fecha por alguns minutos hoje à noite para ser atualizado. Nada se perde: cada cidade continua de onde estava, e o seu jogo volta sozinho."
+
+[[panel.button]]
+name = "understood"
+does = "close"
+text = { en = "Understood", es = "Entendido", pt = "Entendi" }
+
+[[panel]]
+name = "great-work"
+enabled = false
+title = { en = "The empire builds together", es = "El imperio construye unido", pt = "O império constrói junto" }
+
+[[panel.part]]
+kind = "paragraph"
+[panel.part.text]
+en = "In each season all the cities build one great work. The goods of whoever helps travel faster until the end of the next season."
+es = "En cada temporada todas las ciudades construyen una gran obra. Las mercancías de quien ayuda viajan más rápido hasta el final de la temporada siguiente."
+pt = "Em cada temporada todas as cidades constroem uma grande obra. As mercadorias de quem ajuda viajam mais rápido até o fim da temporada seguinte."
+
+[[panel.part]]
+kind = "number"
+name = "denarii"
+text = { en = "Denarii from your treasury", es = "Denarios de tu tesoro", pt = "Denários do seu tesouro" }
+min = 500
+max = 5000
+step = 500
+start = 1000
+
+[[panel.button]]
+name = "give"
+does = "give_to_work"
+product = "denarii"
+quantity = "denarii"
+text = { en = "Give", es = "Dar", pt = "Dar" }
+
+[[panel.button]]
+name = "see"
+does = "open"
+screen = "great_work"
+text = { en = "See the work", es = "Ver la obra", pt = "Ver a obra" }
+
+[[panel.button]]
+name = "later"
+does = "close"
+text = { en = "Not now", es = "Ahora no", pt = "Agora não" }

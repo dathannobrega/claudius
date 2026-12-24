@@ -1,7 +1,9 @@
 #include "fake_net.h"
 
+#include "figure/formation.h"
 #include "game/resource.h"
 #include "game/system.h"
+#include "online/client/battle_info.h"
 #include "online/client/net.h"
 #include "online/sim.h"
 
@@ -102,6 +104,9 @@ static struct {
     int num_inputs;
     uint32_t inputs_sent;
     int refuse_next;             /**< A cn_reply_code */
+    int refused_legion;          /**< Formation whose next order the server does not take, 0 if none */
+    int lost_legion;             /**< The same, and nobody will ever hear of it */
+    int num_attackers;           /**< Legions of the next siege, 0 for the usual ones */
     int64_t last_restart;
 } net;
 
@@ -758,6 +763,14 @@ static void help_command(const char *command, cn_city *own)
     }
 }
 
+/** @param number 1 for the first one in the list of the battle */
+static formation *legion_of_player(int number)
+{
+    online_battle_legion legions[40];
+    int count = online_battle_info_legions(online_battle_info_my_faction(), legions, 40);
+    return formation_get(number > 0 && number <= count ? legions[number - 1].formation_id : 0);
+}
+
 void fake_net_command(const char *command)
 {
     int number = 0;
@@ -768,6 +781,9 @@ void fake_net_command(const char *command)
         fake_society_command(command + 8);
     } else if (strncmp(command, "works ", 6) == 0) {
         fake_works_command(command + 6);
+    } else if (strncmp(command, "panels ", 7) == 0) {
+        fake_panels_command(command + 7);
+        world_changed();
     } else if (strncmp(command, "market ", 7) == 0 && own) {
         fake_market_command(command + 7, own, foreign_city());
         world_changed();
@@ -814,7 +830,7 @@ void fake_net_command(const char *command)
         march->demand = RESOURCE_IRON;
         battle->march = march->id;
         close_stream(CN_CLOSE_BESIEGED, battle->id);
-    } else if (strcmp(command, "attack") == 0 && own) {
+    } else if ((strcmp(command, "attack") == 0 || sscanf(command, "attack %d", &net.num_attackers) == 1) && own) {
         cn_battle *battle = begin_battle(foreign_city()->id, SIM_FACTION_ATTACKER);
         cn_march *march = add_march(own->id, foreign_city()->id, 1, CN_MARCH_FIGHTING, 48, 20, 0);
         march->battle = battle->id;
@@ -891,6 +907,15 @@ void fake_net_command(const char *command)
         net.refuse_next = CN_REPLY_RATE_LIMITED;
     } else if (strcmp(command, "refuse by the rules") == 0) {
         net.refuse_next = CN_REPLY_REFUSED;
+    } else if (sscanf(command, "refuse legion %d", &number) == 1) {
+        net.refused_legion = legion_of_player(number)->id;
+    } else if (sscanf(command, "lose legion %d", &number) == 1) {
+        net.lost_legion = legion_of_player(number)->id;
+    } else if (sscanf(command, "curse %d", &number) == 1) {
+        legion_of_player(number)->cursed_by_mars = 96;
+    } else if (sscanf(command, "break %d", &number) == 1) {
+        formation_change_morale(legion_of_player(number), -100);
+        legion_of_player(number)->months_low_morale = 1;
     } else if (strcmp(command, "chat") == 0) {
         static const char *lines[] = {
             "Salve! Does anybody sell marble?", "I have 20 blocks in Carrara, look at the market",
@@ -951,8 +976,8 @@ static void begin_simulated_battle(int64_t id)
     };
     send_battle_input(SIM_SYS_BATTLE_BEGIN, SIM_FACTION_CITY, 6, begin);
     static const int types[] = { 13, 11, 12, 13 }; /* FIGURE_FORT_LEGIONARY, JAVELIN, MOUNTED */
-    for (int i = 0; i < 4; i++) {
-        int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i], 16, 16, 80 - 10 * i, 1 };
+    for (int i = 0; i < (net.num_attackers ? net.num_attackers : 4); i++) {
+        int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i % 4], 16, 16, 80 - 10 * (i % 4), 1 };
         send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, SIM_FACTION_ATTACKER, 8, legion);
     }
     for (int i = 0; i < net.num_helpers; i++) {
@@ -1035,9 +1060,26 @@ int cn_can_step(uint32_t next_tick)
     return net.is_streaming && net.state == CN_STATE_ONLINE && next_tick <= net.allowed_tick;
 }
 
+/** The game says some orders again by itself, so that "the next one" would be of any legion */
+static int is_for_legion(const sim_input *input, int *formation_id)
+{
+    if (!*formation_id || input->args[0] != *formation_id || (input->type != SIM_CMD_LEGION_MOVE &&
+        input->type != SIM_CMD_LEGION_RETURN && input->type != SIM_CMD_LEGION_LAYOUT)) {
+        return 0;
+    }
+    *formation_id = 0;
+    return 1;
+}
+
 void cn_send_input(const sim_input *input)
 {
+    if (is_for_legion(input, &net.lost_legion)) {
+        return;
+    }
     net.inputs_sent++;
+    if (is_for_legion(input, &net.refused_legion)) {
+        net.refuse_next = CN_REPLY_RATE_LIMITED;
+    }
     int is_watching = 0;
     for (int i = 0; net.place == 2 && i < net.num_battles; i++) {
         is_watching |= net.battles[i].id == net.place_id && net.battles[i].my_faction == SIM_FACTION_ALLY;
@@ -1456,6 +1498,9 @@ int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t qua
 
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand)
 {
+    if (fake_net_refuses()) {
+        return reply_later(CN_REPLY_NO_LEGIONS, 0, 200);
+    }
     for (int i = 0; i < net.num_cities; i++) {
         if (net.cities[i].id == to && net.cities[i].shield_until > cn_server_time()) {
             return reply_later(CN_REPLY_SHIELDED, 0, 200);
@@ -1547,6 +1592,22 @@ int fake_net_refuses(void)
     int is_refused = net.refuse_next != 0;
     net.refuse_next = 0;
     return is_refused;
+}
+
+int64_t fake_net_add_own_order(int64_t city, int side, int resource, int quantity, int price)
+{
+    add_order(city, 1, side, resource, quantity, price);
+    return net.next_id;
+}
+
+void fake_net_remove_order(int64_t id)
+{
+    for (int i = 0; i < net.num_orders; i++) {
+        if (net.orders[i].id == id) {
+            net.orders[i] = net.orders[--net.num_orders];
+            return;
+        }
+    }
 }
 
 void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity)

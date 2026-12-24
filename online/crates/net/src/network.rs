@@ -61,6 +61,7 @@ pub enum UpdateKind {
     Welcome {
         welcome: Welcome,
         sender: Sender,
+        version: u16,
         is_quic: bool,
     },
     Message(ServerMessage),
@@ -214,8 +215,8 @@ impl Session {
         let (sender, mut receiver) = (connected.connection.sender, connected.connection.receiver);
         *self.context.sender.lock().unwrap() = Some(sender.clone());
         self.tell(UpdateKind::LoggingIn).await;
-        let welcome = match timeout(LOGIN_TIMEOUT, self.login(&sender, &mut receiver, &key)).await {
-            Ok(Ok(welcome)) => welcome,
+        let (welcome, version) = match timeout(LOGIN_TIMEOUT, self.login(&sender, &mut receiver, &key)).await {
+            Ok(Ok(login)) => login,
             Ok(Err(end)) => return end,
             Err(_) => return End::lost("the server did not finish the login"),
         };
@@ -223,7 +224,7 @@ impl Session {
             self.remember(&self.address.key(), key);
         }
         retry.online();
-        self.tell(UpdateKind::Welcome { welcome, sender: sender.clone(), is_quic }).await;
+        self.tell(UpdateKind::Welcome { welcome, sender: sender.clone(), version, is_quic }).await;
 
         let mut estimator = Estimator::default();
         let mut pings = 0;
@@ -282,23 +283,29 @@ impl Session {
         }
     }
 
-    async fn login(&self, sender: &Sender, receiver: &mut Receiver, server: &[u8; 32]) -> Result<Welcome, End> {
+    /// The version in which both sides talk comes too.
+    async fn login(&self, sender: &Sender, receiver: &mut Receiver, server: &[u8; 32]) -> Result<(Welcome, u16), End> {
         let player = &self.context.player;
+        let dialect = self.context.settings.dialect;
         let send = |message: &ClientMessage| sender.send(encode(message)).map_err(|e| End::lost(e.to_string()));
         let public_key = player.public();
         send(&ClientMessage::Hello(Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol: dialect.newest,
             sim_build: self.context.settings.sim_build.clone(),
             public_key,
             name: self.name.clone(),
         }))?;
-        let ServerMessage::Challenge { nonce } = next(receiver).await? else {
+        let ServerMessage::Challenge { nonce, protocol } = next(receiver).await? else {
             return Err(End::lost("the server does not follow the protocol"));
+        };
+        let Some(version) = dialect.common_with(protocol) else {
+            let detail = format!("the server speaks version {protocol}, and this game {dialect:?}");
+            return Err(goodbye(GoodbyeReason::ProtocolMismatch, detail));
         };
         let signature = player.sign(&auth_transcript(&nonce, server, &public_key));
         send(&ClientMessage::Auth { signature })?;
         match next(receiver).await? {
-            ServerMessage::Welcome(welcome) => Ok(welcome),
+            ServerMessage::Welcome(welcome) => Ok((welcome, version)),
             _ => Err(End::lost("the server does not follow the protocol")),
         }
     }

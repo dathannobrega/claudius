@@ -28,7 +28,8 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `click X Y`, `rclick X Y`, `move X Y`, `drag X Y X Y`, `wheel 1` | negative: from the right or the bottom |
 | `dialog_click X Y` | in the classic windows of 640x480 |
 | `key_until menu Escape` | presses the key again and again until this window appears |
-| `key Escape`, `key Shift+Tab`, `text Nova Roma`, `erase 10` | |
+| `key Escape`, `key Shift+Tab`, `key Ctrl+A`, `text Nova Roma`, `erase 10` | |
+| `hold Shift+Left Shift`, `let_go Left Shift` | a key that stays down while the mouse clicks |
 | `tab_to NAME [@ms]`, `expect_focus NAME` | the Tab key until this has the focus. The arrows go to what is beside it |
 | `hint NOTE` | prints the tooltip, or what is written beside the focus: pictures do not have the first one |
 | `expect_on NAME`, `expect_off NAME`, `expect_explained` | whether a button can be pressed. The last one: whatever is off says why |
@@ -41,6 +42,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
+| `expect_stat accepted_order_1 == 1` | in a battle, for the first legion of the list. Also `no_order_1`, `sent_order_1`, `done_order_1`, `layout_1`, `soldiers_marching_1`, `apart_1_2` (tiles between the places of two legions), `broken_1`, `rally_1`, `withdrawal_1` (a `war_withdrawal_state`), `holds_place_1`, `asks_for_place`, `chosen_legions` and `refusals` (told since the last click) |
 | `measure 100 NOTE` | how long the game takes for each of the next frames, without the wait for the screen |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
 | `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
@@ -60,7 +62,7 @@ hand, looking at each picture before the next step. The last one is `quit`.
 
 `screens.txt`, `screens-attack.txt`, `screens-sea.txt` (closed ports and escorts), `screens-battle.txt` (the stages of a siege, from
 both sides), `screens-help.txt` (legions in the city of an ally, in the camp and in a siege, watched and commanded),
-`screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-work.txt` (the great work of the season, its
+`screens-panel.txt` (windows that the server describes, also at 800x600 and with the keyboard only), `screens-goals.txt` (requests of Rome, rankings and titles, also at other sizes), `screens-work.txt` (the great work of the season, its
 place on the map and what is told of it), `screens-society.txt` (other governors) and
 `screens-update.txt` (a new version of the game, without a city) and
 `screens-neighbours.txt` (cities that the server governs) go through all of them at 1024x768, and
@@ -79,8 +81,9 @@ for "New Game" is "Novo jogo". `languages.txt` chooses others, in the window tha
 script that chooses it (`press language 2` in the window `connect`; 1 is English and 3 is Portuguese).
 
 `play.py` prints every text of the online windows that is drawn cut, once, with the pixels that it lacks. Names of cities and governors may
-be cut. Look at the pictures too: lines that end below their window are not found. Tooltips are drawn after the picture is taken, so
-they are never in it.
+be cut. In the side panel of a battle and of the orders for the defence, a text that ends below its room, under a button, is a
+failure of the script. Look at the pictures too: in the other windows, lines that end below them are not found. Tooltips are drawn
+after the picture is taken, so they are never in it.
 
 `first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
 `CLAUDIUS_FAKE_OWN_CITY=1`.
@@ -103,8 +106,18 @@ the same example, and it needs `CLAUDIUS_FAKE_KNOWN=1` too.
 
 `market.txt` buys from Rome until nothing is left, and then uses the market with the keyboard only. It needs the city with soldiers.
 
+`trade-rules.txt` makes a rule that sells, looks at everything that rules can be doing, pauses them, changes how much they spend, and goes
+from the market to a rule and back, the last part with the keyboard only. It needs the same city.
+
 `stock.txt` orders more than fits in that city, looks at what waits outside of its walls and at what a sack leaves of it, in the
-market, on the map and in the city, and at the prices and the news.
+market, on the map and in the city, and at the prices and the news. It needs `CLAUDIUS_FAKE_KNOWN=1` too.
+
+`battle-orders.txt` gives orders in a battle: refused, sent, accepted and done, for one legion and for several, with the mouse and
+with the keyboard. `battle-tactics.txt` tells a legion to hold its place and to leave its fight. `battle-many.txt` is a siege with nine legions in the
+smallest window, where the list is longer than its room. `keyboard-rally.txt` chooses with the keyboard where a legion waits for a
+siege. All of them need the city with soldiers, and their texts change with the language: play them in the three. There `fake lose
+legion 1` loses the next order of the first legion of the list on its way, `fake refuse legion 1` is the server that does not take
+it, and `fake break 1` and `fake curse 1` are for the same legion.
 
 `keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
 city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends
@@ -120,6 +133,16 @@ orders that travel. It needs neither the original game nor SDL:
 ```sh
 cc -std=c11 -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c src/window/online/ui.c src/core/string.c src/core/calc.c -lm -o ui_test
 ./ui_test
+```
+
+`formations_test.c` lets soldiers strike and shoot at each other with the code of the game, for each troop and formation, and compares
+it with what the hints of the battle say. Whoever changes a number of a fight finds here what to change in
+`src/online/client/formation_effects.c`:
+
+```sh
+cc -std=c11 -Isrc test/online/formations_test.c src/online/client/formation_effects.c src/figure/combat.c \
+    src/figuretype/missile.c src/figure/properties.c src/core/calc.c -lm -o formations_test
+./formations_test
 ```
 
 ## A siege between two games

@@ -1,10 +1,10 @@
-use crate::economy::{self, Audit};
+use crate::economy::{self, Audit, Stock};
 use crate::empire::{Empire, Outgoing, Unit};
 use crate::testing::{self, TestDatabase};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    AccountId, BlockadeId, CityId, ClientMessage, Millis, Notice, OrderId, ReplyValue, RequestError, Resource, Side,
-    SimEvent, SimInput, StreamKey,
+    AccountId, BlockadeId, CityId, ClientMessage, Millis, Notice, OrderId, ReplyValue, RequestError, Resource,
+    RuleRequest, RuleUpdate, Side, SimEvent, SimInput, StreamKey, TradeRule,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -69,6 +69,34 @@ impl Scene {
             economy::on_month(&mut unit, city).await.unwrap();
             unit.commit().await.unwrap();
         }
+    }
+
+    /// A month ends in a city that has this, and its rules do what they have to. What its governor knew before is `shown`.
+    pub async fn trade(&self, city: CityId, stock: &Stock, shown: &[RuleUpdate]) -> Vec<RuleUpdate> {
+        let question = self.client.prepare(economy::rules_question()).await.unwrap();
+        let is_idle = economy::are_rules_idle(&self.client, &question, self.now, city, stock, shown).await.unwrap();
+        let before = self.empire.questions();
+        let mut unit = self.unit().await;
+        let known = economy::follow_rules(&mut unit, city, stock, shown).await.unwrap();
+        unit.commit().await.unwrap();
+        if is_idle && !known.is_empty() {
+            assert!(self.empire.questions() - before <= 4, "it was idle, and did something");
+            assert_eq!(known, shown);
+        }
+        known
+    }
+
+    pub async fn rule(
+        &self,
+        (account, city): (AccountId, CityId),
+        side: Side,
+        resource: Resource,
+        unit_price: i32,
+        amount: i32,
+    ) -> Result<ReplyValue, RequestError> {
+        let rule = TradeRule { resource, side, unit_price, amount };
+        let what = RuleRequest::Set { city, rule };
+        self.request(account, ClientMessage::TradeRules { request: 1, what }).await
     }
 
     pub async fn request(&self, account: AccountId, request: ClientMessage) -> Result<ReplyValue, RequestError> {
@@ -201,6 +229,13 @@ pub async fn open(unit: &mut Unit, port: CityId) -> anyhow::Result<BTreeSet<Acco
                select id from over";
     let blockade = unit.db().query_one(sql, &[&port, &unit.now()]).await?.get(0);
     economy::reopen_port(unit, blockade, port).await
+}
+
+/// A treasury, and some loads of one good.
+pub fn stock(treasury: i32, resource: Resource, loads: i32) -> Stock {
+    let mut stored = vec![0; 22];
+    stored[usize::from(resource)] = loads;
+    Stock { treasury, stored }
 }
 
 /// Kind of the input, resource and amount.

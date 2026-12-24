@@ -5,7 +5,7 @@
 #   docker compose -f online/deploy/compose.yaml logs world     shows the fingerprint that the players will be asked about
 #
 # Keep copies of both volumes: the empire, and the key of the server. To change the configuration, mount a file over
-# /claudius/online/config/world.toml.
+# /claudius/online/config/world.toml, and to tell the players something one over /claudius/online/config/panels.toml.
 name: claudius-online
 
 services:

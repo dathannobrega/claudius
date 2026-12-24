@@ -18,4 +18,5 @@ cc = { version = "1", features = ["parallel"] }
 claudius-sim-id.workspace = true
 
 [dev-dependencies]
+claudius-protocol.workspace = true
 claudius-sim-sys = { path = ".", features = ["testkit"] }

@@ -263,7 +263,9 @@ name = "claudius-protocol"
 version = "0.1.0"
 dependencies = [
  "postcard",
+ "quote",
  "serde",
+ "syn 2.0.119",
  "thiserror",
 ]
 
@@ -276,6 +278,7 @@ name = "claudius-sim-sys"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "claudius-protocol",
  "claudius-sim-id",
  "claudius-sim-sys",
  "serde",

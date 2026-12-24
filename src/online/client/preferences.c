@@ -59,6 +59,7 @@ static void load(void)
     data.values.show_status = 1;
     data.values.show_goals = 1;
     data.values.look_for_updates = 1;
+    data.values.read_panels[0] = 0;
     FILE *file = open_file("r");
     if (!file) {
         return;
@@ -73,7 +74,8 @@ static void load(void)
             data.values.show_goals = atoi(value) != 0;
         } else if (read_text(line, "look_for_updates", value, sizeof(value))) {
             data.values.look_for_updates = atoi(value) != 0;
-        } else if (!read_text(line, "address", data.values.address, sizeof(data.values.address))) {
+        } else if (!read_text(line, "address", data.values.address, sizeof(data.values.address)) &&
+            !read_text(line, "read_panels", data.values.read_panels, sizeof(data.values.read_panels))) {
             read_text(line, "name", data.values.name, sizeof(data.values.name));
         }
     }
@@ -97,7 +99,8 @@ void online_preferences_save(void)
         log_error("Unable to write the preferences of the online game in", online_preferences_directory(), 0);
         return;
     }
-    fprintf(file, "address=%s\nname=%s\nshow_status=%d\nshow_goals=%d\nlook_for_updates=%d\n", values->address,
-        values->name, values->show_status, values->show_goals, values->look_for_updates);
+    fprintf(file, "address=%s\nname=%s\nshow_status=%d\nshow_goals=%d\nlook_for_updates=%d\nread_panels=%s\n",
+        values->address, values->name, values->show_status, values->show_goals, values->look_for_updates,
+        values->read_panels);
     fclose(file);
 }

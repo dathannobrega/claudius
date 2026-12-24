@@ -16,10 +16,12 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | market | mercado | mercado | Where governors trade; also the building |
 | offer | oferta | oferta | What somebody else buys or sells |
 | order | orden | ordem | What the player buys or sells, and what they command |
+| rule | regla | regra | What a city buys or sells by itself, every month |
 | shipment | transporte | transporte | Goods on their way |
 | outside the walls | fuera de las murallas | fora das muralhas | Where goods wait that do not fit in the city |
 | news | noticias | notícias | What changes the price of a good for some hours |
 | gift | regalo | presente | Goods sent without a price |
+| notice of the empire | aviso del imperio | aviso do império | A window that the server describes. In the code, a panel |
 | money held | dinero retenido | dinheiro retido | Denarii set apart for the orders to buy |
 | siege | asedio | cerco | The battle for a city |
 | siege hours | horas de asedio | horas de cerco | When a siege of the city may begin |

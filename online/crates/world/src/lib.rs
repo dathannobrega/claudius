@@ -11,6 +11,8 @@ mod limits;
 pub mod metrics;
 mod missed;
 pub mod neighbours;
+pub mod panels;
+mod peer;
 mod players;
 pub mod replay;
 pub mod rules;

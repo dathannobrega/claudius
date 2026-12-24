@@ -71,6 +71,18 @@
 /** Nobody goes further than this for a legion that broke */
 #define DISTANCE_TO_BROKEN 5
 
+/**
+ * Whoever holds a place turns to the enemies when he is this close to it, goes for somebody who throws from this far and is
+ * alone, and lets him go at this distance from him or from his place
+ */
+#define DISTANCE_TO_STAND_IN_LINE 3
+#define THROWING_DISTANCE 13
+#define DISTANCE_TO_LET_GO 14
+#define DISTANCE_FROM_POST 25
+
+/** After this time somebody who was sent to a place looks around, although he did not get there */
+#define TICKS_TO_OBEY 1200
+
 typedef enum {
     ORDER_NONE = 0,
     ORDER_MOVE = 1,
@@ -225,6 +237,21 @@ static void order_move(ai_legion *legion, int x, int y, int layout)
     if (!is_repeated(legion->participant, ORDER_MOVE, x, y)) {
         war_order_move(legion->m, x, y);
     }
+}
+
+/** Out of its fight. @return 0 if it does not fight, or cannot leave */
+static int withdraw(const ai_legion *legion, int x, int y)
+{
+    war_withdrawal withdrawal;
+    war_get_withdrawal(legion->m->id, &withdrawal);
+    if (withdrawal.state == WAR_WITHDRAWAL_GOES_ON) {
+        return 1;
+    }
+    if (withdrawal.state != WAR_WITHDRAWAL_READY || war_order_withdraw(legion->m, x, y) != SIM_OK) {
+        return 0;
+    }
+    is_repeated(legion->participant, ORDER_MOVE, x, y);
+    return 1;
 }
 
 /** Those that throw stay at a distance, the others run to them */
@@ -502,6 +529,11 @@ static void attack(ai_side *own, const ai_side *enemies)
             if (!legion->can_act || is_ranged(legion->m) != ranged) {
                 continue;
             }
+            // too few to win: they do not stay in their fights until they are even fewer
+            if (is_waiting && withdraw(legion, war.battle.ai_advance_x, war.battle.ai_advance_y)) {
+                index++;
+                continue;
+            }
             const ai_legion *enemy = war_is_truce() ? 0 :
                 find_closest(enemies, legion->x, legion->y, SELF_DEFENSE_DISTANCE, 1);
             if (!enemy && war.siege.ai_is_charging) {
@@ -655,6 +687,55 @@ static const ai_legion *find_fight(const ai_side *own, const ai_side *enemies, c
     return closest;
 }
 
+/* Legions that hold a place by themselves while their commander is somewhere else */
+
+/** Nobody stands still under the missiles of somebody who is alone */
+static const ai_legion *find_lonely_shooter(const ai_side *enemies, const ai_legion *legion)
+{
+    for (int i = 0; i < enemies->num_legions; i++) {
+        const ai_legion *enemy = &enemies->legions[i];
+        if (enemy->can_act && !is_ranged(enemy->m) &&
+            calc_maximum_distance(enemy->x, enemy->y, legion->x, legion->y) <= DISTANCE_TO_LET_GO) {
+            return 0;
+        }
+    }
+    return is_ranged(legion->m) ? 0 : find_closest(enemies, legion->x, legion->y, THROWING_DISTANCE, 1);
+}
+
+static void start_action(int index, war_stance_action action)
+{
+    if (war.tactics.doing[index] != action) {
+        war.tactics.doing[index] = action;
+        war.tactics.doing_since[index] = war.battle.ticks;
+    }
+}
+
+static void hold_place(const ai_side *enemies, ai_legion *legion, const defense_post *post, int is_invader)
+{
+    int index = (int) (legion->participant - war.battle.participants);
+    int distance = calc_maximum_distance(legion->x, legion->y, post->x, post->y);
+    int is_away = war.tactics.doing[index] == WAR_STANCE_ATTACKS;
+    if (war.tactics.doing[index] == WAR_STANCE_OBEYS && distance > DISTANCE_TO_STAND_IN_LINE + 1 &&
+        war.battle.ticks - war.tactics.doing_since[index] < TICKS_TO_OBEY) {
+        return;
+    }
+    const ai_legion *enemy = 0;
+    if (!war_is_truce() && (is_away ? distance <= DISTANCE_FROM_POST : legion->m->missile_attack_timeout)) {
+        enemy = find_lonely_shooter(enemies, legion);
+    }
+    if (enemy) {
+        start_action(index, WAR_STANCE_ATTACKS);
+        engage(legion, enemy, is_invader);
+        return;
+    }
+    start_action(index, WAR_STANCE_IN_PLACE);
+    order_move(legion, post->x, post->y, post->layout);
+    enemy = distance <= DISTANCE_TO_STAND_IN_LINE ? find_closest(enemies, legion->x, legion->y, GRID_SIZE, 0) : 0;
+    if (enemy) {
+        war_tactics_turn(legion->m, calc_missile_shooter_direction(legion->x, legion->y, enemy->x, enemy->y));
+    }
+}
+
 static void defend(ai_side *own, const ai_side *enemies)
 {
     if ((!war.battle.ai_defense_x && !war.battle.ai_defense_y) ||
@@ -691,6 +772,15 @@ static void defend(ai_side *own, const ai_side *enemies)
             !closest_to_center) {
             continue;
         }
+        int slot = (int) (legion->participant - war.battle.participants);
+        if (war.tactics.stance[slot] && !closest_to_center) {
+            // so that it goes on from there if somebody takes the command
+            war.tactics.post_x[slot] = post.x;
+            war.tactics.post_y[slot] = post.y;
+            war.tactics.post_layout[slot] = post.layout;
+            hold_place(enemies, legion, &post, 0);
+            continue;
+        }
         // the walls and the towers do their work as long as nobody goes out to fight in front of them
         int stays_inside = doctrine != SIM_DOCTRINE_AGGRESSIVE_SALLY;
         // on the way to its place it only stops for whoever stops it: outside of the walls it would be alone
@@ -717,6 +807,32 @@ static void defend(ai_side *own, const ai_side *enemies)
     }
 }
 
+/** Of a side that somebody commands: only the legions that hold a place do anything by themselves */
+static void hold_places(ai_side *own, const ai_side *enemies, int is_invader)
+{
+    for (int i = 0; i < own->num_legions; i++) {
+        ai_legion *legion = &own->legions[i];
+        int index = (int) (legion->participant - war.battle.participants);
+        const war_tactics *tactics = &war.tactics;
+        // after it broke it comes back to its place
+        if (legion->can_act && tactics->stance[index] && tactics->post_x[index] &&
+            tactics->post_layout[index] != FORMATION_MOP_UP) {
+            defense_post post = { tactics->post_x[index], tactics->post_y[index], tactics->post_layout[index], 0 };
+            hold_place(enemies, legion, &post, is_invader);
+        }
+    }
+}
+
+static int has_stances(int faction)
+{
+    for (int i = 0; i < war.battle.num_participants; i++) {
+        if (war.tactics.stance[i] && war_side(war.battle.participants[i].faction) == faction) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void war_ai_update(void)
 {
     int step = war.battle.ticks % TICKS_BETWEEN_DECISIONS;
@@ -724,15 +840,19 @@ void war_ai_update(void)
     if (!is_attacker && step != 35) {
         return;
     }
-    if ((is_attacker ? war.battle.attacker_control : war.battle.city_control) != SIM_CONTROL_AI) {
+    int faction = is_attacker ? SIM_FACTION_ATTACKER : SIM_FACTION_CITY;
+    int is_commanded = (is_attacker ? war.battle.attacker_control : war.battle.city_control) != SIM_CONTROL_AI;
+    if (is_commanded && !has_stances(faction)) {
         return;
     }
     static ai_side own;
     static ai_side enemies;
     formation_calculate_figures();
-    look_at_side(is_attacker ? SIM_FACTION_ATTACKER : SIM_FACTION_CITY, &own);
+    look_at_side(faction, &own);
     look_at_side(is_attacker ? SIM_FACTION_CITY : SIM_FACTION_ATTACKER, &enemies);
-    if (is_attacker) {
+    if (is_commanded) {
+        hold_places(&own, &enemies, is_attacker);
+    } else if (is_attacker) {
         attack(&own, &enemies);
     } else {
         defend(&own, &enemies);

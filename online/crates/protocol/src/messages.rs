@@ -1,8 +1,8 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
 use crate::{
-    GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate, WorkNotice,
-    WorkRequest, WorkUpdate,
+    GoalNotice, GoalRequest, GoalUpdate, PanelRequest, Resource, RuleRequest, RuleUpdate, SealedPanel, SocietyNotice,
+    SocietyRequest, SocietyUpdate, WorkNotice, WorkRequest, WorkUpdate,
 };
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,8 @@ pub fn is_valid_name(name: &str) -> bool {
 // ---------------------------------------------------------------- client -> server
 
 /// First message of a connection. The account is the public key; there is no password.
+///
+/// It never changes, and neither does [`ServerMessage::Goodbye`]: whoever is too old has to hear that, and not that it misbehaves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u16,
@@ -157,6 +159,15 @@ pub enum ClientMessage {
         request: u32,
         what: WorkRequest,
     },
+    /// Rules with which a city buys and sells by itself. The answer is `Done`.
+    TradeRules {
+        request: u32,
+        what: RuleRequest,
+    },
+    Panel {
+        request: u32,
+        what: PanelRequest,
+    },
 }
 
 /// What an army is for.
@@ -183,6 +194,8 @@ pub enum Side {
 pub enum ServerMessage {
     Challenge {
         nonce: [u8; 32],
+        /// Of the server. The game knows from it what it cannot ask for.
+        protocol: u16,
     },
     Welcome(Welcome),
     /// The connection ends after this message.
@@ -400,6 +413,9 @@ pub enum WorldUpdate {
         city: CityId,
         loads: i32,
     },
+    TradeRules(RuleUpdate),
+    /// A window that the server describes. When connecting come all that there are.
+    Panel(SealedPanel),
 }
 
 /// What the cities that the server governs ask and pay for a good.
@@ -967,6 +983,7 @@ impl Validate for ClientMessage {
             | ClientMessage::Reinforce { formations, .. } => limits.at_most(formations.len(), 20),
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
             ClientMessage::Society { what, .. } => what.validate(limits),
+            ClientMessage::Panel { what, .. } => what.validate(limits),
             _ => {}
         }
     }

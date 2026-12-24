@@ -24,7 +24,9 @@ looked at, "C:" is what was only read in the code.
   beside the focus of the keyboard is in the pictures.
 - **The windows of the original game** (advisors, buildings, menu above, questions with ✓ and ✗) are as they were: they have their
   own keys, and stay out of this list. The advisor about Rome (`rome_advisor.c`) takes the place of the imperial one and works like
-  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map.
+  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map. The one of
+  trade is new, and has [a table of its own](#trade-advisor-trade_advisorc). `resource_settings.c` has no limits to import and to
+  export online, because nothing follows them: a line says where that is now.
 - The letters of the game have no Cyrillic, Greek or Asian glyphs in the western versions: names and messages in them are shown as
   `?`.
 
@@ -79,14 +81,14 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 |---|---|---|---|---|---|
 | Task and hierarchy | | Meets | The way back is the first entry | | P: `city-menu` |
 | Identity | | Meets | One panel, no colours of its own | | P |
-| Navigation | | Meets | From the market back to the city, from the others back to the menu | | `keyboard.txt` |
+| Navigation | | Meets | From the market and the notices of the empire back to the city, from the others back to the menu | | `keyboard.txt` |
 | Text | "Defence orders" | Meets | Each entry has the title of what it opens | | P |
 | Interaction | In a battle | Meets | Map, market, goals, diplomacy and defence orders were off without a word | Medium | "Leave the battle first." C, and `expect_explained` in the city |
 | Actions with impact | Leave city, battle, game | Meets | Asks, and says what goes on without the player | | P: `battle-question` |
 | Integrity | "Diplomacy (3)" | Meets | Counts what waits: proposals and unread messages | | C |
 | Accessibility | | Meets | | | `keyboard.txt`, P: `keyboard-menu` |
-| Adaptation | 640x480 to 1920x1080 | Meets | Fits at 480 of height | | P at 800x600 and 1024x768, C for the others |
-| Performance | | Meets | Eleven parts | | |
+| Adaptation | 640x480 to 1920x1080 | Meets | Fits at 480 of height, also with the notices of the empire: then the entries are nearer to each other | | P at 800x600 and 1024x768, C for the others |
+| Performance | | Meets | Twelve parts | | |
 
 ## Connection: `connect.c`
 
@@ -118,6 +120,26 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Integrity | Server with another version | Meets | Says whether the game or the server is the old one | | P: `update-server-older`, `update-server-newer` |
 | Accessibility | Keyboard | Meets | As all the windows of the toolkit | | C |
 | Performance | | Meets | Downloads and replaces in another thread: the window goes on | | `update_test.py` |
+
+## Notices of the empire: `panel.c`, and its sign over the city
+
+The only window whose texts come from the server, see "Panels" in `ARCHITECTURE.md`. What is in it is the matter of who writes it: these
+are the criteria for what the game does with it.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | Title, parts in the order of the server, answer, pages, buttons. Without a button that closes it the game adds one | | P: `panel-all` |
+| Identity | The sign | Meets | Glass with a stripe, as the notices. In the menu and on the map the colour of what is new, and the number of them | | P: `panel-sign`, `panel-map` |
+| Navigation | Where it is | Meets | It never opens by itself. A sign until it was opened, then in the menu and on the map. From it and from what it opens Escape goes back to the city or the map | | `screens-panel.txt` |
+| Text | Sentences of the server | Meets | In the three languages, or the server does not start. Another language of the game reads them in English, as the online texts that it lacks | | `panels/tests.rs`. P in the three |
+| Text | The longest that there can be | Meets | Lines are as many as needed, and a title of 40 wide letters takes the smaller font. Nothing is cut | | P: `panel-long` |
+| Interaction | A button that asks the server | Meets | "Wait...", and then what came of it, above the buttons. While reconnecting, in a battle and without a city it is off and says why | | `expect_explained`. P: `panel-done`, `panel-refused` |
+| Interaction | A panel changes or goes away while it is read | Meets | A click meant for the one before does nothing: `ui_row()` with its content. Without any left the window closes | | `screens-panel.txt` |
+| Actions with impact | | Meets | A button does no more than other windows do in one click, and its text says it | | C |
+| Integrity | A panel that is wrong | Meets | It is as if it was not there. The reason goes to the log, not to the player, who can do nothing about it | | `session.rs`, and with a real server |
+| Accessibility | | Meets | Every number and button is a stop of the keyboard, also those that are off | | The script opens, chooses, presses and turns pages with the keyboard only |
+| Adaptation | 800x600 to 1024x768 | Meets | What does not fit is on another page. The window has the size of the largest page, so the buttons stay where they are | | P at both sizes |
+| Performance | Eight panels with all that there can be | Meets | Their size is found in every frame: 7.7 ms at 1024x768 with the processor alone, and 8.4 for 95% of 100 frames. Less than half of a frame | | `measure` in the script |
 
 ## Map of the empire: `empire.c`
 
@@ -174,9 +196,48 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Accessibility | | Meets | | | `market.txt` has a half with the keyboard only |
 | Integrity | "Buy at" and "Sell at" | Meets | The own order counted as the best price, but a city never trades with itself: the price that was proposed bought nothing | Medium | Only the orders of others. `market.txt`, P: `market-own-order` |
 | Accessibility | Rows of goods and offers (2.5.8) | Meets | 21 and 20 of height, one next to the other | Low | 24 from 656 of height on. Below that all 21 goods have to fit, and the keyboard is the other way. P |
+| Task and hierarchy | Orders of a rule | Meets | Cancelled by hand, they would be back the next month | Medium | They say that a rule placed them, and in the place of "Cancel" there is the rule. P: `rules-market` |
 | Adaptation | 800x600, 1024x768 | Meets | | | P in two languages |
 | Performance | Offers that change | Meets | See `ui_row()` | | `ui_test` |
 | Performance | 9000 orders | Meets | 32 ms for each frame: every price of the list looked at all orders | High | All prices at once, and only after a change: 5 ms |
+
+## Trade advisor: `trade_advisor.c`
+
+It takes the place of the original one, and shows what the [rules](ARCHITECTURE.md#rules-of-trade) of a city do.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | A row for each good: what there is, its rule, what others pay and ask, how it goes. Seven rows at a time, those with a rule first | | P: `rules-all` |
+| Identity | Situation (1.4.1) | Meets | Green, sand or red, and always a word: "Selling", "Has enough", "Port closed" | | P |
+| Navigation | Shortcuts | Meets | The good opens its rule, and its prices open the market at that good. Escape comes back | | `trade-rules.txt` |
+| Text | Three languages in 554 pixels | Meets | "they pay 126" and "14 Dn below your limit" were cut | Medium | Shorter words, and the whole sentence in the tooltip. No text is cut in the three languages |
+| Interaction | "Accept 152" | Meets | One click puts the price of now in the rule, and only appears if the price is what is in the way | | `trade-rules.txt`, P: `rules-accepted` |
+| Actions with impact | "Pause all" | Meets | Takes every lot out of the market. The tooltip says it before, and the same button goes back: no question | | P: `rules-paused` |
+| Integrity | Why a rule stands still | Meets | Price, nobody there, denarii, limit of the hour, room, port, or nothing to do: each has its words and what to do about it in the tooltip | | P: `rules-all`, `rules-all-small-end` |
+| Integrity | The market changes before the month ends | Meets | What the others offer is compared here all the time: a rule that will find somebody says "Trades soon" | | C |
+| Accessibility | Keyboard (2.1.1), rows (2.5.8) | Meets | 39 of height, the button of a row 24 | | `trade-rules.txt` has a part with the keyboard only |
+| Accessibility | The help and the row of advisors below | Fails | They are of the original game, and have their own keys: 1 to 9, 0, `-` | Low | As in all the advisors |
+| Adaptation | 800x600 | Meets | It is a window of 640x480 | | P: `rules-all-small` |
+| Performance | A good that gets a rule while it is seen | Meets | The rows would change places under the mouse | High | They are sorted when the advisor opens. `ui_row()` too |
+
+## A rule of trade: `trade_rule.c`
+
+Also the limit of what all of them spend in an hour.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | No rule, sell or buy; price and amount; what it will do, in a sentence with those numbers | | P: `rule-sell`, `rule-buy` |
+| Identity | | Meets | The same buttons and numbers as an order of the market | | P |
+| Navigation | | Meets | Opens from the advisor, from the market and from an own order, and goes back there | | `trade-rules.txt` |
+| Text | | Meets | | | P in three languages |
+| Interaction | "Save" | Meets | Off until something changes, and while it travels. Says why | | `expect_explained` |
+| Interaction | Price of now | Meets | Beside the price, and one click takes it | | P: `rule-sell` |
+| Actions with impact | Sell food | Meets | The city would sell what it eats | High | A new rule proposes to keep half of what there is. P: `rule-sell` |
+| Actions with impact | More than fits, or dearer than Rome | Meets | Said below, and not refused | | C |
+| Integrity | A good that nobody can trade | Meets | "Sell" and "Buy" are off, with the reason | | C |
+| Accessibility | | Meets | | | `trade-rules.txt` |
+| Adaptation | 800x600 | Meets | 544x384 | | C |
+| Performance | | Does not apply | A few buttons | | |
 
 ## Goals and glory: `goals.c`
 
@@ -292,6 +353,7 @@ can I give, what for, and who else gives.
 | Task and hierarchy | | Meets | Armies above, the next request and the connection below | | P |
 | Identity | | Meets | Glass, as other signs over the map | | P |
 | Navigation | The sign of the request opens the requests | Meets | And tells how to hide it. When Rome asks for nothing it is that of the great work: never both | | P: `keyboard-city`, `work-sign` |
+| Text | What a sign is for | Meets | Its help was written and never shown: the window of the city did not ask for it | Low | `window_online_hud_get_tooltip()`. `hint` in `screens-panel.txt` |
 | Text | State of the connection | Meets | "38 ms, 5 ticks ahead" | Low | "Connection: answers in 38 ms, 250 ms in reserve" |
 | Interaction | Reconnecting, catching up | Meets | A sign in the middle, below | | P |
 | Actions with impact | | Does not apply | | | |
@@ -355,6 +417,7 @@ can I give, what for, and who else gives.
 | Navigation | The answer comes after another such window was opened | Meets | It closed that one | Low | Only the window that sent it. C |
 | Text | | Meets | "War against Lambaesis" | | P |
 | Task and hierarchy | Order of the legions | Meets | The only one that is ready was between those without soldiers, below what is seen | Medium | Ready ones first. P: `help-send` |
+| Interaction | An army that the server does not let go | Meets | The window stayed as it was: the reason was a notice behind it | High | The reason is above the button, in red, until something else is chosen. `screens-neighbours.txt`, P: `army-refused` |
 | Interaction | "Send an army" with no legion chosen | Meets | Off without a reason | Medium | Says to choose legions first, or that they are too few. `keyboard-war.txt` |
 | Interaction | A seventh legion | Meets | The click did nothing | Low | Its tooltip says why. C |
 | Actions with impact | | Meets | Target in the title, what is won and that the own protection ends | | P |
@@ -389,7 +452,8 @@ can I give, what for, and who else gives.
 | Interaction | | Meets | | | P |
 | Actions with impact | | Meets | Can be changed again at any time: no question | | C |
 | Integrity | | Meets | | | |
-| Accessibility | The place of a legion (2.1.1) | Fails | Only with the mouse on the map. Without it the legions stay at their forts, and the officers lead them. Orders to officers and formations have keys | Medium | Left: see the end |
+| Interaction | What a legion does without its governor | Meets | Only where it waits: the officers ran to the enemies with it | High | "Hold the place", also for a legion that has no place yet. The end of `keyboard-rally.txt`, P: `battle-rally-holds` |
+| Accessibility | The place of a legion (2.1.1) | Meets | Only with the mouse on the map | Medium | The map is a stop of the Tab key with a mark that the arrows move: Home is the legion, End where it waits, Enter says yes. `keyboard-rally.txt`, P: `battle-rally-*` |
 | Adaptation | | Meets | | | P |
 | Performance | | Meets | | | C |
 
@@ -401,13 +465,44 @@ can I give, what for, and who else gives.
 | Identity | | Meets | | | P |
 | Navigation | | Meets | | | P |
 | Text | | Meets | One sentence for each stage and side | | P: `battle-*` |
+| Text | Formations | Meets | Only the name. Nobody could know what they are for | High | Attack and defence of this troop in this formation: standing, from another side, on the move and in a charge, and what an arrow takes. `formations_test.c` compares them with the blows of `combat.c` |
 | Interaction | "To the fort", "All to the forts", formations | Meets | Off without a reason when the battle is over, while reconnecting, or when they are already on their way. Formations were not even off: the click did nothing | Medium | Each says which. `expect_explained` in `keyboard-war.txt` |
+| Interaction | Sending a legion somewhere (4.1.3) | Meets | The sound and the mark said yes to any click, also to those for a legion that ran, that was cursed, or to a wharf | High | "Orders of a battle", below. `battle-orders.txt`, P: `battle-orders-*` |
+| Interaction | Leaving a fight | Meets | An order to move did nothing for whoever was in a duel, and nothing said so | High | A button that asks for the place, says why it is off, and can be taken back. `battle-tactics.txt`, P: `battle-tactics-*` |
+| Interaction | Holding a place | Meets | Whoever stood in a good line had to send each legion back to it again and again | High | A button that stays pressed, with what it gives and what it costs in numbers. For several legions it is on if all of them do it. Off, with the reason, while they mop up. `battle-tactics.txt`, P: `battle-tactics-holds` |
+| Interaction | Several legions | Meets | One by one | High | A box with the mouse, Shift and click, a square in each row, Ctrl+A for all. They keep their places to each other, formations and the way back are for all of them. The square is there for who cannot drag (2.5.7) nor hold a key. The same script |
 | Actions with impact | All back | Meets | Asks and says what follows | | P: `battle-question` |
 | Integrity | | Meets | Both ways to lose have a bar with a number and its limit | | P |
-| Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number | | C |
-| Accessibility | Sending a legion somewhere (2.1.1) | Fails | Only with the mouse on the map, as in the original game. Who does not use one leaves the officers to lead: a siege can be won without a click. Choosing a legion, its formation and going back have keys | Medium | Left: see the end |
+| Integrity | What a legion does | Meets | "Fighting" was all of it. Nobody saw that nine of sixteen could not hear the order | High | How many fight, march, are there and wait; the morale with a notch where it breaks; and where it looks, as an arrow on the ground and as words. P: `battle-orders-*` |
+| Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number. The point where it breaks is a notch and a number, a refusal is a cross and a sentence | | C |
+| Accessibility | Sending a legion somewhere (2.1.1) | Meets | Only with the mouse on the map, as in the original game | Medium | A mark on the map that the arrows move, as in the orders for the defence. End of `battle-orders.txt`, P: `battle-orders-keyboard-*` |
 | Adaptation | What covers the field | Meets | Notices, see above | | P at 800x600, 1024x768 and 1920x1080 |
+| Adaptation | Texts below the list, more legions than fit | Meets | The help ended under the last button in Portuguese and Spanish, and with it the key for all legions. Beside a scrollbar what a legion does was cut | Medium | The list leaves the room that the text needs, in any language, and `ui_script.c` fails if one ends below it. In a narrow row what it does takes the place of the number. `battle-many.txt`, P: `battle-many-*` |
 | Performance | | Meets | Measured, see "How long a frame takes" | | |
+
+### Orders of a battle
+
+An order goes to the server and comes back in a turn: only then the city obeys, or not. `src/online/client/battle_orders.c` follows
+each one, and the window says only what it knows:
+
+| State | What is seen | What is heard |
+|---|---|---|
+| Refused before it is sent: the legion runs, is cursed or leaves, there is no way, the formation is not for it, there is no connection | A cross on the place, and why, with the name of the legion | The low sound of a button that does nothing |
+| Sent | A grey mark with "..." | A click |
+| Accepted by the city | A mark with the emblem of the legion and how many are there, "9/16", and a line from the legion to it | The soldiers answer |
+| Refused by the city or by the server, or no answer in six seconds | The mark goes away, and why | As above |
+| Done, or given up after half a minute without a step | The mark goes away. If they gave up, a sentence says so | |
+
+What it can not know before: whether the server takes one more order now, and whether the way is still free when it arrives.
+
+An order is for all the soldiers of the legion: whoever is in a duel follows it when that is over. To leave the fight at once is an
+order of its own, "Leave the fight", because it costs morale: nobody should pay that for a click that only corrects a place. It is
+off, and says why, while nobody fights or when the legion has just done it. Then it asks "Where to?", and the next click on the map,
+or Enter with the mark of the keyboard, is the place. Escape, the right button or the same button take it back, and the legions
+stay chosen.
+
+A new order for legions is a line of `ORDERS` in `battle.c`: its name, its text, why a legion can not follow it, and what is sent, at
+once or with a place that the player clicks.
 
 ## Diplomacy: `diplomacy.c`
 
@@ -431,7 +526,6 @@ can I give, what for, and who else gives.
 
 | What | Why | How to go on |
 |---|---|---|
-| Placing legions with the keyboard, in `defence.c` and in a battle | Needs a cursor on the map of the city, that the original game does not have: a change of the game, not of these windows | A cursor moved with the arrows while a legion is chosen, and Enter to send it there. Try it with `keyboard-war.txt` |
 | A message to all that the server drops, because there were too many in a few seconds | The protocol has no answer for a message | An answer to each message in the next version of the protocol |
 | Names of the goods in a report | Eight names do not fit beside eight icons | They are in the tooltips |
 | A screen reader | The game draws pixels | A bridge from the names of `ui.c` to that of the system. Verify with VoiceOver, NVDA and Orca |

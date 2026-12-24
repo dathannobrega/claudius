@@ -8,8 +8,10 @@ use crate::abi::{
 use crate::client::Event;
 use crate::goals::Goals;
 use crate::market::Market;
+use crate::panels::Panels;
 use crate::society::{Governors, Society};
 use crate::text::{shorten, to_c};
+use crate::trade_rules::TradeRules;
 use crate::works::Works;
 use claudius_protocol::*;
 use std::cmp::Reverse;
@@ -69,9 +71,11 @@ pub struct World {
     /// Of the cities that the server governs, by strength from 1 on.
     garrisons: Vec<Garrison>,
     pub market: Market,
+    pub trade_rules: TradeRules,
     pub goals: Goals,
     pub society: Society,
     pub works: Works,
+    pub panels: Panels,
     /// Made again when they are needed after a change, as the lists of the tables.
     governors: Option<Governors>,
     alliances: Option<Vec<CnAlliance>>,
@@ -102,9 +106,11 @@ impl World {
             fleet_costs: [0; 2],
             garrisons: Vec::new(),
             market: Market::default(),
+            trade_rules: TradeRules::default(),
             goals: Goals::new(account),
             society: Society::new(account),
             works: Works::new(account),
+            panels: Panels::default(),
             governors: None,
             alliances: None,
         }
@@ -128,7 +134,10 @@ impl World {
                 (self.governors, self.alliances) = (None, None);
             }
             WorldUpdate::Order(order) => self.orders.put(order.id, order),
-            WorldUpdate::OrderGone(id) => self.orders.remove(&id),
+            WorldUpdate::OrderGone(id) => {
+                self.orders.remove(&id);
+                self.trade_rules.order_gone(id);
+            }
             WorldUpdate::Shipment(shipment) => self.shipments.put(shipment.id, shipment),
             WorldUpdate::ShipmentGone(id) => self.shipments.remove(&id),
             WorldUpdate::March(march) => self.marches.put(march.id, march),
@@ -181,6 +190,8 @@ impl World {
             }
             WorldUpdate::Goals(update) => self.goals.apply(update),
             WorldUpdate::Works(update) => self.works.apply(update),
+            WorldUpdate::TradeRules(update) => self.trade_rules.apply(update),
+            WorldUpdate::Panel(sealed) => self.panels.apply(&sealed),
             WorldUpdate::Society(update) => {
                 self.society.apply(update);
                 (self.governors, self.alliances) = (None, None);

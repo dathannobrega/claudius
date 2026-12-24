@@ -2,10 +2,11 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPrice, CnPricePoint,
-    CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats,
-    CnTitle, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
-    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPanel, CnPanelButton,
+    CnPanelPart, CnPrice, CnPricePoint, CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnRuleLimits,
+    CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTradeRule, CnTribute, CnWork, CnWorkBoon,
+    CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, Language, MissionCode, ReplyCode, State, SIDE_BUY,
+    SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -13,6 +14,7 @@ use crate::goals;
 use crate::keys::{KnownServers, PlayerKey};
 use crate::market;
 use crate::network::{self, Command, Context, Update, UpdateKind};
+use crate::panels;
 use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
 use crate::society::conversation;
@@ -42,6 +44,7 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub sim_build: String,
     pub timing: Timing,
+    pub dialect: Dialect,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +121,8 @@ enum Pending {
 
 struct Link {
     sender: Sender,
+    /// In which the server and we talk. It may be older than ours.
+    version: u16,
     is_quic: bool,
     commands: u32,
 }
@@ -126,6 +131,7 @@ pub struct Client {
     commands: mpsc::UnboundedSender<Command>,
     updates: QueueReceiver<Update>,
     thread: Option<std::thread::JoinHandle<()>>,
+    dialect: Dialect,
     session: u32,
 
     state: State,
@@ -161,6 +167,7 @@ impl Client {
         let known = KnownServers::load(settings.data_dir.join("known_servers"))?;
         let clock = Clock::new();
         let (updates, receiver) = queue();
+        let dialect = settings.dialect;
         let context = Arc::new(Context {
             settings,
             player,
@@ -180,6 +187,7 @@ impl Client {
             commands,
             updates: receiver,
             thread: Some(thread),
+            dialect,
             session: 0,
             state: State::Offline,
             error: ErrorCode::None,
@@ -369,10 +377,10 @@ impl Client {
                 self.set_state(State::ConfirmServer);
             }
             UpdateKind::LoggingIn => self.set_state(State::LoggingIn),
-            UpdateKind::Welcome { welcome, sender, is_quic } => {
+            UpdateKind::Welcome { welcome, sender, version, is_quic } => {
                 self.server_name = shorten(welcome.server_name, crate::abi::NAME_SIZE - 1);
                 self.next_world = Some(World::new(welcome.account));
-                self.link = Some(Link { sender, is_quic, commands: 0 });
+                self.link = Some(Link { sender, version, is_quic, commands: 0 });
             }
             UpdateKind::Message(message) => self.message(message),
             UpdateKind::Snapshot { bulk, data } => self.playback.snapshot(bulk, data, Instant::now()),
@@ -454,6 +462,9 @@ impl Client {
             } else {
                 if let (WorldUpdate::News(news), None) = (&update, &self.next_world) {
                     self.events.push_back(market::news_event(news));
+                }
+                if let WorldUpdate::Panel(sealed) = &update {
+                    self.events.extend(panels::ignored_event(sealed));
                 }
                 self.next_world.as_mut().unwrap_or(&mut self.world).apply(update);
             }
@@ -672,6 +683,19 @@ impl Client {
         self.world.market.goods_outside()
     }
 
+    pub fn trade_rules(&self) -> &[CnTradeRule] {
+        self.world.trade_rules.rules()
+    }
+
+    pub fn rule_limits(&self, city: CityId) -> Option<CnRuleLimits> {
+        self.world.trade_rules.limits_of(city)
+    }
+
+    /// Whether an order of the market was placed by a rule of the player.
+    pub fn is_of_rule(&self, order: OrderId) -> bool {
+        self.world.trade_rules.placed(order)
+    }
+
     pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
         self.world.garrison(strength)
     }
@@ -758,6 +782,34 @@ impl Client {
         })
     }
 
+    // ---------------------------------------------------------------- the windows that the server describes
+
+    pub fn panel_count(&self) -> usize {
+        self.world.panels.count()
+    }
+
+    pub fn panel(&self, index: usize, language: Language) -> Option<CnPanel> {
+        self.world.panels.panel(index, language)
+    }
+
+    pub fn panel_part(&self, panel: usize, index: usize, language: Language) -> Option<CnPanelPart> {
+        self.world.panels.part(panel, index, language)
+    }
+
+    pub fn panel_button(&self, panel: usize, index: usize, language: Language) -> Option<CnPanelButton> {
+        self.world.panels.button(panel, index, language)
+    }
+
+    pub fn press_panel_button(&mut self, panel: String, button: String, numbers: Vec<PanelNumber>) -> i32 {
+        let is_name = |name: &str| (1..=MAX_PANEL_NAME).contains(&name.len());
+        let is_good = is_name(&panel) && is_name(&button) && numbers.iter().all(|number| is_name(&number.name));
+        let what = PanelRequest::Press { panel, button, numbers };
+        let what = (is_good
+            && matches!(&what, PanelRequest::Press { numbers, .. } if numbers.len() <= MAX_PANEL_NUMBERS))
+        .then_some(what);
+        self.ask(what, |request, what| ClientMessage::Panel { request, what })
+    }
+
     // ---------------------------------------------------------------- requests
 
     pub fn found_city(&mut self, slot: SlotId, name: &str) -> i32 {
@@ -778,6 +830,28 @@ impl Client {
 
     pub fn cancel_order(&mut self, order: OrderId) -> i32 {
         self.ask(Some(()), |request, ()| ClientMessage::CancelOrder { request, order })
+    }
+
+    pub fn set_trade_rule(&mut self, city: CityId, side: i32, resource: i32, unit_price: i32, amount: i32) -> i32 {
+        self.ask(goods(side, resource), |request, (side, resource)| {
+            let rule = TradeRule { resource, side, unit_price, amount };
+            ClientMessage::TradeRules { request, what: RuleRequest::Set { city, rule } }
+        })
+    }
+
+    pub fn remove_trade_rule(&mut self, city: CityId, resource: i32) -> i32 {
+        self.ask(self::resource(resource), |request, resource| ClientMessage::TradeRules {
+            request,
+            what: RuleRequest::Remove { city, resource },
+        })
+    }
+
+    /// `budget` is what all the rules of the city may spend in an hour.
+    pub fn limit_trade_rules(&mut self, city: CityId, budget: i32, is_paused: bool) -> i32 {
+        self.ask(Some(()), |request, ()| ClientMessage::TradeRules {
+            request,
+            what: RuleRequest::Limit { city, budget, is_paused },
+        })
     }
 
     pub fn trade_with_rome(&mut self, city: CityId, side: i32, resource: i32, quantity: i32) -> i32 {
@@ -926,8 +1000,13 @@ impl Client {
             return self.refuse(ReplyCode::RateLimited);
         }
         let request = self.new_request();
+        let message = message(request as u32, arguments);
+        if !self.is_known(&message) {
+            self.reply(request, ReplyCode::RealmTooOld, 0);
+            return request;
+        }
         self.pending.insert(request, Pending::Asked);
-        self.send(&message(request as u32, arguments));
+        self.send(&message);
         request
     }
 
@@ -943,8 +1022,14 @@ impl Client {
         self.last_request
     }
 
+    /// Whether the server is new enough to read it.
+    fn is_known(&self, message: &ClientMessage) -> bool {
+        self.link.as_ref().is_none_or(|link| self.dialect.is_known(message, link.version))
+    }
+
     fn send(&mut self, message: &ClientMessage) {
-        if let Some(link) = &self.link {
+        // a server that cannot read a message ends the connection
+        if let Some(link) = self.link.as_ref().filter(|_| self.is_known(message)) {
             if link.sender.send(encode(message)).is_err() {
                 // the network thread notices, and connects again
                 link.sender.close();

@@ -16,6 +16,7 @@ use tokio::time::sleep;
 
 pub const BUILD: &str = "0123456789abcdef";
 pub const ACCOUNT: AccountId = 1;
+const NONCE: [u8; 32] = [9; 32];
 
 pub fn timing() -> Timing {
     Timing {
@@ -129,20 +130,15 @@ pub struct Guest {
 impl Guest {
     /// Up to `Welcome`, without the empire.
     pub async fn enter(server: &Server) -> Self {
-        let mut connection = server.accept().await;
-        let first = soon(connection.receiver.recv()).await;
-        let Some(ClientMessage::Hello(hello)) = first.map(message) else { panic!("expected a hello") };
-        let nonce = [9; 32];
-        connection.sender.send(encode(&ServerMessage::Challenge { nonce })).unwrap();
-        let second = soon(connection.receiver.recv()).await;
+        let mut guest = Guest::greet(server, PROTOCOL_VERSION).await;
+        let second = soon(guest.connection.receiver.recv()).await;
         let Some(ClientMessage::Auth { signature: (a, b) }) = second.map(message) else {
             panic!("expected a signature")
         };
-        let transcript = auth_transcript(&nonce, &server.key, &hello.public_key);
-        UnparsedPublicKey::new(&ED25519, hello.public_key)
+        let transcript = auth_transcript(&NONCE, &server.key, &guest.hello.public_key);
+        UnparsedPublicKey::new(&ED25519, guest.hello.public_key)
             .verify(&transcript, &[a, b].concat())
             .expect("a good signature");
-        let mut guest = Guest { connection, hello, bulks: 0, time_offset: 0 };
         let welcome = Welcome {
             account: ACCOUNT,
             name: "Marcus".into(),
@@ -152,6 +148,15 @@ impl Guest {
         };
         guest.send(ServerMessage::Welcome(welcome));
         guest
+    }
+
+    /// The first words, by a server of some version.
+    pub async fn greet(server: &Server, protocol: u16) -> Self {
+        let mut connection = server.accept().await;
+        let first = soon(connection.receiver.recv()).await;
+        let Some(ClientMessage::Hello(hello)) = first.map(message) else { panic!("expected a hello") };
+        connection.sender.send(encode(&ServerMessage::Challenge { nonce: NONCE, protocol })).unwrap();
+        Guest { connection, hello, bulks: 0, time_offset: 0 }
     }
 
     pub async fn login(server: &Server) -> Self {
@@ -238,7 +243,11 @@ pub struct Player {
 
 impl Player {
     pub fn new(dir: &TempDir) -> Self {
-        let settings = Settings { data_dir: dir.0.clone(), sim_build: BUILD.into(), timing: timing() };
+        Player::who_speaks(dir, Dialect::default())
+    }
+
+    pub fn who_speaks(dir: &TempDir, dialect: Dialect) -> Self {
+        let settings = Settings { data_dir: dir.0.clone(), sim_build: BUILD.into(), timing: timing(), dialect };
         let client = Client::new(settings).unwrap();
         Player { client, seen: Vec::new(), sim: ToySim::default(), place: None, waiting: Vec::new() }
     }
@@ -298,6 +307,7 @@ impl Player {
             ReplyCode::Internal,
             ReplyCode::Truce,
             ReplyCode::CampFull,
+            ReplyCode::RealmTooOld,
         ];
         (code.into_iter().find(|&code| code as i32 == event.value).expect("a code of these tests"), event.id)
     }
