@@ -30,6 +30,7 @@ static struct {
     int num_formations;
     ui_list list;
     int is_sent;                       /**< From this window, and not from one that was closed since */
+    int refusal;                       /**< cn_reply_code: why the army did not leave, until something else is chosen */
 } data;
 
 static int find_chosen(int formation_id)
@@ -44,6 +45,7 @@ static int find_chosen(int formation_id)
 
 static void toggle_legion(int formation_id)
 {
+    data.refusal = CN_REPLY_OK;
     int index = find_chosen(formation_id);
     if (index >= 0) {
         data.num_formations--;
@@ -82,11 +84,14 @@ static void on_sent(int reply_code, int64_t id)
         if (window_is(WINDOW_ONLINE_ARMY) && data.is_sent) {
             window_go_back();
         }
+    } else if (data.is_sent) {
+        data.refusal = reply_code; // the notice is behind this window
     }
 }
 
 static void send_army(void)
 {
+    data.refusal = CN_REPLY_OK;
     int32_t formations[MAX_MARCHING];
     for (int i = 0; i < data.num_formations; i++) {
         formations[i] = data.formations[i];
@@ -220,6 +225,7 @@ static int layout_demand(const online_slot *slot, int x, int y)
         if (ui_button(ui_name("demand", resource), left, y, width, 29,
             resource ? 0 : translation_for(TR_ONLINE_ONLY_LOOT), data.demand == resource ? UI_SELECTED : 0)) {
             data.demand = resource;
+            data.refusal = CN_REPLY_OK;
         }
         if (resource) {
             ui_resource_icon(resource, left + 6, y + 1);
@@ -295,6 +301,7 @@ static void choose_next_city(void)
         if (can_send(city)) {
             data.from = city->net.id;
             data.num_formations = 0;
+            data.refusal = CN_REPLY_OK;
             return;
         }
     }
@@ -346,11 +353,13 @@ static void layout(void)
     const uint8_t *summary = is_too_small ?
         online_text(data.mission == CN_MISSION_BLOCKADE ? TR_ONLINE_FEW_SOLDIERS_PORT : TR_ONLINE_FEW_SOLDIERS,
             online_text_number(soldiers), online_text_number(fewest_soldiers()), 0) :
+        data.refusal != CN_REPLY_OK ? online_text_reply(data.refusal) :
         data.mission == CN_MISSION_REINFORCE ? online_text(TR_ONLINE_HELP_CHOSEN,
             online_text_number(data.num_formations), online_text_number(soldiers), 0) :
         online_text(TR_ONLINE_CHOSEN_LEGIONS, online_text_number(data.num_formations),
             online_text_number(MAX_MARCHING), online_text_number(soldiers));
-    ui_text(summary, x, bottom - 22, is_too_small ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
+    ui_text_fit(summary, x, bottom - 22, TEXT_WIDTH,
+        is_too_small || data.refusal != CN_REPLY_OK ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
 
     int width = (TEXT_WIDTH - 16) / 2;
     const uint8_t *why_not = is_too_small ? summary : data.num_formations ? 0 :

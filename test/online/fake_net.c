@@ -1498,6 +1498,9 @@ int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t qua
 
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand)
 {
+    if (fake_net_refuses()) {
+        return reply_later(CN_REPLY_NO_LEGIONS, 0, 200);
+    }
     for (int i = 0; i < net.num_cities; i++) {
         if (net.cities[i].id == to && net.cities[i].shield_until > cn_server_time()) {
             return reply_later(CN_REPLY_SHIELDED, 0, 200);

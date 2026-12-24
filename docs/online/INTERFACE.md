@@ -417,6 +417,7 @@ can I give, what for, and who else gives.
 | Navigation | The answer comes after another such window was opened | Meets | It closed that one | Low | Only the window that sent it. C |
 | Text | | Meets | "War against Lambaesis" | | P |
 | Task and hierarchy | Order of the legions | Meets | The only one that is ready was between those without soldiers, below what is seen | Medium | Ready ones first. P: `help-send` |
+| Interaction | An army that the server does not let go | Meets | The window stayed as it was: the reason was a notice behind it | High | The reason is above the button, in red, until something else is chosen. `screens-neighbours.txt`, P: `army-refused` |
 | Interaction | "Send an army" with no legion chosen | Meets | Off without a reason | Medium | Says to choose legions first, or that they are too few. `keyboard-war.txt` |
 | Interaction | A seventh legion | Meets | The click did nothing | Low | Its tooltip says why. C |
 | Actions with impact | | Meets | Target in the title, what is won and that the own protection ends | | P |
