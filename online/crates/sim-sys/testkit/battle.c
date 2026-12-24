@@ -299,13 +299,14 @@ int testkit_look_at_legion(int formation_id, int32_t *out)
 {
     const formation *m = formation_get(formation_id);
     int total = 0;
-    memset(out, 0, 4 * sizeof(int32_t));
+    memset(out, 0, 5 * sizeof(int32_t));
     for (unsigned int i = 1; i < figure_count(); i++) {
         const figure *f = figure_get(i);
         if (m->in_use == 1 && war_is_soldier_of(f, formation_id)) {
             out[0] += f->x;
             out[1] += f->y;
             out[2] += f->action_state == FIGURE_ACTION_150_ATTACK;
+            out[4] += f->action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD;
             total++;
         }
     }

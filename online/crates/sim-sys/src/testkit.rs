@@ -127,6 +127,8 @@ pub struct Whereabouts {
     pub fighting: i32,
     /// Where the legion looks, 0 to 7 from the north clockwise.
     pub direction: i32,
+    /// They are neither on their way nor in a fight.
+    pub standing: i32,
 }
 
 /// Unusual things that can happen to a city. Same order as in `testkit.h`.
@@ -269,10 +271,11 @@ impl Sim {
     }
 
     pub fn look_at_legion(&mut self, formation_id: i32) -> Whereabouts {
-        let mut out = [0; 4];
-        // SAFETY: writes four numbers, and it returns nobody for a legion that does not exist
+        let mut out = [0; 5];
+        // SAFETY: writes five numbers, and it returns nobody for a legion that does not exist
         let alive = unsafe { testkit_look_at_legion(formation_id, out.as_mut_ptr()) };
-        Whereabouts { x: out[0], y: out[1], alive, fighting: out[2], direction: out[3] }
+        let [x, y, fighting, direction, standing] = out;
+        Whereabouts { x, y, alive, fighting, direction, standing }
     }
 
     /// Towers that have a sentry and a ballista.

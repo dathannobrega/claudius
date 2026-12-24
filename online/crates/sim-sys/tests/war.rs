@@ -1566,6 +1566,49 @@ fn next(random: &mut u64) -> u64 {
 }
 
 /// Any order from anybody at any moment. Whatever happens, battles end once, and FINISH leaves a clean city.
+/// Sends a legion of the city to the first place in this square where it can go. @return `false` if there is none.
+fn send_near(sim: &mut Sim, id: i32, x: i32, y: i32, size: i32) -> bool {
+    (0..size * size).any(|n| city(sim, MOVE, &[id, x + n % size - size / 2, y + n / size - size / 2]).is_ok())
+}
+
+/// At the speed of a siege there are ticks without a step, and in them whoever stood still had already arrived.
+#[test]
+fn whoever_stands_behind_a_fight_obeys() {
+    with_city(|sim| {
+        garrison(sim, 3, 16);
+        let ids: Vec<i32> =
+            legions_of(sim, FACTION_CITY).iter().filter(|l| l.alive > 0).map(|l| l.formation_id).collect();
+        begin(sim, LONG, 20, HUMAN, AI, &army(4));
+        run(sim, 1);
+        let battle = info(sim);
+        for (i, &id) in (0..).zip(&ids) {
+            assert!(send_near(sim, id, battle.objective_x + 5 + 4 * i, battle.objective_y + 5, 20));
+        }
+        let mut cases = 0;
+        while cases < 20 && info(sim).is_fighting != 0 {
+            run(sim, 50);
+            for &id in &ids {
+                let before = sim.look_at_legion(id);
+                if before.fighting < 2 || before.standing < 4 {
+                    continue;
+                }
+                let saved = sim.save().expect("save");
+                if [(-14, 0), (14, 0), (0, -14), (0, 14)]
+                    .iter()
+                    .any(|(dx, dy)| send_near(sim, id, before.x + dx, before.y + dy, 5))
+                {
+                    run(sim, 10);
+                    let after = sim.look_at_legion(id);
+                    assert_eq!(after.standing, 0, "case {cases}: {before:?} {after:?}");
+                    cases += 1;
+                }
+                sim.load(&saved).expect("load");
+            }
+        }
+        assert!(cases >= 10, "only {cases} fights in line");
+    });
+}
+
 #[test]
 fn hostile_orders() {
     for seed in 1..=6_u64 {

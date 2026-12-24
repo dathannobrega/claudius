@@ -98,7 +98,8 @@ int testkit_count_resting(int formation_id);
 
 /**
  * Where the soldiers of a legion are, and not only its standard
- * @param out x and y in the middle of them, how many of them are fighting, and where the legion looks
+ * @param out x and y in the middle of them, how many of them are fighting, where the legion looks, and how many of them stand
+ *        and wait at their standard
  * @return Alive soldiers
  */
 int testkit_look_at_legion(int formation_id, int32_t *out);
