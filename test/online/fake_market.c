@@ -167,7 +167,8 @@ static void add_rules(int64_t city, int64_t other)
     set_rule(city, SIDE_BUY, RESOURCE_CLAY, 62, 60, CN_RULE_NO_BUDGET);
     set_rule(city, SIDE_BUY, RESOURCE_WINE, 215, 25, CN_RULE_NO_MONEY);
     set_rule(city, SIDE_BUY, RESOURCE_MARBLE, 212, 40, CN_RULE_NO_ROOM);
-    set_rule(city, SIDE_BUY, RESOURCE_WHEAT, 31, 80, CN_RULE_SATISFIED);
+    // the city of the scripts has nothing, and that is enough only for who wants nothing
+    set_rule(city, SIDE_BUY, RESOURCE_WHEAT, 31, 0, CN_RULE_SATISFIED);
     set_rule(city, SIDE_SELL, RESOURCE_VEGETABLES, 44, 25, CN_RULE_NEW);
     market.limits.spent = 1850;
 }
@@ -263,6 +264,14 @@ void fake_market_command(const char *command, cn_city *own, cn_city *other)
         }
     } else if (strcmp(command, "rules") == 0) {
         add_rules(own->id, other->id);
+    } else if (strcmp(command, "rules by hand") == 0) {
+        // enough for the rule, too cheap for it, and nobody sells for so little
+        set_rule(own->id, SIDE_BUY, RESOURCE_CLAY, 62, 36, CN_RULE_SATISFIED);
+        fake_net_add_own_order(own->id, SIDE_BUY, RESOURCE_CLAY, 36, 62);
+        int price = best_price(RESOURCE_IRON, SIDE_SELL);
+        set_rule(own->id, SIDE_BUY, RESOURCE_IRON, price, 36, CN_RULE_SATISFIED);
+        fake_net_add_own_order(own->id, SIDE_BUY, RESOURCE_IRON, 36, price - 1);
+        set_rule(own->id, SIDE_BUY, RESOURCE_MARBLE, best_price(RESOURCE_MARBLE, SIDE_SELL) - 9, 36, CN_RULE_SATISFIED);
     } else if (strcmp(command, "rules none") == 0) {
         while (market.num_rules) {
             take_home(&market.rules[--market.num_rules]);

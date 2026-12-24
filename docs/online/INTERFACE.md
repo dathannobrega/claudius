@@ -214,6 +214,7 @@ It takes the place of the original one, and shows what the [rules](ARCHITECTURE.
 | Interaction | "Accept 152" | Meets | One click puts the price of now in the rule, and only appears if the price is what is in the way | | `trade-rules.txt`, P: `rules-accepted` |
 | Actions with impact | "Pause all" | Meets | Takes every lot out of the market. The tooltip says it before, and the same button goes back: no question | | P: `rules-paused` |
 | Integrity | Why a rule stands still | Meets | Price, nobody there, denarii, limit of the hour, room, port, or nothing to do: each has its words and what to do about it in the tooltip | | P: `rules-all`, `rules-all-small-end` |
+| Integrity | "Has enough" with nothing in the warehouses | Meets | A rule that buys said so while an order by hand was buying the same, or until the month ended | High | Says "Order by hand" with its loads, or compares the price with the market as for a rule that waits. P: `rules-by-hand` |
 | Integrity | The market changes before the month ends | Meets | What the others offer is compared here all the time: a rule that will find somebody says "Trades soon" | | C |
 | Accessibility | Keyboard (2.1.1), rows (2.5.8) | Meets | 39 of height, the button of a row 24 | | `trade-rules.txt` has a part with the keyboard only |
 | Accessibility | The help and the row of advisors below | Fails | They are of the original game, and have their own keys: 1 to 9, 0, `-` | Low | As in all the advisors |

@@ -157,6 +157,44 @@ async fn it_buys_what_is_missing() {
     scene.check_books().await;
 }
 
+/// An order by hand is as good as bought only if it pays what the rule would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cheaper_order_by_hand_does_not_stop_it() {
+    let mut scene = Scene::new().await;
+    let buyer = scene.city("Roma", (400, 300), false).await;
+    let seller = scene.city("Ferraria", (300, 300), false).await;
+    let by_hand = scene.order(buyer, Buy, IRON, 36, 40).await;
+    let offer = scene.order(seller, Sell, IRON, 50, 60).await;
+    scene.rule(buyer, Buy, IRON, 60, 36).await.unwrap();
+    scene.inbox(buyer.1).await;
+
+    let known = scene.trade(buyer.1, &stock(9000, IRON, 0), &[]).await;
+    assert_eq!(seen(&known).0, Trading);
+    answer(&mut scene, buyer.1).await;
+    assert_eq!(scene.market().await, [(by_hand, 36, 40), (offer, 14, 60)]);
+    let known = scene.trade(buyer.1, &stock(6840, IRON, 0), &known).await;
+    assert_eq!(seen(&known), (Satisfied, 36, 36 * 60), "everything is on its way");
+    scene.check_books().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_does_not_buy_what_an_order_by_hand_already_does() {
+    let mut scene = Scene::new().await;
+    let buyer = scene.city("Roma", (400, 300), false).await;
+    scene.order(buyer, Buy, IRON, 26, 60).await;
+    scene.order(buyer, Buy, IRON, 10, 75).await;
+    scene.rule(buyer, Buy, IRON, 60, 36).await.unwrap();
+    scene.inbox(buyer.1).await;
+    let known = scene.trade(buyer.1, &stock(9000, IRON, 0), &[]).await;
+    assert_eq!(seen(&known), (Satisfied, 0, 0));
+    assert_eq!(scene.inbox(buyer.1).await, []);
+    // as soon as he wants more than that it buys the rest
+    scene.rule(buyer, Buy, IRON, 60, 40).await.unwrap();
+    scene.trade(buyer.1, &stock(9000, IRON, 0), &known).await;
+    assert_eq!(brief(&scene.inbox(buyer.1).await), [(SYS_TREASURY_DEBIT, 0, 4 * 60)]);
+    scene.check_books().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn it_never_makes_debts_nor_noise() {
     let mut scene = Scene::new().await;

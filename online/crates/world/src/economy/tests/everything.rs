@@ -457,7 +457,8 @@ impl World {
                        (select coalesce(sum(quantity), 0) from shipments s
                         where s.destination = $1 and s.resource = o.resource)::bigint
                            + (select coalesce(sum(remaining), 0) from orders b
-                              where b.city = $1 and b.resource = o.resource and not b.is_sell and not b.is_cancelled)
+                              where b.city = $1 and b.resource = o.resource and not b.is_sell and not b.is_cancelled
+                                  and b.unit_price >= r.unit_price)
                    from orders o join trade_rules r on r.city = o.city and r.resource = o.resource
                    where o.city = $1 and o.id > $2 and o.by_rule and not o.is_open and not o.is_cancelled";
         let rows = self.scene.client.query(sql, &[&id, &last]).await.unwrap();
