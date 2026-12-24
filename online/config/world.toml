@@ -228,6 +228,27 @@ defeat_percent = 50
 # fortress in a village. 0: nobody helps
 max_legions = 3
 
+# How the legions fight in a siege. The game knows these numbers, so nothing has to be here. A line without its `#:` is another
+# number, for all the battles that begin from then on: nobody needs a new version of the game. `battles` in
+# online/crates/sim-sys/examples measures what they do. 20 ticks are a second
+[war.fights]
+#: truce_ticks = 1200             # at the beginning nobody fights
+#: march_speed = 55               # percentage of the speed in the battles of the original game
+# Thousandths of what a blow takes in the original game, from whoever attacks and from whoever defends the city: more is a
+# shorter battle, and what counts most is one compared with the other
+#: damage_to_attackers = 160
+#: damage_to_city = 215
+#: damage_of_bolts = 30           # the same for the bolts of the towers, on both sides
+# Of a wall, a gate or a tower each soldier takes one point after so many blows of so many ticks
+#: wall_blow_ticks = 4
+#: wall_blows_of_heavy_infantry = 16
+#: wall_blows_of_others = 32
+#: tower_strength = 150           # points of a tower
+# A legion that leaves its fight: for so long nobody but horses catches it, and it can do it again so long after it began
+#: withdrawal_ticks = 100
+#: withdrawal_wait_ticks = 300
+#: withdrawal_morale = 5          # points of courage that it loses
+
 # Cities that the server governs. For the players they are cities like the others: they trade in the market, and can be besieged.
 # They have no simulation, except during a battle, so they cost nothing.
 [neighbours]

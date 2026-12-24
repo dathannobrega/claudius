@@ -68,6 +68,7 @@ pub mod kinds {
     pub const SYS_BATTLE_CONTROL: u16 = 0x8104;
     pub const SYS_BATTLE_FINISH: u16 = 0x8105;
     pub const SYS_SET_SHIELD: u16 = 0x8106;
+    pub const SYS_BATTLE_NUMBERS: u16 = 0x8107;
     pub const SYS_SET_ABSENCE: u16 = 0x8200;
     pub const SYS_RAISE_TOWN: u16 = 0x8300;
 
@@ -95,6 +96,26 @@ pub mod kinds {
     pub const MAX_TOWN_LEGIONS: i32 = 6;
     pub const MAX_TOWN_TOWERS: i32 = 12;
 }
+
+/// `sim_war_number`: the numbers of the fights of a siege, in its order, each one with its name in `[war.fights]` of the
+/// configuration, the least and the most that it can be. The usual ones are in `src/online/war_rules.c`.
+pub const WAR_NUMBERS: [(&str, i32, i32); 12] = [
+    ("truce_ticks", 0, 12_000),
+    ("march_speed", 10, 100),
+    ("damage_to_attackers", 10, 1000),
+    ("damage_to_city", 10, 1000),
+    ("damage_of_bolts", 0, 1000),
+    ("wall_blow_ticks", 1, 100),
+    ("wall_blows_of_heavy_infantry", 1, 1000),
+    ("wall_blows_of_others", 1, 1000),
+    ("tower_strength", 1, 200),
+    ("withdrawal_ticks", 0, 1200),
+    ("withdrawal_wait_ticks", 0, 12_000),
+    ("withdrawal_morale", 0, 50),
+];
+
+/// Pairs of a number and its value that fit in one `SYS_BATTLE_NUMBERS`.
+pub const WAR_NUMBERS_IN_INPUT: usize = (MAX_ARGS - 2) / 2;
 
 #[cfg(test)]
 mod tests {

@@ -58,6 +58,13 @@ int war_can_stand_at(int x, int y, int is_invader);
 /** @return Whom a soldier attacks who looks for enemies by himself, 0 if nobody is close enough */
 int war_find_target(const figure *f, int max_distance);
 
+/**
+ * What a sim_war_number is
+ * @param name As in the configuration of the server
+ * @return 0 if there is no such number
+ */
+int war_describe_number(int number, const char **name, int *usual, int *min, int *max);
+
 /** @return 0 if one of the two is running away, and the other cannot stop him */
 int war_can_catch(const figure *f, const figure *opponent);
 

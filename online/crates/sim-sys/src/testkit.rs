@@ -1,7 +1,7 @@
 //! Builds populated cities for the tests. Mirror of `testkit/testkit.h`.
 
 use crate::{Sim, SimError};
-use std::ffi::c_int;
+use std::ffi::{c_char, c_int, CStr};
 use std::path::Path;
 
 extern "C" {
@@ -44,6 +44,7 @@ extern "C" {
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn testkit_remove_tactics_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_describe_war_number(number: c_int, values: *mut i32) -> *const c_char;
     fn war_get_withdrawal(formation_id: c_int, withdrawal: *mut Withdrawal);
     fn sim_set_online(online: c_int);
 }
@@ -128,6 +129,15 @@ pub struct Withdrawal {
     pub state: i32,
     pub ticks_left: i32,
     pub morale_cost: i32,
+}
+
+/// Name of a `sim_war_number`, with its usual value, the least and the most.
+pub fn describe_war_number(number: i32) -> Option<(String, [i32; 3])> {
+    let mut values = [0; 3];
+    // SAFETY: three values are written, and the name is a constant
+    let name = unsafe { testkit_describe_war_number(number, values.as_mut_ptr()) };
+    // SAFETY: as above
+    (!name.is_null()).then(|| (unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned(), values))
 }
 
 /// Where the soldiers of a legion are.

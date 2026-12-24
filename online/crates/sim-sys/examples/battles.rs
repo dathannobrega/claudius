@@ -8,6 +8,7 @@
 //!   --walls      only without walls (`no`) or with walls and so many towers
 //!   --allies     so many of the legions of the city were sent by other governors
 //!   --late       and they come so many minutes after the beginning, instead of being there
+//!   --numbers    march_speed=70,tower_strength=100: with these in `[war.fights]` of the configuration of a server
 //!   --save       writes what the table is made of, for `--against`, which prints the summary of another version beside this one
 //! battles --plans formation,reserve [--opponent computer] [-j PROCESSES] [--samples N] [--sizes 3v4,3v3] [--walls no]
 //!   what a plan of tests/common/plans.rs is worth: 3v4 are three legions with the plan against four of the opponent, and in
@@ -24,6 +25,7 @@ mod common;
 #[path = "../tests/common/plans.rs"]
 mod plans;
 
+use claudius_protocol::WAR_NUMBERS;
 use claudius_sim_sys::{Sim, FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
 use plans::{Commander, Plan, PLANS};
@@ -170,26 +172,38 @@ fn found_city(sim: &mut Sim, (land, seed): (&str, u32)) -> Vec<u8> {
     sim.save().expect("save")
 }
 
-/// The part of the legions of the city that others sent, the same in all the battles.
-#[derive(Clone, Copy, Default)]
-struct Help {
-    legions: usize,
+/// What is the same in all the battles.
+#[derive(Clone, Default)]
+struct Conditions {
+    /// The part of the legions of the city that others sent, and when they come.
+    help: usize,
     minutes: f64,
+    /// Of the fights: pairs of `sim_war_number` and value.
+    numbers: Vec<[i32; 2]>,
 }
 
-impl Help {
-    fn from_words(legions: &str, minutes: &str) -> Help {
-        Help { legions: legions.parse().expect("a number"), minutes: minutes.parse().expect("minutes") }
+impl Conditions {
+    fn from_words(words: &[String]) -> Conditions {
+        let number = |pair: &str| {
+            let (name, value) = pair.split_once('=').expect("name=value");
+            let id = WAR_NUMBERS.iter().position(|(known, ..)| *known == name);
+            [id.unwrap_or_else(|| panic!("no number is called {name}")) as i32, value.parse().expect("a number")]
+        };
+        Conditions {
+            help: words[0].parse().expect("a number"),
+            minutes: words[1].parse().expect("minutes"),
+            numbers: words[2].split(',').filter(|pair| !pair.is_empty()).map(number).collect(),
+        }
     }
 
     fn army(&self, job: &Job) -> Army {
         let kinds = job.kinds(job.defenders);
-        kinds[job.defenders - self.legions..].iter().map(|&kind| (kind, 16, 16, 100, 1)).collect()
+        kinds[job.defenders - self.help..].iter().map(|&kind| (kind, 16, 16, 100, 1)).collect()
     }
 }
 
-fn prepare(sim: &mut Sim, job: &Job, help: Help) {
-    let kinds = &job.kinds(job.defenders)[..job.defenders - help.legions];
+fn prepare(sim: &mut Sim, job: &Job, conditions: &Conditions) {
+    let kinds = &job.kinds(job.defenders)[..job.defenders - conditions.help];
     assert_eq!(sim.set_garrison_of(kinds, 16, true, 90), kinds.len() as i32, "a fort for each legion");
     if let Some(towers) = job.towers {
         // some cities have no space for all of the 16
@@ -197,9 +211,9 @@ fn prepare(sim: &mut Sim, job: &Job, help: Help) {
     }
     let army: Army = job.kinds(job.attackers).iter().map(|&kind| (kind, 16, 16, 90, 1)).collect();
     let [attacker, city] = job.plans.map(|plan| PLANS[plan]);
-    begin(sim, LONG, 20, city.control(), attacker.control(), &army);
-    if help.minutes == 0.0 {
-        add_allies(sim, 0, false, &help.army(job));
+    begin_with(sim, [LONG, 20, city.control(), attacker.control()], &conditions.numbers, &army);
+    if conditions.minutes == 0.0 {
+        add_allies(sim, 0, false, &conditions.army(job));
     }
 }
 
@@ -208,16 +222,16 @@ fn commanders(job: &Job) -> [Commander; 2] {
     [Commander::new(FACTION_ATTACKER, attacker), Commander::new(FACTION_CITY, city)]
 }
 
-fn run_job(sim: &mut Sim, job: Job, help: Help) -> Battle {
-    prepare(sim, &job, help);
+fn run_job(sim: &mut Sim, job: Job, conditions: &Conditions) -> Battle {
+    prepare(sim, &job, conditions);
     let mut times = Vec::new();
     let mut last = Instant::now();
-    let arrival = (help.minutes * 1200.0) as u32;
+    let arrival = (conditions.minutes * 1200.0) as u32;
     let mut commanders = commanders(&job);
     let outcome = fight_with(sim, |sim, tick| {
         commanders.iter_mut().for_each(|commander| commander.act(sim, tick));
         if arrival > 0 && tick == arrival && info(sim).is_fighting != 0 {
-            add_allies(sim, 0, true, &help.army(&job));
+            add_allies(sim, 0, true, &conditions.army(&job));
         }
         times.push(last.elapsed().as_secs_f64() * 1e3);
         last = Instant::now();
@@ -248,7 +262,7 @@ fn engine() -> Sim {
 }
 
 /// Another process of this program: founds cities and fights battles, one for each line that it reads.
-fn work(cities: &Path, help: Help) {
+fn work(cities: &Path, conditions: &Conditions) {
     let mut sim = engine();
     let mut snapshots: HashMap<usize, Vec<u8>> = HashMap::new();
     for line in std::io::stdin().lock().lines() {
@@ -263,12 +277,12 @@ fn work(cities: &Path, help: Help) {
         }
         let snapshot = snapshots.entry(city).or_insert_with(|| std::fs::read(&file).expect("city"));
         sim.load(snapshot).expect("load");
-        println!("@{}", run_job(&mut sim, Job::from_numbers(&words), help).to_line());
+        println!("@{}", run_job(&mut sim, Job::from_numbers(&words), conditions).to_line());
     }
 }
 
 /// Gives each line to the next process that has nothing to do. The answers are in the order of the lines.
-fn share_out(processes: usize, cities: &Path, help: Help, lines: Vec<String>) -> Vec<String> {
+fn share_out(processes: usize, cities: &Path, conditions: &[String], lines: Vec<String>) -> Vec<String> {
     let answers = Mutex::new(vec![String::new(); lines.len()]);
     let queue = Mutex::new(lines.into_iter().enumerate().collect::<VecDeque<_>>());
     let program = std::env::current_exe().expect("this program");
@@ -278,7 +292,7 @@ fn share_out(processes: usize, cities: &Path, help: Help, lines: Vec<String>) ->
                 let mut child = Command::new(&program)
                     .arg("--work")
                     .arg(cities)
-                    .args([help.legions.to_string(), help.minutes.to_string()])
+                    .args(conditions)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
@@ -536,7 +550,7 @@ fn trace(args: &[String]) {
     let every = rest.get(1).map_or(200, number) as u32;
     let mut sim = engine();
     found_city(&mut sim, (land, number(seed) as u32));
-    prepare(&mut sim, &job, Help::default());
+    prepare(&mut sim, &job, &Conditions::default());
     println!("{:?}", info(&mut sim));
     let mut commanders = commanders(&job);
     let result = fight_with(&mut sim, |sim, tick| {
@@ -667,7 +681,7 @@ fn read_results(file: &str) -> Vec<Battle> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("--work") => return work(Path::new(&args[1]), Help::from_words(&args[2], &args[3])),
+        Some("--work") => return work(Path::new(&args[1]), &Conditions::from_words(&args[2..])),
         Some("--trace") => return trace(&args[1..]),
         Some("--leave") => return leave(args.get(2).map_or(48, |samples| samples.parse().expect("a number"))),
         _ => {}
@@ -681,6 +695,7 @@ fn main() {
             "--walls",
             "--allies",
             "--late",
+            "--numbers",
             "--save",
             "--against",
             "--plans",
@@ -712,15 +727,17 @@ fn main() {
         jobs.retain(|job| walls.as_ref().is_none_or(|walls| walls.contains(&job.towers)));
         jobs
     };
-    let help = Help::from_words(options.get("--allies").unwrap_or(&"0"), options.get("--late").unwrap_or(&"0"));
-    jobs.retain(|job| job.defenders >= help.legions);
+    let conditions = [("--allies", "0"), ("--late", "0"), ("--numbers", "")]
+        .map(|(name, usual)| options.get(name).unwrap_or(&usual).to_string());
+    let help = Conditions::from_words(&conditions).help;
+    jobs.retain(|job| job.defenders >= help);
     let before = options.get("--against").map(|file| read_results(file));
 
     let cities = std::env::temp_dir().join(format!("claudius-battles-cities-{}", std::process::id()));
     std::fs::create_dir_all(&cities).expect("folder for the cities");
     let needed = (0..CITIES.len()).filter(|&city| jobs.iter().any(|job| job.city == city));
-    share_out(processes, &cities, help, needed.map(|city| city.to_string()).collect());
-    let answers = share_out(processes, &cities, help, jobs.iter().map(|job| job.to_words()).collect());
+    share_out(processes, &cities, &conditions, needed.map(|city| city.to_string()).collect());
+    let answers = share_out(processes, &cities, &conditions, jobs.iter().map(|job| job.to_words()).collect());
     let _ = std::fs::remove_dir_all(&cities);
     if let Some(file) = options.get("--save") {
         std::fs::write(file, answers.join("\n") + "\n").expect("file");

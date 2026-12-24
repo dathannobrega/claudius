@@ -169,6 +169,9 @@ size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size);
 /** The same with the versions in which the legions could only be moved: only war_siege is there */
 size_t testkit_remove_tactics_from_snapshot(uint8_t *snapshot, size_t size);
 
+/** @param values Receives the usual value, the least and the most. @return The name of a sim_war_number, or 0 */
+const char *testkit_describe_war_number(int number, int32_t *values);
+
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);
 

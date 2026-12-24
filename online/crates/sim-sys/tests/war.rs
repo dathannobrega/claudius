@@ -5,6 +5,7 @@
 mod common;
 
 use claudius_sim_sys::inspect::land_kinds;
+use claudius_sim_sys::testkit::describe_war_number;
 use claudius_sim_sys::{Legion, RawEvent, Sim, SimError, FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
 use std::collections::HashMap;
@@ -1574,6 +1575,69 @@ fn next(random: &mut u64) -> u64 {
 }
 
 /// Any order from anybody at any moment. Whatever happens, battles end once, and FINISH leaves a clean city.
+#[test]
+fn the_server_knows_the_numbers_of_the_fights() {
+    let config = include_str!("../../../config/world.toml");
+    for (id, (name, min, max)) in (0..).zip(claudius_protocol::WAR_NUMBERS) {
+        let (known, values) = describe_war_number(id).expect("a number of the engine");
+        assert_eq!((&known[..], &values[1..]), (name, &[min, max][..]));
+        let line = format!("#: {name} = {}", values[0]);
+        assert!(
+            config.lines().any(|l| l.split('#').nth(1).is_some_and(|l| format!("#{}", l.trim_end()) == line)),
+            "{line}"
+        );
+    }
+    assert_eq!(describe_war_number(claudius_protocol::WAR_NUMBERS.len() as i32), None);
+}
+
+#[test]
+fn a_battle_has_the_numbers_that_the_server_tells() {
+    const TRUCE: i32 = 0;
+    const SPEED: i32 = 1;
+    const TO_CITY: i32 = 3;
+    let battle = |numbers: &'static [[i32; 2]]| {
+        with_city(move |sim| {
+            garrison(sim, 2, 16);
+            begin_with(sim, [LONG, 20, AI, AI], numbers, &army(2));
+            run(sim, 1);
+            let ticks = info(sim).truce_ticks_left;
+            // it goes on with them after loading, and everybody else sees the same
+            let saved = sim.save().expect("save");
+            let first = fight(sim);
+            sim.load(&saved).expect("load");
+            assert_eq!(fight(sim), first);
+            (ticks, first)
+        })
+    };
+    let usual = battle(&[]);
+    assert_eq!(usual.0, 1_199);
+    assert_eq!(battle(&[[TRUCE, 1_200], [SPEED, 55]]), usual, "to tell the usual ones changes nothing");
+    let without_truce = battle(&[[TRUCE, 0]]);
+    assert_eq!(without_truce.0, 0);
+    let easy = battle(&[[TO_CITY, 1_000]]);
+    assert!(easy.1.ticks < usual.1.ticks, "the city falls sooner: {easy:?} {usual:?}");
+
+    with_city(|sim| {
+        garrison(sim, 1, 16);
+        assert_eq!(system(sim, NUMBERS, &[1, 7, TRUCE, 0]), Err(SimError::NotAllowed), "there is no battle");
+        system(sim, BEGIN, &[1, 7, LONG, 20, AI, AI]).expect("begin");
+        assert_eq!(system(sim, NUMBERS, &[2, 7, TRUCE, 0]), Err(SimError::NotAllowed), "of another battle");
+        for wrong in
+            [&[1, 7][..], &[1, 7, TRUCE], &[1, 7, TRUCE, -1], &[1, 7, SPEED, 101], &[1, 7, -1, 5], &[1, 7, 99, 5]]
+        {
+            assert_eq!(system(sim, NUMBERS, wrong), Err(SimError::BadArgs), "{wrong:?}");
+        }
+        assert_eq!(system(sim, NUMBERS, &[1, 7, TRUCE, 100, SPEED, 0]), Err(SimError::BadArgs));
+        let hash = sim.hash();
+        system(sim, NUMBERS, &[1, 7, SPEED, 60]).expect("one more");
+        assert_ne!(sim.hash(), hash);
+        system(sim, ADD_LEGION, &[1, 7, 0, LEGIONARY, 16, 16, 80, 1]).expect("a legion");
+        assert_eq!(system(sim, NUMBERS, &[1, 7, SPEED, 70]), Err(SimError::NotAllowed), "it has begun");
+        run(sim, 1);
+        assert_eq!(info(sim).truce_ticks_left, 1_199, "all of an input or nothing");
+    });
+}
+
 /// Sends a legion of the city to the first place in this square where it can go. @return `false` if there is none.
 fn send_near(sim: &mut Sim, id: i32, x: i32, y: i32, size: i32) -> bool {
     (0..size * size).any(|n| city(sim, MOVE, &[id, x + n % size - size / 2, y + n / size - size / 2]).is_ok())
@@ -1720,7 +1784,8 @@ fn hostile_orders() {
                 WITHDRAW,
                 WITHDRAW,
                 0x4007,
-                0x8107,
+                NUMBERS,
+                0x8108,
             ];
             let (mut begun, mut ended, mut accepted) = (0, 0, 0);
             let (mut asked, mut answered) = (0, 0);
@@ -1784,6 +1849,11 @@ fn hostile_orders() {
                                 }
                             }
                             MOVE | WITHDRAW => argc = 3,
+                            NUMBERS => {
+                                let battle = sim.battle().map_or(1, |b| b.battle_lo as i32);
+                                args[..4].copy_from_slice(&[battle, 7, small % 14, small % 100]);
+                                argc = 4;
+                            }
                             LAYOUT => argc = 2,
                             RETURN => argc = 1,
                             RALLY => argc = 4,

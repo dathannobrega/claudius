@@ -146,6 +146,17 @@ typedef struct {
     int32_t withdraws_again[WAR_MAX_PARTICIPANTS]; /**< And from then on it can do it again */
 } war_tactics;
 
+/**
+ * Values of sim_war_number for this battle: there is place for more. A battle that began with an older version has fewer, and
+ * those that it does not have are the usual ones. Everything is 0 in peace
+ */
+#define WAR_PLACES_FOR_NUMBERS 48
+
+typedef struct {
+    int32_t count;
+    int32_t values[WAR_PLACES_FOR_NUMBERS];
+} war_numbers;
+
 typedef struct {
     int32_t shield;
     int32_t doctrine;
@@ -156,6 +167,7 @@ typedef struct {
     war_battle battle;
     war_siege siege; /**< Some states end before it, */
     war_tactics tactics; /**< and others before this one */
+    war_numbers numbers;
 } war_state;
 
 extern war_state war;
@@ -245,6 +257,13 @@ int war_is_wall(int grid_offset);
 
 /* war_rules.c */
 void war_rules_end_tick(void);
+
+/** @return Its value in this battle */
+int war_number(sim_war_number number);
+/** All of them are the usual ones */
+void war_reset_numbers(void);
+int war_set_numbers(const sim_input *input);
+int war_are_valid_numbers(const war_numbers *numbers);
 
 int war_get_truce_ticks_left(void);
 

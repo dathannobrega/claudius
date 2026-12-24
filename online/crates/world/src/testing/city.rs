@@ -263,6 +263,10 @@ impl FakeCity {
                 self.emit(false, EVT_BATTLE_FINISHED, [low, high]);
                 OK
             }
+            SYS_BATTLE_NUMBERS => match &self.battle {
+                Some(battle) if battle.id == reference && battle.attackers.is_empty() => OK,
+                _ => NOT_ALLOWED,
+            },
             SYS_SET_SHIELD => {
                 self.shield = arg(0);
                 OK

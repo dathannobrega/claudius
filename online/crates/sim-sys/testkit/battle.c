@@ -613,3 +613,15 @@ void testkit_wars_before_tick(uint32_t tick)
         begin_war(number);
     }
 }
+
+const char *testkit_describe_war_number(int number, int32_t *values)
+{
+    const char *name = 0;
+    int usual, min, max;
+    if (war_describe_number(number, &name, &usual, &min, &max)) {
+        values[0] = usual;
+        values[1] = min;
+        values[2] = max;
+    }
+    return name;
+}

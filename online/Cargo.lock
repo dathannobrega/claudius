@@ -276,6 +276,7 @@ name = "claudius-sim-sys"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "claudius-protocol",
  "claudius-sim-id",
  "claudius-sim-sys",
  "serde",

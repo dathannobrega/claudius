@@ -6,14 +6,16 @@ use crate::war::{check_books, outcome, send, started, states, NOBODY_ON_THE_ROAD
 use crate::Game;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Request, Response};
-use claudius_protocol::kinds::FACTION_CITY;
-use claudius_protocol::{BattleOutcome, CloseReason, MarchState, Resource, StreamKey, WorldUpdate};
+use claudius_protocol::kinds::{FACTION_CITY, SYS_BATTLE_BEGIN, SYS_BATTLE_NUMBERS};
+use claudius_protocol::{BattleOutcome, CloseReason, MarchState, Resource, SimInput, StreamKey, WorldUpdate};
+use claudius_world::config::Config;
 use claudius_world::testing::TestClient;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 const FORMATIONS: [i32; 5] = [1, 2, 3, 4, 5];
 const SOLDIERS: i32 = 80;
+const MARCH_SPEED: i32 = 70;
 
 struct War {
     game: Game,
@@ -39,7 +41,11 @@ pub async fn soldiers(state: Vec<u8>) -> Result<BTreeMap<i32, i32>> {
 
 impl War {
     async fn prepare() -> Result<War> {
-        let game = real_game_as(true, 2, |_| {}).await;
+        // a number of this realm, which no copy of the simulation knows until the battle tells it
+        let change = |config: &mut Config| {
+            config.war.fights.insert("march_speed".into(), MARCH_SPEED);
+        };
+        let game = real_game_as(true, 2, change).await;
         let strong = Town::found(&game, "Roma", 1, grown_city(3, &["--garrison", "5"])?).await?;
         let weak = Town::found(&game, "Ferraria", 2, grown_city(4, &["--garrison", "0"])?).await?;
         game.stop().await;
@@ -88,6 +94,11 @@ impl War {
         game.stop().await;
         check_books(&game).await?;
         assert_eq!(game.count("select count(*) from test_journal where quarantined").await, 0);
+        let sql = "select input from test_journal where kind = 1 order by tick, idx limit 2";
+        let rows = game.db.query(sql, &[]).await?;
+        let first: Vec<SimInput> = rows.iter().map(|row| postcard::from_bytes(row.get(0))).collect::<Result<_, _>>()?;
+        assert_eq!([first[0].kind, first[1].kind], [SYS_BATTLE_BEGIN, SYS_BATTLE_NUMBERS]);
+        assert_eq!(first[1].args[2..], [1, MARCH_SPEED]);
 
         let sql = "select sum(departed), sum(alive), sum(home), max(tries)::bigint from legions";
         let row = game.db.query_one(sql, &[]).await?;

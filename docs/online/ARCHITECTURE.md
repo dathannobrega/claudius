@@ -218,8 +218,9 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
 `war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, `war_tactics.c` what a
-commander can do in it besides sending his legions somewhere, and `war_path.c` the way in through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
-state goes at its end, because an older snapshot is read as its beginning.
+commander can do in it besides sending his legions somewhere, and `war_path.c` the way in through the walls. Everything they
+keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New state goes at its end, because an
+older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
@@ -242,8 +243,13 @@ state goes at its end, because an older snapshot is read as its beginning.
   online city in peace have those of upstream. Soldiers march at half of their speed and a blow takes about a fifth, a
   little more from those of the city, who have all the advantages of the place. Nobody but the cavalry stops a legion that
   runs. Walls, gates and towers fall in minutes under heavy infantry, and in twice that under the others. A bolt of a tower
-  hurts but does not kill at once, so towers without soldiers only win time. All these numbers are constants with a comment.
-  Measure with `battles` after touching one.
+  hurts but does not kill at once, so towers without soldiers only win time.
+- **The numbers of the fights** are data. The usual ones are the table of `war_rules.c`, and `[war.fights]` in `world.toml` has
+  those that a realm wants different: they go into the simulation with `SIM_SYS_BATTLE_NUMBERS`, between `BEGIN` and the first
+  legion, so everybody who sees that battle has the same ones and no player needs a new version. They stay until the battle
+  is over, whatever happens to the file. A battle that began before a number existed has the usual one. A new number goes at
+  the end of `sim_war_number`, with its range in the table and in `WAR_NUMBERS` of `claudius-protocol`. Measure before touching
+  one: `battles --numbers march_speed=70`.
 - **The truce.** In the first minute no soldier nor tower fights (`war_is_truce()`): a camp may be beside a fort, and
   whoever has just been told of the siege needs time to look and to give orders. Everybody can march, and the attackers can
   dig.

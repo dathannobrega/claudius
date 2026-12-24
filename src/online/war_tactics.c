@@ -9,15 +9,6 @@
  * What a commander can do in a siege besides sending his legions somewhere. Nobody has to use any of it.
  */
 
-/** Its soldiers turn round and run: nobody but horses catches them for so long, and then they are out of reach */
-#define TICKS_TO_WITHDRAW 100
-
-/** From one time to the next one, so that a legion cannot hit and run for ever */
-#define TICKS_BETWEEN_WITHDRAWALS 300
-
-/** Courage that it costs. It never breaks a legion by itself */
-#define MORALE_TO_WITHDRAW 5
-
 static int get_index(int formation_id)
 {
     const war_participant *participant = war_is_fighting() ? war_battle_get_participant(formation_id) : 0;
@@ -46,7 +37,7 @@ static int is_in_fight(const formation *m)
 
 void war_get_withdrawal(int formation_id, war_withdrawal *withdrawal)
 {
-    *withdrawal = (war_withdrawal) { .state = WAR_WITHDRAWAL_IMPOSSIBLE, .morale_cost = MORALE_TO_WITHDRAW };
+    *withdrawal = (war_withdrawal) { .state = WAR_WITHDRAWAL_IMPOSSIBLE, .morale_cost = war_number(SIM_WAR_WITHDRAWAL_MORALE) };
     const formation *m = war_get_legion(formation_id);
     int index = m && !m->in_distant_battle && !m->cursed_by_mars ? get_index(formation_id) : -1;
     if (index < 0) {
@@ -74,12 +65,13 @@ int war_order_withdraw(formation *m, int x, int y)
     }
     if (withdrawal.state == WAR_WITHDRAWAL_READY) {
         int index = get_index(m->id);
-        war.tactics.withdraws_until[index] = war.battle.ticks + TICKS_TO_WITHDRAW;
-        war.tactics.withdraws_again[index] = war.battle.ticks + TICKS_BETWEEN_WITHDRAWALS;
+        war.tactics.withdraws_until[index] = war.battle.ticks + war_number(SIM_WAR_WITHDRAWAL_TICKS);
+        war.tactics.withdraws_again[index] = war.battle.ticks + war_number(SIM_WAR_WITHDRAWAL_WAIT_TICKS);
         war.tactics.last_withdrawal_ends = war.tactics.withdraws_until[index];
         war_battle_leave_fight(m);
         m->recent_fight = 0;
-        int cost = calc_bound(m->morale - WAR_BREAKING_MORALE - 1, 0, MORALE_TO_WITHDRAW);
+        // it never breaks a legion by itself
+        int cost = calc_bound(m->morale - WAR_BREAKING_MORALE - 1, 0, war_number(SIM_WAR_WITHDRAWAL_MORALE));
         formation_change_morale(m, -cost);
     }
     // or they would turn back to whoever they see

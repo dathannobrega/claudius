@@ -299,6 +299,8 @@ int war_apply(const sim_input *input)
             return war_battle_finish(input);
         case SIM_SYS_SET_SHIELD:
             return set_shield(input);
+        case SIM_SYS_BATTLE_NUMBERS:
+            return war_set_numbers(input);
         default:
             return SIM_ERR_UNKNOWN_INPUT;
     }
@@ -484,7 +486,8 @@ static int is_valid_state(void)
             return 0;
         }
     }
-    return is_valid_battle(&war.battle) && is_valid_siege(&war.siege) && is_valid_tactics(&war.tactics);
+    return is_valid_battle(&war.battle) && is_valid_siege(&war.siege) && is_valid_tactics(&war.tactics) &&
+        war_are_valid_numbers(&war.numbers);
 }
 
 int war_load_state(buffer *buf)

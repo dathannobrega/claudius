@@ -292,6 +292,7 @@ int war_battle_begin(const sim_input *input)
     memset(&war.battle, 0, sizeof(war.battle));
     memset(&war.siege, 0, sizeof(war.siege));
     memset(&war.tactics, 0, sizeof(war.tactics));
+    war_reset_numbers();
     war.battle.ref_lo = args[0];
     war.battle.ref_hi = args[1];
     war.battle.duration = args[2];
@@ -1125,6 +1126,7 @@ int war_battle_finish(const sim_input *input)
         memset(&war.battle, 0, sizeof(war.battle));
         memset(&war.siege, 0, sizeof(war.siege));
     memset(&war.tactics, 0, sizeof(war.tactics));
+    memset(&war.numbers, 0, sizeof(war.numbers));
         formation_calculate_figures();
     }
     sim_emit(SIM_EVT_BATTLE_FINISHED, 2, args);

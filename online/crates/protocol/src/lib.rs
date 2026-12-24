@@ -13,7 +13,7 @@ mod works;
 pub use codec::{decode, encode, frame, CodecError, FrameDecoder, MAX_BULK_FRAME, MAX_FRAME};
 pub use goals::*;
 pub use messages::*;
-pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
+pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS, WAR_NUMBERS, WAR_NUMBERS_IN_INPUT};
 pub use society::*;
 pub use works::*;
 
