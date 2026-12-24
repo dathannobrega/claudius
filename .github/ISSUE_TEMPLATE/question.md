@@ -1,6 +1,5 @@
 ---
 name: Question
-about: Ask a question
+about: Playing, or running a server / Dúvida de jogo ou de servidor / Duda del juego o del servidor
 labels: question
 ---
-Ask your question here.

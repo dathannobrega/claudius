@@ -21,7 +21,6 @@ concurrency:
 
 env:
   SDL_VERSION: 2.32.10
-  SKIP_UPLOAD: true
 
 jobs:
   plan:
@@ -90,7 +89,7 @@ jobs:
           extract: true
       - run: ./.ci_scripts/install_sdl.ps1
       - run: ./.ci_scripts/run_build.ps1
-      - run: ./.ci_scripts/build_upload.ps1
+      - run: ./.ci_scripts/collect_package.ps1
       - shell: bash
         run: |
           mv deploy/*.zip claudius-windows-x64.zip

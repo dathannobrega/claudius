@@ -1,4 +1,4 @@
-name: Build Augustus
+name: Build
 on:
   push:
     branches: [master]
@@ -44,7 +44,6 @@ jobs:
             SDL_MIXER_VERSION: 2.0.0
             BUILD_TARGET: linux
             DEPLOY: linux
-            SKIP_UPLOAD: true
           - name: Linux x64 (SDL3)
             os: ubuntu-24.04
             cache-key: linux-x64
@@ -52,7 +51,6 @@ jobs:
             SDL_MIXER_VERSION: 3.2.2
             BUILD_TARGET: linux
             DEPLOY: linux
-            SKIP_UPLOAD: true
           - name: Linux arm64
             os: ubuntu-24.04-arm
             cache-key: linux-arm64
@@ -60,7 +58,6 @@ jobs:
             SDL_MIXER_VERSION: 2.8.2
             BUILD_TARGET: linux
             DEPLOY: linux
-            SKIP_UPLOAD: true
           - name: macOS
             os: macos-latest
             cache-key: macos
@@ -97,7 +94,6 @@ jobs:
             SDL_MIXER_VERSION: 3.2.2
             BUILD_TARGET: android
             DEPLOY: android
-            SKIP_UPLOAD: true
           - name: Emscripten
             os: ubuntu-24.04
             cache-key: emscripten
@@ -112,7 +108,6 @@ jobs:
       EMSDK_VERSION: ${{ matrix.EMSDK_VERSION }}
       BUILD_TARGET: ${{ matrix.BUILD_TARGET }}
       DEPLOY: ${{ matrix.DEPLOY }}
-      SKIP_UPLOAD: ${{ matrix.SKIP_UPLOAD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -148,12 +143,8 @@ jobs:
           ./.ci_scripts/pack_assets.sh
           ./.ci_scripts/run_cmake.sh
           ./.ci_scripts/run_build.sh
-      - name: Upload development artifacts
-        env:
-          UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
-        run: |
-          ./.ci_scripts/build_upload.sh
-        continue-on-error: true
+      - name: Collect the package
+        run: ./.ci_scripts/collect_package.sh
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -179,13 +170,11 @@ jobs:
             COMPILER: mingw-64
             SDL_VERSION: 3.4.8
             SDL_MIXER_VERSION: 3.2.2
-            SKIP_UPLOAD: true
           - name: Windows MSVC x64
             cache-key: msvc
             COMPILER: msvc
             SDL_VERSION: 2.32.10
             SDL_MIXER_VERSION: 2.8.2
-            SKIP_UPLOAD: true
           - name: Windows MSVC ARM64
             cache-key: msvc-arm64
             COMPILER: msvc-arm64
@@ -197,7 +186,6 @@ jobs:
       SDL_VERSION: ${{ matrix.SDL_VERSION }}
       SDL_MIXER_VERSION: ${{ matrix.SDL_MIXER_VERSION }}
       COMPILER: ${{ matrix.COMPILER }}
-      SKIP_UPLOAD: ${{ matrix.SKIP_UPLOAD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -237,28 +225,10 @@ jobs:
           arch: amd64_arm64
       - name: Build and test
         run: ./.ci_scripts/run_build.ps1
-      - name: Upload development artifacts
-        env:
-          UPLOAD_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
-        run: ./.ci_scripts/build_upload.ps1
-        continue-on-error: true
+      - name: Collect the package
+        run: ./.ci_scripts/collect_package.ps1
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: deploy\
-      - uses: ruby/setup-ruby@v1
-        if: matrix.COMPILER == 'mingw-64'
-        with:
-          ruby-version: '3.0'
-      - name: Send Webhook Notification
-        if: matrix.COMPILER == 'mingw-64'
-        env:
-          JOB_STATUS: ${{ job.status }}
-          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
-          HOOK_OS_NAME: ${{ runner.os }}
-          WORKFLOW_NAME: ${{ github.workflow }}
-        run: |
-          git clone https://github.com/DiscordHooks/github-actions-discord-webhook.git webhook
-          bash webhook/send.sh $JOB_STATUS $WEBHOOK_URL
-        shell: bash

@@ -1,24 +1,21 @@
-# Building Julius
+# Building Claudius
 
-To build Julius, you need:
+You need:
 
-- a compiler
-- `cmake`
-- `SDL2`
-- `SDL2_mixer`
-- `libpng` (optional, a bundled copy will be used if not found)
+- a C compiler and `cmake`
+- `SDL2` and `SDL2_mixer`
+- Rust 1.90 or later, for the online game
+- `libpng` (optional, a bundled copy is used if it is not found)
 
-After downloading or cloning the sources, run the following commands:
+With the submodules (`git clone --recursive`, or `git submodule update --init --recursive` afterwards):
 
-	$ mkdir build && cd build
-	$ cmake ..
-	$ make
+```sh
+cmake -S . -B build
+cmake --build build -j
+```
 
-This results in a `julius` executable for your platform.
-
-See [Running Julius (wiki)](https://github.com/bvschaik/julius/wiki/Running-Julius) for instructions on how to configure Julius.
-
-See [Building Julius (Wiki)](https://github.com/bvschaik/julius/wiki/Building-Julius) for detailed build instructions and additional CMake flags.
+The program is `build/augustus`, and on macOS `build/augustus.app`: [IDENTITY.md](IDENTITY.md) says why it has that name. To start it
+see [RUNNING.md](RUNNING.md).
 
 ## Online game
 

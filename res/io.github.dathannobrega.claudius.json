@@ -1,5 +1,5 @@
 {
-    "id" : "com.github.keriew.augustus",
+    "id" : "io.github.dathannobrega.claudius",
     "runtime" : "org.freedesktop.Platform",
     "runtime-version" : "25.08",
     "sdk" : "org.freedesktop.Sdk",

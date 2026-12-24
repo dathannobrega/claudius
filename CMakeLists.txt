@@ -78,8 +78,9 @@ if (POLICY CMP0141)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>")
 endif()
 
+# The program keeps the name of the engine: the games of the players replace themselves with a package that has it. See doc/IDENTITY.md
 set(SHORT_NAME augustus)
-set(USER_FRIENDLY_NAME Augustus)
+set(USER_FRIENDLY_NAME Claudius)
 project(${SHORT_NAME} C)
 
 if (NINTENDO_SWITCH)
@@ -1074,7 +1075,7 @@ if(APPLE AND NOT ${TARGET_PLATFORM} STREQUAL "ios")
         MACOSX_PACKAGE_LOCATION "Resources")
 
     # setting variables that will populate Info.plist
-    set(MACOSX_BUNDLE_GUI_IDENTIFIER "pl.Keriew.augustus")
+    set(MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.dathannobrega.claudius")
     set(MACOSX_BUNDLE_BUNDLE_NAME ${USER_FRIENDLY_NAME})
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum OS X deployment version" FORCE)
     set(MACOSX_BUNDLE_ICON_FILE "augustus.icns")
@@ -1128,14 +1129,14 @@ if(${TARGET_PLATFORM} STREQUAL "ios")
 
         MACOSX_BUNDLE_BUNDLE_NAME  ${USER_FRIENDLY_NAME}
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}${VERSION_REVISION}"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "com.github.keriew.augustus"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.dathannobrega.claudius"
         MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/res/ios/Info.plist"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}"
         MACOSX_BUNDLE_UI_LAUNCH_STORYBOARD_NAME "LaunchScreen"
         OUTPUT_NAME "${PROJECT_NAME}"
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 1,2
-        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.github.keriew.augustus"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "io.github.dathannobrega.claudius"
     )
     set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum OS X deployment version" FORCE)
     set_source_files_properties(${PROJECT_SOURCE_DIR}/res/ios/Assets.xcassets PROPERTIES
@@ -1225,8 +1226,8 @@ elseif(NINTENDO_SWITCH)
     target_link_libraries(${SHORT_NAME} PkgConfig::SDL${SDL_VERSION} ${EASYAV1_LIBRARY})
 
 nx_generate_nacp (${PROJECT_NAME}.nacp
-    NAME   "Augustus"
-    AUTHOR "Keriew"
+    NAME   "Claudius"
+    AUTHOR "Claudius contributors"
 )
 
 nx_create_nro (${PROJECT_NAME}
@@ -1283,12 +1284,12 @@ else()
     endif()
 
     if(UNIX AND NOT APPLE)
-        install(FILES "res/augustus.desktop" DESTINATION "share/applications" RENAME "com.github.keriew.augustus.desktop")
-        install(FILES "res/augustus.metainfo.xml" DESTINATION "share/metainfo" RENAME "com.github.keriew.augustus.metainfo.xml")
-        install(FILES "res/augustus_32.png" DESTINATION "share/icons/hicolor/32x32/apps" RENAME "com.github.keriew.augustus.png")
-        install(FILES "res/augustus_48.png" DESTINATION "share/icons/hicolor/48x48/apps" RENAME "com.github.keriew.augustus.png")
-        install(FILES "res/augustus_256.png" DESTINATION "share/icons/hicolor/256x256/apps" RENAME "com.github.keriew.augustus.png")
-        install(FILES "res/augustus_512.png" DESTINATION "share/icons/hicolor/512x512/apps" RENAME "com.github.keriew.augustus.png")
+        install(FILES "res/augustus.desktop" DESTINATION "share/applications" RENAME "io.github.dathannobrega.claudius.desktop")
+        install(FILES "res/augustus.metainfo.xml" DESTINATION "share/metainfo" RENAME "io.github.dathannobrega.claudius.metainfo.xml")
+        install(FILES "res/augustus_32.png" DESTINATION "share/icons/hicolor/32x32/apps" RENAME "io.github.dathannobrega.claudius.png")
+        install(FILES "res/augustus_48.png" DESTINATION "share/icons/hicolor/48x48/apps" RENAME "io.github.dathannobrega.claudius.png")
+        install(FILES "res/augustus_256.png" DESTINATION "share/icons/hicolor/256x256/apps" RENAME "io.github.dathannobrega.claudius.png")
+        install(FILES "res/augustus_512.png" DESTINATION "share/icons/hicolor/512x512/apps" RENAME "io.github.dathannobrega.claudius.png")
         install(DIRECTORY "${ASSETS_DIR}/" DESTINATION "share/augustus-game/assets")
     endif()
 
