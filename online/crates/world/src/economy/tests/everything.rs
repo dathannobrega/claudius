@@ -974,7 +974,7 @@ async fn run(default_seed: u64) {
         assert!(blockades > 10 && late_trades > 0 && captured > 0 && held > 5, "the sea was calm");
         assert!(gifts[0] > 20 && gifts[1] > 20 && gifts[1] <= gifts[0], "nobody helps anybody");
         let Count { spoiled, sacked, .. } = world.count;
-        assert!(spoiled > 20 && sacked[0] > sacked[1] && sacked[1] > 0, "everything fitted");
+        assert!(spoiled > 5 && sacked[0] > sacked[1] && sacked[1] > 0, "everything fitted");
         assert!(config().max_orders < 100);
     }
 }

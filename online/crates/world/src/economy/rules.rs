@@ -437,6 +437,14 @@ fn write_question() -> String {
     // of the governor or of his rules, those that were recalled have nothing to do with it
     let mine = "from orders o where o.city = r.city and o.resource = r.resource and o.is_sell = r.is_sell
                     and not o.is_cancelled";
+    // each side has its index, which knows the prices
+    let wanted = |agrees: &str| {
+        let route = orders::open_route("w.city", "r.city");
+        format!(
+            "(select least(coalesce(sum(w.remaining), 0), 1000000) from orders w
+              where w.resource = r.resource and w.is_open and {agrees} and w.city <> r.city and {route})::int"
+        )
+    };
     format!(
         "with rules as (select * from ({STATUS_SQL}) s (city, resource, is_sell, unit_price, amount, state, loads, denarii)
                         where city = $1),
@@ -458,11 +466,10 @@ fn write_question() -> String {
              (select max(id) {mine} and o.by_rule and o.is_open),
              (select coalesce(sum(remaining), 0) {mine} and o.by_rule and o.is_open)::int,
              exists (select 1 {mine} and o.by_rule and not o.is_open),
-             (select least(coalesce(sum(w.remaining), 0), 1000000) from orders w
-              where w.resource = r.resource and w.is_open and w.is_sell <> r.is_sell and w.city <> r.city and {}
-                  and case when r.is_sell then w.unit_price >= r.unit_price else w.unit_price <= r.unit_price end)::int
+             case when r.is_sell then {} else {} end
          from rules r cross join city l order by r.resource",
-        orders::open_route("w.city", "r.city")
+        wanted("not w.is_sell and w.unit_price >= r.unit_price"),
+        wanted("w.is_sell and w.unit_price <= r.unit_price"),
     )
 }
 

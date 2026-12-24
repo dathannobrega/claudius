@@ -643,8 +643,9 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
   orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
   second for the end of a season. It also says which tables were read without an index.
-  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms. A city with a rule for every good
-  needs 26 more questions in the worst month, when all of them place an order, and none if there is nothing to do.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms. With a rule for
+  every good in each of the 1000 cities a month with nothing to do takes 3 ms and nobody else waits for it. The worst one, when all 19 place
+  an order, takes 25 ms and 26 questions.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and
