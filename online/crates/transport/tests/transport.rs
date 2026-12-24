@@ -261,8 +261,8 @@ async fn a_server_that_starts_again_ends_the_old_connections() {
     let server = soon(accepting).await.unwrap().unwrap();
     server.sender.send(vec![1]).unwrap();
     assert_eq!(control(&mut client).await, vec![1]);
-    // the end of its process: nobody closes anything
-    runtime.shutdown_background();
+    // the end of its process: nobody closes anything. The next one starts when the system has taken the port back
+    std::thread::scope(|scope| scope.spawn(|| runtime.shutdown_timeout(Duration::from_secs(10))).join().unwrap());
 
     let (runtime, _listener, _) = start(address);
     // on a slow machine a ping of the client was faster than this, and it knows already
