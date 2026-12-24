@@ -53,6 +53,8 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     war.battle_patience = Duration::from_secs(5);
     // 12,000 ticks, whatever they last
     war.battle_duration = Duration::from_secs(600);
+    // a number of this realm, which no copy of the simulation knows until the battle tells it
+    war.fights.insert("march_speed".into(), 70);
     war.shield.new_city = Duration::ZERO;
     war.shield.min_population = 0;
     let plenty = Rate { per_second: 10_000.0, burst: 10_000.0 };
