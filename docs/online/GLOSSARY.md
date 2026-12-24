@@ -16,6 +16,7 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | market | mercado | mercado | Where governors trade; also the building |
 | offer | oferta | oferta | What somebody else buys or sells |
 | order | orden | ordem | What the player buys or sells, and what they command |
+| rule | regla | regra | What a city buys or sells by itself, every month |
 | shipment | transporte | transporte | Goods on their way |
 | outside the walls | fuera de las murallas | fora das muralhas | Where goods wait that do not fit in the city |
 | news | noticias | notícias | What changes the price of a good for some hours |

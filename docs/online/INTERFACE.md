@@ -24,7 +24,9 @@ looked at, "C:" is what was only read in the code.
   beside the focus of the keyboard is in the pictures.
 - **The windows of the original game** (advisors, buildings, menu above, questions with ✓ and ✗) are as they were: they have their
   own keys, and stay out of this list. The advisor about Rome (`rome_advisor.c`) takes the place of the imperial one and works like
-  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map.
+  the others: its only button needs the mouse, but it opens the requests of `goals.c`, that the keyboard reaches from the map. The one of
+  trade is new, and has [a table of its own](#trade-advisor-trade_advisorc). `resource_settings.c` has no limits to import and to
+  export online, because nothing follows them: a line says where that is now.
 - The letters of the game have no Cyrillic, Greek or Asian glyphs in the western versions: names and messages in them are shown as
   `?`.
 
@@ -174,9 +176,48 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Accessibility | | Meets | | | `market.txt` has a half with the keyboard only |
 | Integrity | "Buy at" and "Sell at" | Meets | The own order counted as the best price, but a city never trades with itself: the price that was proposed bought nothing | Medium | Only the orders of others. `market.txt`, P: `market-own-order` |
 | Accessibility | Rows of goods and offers (2.5.8) | Meets | 21 and 20 of height, one next to the other | Low | 24 from 656 of height on. Below that all 21 goods have to fit, and the keyboard is the other way. P |
+| Task and hierarchy | Orders of a rule | Meets | Cancelled by hand, they would be back the next month | Medium | They say that a rule placed them, and in the place of "Cancel" there is the rule. P: `rules-market` |
 | Adaptation | 800x600, 1024x768 | Meets | | | P in two languages |
 | Performance | Offers that change | Meets | See `ui_row()` | | `ui_test` |
 | Performance | 9000 orders | Meets | 32 ms for each frame: every price of the list looked at all orders | High | All prices at once, and only after a change: 5 ms |
+
+## Trade advisor: `trade_advisor.c`
+
+It takes the place of the original one, and shows what the [rules](ARCHITECTURE.md#rules-of-trade) of a city do.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | A row for each good: what there is, its rule, what others pay and ask, how it goes. Seven rows at a time, those with a rule first | | P: `rules-all` |
+| Identity | Situation (1.4.1) | Meets | Green, sand or red, and always a word: "Selling", "Has enough", "Port closed" | | P |
+| Navigation | Shortcuts | Meets | The good opens its rule, and its prices open the market at that good. Escape comes back | | `trade-rules.txt` |
+| Text | Three languages in 554 pixels | Meets | "they pay 126" and "14 Dn below your limit" were cut | Medium | Shorter words, and the whole sentence in the tooltip. No text is cut in the three languages |
+| Interaction | "Accept 152" | Meets | One click puts the price of now in the rule, and only appears if the price is what is in the way | | `trade-rules.txt`, P: `rules-accepted` |
+| Actions with impact | "Pause all" | Meets | Takes every lot out of the market. The tooltip says it before, and the same button goes back: no question | | P: `rules-paused` |
+| Integrity | Why a rule stands still | Meets | Price, nobody there, denarii, limit of the hour, room, port, or nothing to do: each has its words and what to do about it in the tooltip | | P: `rules-all`, `rules-all-small-end` |
+| Integrity | The market changes before the month ends | Meets | What the others offer is compared here all the time: a rule that will find somebody says "Trades soon" | | C |
+| Accessibility | Keyboard (2.1.1), rows (2.5.8) | Meets | 39 of height, the button of a row 24 | | `trade-rules.txt` has a part with the keyboard only |
+| Accessibility | The help and the row of advisors below | Fails | They are of the original game, and have their own keys: 1 to 9, 0, `-` | Low | As in all the advisors |
+| Adaptation | 800x600 | Meets | It is a window of 640x480 | | P: `rules-all-small` |
+| Performance | A good that gets a rule while it is seen | Meets | The rows would change places under the mouse | High | They are sorted when the advisor opens. `ui_row()` too |
+
+## A rule of trade: `trade_rule.c`
+
+Also the limit of what all of them spend in an hour.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | No rule, sell or buy; price and amount; what it will do, in a sentence with those numbers | | P: `rule-sell`, `rule-buy` |
+| Identity | | Meets | The same buttons and numbers as an order of the market | | P |
+| Navigation | | Meets | Opens from the advisor, from the market and from an own order, and goes back there | | `trade-rules.txt` |
+| Text | | Meets | | | P in three languages |
+| Interaction | "Save" | Meets | Off until something changes, and while it travels. Says why | | `expect_explained` |
+| Interaction | Price of now | Meets | Beside the price, and one click takes it | | P: `rule-sell` |
+| Actions with impact | Sell food | Meets | The city would sell what it eats | High | A new rule proposes to keep half of what there is. P: `rule-sell` |
+| Actions with impact | More than fits, or dearer than Rome | Meets | Said below, and not refused | | C |
+| Integrity | A good that nobody can trade | Meets | "Sell" and "Buy" are off, with the reason | | C |
+| Accessibility | | Meets | | | `trade-rules.txt` |
+| Adaptation | 800x600 | Meets | 544x384 | | C |
+| Performance | | Does not apply | A few buttons | | |
 
 ## Goals and glory: `goals.c`
 

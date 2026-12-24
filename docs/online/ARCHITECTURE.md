@@ -117,7 +117,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
 - A city has a single purse, its treasury. The salary and the savings of the governor, gifts to Caesar and bets of the original game
   are refused online (`SIM_ERR_NOT_ALLOWED`) and have no screen; the city pays its games, and the mint gives everything to it.
   `city_emperor_give_up_savings()` brings the savings of older cities to the treasury in their first month. In the place of the imperial
-  advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute.
+  advisor there is `src/window/online/rome_advisor.c`: what Rome asks for, what it pays, and the tribute. In the place of the one of
+  trade, whose limits are for caravans that never come, there is `trade_advisor.c`: the [rules](#rules-of-trade) of the city.
 
 - A city in debt has a way out: `src/online/debt.c`. The original game lets a city owe 5,000 Dn for what it builds, and with more
   than that it builds nothing but wells. A city that never had a collector could not build the forum that would save it, and paid 10 %
@@ -144,7 +145,8 @@ Denarii and goods live inside the cities. The empire only holds them while in tr
   `Notice::TradeFailed`, because the request itself was answered long before.
 - Match: best price first, then the oldest order, at the price of the order that was waiting. The ledger moves the denarii to the
   seller (`SIM_SYS_TREASURY_CREDIT`) and creates a shipment. A buyer who offered more gets the difference back at once. A city
-  never trades with itself: its own orders are skipped.
+  never trades with itself: its own orders are skipped. Between a player and a [neighbour](#neighbours) it is always the price of the
+  neighbour, whoever was there first.
 - Shipments take real time: a straight line between the cities, by sea if both have a coast, which takes half as long. By sea
   they can be stopped, see [At sea](#at-sea).
 - Arrival: `SIM_SYS_IMPORT`. What does not fit in the warehouses stays at the gates and is tried again, less and less often, or at
@@ -196,6 +198,35 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 - `economy::audit` compares the ledger with the orders, the shipments, the gates, the tributes and Rome. The property test
   (`src/economy/tests/everything.rs`) does thousands of random things to some cities, with crashes in the middle, and at the
   end nothing may be missing.
+
+### Rules of trade
+
+`economy/rules.rs`, `migrations/0015_trade_rules.sql`: "sell what there is above 10 loads for 170 or more", "buy for 62 or less until there
+are 40". One for each good of a city at the most, and `[economy.rules]` has the [numbers](ECONOMY.md#rules-of-trade).
+
+- **When.** After the report of each month the simulation is asked what the city has (`Request::Summary`), if its governor is there or it goes
+  on slowly without him (`Stage::is_watched`, `is_resting`). It answers after everything that it was asked before, so what is in its
+  warehouses and what is still in `crossings` are never counted twice. No rule wakes up a city, and none works during a siege.
+- **Out of the way of others.** One question to the database, outside of any unit, tells whether the rules have something to do
+  (`economy::rules::is_idle`). A city without rules, or whose rules wait or have enough, does not take the turn of anybody in the empire.
+- **How much.** To sell: what is stored and outside of the walls, less what was asked for and has no answer yet, less what is kept.
+  To buy: the amount, less what is stored, outside, on its way, asked for and in the market. It ends at what is left in the
+  hour, and of the treasury. If loads of that good are outside of the walls the rule waits: the city has just said that they do not fit.
+- **An order as any other**, through `orders`, `crossings` and the ledger. The rule asks for as much as others want now at its price or a better one,
+  plus what is missing in its lot, and when the city has answered the order meets those of the others, the best price first. What is left
+  joins the lot, which is a new order with a new place in the row, and what is more than a lot goes home. The market never shows how
+  much a city has.
+- **Its lot is not one of the orders that a governor may have** (`max_orders`), and he is told which orders are of his rules
+  (`RuleUpdate::Order`). To the others they look like any order.
+- **It follows the rule.** With another side or price, a pause or without the rule the lot goes home at once, and what was asked for is given back
+  when the city answers. With another amount it stays, and the next month corrects it. If the city has less than what it keeps, the
+  lot gives back what is missing. During a siege no rule changes, as no order is cancelled.
+- **Little noise.** A trade by a rule is no notice. `trade_rule_deals` keeps the sums of the last hour in steps of five minutes for the
+  advisor, and the summary of what happened while he was away counts them as the others. Who traded with it by hand is told.
+  A rule that does not work says why (`RuleState`), and is never `TradeFailed`.
+- What the others offer changes sooner than a month passes, so the client compares it with the rule by itself
+  (`src/online/client/trade_rules.c`).
+- `economy::audit` also checks that a rule has one lot at the most and asks for one thing at a time.
 
 ## War
 
@@ -597,7 +628,7 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   sieges to begin, 22 ms for one to end. 500 armies that wait for the same minute need 5.6 s, in units of ten sieges.
 - `cargo test -p claudius-world` runs the server with fake cities (`claudius_world::testing`), killing workers, servers and
   connections. The tests in `tests/world/real.rs` use the real worker, `cargo build --release -p claudius-sim-worker` first.
-  `tests/world/economy.rs` makes two of those cities trade and needs `citygen` too:
+  `tests/world/economy.rs` makes two of those cities trade, by hand and by their rules, and needs `citygen` too:
   `cargo build --release -p claudius-sim-sys --features testkit --example citygen`. Build both again after changing the engine.
   With `--garrison` it makes peace with the natives for 228 days: they may kill a soldier on his way to or from his fort, which is
   a rule of the game, and the tests of wars count every soldier.
@@ -612,7 +643,8 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   server. `cargo test --release -p claudius-world --lib rules -- --ignored --nocapture` measures a realm with 1000 cities, 9000
   orders and a year behind it: 50 ms for somebody who connects, 1 to 3 ms for each timer, 3 ms for all the rankings and half a
   second for the end of a season. It also says which tables were read without an index.
-  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms.
+  `stage::effects -- --ignored` does it with the month of a city: 4.5 ms, nearly all of it trips of 0.34 ms. A city with a rule for every good
+  needs 26 more questions in the worst month, when all of them place an order, and none if there is nothing to do.
 - `cargo test --release -p claudius-sim-sys --test towns` besieges neighbours of every strength with armies of several sizes, and
   `--test livelihood` lets a city of 800 people live from what the neighbours buy. `cargo test -p claudius-world --lib
   neighbours::tests::day -- --ignored --nocapture` prints a day of empires with 2, 10 and 60 players: what they earn and pay, and

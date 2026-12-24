@@ -118,6 +118,24 @@ the same model:
 122, 80 and 42. The first half an hour is there to sell them or to build a warehouse, and nothing is lost while he is away. A sack
 takes all of them: each soldier that is alive carries 4 loads home, so a full legion of 16 carries 64, and the rest burns.
 
+### Rules of trade
+
+A city can buy and sell by itself, as its governor told it in the trade advisor: one rule for each good, that either sells what there
+is above an amount or buys until there is that much, never past a price. [How it works](ARCHITECTURE.md#money-and-goods).
+The numbers are in `[economy.rules]`:
+
+- **10 loads** are what a rule leaves in the market at the most (`lot`), filled up again every month of the city. Whoever already
+  pays the price, or asks for less, gets or sells more at once: up to 200 loads a month, like any other order.
+- **6,000 Dn an hour** are what all the rules of a city may spend, until its governor chooses something else (`budget`). They share it in the
+  order of the goods.
+- **500 Dn** are always left in the treasury (`treasury`), so a rule never makes a debt nor leaves the wages unpaid.
+- They work once for each month of the city, 40 seconds with the governor in it and 400 in the slow time after he left. A city that sleeps,
+  or that is under siege, trades nothing. A rule is not attention: a game that was left open goes back to the map as before.
+- Nothing is dearer or cheaper for a rule, and Rome is not one of those it trades with, because its quotas are for who comes for them.
+- **Neighbours deal at their own price**, also when the order of the player was there before theirs. An order that waits for them at 60
+  used to pay 60 to a neighbour who came asking for 45, while who had looked a minute later paid 45. The prices of the neighbours are the same
+  as before, so still nobody earns by moving goods in a circle. Between two players it is the price of who was waiting.
+
 ## The great work
 
 [What it is](ARCHITECTURE.md#the-great-work). For each 2,000 people, with the goods at the price of the original game:
@@ -205,7 +223,7 @@ worst, and has fish: a city by the sea eats with 6 workers what a farm does with
 - **A single purse.** What a city has is in its treasury. The salary, savings, gifts and bets of the original game are refused by the
   engine, and the savings of older cities go to the treasury in their first month.
 - **Nobody earns with a game that was left open.** After an hour without orders, messages or requests (`simulation.attention_time`)
-  the player goes back to the map, and the city goes on as without its governor. A grown city earned 1,090,000 in a day of 24 hours at
+  the player goes back to the map, and the city goes on as without its governor. What its rules of trade do is not attention. A grown city earned 1,090,000 in a day of 24 hours at
   full speed; now it is 154,000: the hour, and 2.4 hours of the slow time.
 - Accepted as they are: taxes, which only cost who raises them; what sieges and tributes take; orders at up to 1,000 % of the price between
   friends, which are gifts and count for the rankings only at the normal price.
