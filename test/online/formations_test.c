@@ -229,8 +229,8 @@ int main(void)
             check_formation(troops[i], layouts[j]);
         }
     }
-    const char *const morale[] = { "#define BREAKING_MORALE " };
-    check(find_in_source("src/online/war_battle.c", morale, 1), ONLINE_BREAKING_MORALE, "morale at which it breaks", 0, 0);
+    const char *const morale[] = { "#define WAR_BREAKING_MORALE " };
+    check(find_in_source("src/online/war_internal.h", morale, 1), ONLINE_BREAKING_MORALE, "morale at which it breaks", 0, 0);
     online_formation_effect effect;
     online_formation_effect_get(FIGURE_FORT_LEGIONARY, FORMATION_DOUBLE_LINE_1, &effect);
     // he looks for somebody who is nearer than that, and not as far as that

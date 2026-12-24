@@ -40,7 +40,7 @@ typedef struct {
     int damage_cap_percent;   /**< Not more than this can be destroyed, 0 if it is not known */
 } online_battle_info;
 
-/** In a siege a legion that fought loses its courage at this morale. A copy of war_battle.c, watched by formations_test.c */
+/** In a siege a legion that fought loses its courage at this morale. A copy of war_internal.h, watched by formations_test.c */
 #define ONLINE_BREAKING_MORALE 45
 
 typedef struct {
