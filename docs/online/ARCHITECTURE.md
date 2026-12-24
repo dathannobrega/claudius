@@ -296,6 +296,14 @@ older snapshot is read as its beginning.
   corrects the place of a legion while it wins must not lose for that. Without a fight it is a move like any other and free, so
   a late order does no harm. `war_get_withdrawal()` tells the screens whether it can be given. The computer uses it when it waits
   for its broken legions.
+- **Holding a place.** `SIM_CMD_LEGION_STANCE` with `SIM_STANCE_HOLD` tells a legion to stand where it was sent and to do the
+  rest by itself. It turns to the closest enemy until it fights, comes back to its place after it broke, and only leaves it
+  for somebody who throws at it and is alone. While it stands in line there a blow takes less from it
+  (`damage_in_line_of_...`), but on its back a quarter more. So a few in a good place can stop many. Without that order
+  nothing changes, the computer that attacks does not use it and neither do the neighbours, so whoever does not know it finds
+  the battles that he knows. In a siege it is for that siege. In peace it is a plan, like the rally points: the legion does it
+  when the computer defends the city of an absent governor, unless the enemies are already near the heart of the city.
+  `war_get_stance()` tells the screens what a legion was told, what it does, and where it looks.
 - **The stage** (`war_stage`: approach, walls, streets, heart) is what the screens explain, together with the wall that the
   attackers dig. The officers of the city also use it, to look again at where the attack comes from.
 - **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can
@@ -702,12 +710,13 @@ wrong. `tests/world/versions.rs` plays with a game of the last version on a serv
   those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
   that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: eight minutes, the attacker
   wins half of the times without walls and one of five against four towers.
-  With `--plans formation,flank` one side is not the computer but a plan of `tests/common/plans.rs`, which gives two orders
-  every two seconds as somebody with a mouse does: `3v4` are three legions with the plan against four without it, and in half
-  of the battles they attack. That says whether the better commander can win with fewer soldiers. Each percentage has its
-  interval, because 48 battles say it with an error of 14 points: compare two versions with the same samples, and with
-  `--samples 48` or more, since on some lands one side nearly always wins. A battle is over in other places after a
-  change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
+  With `--types all` each army has only one kind of soldiers. With `--plans formation,flank` one side is not the computer but
+  a plan of `tests/common/plans.rs`, which gives two orders every two seconds as somebody with a mouse does: `3v4` are three
+  legions with the plan against four without it, and in half of the battles they attack. That says whether the better
+  commander can win with fewer soldiers. Each percentage has its interval, because 48 battles say it with an error of 14
+  points: compare two versions with the same samples, and with `--samples 48` or more, since on some lands one side nearly
+  always wins. A battle is over in other places after a change of the rules, so `claudius-world replay` only repeats those of
+  the same version. `cargo test --release -p
   claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who
   changed it leave the city of the server. The settings are part of the hash: compare hashes only between builds of the same code.

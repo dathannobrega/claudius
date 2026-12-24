@@ -917,6 +917,10 @@ static void update_directions(void)
     {
         if (m->in_use && !m->is_herd) {
             update_direction(m->id, figure_get(m->figures[0])->direction);
+            int front = m->missile_fired ? -1 : war_front(m->id);
+            if (front >= 0) {
+                m->direction = front;
+            }
         }
     }
 }

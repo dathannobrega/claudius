@@ -54,6 +54,14 @@ static const struct {
     [SIM_WAR_WITHDRAWAL_TICKS] = { "withdrawal_ticks", 100, 0, 1200 },
     [SIM_WAR_WITHDRAWAL_WAIT_TICKS] = { "withdrawal_wait_ticks", 300, 0, 12000 },
     [SIM_WAR_WITHDRAWAL_MORALE] = { "withdrawal_morale", 5, 0, 50 },
+    /*
+     * What a blow takes from a legion that holds its place, in percent of the usual, and what it takes if it comes from behind.
+     * With them three legions that hold their line win two of five battles against four. Whoever attacks has to leave his line
+     * again and again, so it helps him less often and it is worth more when it does
+     */
+    [SIM_WAR_DAMAGE_IN_LINE_OF_ATTACKERS] = { "damage_in_line_of_attackers", 70, 10, 100 },
+    [SIM_WAR_DAMAGE_IN_LINE_OF_CITY] = { "damage_in_line_of_city", 85, 10, 100 },
+    [SIM_WAR_DAMAGE_BEHIND_LINE] = { "damage_behind_line", 125, 100, 500 },
 };
 
 typedef char assert_place_for_all_numbers[SIM_WAR_NUMBER_MAX <= WAR_PLACES_FOR_NUMBERS ? 1 : -1];
@@ -212,15 +220,15 @@ static int take_thousandths(const figure *target, int damage, int thousandths)
     return (damage * thousandths + (war.battle.ticks * 37 + (int) target->id * 611) % 1000) / 1000;
 }
 
-static int get_damage(const figure *target, int damage)
+static int get_damage(const figure *target, int damage, int percentage)
 {
-    return take_thousandths(target, damage,
-        war_number(figure_is_invader(target) ? SIM_WAR_DAMAGE_TO_ATTACKERS : SIM_WAR_DAMAGE_TO_CITY));
+    int thousandths = war_number(figure_is_invader(target) ? SIM_WAR_DAMAGE_TO_ATTACKERS : SIM_WAR_DAMAGE_TO_CITY);
+    return take_thousandths(target, damage, thousandths * percentage / 100);
 }
 
-int war_blow_damage(const figure *target, int damage)
+int war_blow_damage(const figure *f, const figure *target, int damage)
 {
-    return is_in_siege(target) ? get_damage(target, damage) : damage;
+    return is_in_siege(target) ? get_damage(target, damage, war_blow_percentage(f, target)) : damage;
 }
 
 int war_missile_damage(const figure *missile, const figure *target, int damage)
@@ -229,7 +237,7 @@ int war_missile_damage(const figure *missile, const figure *target, int damage)
         return damage;
     }
     return missile->type == FIGURE_BOLT ? take_thousandths(target, damage, war_number(SIM_WAR_DAMAGE_OF_BOLTS)) :
-        get_damage(target, damage);
+        get_damage(target, damage, 100);
 }
 
 int war_first_image_of_blow(const figure *f, int offset)

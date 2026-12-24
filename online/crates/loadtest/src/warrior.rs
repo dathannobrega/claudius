@@ -4,8 +4,8 @@ use crate::governor::Random;
 use claudius_net::abi::{CnBattle, EventType, MissionCode, ReplyCode};
 use claudius_net::{Client, Event};
 use claudius_protocol::kinds::{
-    CMD_LEGION_LAYOUT, CMD_LEGION_MOVE, CMD_LEGION_RALLY, CMD_LEGION_RETURN, CMD_LEGION_WITHDRAW, FACTION_ATTACKER,
-    FACTION_CITY,
+    CMD_LEGION_LAYOUT, CMD_LEGION_MOVE, CMD_LEGION_RALLY, CMD_LEGION_RETURN, CMD_LEGION_STANCE, CMD_LEGION_WITHDRAW,
+    FACTION_ATTACKER, FACTION_CITY,
 };
 use claudius_protocol::{BattleId, CityId, SimInput, StreamKey};
 use std::collections::{HashMap, HashSet};
@@ -104,6 +104,7 @@ impl Warrior {
             1..=2 => (CMD_LEGION_LAYOUT, vec![legion, self.random.below(LAYOUTS)]),
             3 => (CMD_LEGION_RALLY, vec![legion, x, y, self.random.below(LAYOUTS)]),
             4 => (CMD_LEGION_WITHDRAW, vec![legion, x, y]),
+            5 => (CMD_LEGION_STANCE, vec![legion, self.random.below(2)]),
             _ => (CMD_LEGION_MOVE, vec![legion, x, y]),
         };
         SimInput::new(kind, faction, args)

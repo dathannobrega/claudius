@@ -12,7 +12,11 @@
 //!   --save       writes what the table is made of, for `--against`, which prints the summary of another version beside this one
 //! battles --plans formation,reserve [--opponent computer] [-j PROCESSES] [--samples N] [--sizes 3v4,3v3] [--walls no]
 //!   what a plan of tests/common/plans.rs is worth: 3v4 are three legions with the plan against four of the opponent, and in
-//!   half of the battles they attack. No plan and no size is chosen after seeing who won
+//!   half of the battles they attack. What a governor leaves for when he is away (absent-...) always defends, and so does
+//!   the computer when it is one of the plans. No plan and no size is chosen after seeing who won
+//! battles --types infantry,archer [-j PROCESSES] [--samples N] [--sizes 3v3]
+//!   an army with only one kind of soldiers against an army of each other kind. In half of the battles it attacks. The type can
+//!   be `all`, and with a plan after a colon that army has it: infantry:column
 //! battles --leave [--samples N]
 //!   what happens to a legion that is told to leave its fight, with an order to move and with one to withdraw
 //! battles --trace LAND SEED ATTACKERS DEFENDERS TOWERS [MIX] [TICKS] [PLAN OF THE ATTACKER] [PLAN OF THE CITY]
@@ -68,6 +72,12 @@ const HOPELESS: [Size; 4] = [(1, 3), (1, 4), (1, 5), (2, 5)];
 /// Both sides have the same kinds of soldiers, from another place of this list in each sample.
 const MIX: [i32; 6] = [LEGIONARY, JAVELIN, LEGIONARY, INFANTRY, MOUNTED, ARCHER];
 
+/// For `--types`.
+const KINDS: [(&str, i32); 5] =
+    [("legionary", LEGIONARY), ("infantry", INFANTRY), ("mounted", MOUNTED), ("javelin", JAVELIN), ("archer", ARCHER)];
+/// From this one on the mix of a job says that each army has only one kind.
+const TYPES: usize = 10_000;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Job {
     city: usize,
@@ -102,7 +112,21 @@ impl Job {
         }
     }
 
-    fn kinds(&self, legions: usize) -> Vec<i32> {
+    /// An army of one kind of soldiers against an army of another one.
+    fn of_types(self, attacker: usize, city: usize) -> Job {
+        Job { mix: TYPES + attacker * KINDS.len() + city, ..self }
+    }
+
+    fn types(&self) -> Option<[usize; 2]> {
+        self.mix.checked_sub(TYPES).map(|types| [types / KINDS.len(), types % KINDS.len()])
+    }
+
+    fn kinds(&self, side: u8) -> Vec<i32> {
+        let is_attacker = side == FACTION_ATTACKER;
+        let legions = if is_attacker { self.attackers } else { self.defenders };
+        if let Some(types) = self.types() {
+            return vec![KINDS[types[usize::from(!is_attacker)]].1; legions];
+        }
         (0..legions).map(|i| MIX[(self.mix + i) % MIX.len()]).collect()
     }
 }
@@ -119,6 +143,8 @@ struct Battle {
     destroyed_percent: f64,
     /// Milliseconds of a tick: average, 99% and the worst.
     load: [f64; 3],
+    /// Of the commanders: attacker, city.
+    orders: [u32; 2],
 }
 
 impl Battle {
@@ -134,7 +160,7 @@ impl Battle {
 
     fn to_line(&self) -> String {
         format!(
-            "{} {} {} {} {} {} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             self.job.to_words(),
             i32::from(self.has_attacker_won),
             self.reason,
@@ -146,13 +172,15 @@ impl Battle {
             self.destroyed_percent,
             self.load[0],
             self.load[1],
-            self.load[2]
+            self.load[2],
+            self.orders[0],
+            self.orders[1]
         )
     }
 
     fn from_line(line: &str) -> Battle {
         let n: Vec<f64> = line.split_whitespace().map(|word| word.parse().expect("a number")).collect();
-        assert_eq!(n.len(), 18, "{line}");
+        assert_eq!(n.len(), 20, "{line}");
         Battle {
             job: Job::from_numbers(&n),
             has_attacker_won: n[7] != 0.0,
@@ -162,6 +190,7 @@ impl Battle {
             defenders: (n[12] as i32, n[13] as i32),
             destroyed_percent: n[14],
             load: [n[15], n[16], n[17]],
+            orders: [n[18] as u32, n[19] as u32],
         }
     }
 }
@@ -197,19 +226,19 @@ impl Conditions {
     }
 
     fn army(&self, job: &Job) -> Army {
-        let kinds = job.kinds(job.defenders);
+        let kinds = job.kinds(FACTION_CITY);
         kinds[job.defenders - self.help..].iter().map(|&kind| (kind, 16, 16, 100, 1)).collect()
     }
 }
 
 fn prepare(sim: &mut Sim, job: &Job, conditions: &Conditions) {
-    let kinds = &job.kinds(job.defenders)[..job.defenders - conditions.help];
+    let kinds = &job.kinds(FACTION_CITY)[..job.defenders - conditions.help];
     assert_eq!(sim.set_garrison_of(kinds, 16, true, 90), kinds.len() as i32, "a fort for each legion");
     if let Some(towers) = job.towers {
         // some cities have no space for all of the 16
         assert!(sim.build_walls(14, towers, true) >= Some(towers.min(8)), "{job:?}: towers");
     }
-    let army: Army = job.kinds(job.attackers).iter().map(|&kind| (kind, 16, 16, 90, 1)).collect();
+    let army: Army = job.kinds(FACTION_ATTACKER).iter().map(|&kind| (kind, 16, 16, 90, 1)).collect();
     let [attacker, city] = job.plans.map(|plan| PLANS[plan]);
     begin_with(sim, [LONG, 20, city.control(), attacker.control()], &conditions.numbers, &army);
     if conditions.minutes == 0.0 {
@@ -250,6 +279,7 @@ fn run_job(sim: &mut Sim, job: Job, conditions: &Conditions) -> Battle {
         ),
         destroyed_percent: f64::from(outcome.destroyed) * 100.0 / f64::from(outcome.before.max(1)),
         load: [average, times[times.len() * 99 / 100], times[times.len() - 1]],
+        orders: commanders.map(|commander| commander.given),
     }
 }
 
@@ -354,6 +384,18 @@ fn choose_duels(plans: &[usize], opponent: usize, sizes: &[Size], walls: &[Optio
         for &(own, others) in sizes {
             for &towers in walls {
                 for sample in 0..samples {
+                    if PLANS[plan].only_defends() {
+                        let (city, mix) = choose_sample(sample);
+                        jobs.push(Job {
+                            city,
+                            attackers: others,
+                            defenders: own,
+                            towers,
+                            mix,
+                            plans: [opponent, plan],
+                        });
+                        continue;
+                    }
                     let (city, mix) = choose_sample(sample / 2);
                     let (attackers, defenders, plans) =
                         if sample % 2 == 0 { (own, others, [plan, opponent]) } else { (others, own, [opponent, plan]) };
@@ -363,6 +405,48 @@ fn choose_duels(plans: &[usize], opponent: usize, sizes: &[Size], walls: &[Optio
         }
     }
     jobs
+}
+
+/// Each type of `names` against all the other ones. The one of the row is the first one of the size.
+fn choose_types(names: &str, sizes: &[Size], samples: usize) -> Vec<Job> {
+    let (names, plan) = names.split_once(':').unwrap_or((names, "computer"));
+    let plan = Plan::by_name(plan);
+    let is_chosen = |name: &str| names == "all" || names.split(',').any(|other| other == name);
+    let mut jobs = Vec::new();
+    for &(own, others) in sizes {
+        for (row, (name, _)) in KINDS.iter().enumerate() {
+            let first = if names == "all" { row + 1 } else { 0 };
+            for column in (first..KINDS.len()).filter(|&column| column != row && is_chosen(name)) {
+                for sample in 0..samples {
+                    let (city, mix) = choose_sample(sample / 2);
+                    let job = Job { city, attackers: own, defenders: others, towers: None, mix, plans: [plan, 0] };
+                    jobs.push(if sample % 2 == 0 {
+                        job.of_types(row, column)
+                    } else {
+                        Job { attackers: others, defenders: own, plans: [0, plan], ..job }.of_types(column, row)
+                    });
+                }
+            }
+        }
+    }
+    jobs
+}
+
+fn print_types(results: &[Battle], samples: usize) {
+    for cell in results.chunks(samples) {
+        let [row, column] = cell[0].job.types().expect("types");
+        let won = cell.iter().enumerate().filter(|(i, r)| r.has_attacker_won == (i % 2 == 0)).count();
+        let minutes: Vec<f64> = cell.iter().map(|r| r.minutes()).collect();
+        println!(
+            "{}v{} {:10} against {:10} {}   {:4.1} min",
+            cell[0].job.attackers,
+            cell[0].job.defenders,
+            KINDS[row].0,
+            KINDS[column].0,
+            victories(won, cell.len()),
+            percentile(&minutes, 50)
+        );
+    }
 }
 
 fn name_of_walls(towers: Option<i32>) -> String {
@@ -395,29 +479,40 @@ fn victories(won: usize, battles: usize) -> String {
 }
 
 fn print_duels(results: &[Battle], samples: usize) {
-    let title = "victories of the plan      attacking  defending  minutes: 50% 90%   soldiers left of the winner";
+    let title =
+        "victories of the plan      attacking  defending  minutes: 50% 90%   soldiers left of the winner   orders";
     println!("{:32}{title}", "");
     for cell in results.chunks(samples) {
         let has_won = |r: &Battle, is_attacker: bool| r.has_attacker_won == is_attacker;
         // the first one of each pair attacks, see choose_duels()
+        let job = &cell[0].job;
+        let only_defends = PLANS[job.plans[1]].only_defends() && cell[cell.len() - 1].job.plans == job.plans;
+        let attacks = |i: usize| i.is_multiple_of(2) && !only_defends;
         let (mut attacking, mut defending) = (0, 0);
         for (i, r) in cell.iter().enumerate() {
-            attacking += usize::from(i % 2 == 0 && has_won(r, true));
-            defending += usize::from(i % 2 == 1 && has_won(r, false));
+            attacking += usize::from(attacks(i) && has_won(r, true));
+            defending += usize::from(!attacks(i) && has_won(r, false));
         }
-        let job = &cell[0].job;
-        let name =
-            format!("{} {}v{}, {}", PLANS[job.plans[0]].name, job.attackers, job.defenders, name_of_walls(job.towers));
+        let num_attacks = (0..cell.len()).filter(|&i| attacks(i)).count();
+        let (plan, own, others) = if only_defends {
+            (job.plans[1], job.defenders, job.attackers)
+        } else {
+            (job.plans[0], job.attackers, job.defenders)
+        };
+        let name = format!("{} {own}v{others}, {}", PLANS[plan].name, name_of_walls(job.towers));
         let minutes: Vec<f64> = cell.iter().map(|r| r.minutes()).collect();
         let left: Vec<f64> = cell.iter().map(|r| r.winner_left()).collect();
+        let orders: Vec<f64> =
+            cell.iter().enumerate().map(|(i, r)| f64::from(r.orders[usize::from(!attacks(i))])).collect();
         println!(
-            "{name:32}{}  {attacking:3}/{:<3}    {defending:3}/{:<3}    {:4.1} {:4.1}          {:3.0}%",
+            "{name:32}{}  {attacking:3}/{:<3}    {defending:3}/{:<3}    {:4.1} {:4.1}          {:3.0}% {:20.0}",
             victories(attacking + defending, cell.len()),
-            cell.len().div_ceil(2),
-            cell.len() / 2,
+            num_attacks,
+            cell.len() - num_attacks,
             percentile(&minutes, 50),
             percentile(&minutes, 90),
-            percentile(&left, 50)
+            percentile(&left, 50),
+            percentile(&orders, 50)
         );
     }
 }
@@ -700,6 +795,7 @@ fn main() {
             "--against",
             "--plans",
             "--opponent",
+            "--types",
         ];
         let known = known.contains(&pair[0].as_str());
         assert!(known && pair.len() == 2, "I do not understand {pair:?}, see the top of battles.rs");
@@ -717,7 +813,10 @@ fn main() {
         text.split(',').map(|walls| (walls != "no").then(|| walls.parse().expect("a number of towers"))).collect()
     });
     let is_duel = options.contains_key("--plans");
-    let mut jobs = if let Some(names) = options.get("--plans") {
+    let has_types = options.contains_key("--types");
+    let mut jobs = if let Some(names) = options.get("--types") {
+        choose_types(names, &sizes.unwrap_or_else(|| vec![(3, 3)]), samples)
+    } else if let Some(names) = options.get("--plans") {
         let plans: Vec<usize> = names.split(',').map(Plan::by_name).collect();
         let opponent = Plan::by_name(options.get("--opponent").unwrap_or(&"computer"));
         let sizes = sizes.unwrap_or_else(|| vec![(3, 3), (3, 4), (2, 3), (2, 4)]);
@@ -743,6 +842,10 @@ fn main() {
         std::fs::write(file, answers.join("\n") + "\n").expect("file");
     }
     let results: Vec<Battle> = answers.iter().map(|line| Battle::from_line(line)).collect();
+    if has_types {
+        print_types(&results, samples);
+        return print_load(&results);
+    }
     if is_duel {
         print_duels(&results, samples);
         return print_load(&results);

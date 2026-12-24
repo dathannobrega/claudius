@@ -254,6 +254,10 @@ max_legions = 3
 #: withdrawal_ticks = 100
 #: withdrawal_wait_ticks = 300
 #: withdrawal_morale = 5          # points of courage that it loses
+# What a blow takes from a legion that was told to hold its place, in percent of the usual, and what it takes on its back
+#: damage_in_line_of_attackers = 70
+#: damage_in_line_of_city = 85
+#: damage_behind_line = 125
 
 # Cities that the server governs. For the players they are cities like the others: they trade in the market, and can be besieged.
 # They have no simulation, except during a battle, so they cost nothing.

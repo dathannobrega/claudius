@@ -75,7 +75,7 @@ int war_is_truce(void);
 int war_march_speed(const figure *f, int speed);
 
 /** @return What a blow takes from the soldier who gets it */
-int war_blow_damage(const figure *target, int damage);
+int war_blow_damage(const figure *f, const figure *target, int damage);
 
 /** @return What a missile takes from the soldier who gets it */
 int war_missile_damage(const figure *missile, const figure *target, int damage);
@@ -174,6 +174,28 @@ typedef struct {
 } war_withdrawal;
 
 void war_get_withdrawal(int formation_id, war_withdrawal *withdrawal);
+
+/** What a legion with a stance is doing by itself */
+typedef enum {
+    WAR_STANCE_IN_PLACE = 0,        /**< It is where it was told to be, or on its way back */
+    WAR_STANCE_OBEYS = 1,           /**< It goes where it was told, and does nothing else until it is there */
+    WAR_STANCE_ATTACKS = 2,         /**< It left its place to go for somebody */
+    WAR_STANCE_ACTION_MAX = 3
+} war_stance_action;
+
+typedef struct {
+    int can_choose;             /**< 0 if it is not there, or belongs to somebody who does not command it here */
+    int stance;                 /**< sim_stance: the one of this siege, or in peace the one for when the computer defends */
+    int action;                 /**< war_stance_action, only in a siege */
+    int front;                  /**< Direction from 0 to 7, or -1 while it does not stand in line */
+    int damage_in_line;         /**< What a blow takes from it while it does, in percent of the usual */
+    int damage_behind_line;     /**< The same for the blows on its back */
+} war_stance_info;
+
+void war_get_stance(int formation_id, war_stance_info *info);
+
+/** @return Where a legion that holds its place looks, -1 if it does not */
+int war_front(int formation_id);
 
 /** Where a legion stands when the computer defends the city. @return 0 if the player did not choose a place */
 int war_get_rally_point(int formation_id, int *x, int *y, int *layout);

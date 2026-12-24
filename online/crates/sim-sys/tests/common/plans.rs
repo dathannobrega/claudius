@@ -4,7 +4,7 @@
 
 use crate::common::*;
 use claudius_sim_sys::testkit::Whereabouts;
-use claudius_sim_sys::{Sim, FACTION_ATTACKER, FACTION_CITY};
+use claudius_sim_sys::{Sim, SimError, FACTION_ATTACKER, FACTION_CITY};
 use std::collections::HashMap;
 
 /// The computer plays as in any other siege, and the others stand in line. What each one does besides that is here.
@@ -18,19 +18,39 @@ pub struct Plan {
     has_flank: bool,
     /// Who loses his courage, or is alone against several, leaves the fight and comes back later.
     withdraws: bool,
+    /// All of them hold their places by themselves, so the commander only says where the line is. When the computer commands this is
+    /// what the governor chose for his defence, and means nothing for an attacker.
+    holds: bool,
+    /// The governor also chose where each one stands in his defence, in one line.
+    has_places: bool,
 }
 
-const LINE: Plan =
-    Plan { name: "formation", has_commander: true, has_reserve: false, has_flank: false, withdraws: false };
+const LINE: Plan = Plan {
+    name: "formation",
+    has_commander: true,
+    has_reserve: false,
+    has_flank: false,
+    withdraws: false,
+    holds: false,
+    has_places: false,
+};
+const ABSENT: Plan = Plan { name: "computer", has_commander: false, ..LINE };
 
-pub const PLANS: [Plan; 7] = [
-    Plan { name: "computer", has_commander: false, ..LINE },
+const HOLD: i32 = 1;
+
+pub const PLANS: [Plan; 12] = [
+    ABSENT,
     LINE,
     Plan { name: "reserve", has_reserve: true, ..LINE },
     Plan { name: "flank", has_flank: true, ..LINE },
     Plan { name: "both", has_reserve: true, has_flank: true, ..LINE },
     Plan { name: "withdraw", withdraws: true, ..LINE },
     Plan { name: "all", has_reserve: true, has_flank: true, withdraws: true, ..LINE },
+    Plan { name: "hold", holds: true, ..LINE },
+    Plan { name: "hold-flank", holds: true, has_flank: true, ..LINE },
+    Plan { name: "absent-hold", holds: true, ..ABSENT },
+    Plan { name: "absent-places", has_places: true, ..ABSENT },
+    Plan { name: "absent-line", has_places: true, holds: true, ..ABSENT },
 ];
 
 impl Plan {
@@ -40,6 +60,11 @@ impl Plan {
             .iter()
             .position(|plan| plan.name == name)
             .unwrap_or_else(|| panic!("there is no plan {name:?}: {PLANS:?}"))
+    }
+
+    /// The computer that attacks does not ask anybody.
+    pub fn only_defends(&self) -> bool {
+        !self.has_commander
     }
 
     pub fn control(&self) -> i32 {
@@ -135,15 +160,26 @@ pub struct Commander {
     /// Since when the line stands without a fight.
     quiet_since: u32,
     orders: usize,
+    /// All those that it gave.
+    pub given: u32,
 }
 
 impl Commander {
     pub fn new(side: u8, plan: Plan) -> Commander {
-        Commander { side, plan, posts: HashMap::new(), quiet_since: 0, orders: 0 }
+        Commander { side, plan, posts: HashMap::new(), quiet_since: 0, orders: 0, given: 0 }
+    }
+
+    fn give(&mut self, sim: &mut Sim, kind: u16, args: &[i32]) -> Result<(), SimError> {
+        let result = send(sim, self.side, kind, args);
+        self.given += u32::from(result.is_ok());
+        result
     }
 
     /// Call it before every tick.
     pub fn act(&mut self, sim: &mut Sim, tick: u32) {
+        if !self.plan.has_commander && self.side == FACTION_CITY && self.posts.is_empty() {
+            return self.leave_instructions(sim);
+        }
         if !self.plan.has_commander || !tick.is_multiple_of(TICKS_BETWEEN_LOOKS) {
             return;
         }
@@ -175,6 +211,18 @@ impl Commander {
             self.form_up(sim, &own, &enemies, place, tick);
         }
         self.command(sim, &own, &enemies, tick);
+    }
+
+    /// What a governor who will not be there has chosen before.
+    fn leave_instructions(&mut self, sim: &mut Sim) {
+        if !self.plan.holds && !self.plan.has_places {
+            return;
+        }
+        let battle = info(sim);
+        let (own, enemies) = (look(sim, self.side), look(sim, FACTION_ATTACKER));
+        if battle.is_fighting != 0 && !enemies.is_empty() {
+            self.form_up(sim, &own, &enemies, Some((battle.objective_x + 1, battle.objective_y + 1)), 0);
+        }
     }
 
     /// The computer leads the army to the enemies: how it marches is not what these plans are about.
@@ -228,21 +276,43 @@ impl Commander {
                 (true, false) => 4,
             };
             let (x, y) = if is_wide { (x + aside, y - front.1 * behind) } else { (x - front.0 * behind, y + aside) };
-            if let Some((x, y)) = self.order_move(sim, unit.id, x, y) {
-                self.order_layout(sim, unit.id, layout);
+            let place = if self.plan.has_commander {
+                self.order_place(sim, x, y, |[x, y]| (MOVE, vec![unit.id, x, y]))
+            } else if self.plan.has_places {
+                self.order_place(sim, x, y, |[x, y]| (RALLY, vec![unit.id, x, y, layout]))
+            } else {
+                Some((x, y))
+            };
+            if self.plan.holds && duty != Duty::Flank {
+                self.give(sim, STANCE, &[unit.id, HOLD]).expect("a stance");
+            }
+            if let Some((x, y)) = place {
+                if self.plan.has_commander {
+                    self.order_layout(sim, unit.id, layout);
+                }
                 self.posts.insert(unit.id, Post { duty, x, y, layout, is_away: false, rests_since: 0 });
             }
         }
         self.orders = 0;
     }
 
-    /// To the closest place where they can go.
     fn order_move(&mut self, sim: &mut Sim, id: i32, x: i32, y: i32) -> Option<(i32, i32)> {
+        self.order_place(sim, x, y, |[x, y]| (MOVE, vec![id, x, y]))
+    }
+
+    /// The same order with the closest place where they can go.
+    fn order_place(
+        &mut self,
+        sim: &mut Sim,
+        x: i32,
+        y: i32,
+        order: impl Fn([i32; 2]) -> (u16, Vec<i32>),
+    ) -> Option<(i32, i32)> {
         for radius in 0..7i32 {
             for dy in -radius..=radius {
                 for dx in -radius..=radius {
-                    let is_new = dx.abs().max(dy.abs()) == radius;
-                    if is_new && send(sim, self.side, MOVE, &[id, x + dx, y + dy]).is_ok() {
+                    let (kind, args) = order([x + dx, y + dy]);
+                    if dx.abs().max(dy.abs()) == radius && self.give(sim, kind, &args).is_ok() {
                         self.orders = self.orders.saturating_sub(1);
                         return Some((x + dx, y + dy));
                     }
@@ -254,7 +324,7 @@ impl Commander {
 
     fn order_layout(&mut self, sim: &mut Sim, id: i32, layout: i32) {
         // a legion that broke in this moment does not obey
-        let _ = send(sim, self.side, LAYOUT, &[id, layout]);
+        let _ = self.give(sim, LAYOUT, &[id, layout]);
     }
 
     fn attack(&mut self, sim: &mut Sim, unit: &Unit) {
@@ -282,7 +352,7 @@ impl Commander {
         }
         places.sort_by_key(|&(x, y)| -closest(enemies, x, y).map_or(0, |enemy| enemy.distance(x, y)));
         for (x, y) in places {
-            if send(sim, self.side, WITHDRAW, &[unit.id, x, y]).is_ok() {
+            if self.give(sim, WITHDRAW, &[unit.id, x, y]).is_ok() {
                 self.orders = self.orders.saturating_sub(1);
                 self.posts.get_mut(&unit.id).expect("a post").rests_since = tick;
                 return;
@@ -304,6 +374,9 @@ impl Commander {
                 return;
             }
             let Some(&post) = self.posts.get(&unit.id) else { continue };
+            if self.plan.holds && post.duty != Duty::Flank {
+                continue;
+            }
             let enemy = closest(enemies, unit.at.x, unit.at.y).copied();
             let distance = enemy.map_or(i32::MAX, |enemy| enemy.distance(unit.at.x, unit.at.y));
             if post.rests_since > 0 {

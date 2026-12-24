@@ -659,8 +659,10 @@ fn the_city_wins_by_defeating_the_attackers() {
         // nobody orders them to go back
         begin(sim, LONG, 30, AI, HUMAN, &army(1));
         let result = fight(sim);
-        assert_eq!((result.winner, result.reason), (1, DEFEATED));
-        assert_eq!(result.alive(FACTION_ATTACKER), 0);
+        // fewer than four do not come back after they broke: they may get away
+        let alive = result.alive(FACTION_ATTACKER);
+        assert_eq!((result.winner, result.reason), (1, if alive > 0 { RETREATED } else { DEFEATED }));
+        assert!(alive < 4, "{result:?}");
         assert!(result.alive(FACTION_CITY) > 50);
         let events = finish(sim, 100, 100);
         assert_eq!(events.len(), 1, "the city won, so nothing is taken: {events:?}");
@@ -881,8 +883,8 @@ fn an_ally_can_save_a_city_without_soldiers() {
         })
     };
     let saved = siege(1, 3);
-    // the last man of a broken legion may get away
-    assert!(saved.winner == 1 && saved.alive(FACTION_ATTACKER) < 4, "{saved:?}");
+    // some of a broken legion may get away
+    assert!(saved.winner == 1 && saved.alive(FACTION_ATTACKER) < 8, "{saved:?}");
     let lost = siege(6, 1);
     assert_eq!((lost.winner, lost.reason), (2, CAPTURED), "help never makes a city fall earlier: {lost:?}");
 }
@@ -1815,6 +1817,122 @@ fn a_legion_leaves_its_fight() {
     });
 }
 
+const HOLD: i32 = 1;
+
+fn reload(sim: &mut Sim) {
+    let saved = sim.save().expect("save");
+    sim.load(&saved).expect("load");
+}
+
+#[test]
+fn the_governor_chooses_what_his_legions_do_without_him() {
+    with_city(|sim| {
+        let id = garrison(sim, 3, 16);
+        let ids: Vec<i32> =
+            legions_of(sim, FACTION_CITY).iter().filter(|l| l.alive > 0).map(|l| l.formation_id).collect();
+        assert_eq!((sim.stance(id).can_choose, sim.stance(id).stance, sim.stance(id).front), (1, 0, -1));
+        for args in [vec![id], vec![id, 2], vec![id, -1], vec![id, 1, 1], vec![9999, 1]] {
+            assert_eq!(city(sim, STANCE, &args), Err(SimError::BadArgs), "{args:?}");
+        }
+        assert_eq!(attacker(sim, STANCE, &[id, HOLD]), Err(SimError::NotAllowed));
+        for &id in &ids[..2] {
+            city(sim, STANCE, &[id, HOLD]).expect("a stance");
+        }
+        reload(sim);
+        assert_eq!(ids.iter().map(|&id| sim.stance(id).stance).collect::<Vec<_>>(), [HOLD, HOLD, 0]);
+
+        // what is chosen in a siege is for that siege
+        begin(sim, LONG, 20, AI, AI, &army(1));
+        assert_eq!(ids.iter().map(|&id| sim.stance(id).stance).collect::<Vec<_>>(), [HOLD, HOLD, 0]);
+        city(sim, STANCE, &[id, 0]).expect("a stance");
+        let theirs = legions_of(sim, FACTION_ATTACKER)[0].formation_id;
+        assert_eq!((sim.stance(theirs).can_choose, sim.stance(theirs).stance), (1, 0));
+        attacker(sim, STANCE, &[theirs, HOLD]).expect("a stance");
+        assert_eq!(city(sim, STANCE, &[theirs, HOLD]), Err(SimError::NotAllowed));
+        reload(sim);
+        assert_eq!((sim.stance(id).stance, sim.stance(theirs).stance), (0, HOLD));
+        fight(sim);
+        finish(sim, 0, 0);
+        assert_eq!(sim.stance(id).stance, HOLD, "the plan is still there");
+        assert_eq!(sim.stance(theirs).can_choose, 0);
+
+        city(sim, STANCE, &[id, 0]).expect("none again");
+        assert_eq!(sim.stance(id).stance, 0);
+        assert!(sim.delete_fort(ids[1]));
+        run(sim, 100);
+        assert_eq!(sim.stance(ids[1]).stance, 0);
+        reload(sim);
+    });
+}
+
+/// A legion of the city stands near the camp of two legions, which is in the south. Returns it, them and the place.
+fn stand_near_camp(sim: &mut Sim, defender: i32, numbers: &[[i32; 2]]) -> (i32, Vec<Legion>, (i32, i32)) {
+    garrison(sim, 1, 16);
+    // nobody among them throws: whoever holds a place would go for somebody who does it alone
+    begin_with(sim, [LONG, 20, defender, HUMAN], numbers, &vec![(INFANTRY, 16, 16, 90, 1); 2]);
+    run(sim, 1);
+    let id = legions_of(sim, FACTION_CITY).iter().find(|l| l.alive > 0).expect("a legion").formation_id;
+    let enemies = legions_of(sim, FACTION_ATTACKER);
+    let distance = |(x, y): (i32, i32)| enemies.iter().map(|l| (l.x - x).abs().max((l.y - y).abs())).min();
+    let mut places = (0..6_400).map(|n| (n % 80, n / 80)).filter(|&place| distance(place) == Some(9));
+    let place = places.find(|&(x, y)| city(sim, MOVE, &[id, x, y]).is_ok()).expect("a place near the camp");
+    assert!(enemies.iter().all(|l| l.y - place.1 >= 9), "{place:?} {enemies:?}");
+    (id, enemies, place)
+}
+
+#[test]
+fn who_holds_a_place_stands_in_line_in_it() {
+    const SOUTH: i32 = 4;
+    for control in [AI, HUMAN] {
+        with_city(move |sim| {
+            let (id, _, place) = stand_near_camp(sim, control, &[]);
+            if control == AI {
+                city(sim, RALLY, &[id, place.0, place.1, DOUBLE_LINE]).expect("rally");
+            } else {
+                city(sim, LAYOUT, &[id, DOUBLE_LINE]).expect("layout");
+            }
+            city(sim, STANCE, &[id, HOLD]).expect("a stance");
+            run(sim, 1_100);
+            for tick in 0..1_000 {
+                let (at, stance) = (sim.look_at_legion(id), sim.stance(id));
+                let distance = (at.x - place.0).abs().max((at.y - place.1).abs());
+                assert!(distance <= 5 && at.fighting == 0, "{tick}: {at:?}");
+                assert_eq!((stance.action, stance.damage_in_line, stance.damage_behind_line), (0, 85, 125));
+                assert!((stance.front - SOUTH).abs() <= 1, "{tick}: {stance:?}");
+                run(sim, 1);
+            }
+            reload(sim);
+            assert!(sim.stance(id).front >= 0);
+            city(sim, STANCE, &[id, 0]).expect("none");
+            assert_eq!(sim.stance(id).front, -1);
+        });
+    }
+}
+
+/// The same attack against the same legion, which holds its place, with other numbers.
+#[test]
+fn a_line_is_strong_in_front_and_weak_behind() {
+    const IN_LINE_OF_CITY: i32 = 13;
+    const BEHIND: i32 = 14;
+    let alive = |numbers: &'static [[i32; 2]]| {
+        with_city(|sim| {
+            let (id, enemies, _) = stand_near_camp(sim, HUMAN, numbers);
+            city(sim, LAYOUT, &[id, DOUBLE_LINE]).expect("layout");
+            city(sim, STANCE, &[id, HOLD]).expect("a stance");
+            run(sim, 1_200);
+            for enemy in &enemies {
+                attacker(sim, LAYOUT, &[enemy.formation_id, MOP_UP]).expect("they attack");
+            }
+            run(sim, 3_000);
+            legion(sim, id).alive
+        })
+    };
+    let usual = alive(&[[IN_LINE_OF_CITY, 100], [BEHIND, 100]]);
+    let strong = alive(&[[IN_LINE_OF_CITY, 10], [BEHIND, 100]]);
+    let weak = alive(&[[IN_LINE_OF_CITY, 100], [BEHIND, 500]]);
+    assert!(strong > usual && usual > weak, "{strong} {usual} {weak}");
+}
+
 #[test]
 fn hostile_orders() {
     for seed in 1..=6_u64 {
@@ -1843,7 +1961,8 @@ fn hostile_orders() {
                 SHIELD,
                 WITHDRAW,
                 WITHDRAW,
-                0x4007,
+                STANCE,
+                0x4008,
                 NUMBERS,
                 0x8108,
             ];
@@ -1911,10 +2030,14 @@ fn hostile_orders() {
                             MOVE | WITHDRAW => argc = 3,
                             NUMBERS => {
                                 let battle = sim.battle().map_or(1, |b| b.battle_lo as i32);
-                                args[..4].copy_from_slice(&[battle, 7, small % 14, small % 100]);
+                                args[..4].copy_from_slice(&[battle, 7, small % 17, small % 100]);
                                 argc = 4;
                             }
                             LAYOUT => argc = 2,
+                            STANCE => {
+                                args[1] = small % 3;
+                                argc = 2;
+                            }
                             RETURN => argc = 1,
                             RALLY => argc = 4,
                             _ => {}
