@@ -76,6 +76,11 @@ jobs:
           cc -std=c11 -g -fsanitize=address,undefined -DONLINE_UI_SCRIPT -Isrc test/online/ui_test.c \
             src/window/online/ui.c src/core/string.c src/core/calc.c -lm -o ui_test
           ./ui_test
+      - run: |
+          cc -std=c11 -g -fsanitize=address,undefined -Isrc test/online/formations_test.c \
+            src/online/client/formation_effects.c src/figure/combat.c src/figuretype/missile.c src/figure/properties.c \
+            src/core/calc.c -lm -o formations_test
+          ./formations_test
 
   cities:
     runs-on: ubuntu-24.04

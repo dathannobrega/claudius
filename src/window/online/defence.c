@@ -15,7 +15,7 @@
 #include "window/online/ui.h"
 #include "window/online/war_view.h"
 
-#define BUTTON_HEIGHT 25
+#define BUTTON_HEIGHT WAR_BUTTON_HEIGHT
 #define ORDERS_HEIGHT 122
 
 static struct {
@@ -50,6 +50,33 @@ static void send_rally_point(int formation_id, int x, int y, int layout)
     war_view_mark_order(x, y);
 }
 
+static void select_legion(const online_battle_legion *legion)
+{
+    data.selected = legion->formation_id;
+    war_view_place_cursor(legion->x, legion->y);
+}
+
+/** With the mouse or with the keyboard: a legion that is there is chosen, and otherwise the chosen one will wait there */
+static void act_on_tile(const map_tile *tile)
+{
+    int clicked = online_battle_info_own_legion_at(tile->grid_offset);
+    if (clicked) {
+        data.selected = clicked;
+        return;
+    }
+    if (!data.selected) {
+        return;
+    }
+    int x, y, layout_id;
+    if (!online_battle_info_rally_point(data.selected, &x, &y, &layout_id)) {
+        layout_id = formation_get(data.selected)->layout;
+    }
+    if (!online_battle_info_can_use_layout(data.selected, layout_id)) {
+        layout_id = FORMATION_DOUBLE_LINE_1;
+    }
+    send_rally_point(data.selected, tile->x, tile->y, layout_id);
+}
+
 static int layout_doctrines(int x, int y, int width)
 {
     static const struct {
@@ -76,22 +103,57 @@ static int layout_doctrines(int x, int y, int width)
     return y;
 }
 
+/** What to do, before the chosen legion has a place */
+static war_paragraph get_help(int has_chosen)
+{
+    return (war_paragraph) { translation_for(!data.num_legions ? TR_ONLINE_NO_LEGIONS :
+        has_chosen ? TR_ONLINE_CHOOSE_RALLY : TR_ONLINE_DEFENCE_HELP), FONT_NORMAL_WHITE, 0 };
+}
+
+/** The room of the longest help, also while there are orders to give: the rows do not move when a legion is chosen */
+static int get_orders_height(int width)
+{
+    int height = ORDERS_HEIGHT;
+    for (int has_chosen = 0; has_chosen < 2; has_chosen++) {
+        war_paragraph help = get_help(has_chosen);
+        int help_height = 8 + war_view_paragraphs_height(&help, 1, width);
+        height = help_height > height ? help_height : height;
+    }
+    return height;
+}
+
 static void layout_orders(int x, int y, int width)
 {
     const online_battle_legion *legion = selected_legion();
-    if (!legion) {
-        ui_text_lines(translation_for(data.num_legions ? TR_ONLINE_DEFENCE_HELP : TR_ONLINE_NO_LEGIONS), x, y, width,
-            FONT_NORMAL_WHITE, 0);
-        return;
-    }
     int rally_x, rally_y, rally_layout;
-    if (!online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
-        ui_text_lines(translation_for(TR_ONLINE_CHOOSE_RALLY), x, y, width, FONT_NORMAL_WHITE, 0);
+    if (!legion || !online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
+        war_paragraph help = get_help(legion != 0);
+        war_view_layout_paragraphs(&help, 1, x, y, width);
         return;
     }
-    int layout = war_view_layout_formations(legion, rally_layout, x, y, width, 0);
+    online_battle_legion waiting = *legion;
+    waiting.layout = rally_layout;
+    int layout = war_view_layout_formations(&waiting, 1, x, y, width, 0);
     if (layout >= 0) {
         send_rally_point(data.selected, rally_x, rally_y, layout);
+    }
+}
+
+/** Without the mouse: Home is the legion, and End where it waits */
+static void layout_field(void)
+{
+    const online_battle_legion *legion = selected_legion();
+    legion = legion ? legion : data.num_legions ? &data.legions[0] : 0;
+    if (!legion) {
+        return;
+    }
+    map_point home = { legion->x, legion->y };
+    map_point rally = home;
+    int layout_id;
+    online_battle_info_rally_point(legion->formation_id, &rally.x, &rally.y, &layout_id);
+    map_tile tile;
+    if (war_view_layout_field(&home, &rally, translation_for(TR_ONLINE_DEFENCE_FIELD_KEYS), &tile)) {
+        act_on_tile(&tile);
     }
 }
 
@@ -99,19 +161,21 @@ static void layout_panel(void)
 {
     int x = war_view_panel_x() + 8;
     int width = WAR_PANEL_WIDTH - 16;
-    int bottom = screen_height() - BUTTON_HEIGHT - 8;
+    int bottom = war_view_panel_bottom();
     int list_y = layout_doctrines(x, WAR_PANEL_CONTENT_Y, width) + 6;
-    int visible = ui_list_visible_rows(bottom - ORDERS_HEIGHT - list_y, WAR_LEGION_ROW_HEIGHT);
+    int orders_y = bottom - get_orders_height(width);
+    int visible = ui_list_visible_rows(orders_y - list_y, WAR_LEGION_ROW_HEIGHT);
     int first = ui_list_begin(&data.list, x, list_y, width + 4, visible * WAR_LEGION_ROW_HEIGHT, WAR_LEGION_ROW_HEIGHT,
         data.num_legions);
     int row_width = data.num_legions > visible ? width - 28 : width;
     for (int i = first; i < data.num_legions && i < first + visible; i++) {
         if (war_view_layout_legion_row(&data.legions[i], x, list_y + (i - first) * WAR_LEGION_ROW_HEIGHT, row_width,
-            data.legions[i].formation_id == data.selected)) {
-            data.selected = data.legions[i].formation_id;
+            data.legions[i].formation_id == data.selected ? WAR_ROW_SELECTED : 0)) {
+            select_legion(&data.legions[i]);
         }
     }
-    layout_orders(x, bottom - ORDERS_HEIGHT + 8, width);
+    layout_field();
+    layout_orders(x, orders_y + 8, width);
     if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
         war_view_close();
         window_city_show();
@@ -172,20 +236,8 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
     map_tile tile;
     int is_right_clicked;
-    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked)) {
-        int clicked = online_battle_info_own_legion_at(tile.grid_offset);
-        if (clicked) {
-            data.selected = clicked;
-        } else if (data.selected) {
-            int x, y, layout_id;
-            if (!online_battle_info_rally_point(data.selected, &x, &y, &layout_id)) {
-                layout_id = formation_get(data.selected)->layout;
-            }
-            if (!online_battle_info_can_use_layout(data.selected, layout_id)) {
-                layout_id = FORMATION_DOUBLE_LINE_1;
-            }
-            send_rally_point(data.selected, tile.x, tile.y, layout_id);
-        }
+    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked, 0)) {
+        act_on_tile(&tile);
     }
     if (h->close_pressed || is_right_clicked) {
         if (data.selected) {

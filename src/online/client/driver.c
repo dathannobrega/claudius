@@ -35,13 +35,13 @@ static struct {
     double average_buffer;
     double pending_millis;    /**< Time of the city that is still to be simulated */
     online_driver_stats stats;
-    void (*on_refused)(const sim_input *input);
+    void (*on_applied)(const sim_input *input, int result);
 } data;
 
-void online_driver_start(void (*on_refused)(const sim_input *input))
+void online_driver_start(void (*on_applied)(const sim_input *input, int result))
 {
     memset(&data, 0, sizeof(data));
-    data.on_refused = on_refused;
+    data.on_applied = on_applied;
     data.is_running = 1;
     data.last_run = system_get_ticks();
     data.last_stall = data.last_run;
@@ -80,8 +80,9 @@ static int step(void)
     }
     sim_input input;
     while (cn_next_input(tick, &input)) {
-        if (sim_apply(&input) == SIM_ERR_REJECTED && data.on_refused && !data.is_catching_up) {
-            data.on_refused(&input);
+        int result = sim_apply(&input);
+        if (data.on_applied) {
+            data.on_applied(&input, result);
         }
     }
     sim_step();

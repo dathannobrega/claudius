@@ -451,7 +451,7 @@ can I give, what for, and who else gives.
 | Interaction | | Meets | | | P |
 | Actions with impact | | Meets | Can be changed again at any time: no question | | C |
 | Integrity | | Meets | | | |
-| Accessibility | The place of a legion (2.1.1) | Fails | Only with the mouse on the map. Without it the legions stay at their forts, and the officers lead them. Orders to officers and formations have keys | Medium | Left: see the end |
+| Accessibility | The place of a legion (2.1.1) | Meets | Only with the mouse on the map | Medium | The map is a stop of the Tab key with a mark that the arrows move: Home is the legion, End where it waits, Enter says yes. `keyboard-rally.txt`, P: `battle-rally-*` |
 | Adaptation | | Meets | | | P |
 | Performance | | Meets | | | C |
 
@@ -463,13 +463,39 @@ can I give, what for, and who else gives.
 | Identity | | Meets | | | P |
 | Navigation | | Meets | | | P |
 | Text | | Meets | One sentence for each stage and side | | P: `battle-*` |
+| Text | Formations | Meets | Only the name. Nobody could know what they are for | High | Attack and defence of this troop in this formation: standing, from another side, on the move and in a charge, and what an arrow takes. `formations_test.c` compares them with the blows of `combat.c` |
 | Interaction | "To the fort", "All to the forts", formations | Meets | Off without a reason when the battle is over, while reconnecting, or when they are already on their way. Formations were not even off: the click did nothing | Medium | Each says which. `expect_explained` in `keyboard-war.txt` |
+| Interaction | Sending a legion somewhere (4.1.3) | Meets | The sound and the mark said yes to any click, also to those for a legion that ran, that was cursed, or to a wharf | High | "Orders of a battle", below. `battle-orders.txt`, P: `battle-orders-*` |
+| Interaction | Several legions | Meets | One by one | High | A box with the mouse, Shift and click, a square in each row, Ctrl+A for all. They keep their places to each other, formations and the way back are for all of them. The square is there for who cannot drag (2.5.7) nor hold a key. The same script |
 | Actions with impact | All back | Meets | Asks and says what follows | | P: `battle-question` |
 | Integrity | | Meets | Both ways to lose have a bar with a number and its limit | | P |
-| Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number | | C |
-| Accessibility | Sending a legion somewhere (2.1.1) | Fails | Only with the mouse on the map, as in the original game. Who does not use one leaves the officers to lead: a siege can be won without a click. Choosing a legion, its formation and going back have keys | Medium | Left: see the end |
+| Integrity | What a legion does | Meets | "Fighting" was all of it. Nobody saw that nine of sixteen could not hear the order | High | How many fight, march, are there and wait; the morale with a notch where it breaks; and where it looks, as an arrow on the ground and as words. P: `battle-orders-*` |
+| Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number. The point where it breaks is a notch and a number, a refusal is a cross and a sentence | | C |
+| Accessibility | Sending a legion somewhere (2.1.1) | Meets | Only with the mouse on the map, as in the original game | Medium | A mark on the map that the arrows move, as in the orders for the defence. End of `battle-orders.txt`, P: `battle-orders-keyboard-*` |
 | Adaptation | What covers the field | Meets | Notices, see above | | P at 800x600, 1024x768 and 1920x1080 |
+| Adaptation | Texts below the list, more legions than fit | Meets | The help ended under the last button in Portuguese and Spanish, and with it the key for all legions. Beside a scrollbar what a legion does was cut | Medium | The list leaves the room that the text needs, in any language, and `ui_script.c` fails if one ends below it. In a narrow row what it does takes the place of the number. `battle-many.txt`, P: `battle-many-*` |
 | Performance | | Meets | Measured, see "How long a frame takes" | | |
+
+### Orders of a battle
+
+An order goes to the server and comes back in a turn: only then the city obeys, or not. `src/online/client/battle_orders.c` follows
+each one, and the window says only what it knows:
+
+| State | What is seen | What is heard |
+|---|---|---|
+| Refused before it is sent: the legion runs, is cursed or leaves, there is no way, the formation is not for it, there is no connection | A cross on the place, and why, with the name of the legion | The low sound of a button that does nothing |
+| Sent | A grey mark with "..." | A click |
+| Accepted by the city | A mark with the emblem of the legion and how many are there, "9/16", and a line from the legion to it | The soldiers answer |
+| Refused by the city or by the server, or no answer in six seconds | The mark goes away, and why | As above |
+| Done, or given up after half a minute without a step | The mark goes away. If they gave up, a sentence says so | |
+
+What it can not know before: whether the server takes one more order now, and whether the way is still free when it arrives.
+
+The simulation gives an order only to the soldiers who are free in that moment. Those in a fight never hear of it, and some who
+stand next to a fight take it for done before their first step. The client says it again to whoever stands there without having
+arrived, once a second and at most twenty times, and not when most of the legion is in its place.
+
+A new order for legions is a line of `ORDERS` in `battle.c`: its name, its text, why a legion can not follow it, and what is sent.
 
 ## Diplomacy: `diplomacy.c`
 
@@ -493,7 +519,6 @@ can I give, what for, and who else gives.
 
 | What | Why | How to go on |
 |---|---|---|
-| Placing legions with the keyboard, in `defence.c` and in a battle | Needs a cursor on the map of the city, that the original game does not have: a change of the game, not of these windows | A cursor moved with the arrows while a legion is chosen, and Enter to send it there. Try it with `keyboard-war.txt` |
 | A message to all that the server drops, because there were too many in a few seconds | The protocol has no answer for a message | An answer to each message in the next version of the protocol |
 | Names of the goods in a report | Eight names do not fit beside eight icons | They are in the tooltips |
 | A screen reader | The game draws pixels | A bridge from the names of `ui.c` to that of the system. Verify with VoiceOver, NVDA and Orca |
