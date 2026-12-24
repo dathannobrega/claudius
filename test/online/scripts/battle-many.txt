@@ -1,0 +1,53 @@
+# A siege with more legions than the panel has room for, in the smallest window: the list, and what is said below it. Every text of
+# the panel that ends under a button is a failure by itself
+size 800 600
+wait_window logo 20000
+click 400 300
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+fake attack 9
+wait_window siege
+wait 300
+press command battle
+wait_window battle 20000
+wait 2500
+expect_stat chosen_legions == 0
+shot battle-many-none
+key Ctrl+A
+wait_stat chosen_legions == 9 5000
+shot battle-many-all
+key Escape
+wait_stat chosen_legions == 0 5000
+# the last ones. The rows stay where they are when one of them is chosen: a second click goes to the same legion
+move -80 230
+wheel -8
+wait 300
+names
+press legion 9
+wait_stat chosen_legions == 1 5000
+shot battle-many-last
+press legion 9
+wait 200
+expect_stat chosen_legions == 1
+fake break 9
+wait_stat broken_9 == 1 5000
+wait 200
+shot battle-many-broken
+names

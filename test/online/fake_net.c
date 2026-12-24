@@ -104,7 +104,9 @@ static struct {
     int num_inputs;
     uint32_t inputs_sent;
     int refuse_next;             /**< A cn_reply_code */
-    int is_next_lost;            /**< Nobody will ever hear of the next command */
+    int refused_legion;          /**< Formation whose next order the server does not take, 0 if none */
+    int lost_legion;             /**< The same, and nobody will ever hear of it */
+    int num_attackers;           /**< Legions of the next siege, 0 for the usual ones */
     int64_t last_restart;
 } net;
 
@@ -825,7 +827,7 @@ void fake_net_command(const char *command)
         march->demand = RESOURCE_IRON;
         battle->march = march->id;
         close_stream(CN_CLOSE_BESIEGED, battle->id);
-    } else if (strcmp(command, "attack") == 0 && own) {
+    } else if ((strcmp(command, "attack") == 0 || sscanf(command, "attack %d", &net.num_attackers) == 1) && own) {
         cn_battle *battle = begin_battle(foreign_city()->id, SIM_FACTION_ATTACKER);
         cn_march *march = add_march(own->id, foreign_city()->id, 1, CN_MARCH_FIGHTING, 48, 20, 0);
         march->battle = battle->id;
@@ -902,8 +904,10 @@ void fake_net_command(const char *command)
         net.refuse_next = CN_REPLY_RATE_LIMITED;
     } else if (strcmp(command, "refuse by the rules") == 0) {
         net.refuse_next = CN_REPLY_REFUSED;
-    } else if (strcmp(command, "lose") == 0) {
-        net.is_next_lost = 1;
+    } else if (sscanf(command, "refuse legion %d", &number) == 1) {
+        net.refused_legion = legion_of_player(number)->id;
+    } else if (sscanf(command, "lose legion %d", &number) == 1) {
+        net.lost_legion = legion_of_player(number)->id;
     } else if (sscanf(command, "curse %d", &number) == 1) {
         legion_of_player(number)->cursed_by_mars = 96;
     } else if (sscanf(command, "break %d", &number) == 1) {
@@ -969,8 +973,8 @@ static void begin_simulated_battle(int64_t id)
     };
     send_battle_input(SIM_SYS_BATTLE_BEGIN, SIM_FACTION_CITY, 6, begin);
     static const int types[] = { 13, 11, 12, 13 }; /* FIGURE_FORT_LEGIONARY, JAVELIN, MOUNTED */
-    for (int i = 0; i < 4; i++) {
-        int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i], 16, 16, 80 - 10 * i, 1 };
+    for (int i = 0; i < (net.num_attackers ? net.num_attackers : 4); i++) {
+        int32_t legion[] = { SIM_REF_LO(id), SIM_REF_HI(id), i, types[i % 4], 16, 16, 80 - 10 * (i % 4), 1 };
         send_battle_input(SIM_SYS_BATTLE_ADD_LEGION, SIM_FACTION_ATTACKER, 8, legion);
     }
     for (int i = 0; i < net.num_helpers; i++) {
@@ -1053,13 +1057,26 @@ int cn_can_step(uint32_t next_tick)
     return net.is_streaming && net.state == CN_STATE_ONLINE && next_tick <= net.allowed_tick;
 }
 
+/** The game says some orders again by itself, so that "the next one" would be of any legion */
+static int is_for_legion(const sim_input *input, int *formation_id)
+{
+    if (!*formation_id || input->args[0] != *formation_id || (input->type != SIM_CMD_LEGION_MOVE &&
+        input->type != SIM_CMD_LEGION_RETURN && input->type != SIM_CMD_LEGION_LAYOUT)) {
+        return 0;
+    }
+    *formation_id = 0;
+    return 1;
+}
+
 void cn_send_input(const sim_input *input)
 {
-    if (net.is_next_lost) {
-        net.is_next_lost = 0;
+    if (is_for_legion(input, &net.lost_legion)) {
         return;
     }
     net.inputs_sent++;
+    if (is_for_legion(input, &net.refused_legion)) {
+        net.refuse_next = CN_REPLY_RATE_LIMITED;
+    }
     int is_watching = 0;
     for (int i = 0; net.place == 2 && i < net.num_battles; i++) {
         is_watching |= net.battles[i].id == net.place_id && net.battles[i].my_faction == SIM_FACTION_ALLY;

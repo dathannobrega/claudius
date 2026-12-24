@@ -28,6 +28,7 @@
 #include "online/sim.h"
 #include "window/online/battle.h"
 #include "window/online/ui.h"
+#include "window/online/war_view.h"
 
 #include "SDL.h"
 #include "spng/spng.h"
@@ -68,6 +69,7 @@ static struct {
     int from_x, from_y, to_x, to_y;
     int area_x, area_y;          /* what the positions of tiles are relative to */
     int mouse_x, mouse_y;
+    uint64_t clicked_at;
     int num_failures;
     uint32_t remembered_tick;
     uint64_t frame_started;
@@ -152,6 +154,7 @@ static void press_mouse(int is_right, int is_down)
     event.button.x = data.mouse_x;
     event.button.y = data.mouse_y;
     SDL_PushEvent(&event);
+    data.clicked_at = is_down ? system_get_ticks() : data.clicked_at;
 }
 
 /** Also "Shift+Tab" */
@@ -402,6 +405,17 @@ static int64_t stat_value(const char *name)
         return count;
     } else if (strcmp(name, "notices") == 0) {
         return online_notices_count();
+    } else if (strcmp(name, "refusals") == 0) {
+        // those of the last click: the one of an order before it may still be there
+        int count = 0;
+        for (int i = 0; i < online_notices_count(); i++) {
+            const online_notice *notice = online_notices_get(i);
+            count += notice->is_refusal && notice->since >= data.clicked_at;
+        }
+        return count;
+    } else if (sscanf(name, "broken_%d", &number) == 1) {
+        online_battle_legion legion;
+        return find_own_legion(number, &legion) && legion.is_broken;
     } else if (strcmp(name, "warnings") == 0) {
         int count = 0;
         for (int i = 0; i < 5; i++) {
@@ -920,6 +934,27 @@ static void report_cut_text(const uint8_t *text, int missing_width)
     }
 }
 
+/** What is below its room lies under a button, and nobody can read it: that is an error in any language */
+static void report_long_text(const uint8_t *text, int missing_height)
+{
+    static char reported[MAX_CUT_TEXTS][MAX_LINE];
+    static int num_reported;
+    char seen[MAX_LINE];
+    char utf8[MAX_LINE - 40];
+    encoding_to_utf8(text, utf8, sizeof(utf8), 0);
+    snprintf(seen, sizeof(seen), "at %dx%d, %d pixels: %s", screen_width(), screen_height(), missing_height, utf8);
+    for (int i = 0; i < num_reported; i++) {
+        if (strcmp(reported[i], seen) == 0) {
+            return;
+        }
+    }
+    if (num_reported < MAX_CUT_TEXTS) {
+        snprintf(reported[num_reported++], MAX_LINE, "%s", seen);
+        printf("FAILED: a text of %s ends below its room %s\n", window_name(), seen);
+        data.num_failures++;
+    }
+}
+
 static void finish(void)
 {
     printf("script finished: %d failures\n", data.num_failures);
@@ -944,6 +979,7 @@ void ui_script_before_frame(void)
             exit(1);
         }
         ui_watch_cut_texts(report_cut_text);
+        war_view_watch_long_texts(report_long_text);
     }
     while (data.file) {
         if (!data.has_line) {

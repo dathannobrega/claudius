@@ -42,7 +42,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
-| `expect_stat accepted_order_1 == 1` | in a battle, for the first legion of the list. Also `no_order_1`, `sent_order_1`, `done_order_1`, `layout_1`, `soldiers_marching_1`, `apart_1_2` (tiles between the places of two legions), `rally_1` and `chosen_legions` |
+| `expect_stat accepted_order_1 == 1` | in a battle, for the first legion of the list. Also `no_order_1`, `sent_order_1`, `done_order_1`, `layout_1`, `soldiers_marching_1`, `apart_1_2` (tiles between the places of two legions), `broken_1`, `rally_1`, `chosen_legions` and `refusals` (told since the last click) |
 | `measure 100 NOTE` | how long the game takes for each of the next frames, without the wait for the screen |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
 | `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
@@ -81,8 +81,9 @@ for "New Game" is "Novo jogo". `languages.txt` chooses others, in the window tha
 script that chooses it (`press language 2` in the window `connect`; 1 is English and 3 is Portuguese).
 
 `play.py` prints every text of the online windows that is drawn cut, once, with the pixels that it lacks. Names of cities and governors may
-be cut. Look at the pictures too: lines that end below their window are not found. Tooltips are drawn after the picture is taken, so
-they are never in it.
+be cut. In the side panel of a battle and of the orders for the defence, a text that ends below its room, under a button, is a
+failure of the script. Look at the pictures too: in the other windows, lines that end below them are not found. Tooltips are drawn
+after the picture is taken, so they are never in it.
 
 `first-steps.txt` checks what a new player does in the market and in the city, and what goes wrong. It needs a new city: only
 `CLAUDIUS_FAKE_OWN_CITY=1`.
@@ -109,9 +110,11 @@ the same example, and it needs `CLAUDIUS_FAKE_KNOWN=1` too.
 market, on the map and in the city, and at the prices and the news.
 
 `battle-orders.txt` gives orders in a battle: refused, sent, accepted and done, for one legion and for several, with the mouse and
-with the keyboard. `keyboard-rally.txt` chooses with the keyboard where a legion waits for a siege. Both need the city with soldiers.
-There `fake lose` loses the next order on its way, `fake refuse` is the server that does not take it, and `fake break 1` and
-`fake curse 1` are for the first legion of the list.
+with the keyboard. `battle-many.txt` is a siege with nine legions in the smallest window, where the list is longer than its room.
+`keyboard-rally.txt` chooses with the keyboard where a legion waits for a siege. All of them need the city with soldiers, and their
+texts change with the language: play them in the three. There `fake lose legion 1` loses the next order of the first legion of the
+list on its way, `fake refuse legion 1` is the server that does not take it, and `fake break 1` and `fake curse 1` are for the same
+legion.
 
 `keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
 city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends

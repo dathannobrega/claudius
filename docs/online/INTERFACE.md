@@ -411,6 +411,7 @@ can I give, what for, and who else gives.
 | Accessibility | State of a legion (1.4.1) | Meets | A word in the tooltip, a bar and a number. The point where it breaks is a notch and a number, a refusal is a cross and a sentence | | C |
 | Accessibility | Sending a legion somewhere (2.1.1) | Meets | Only with the mouse on the map, as in the original game | Medium | A mark on the map that the arrows move, as in the orders for the defence. End of `battle-orders.txt`, P: `battle-orders-keyboard-*` |
 | Adaptation | What covers the field | Meets | Notices, see above | | P at 800x600, 1024x768 and 1920x1080 |
+| Adaptation | Texts below the list, more legions than fit | Meets | The help ended under the last button in Portuguese and Spanish, and with it the key for all legions. Beside a scrollbar what a legion does was cut | Medium | The list leaves the room that the text needs, in any language, and `ui_script.c` fails if one ends below it. In a narrow row what it does takes the place of the number. `battle-many.txt`, P: `battle-many-*` |
 | Performance | | Meets | Measured, see "How long a frame takes" | | |
 
 ### Orders of a battle

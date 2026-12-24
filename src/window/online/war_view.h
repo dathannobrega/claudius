@@ -2,6 +2,7 @@
 #define WINDOW_ONLINE_WAR_VIEW_H
 
 #include "graphics/color.h"
+#include "graphics/font.h"
 #include "input/hotkey.h"
 #include "input/mouse.h"
 #include "map/point.h"
@@ -47,6 +48,20 @@ void war_view_draw_city(void);
 /** The bar at the top with a button for the menu, and the side panel with the small map */
 void war_view_layout_frame(const uint8_t *title, const uint8_t *panel_title);
 int war_view_panel_x(void);
+
+/** Where the last button of the panel begins. Everything else ends above it */
+int war_view_panel_bottom(void);
+#define WAR_BUTTON_HEIGHT 25
+
+/** What the panel says below the list, in one of the normal fonts */
+typedef struct {
+    const uint8_t *text;
+    font_t font;
+    color_t color;
+} war_paragraph;
+/** With the room that they need below them */
+int war_view_paragraphs_height(const war_paragraph *paragraphs, int count, int width);
+void war_view_layout_paragraphs(const war_paragraph *paragraphs, int count, int x, int y, int width);
 
 /** @param flags WAR_ROW_SELECTED, WAR_ROW_HAS_BOX @return WAR_ROW_CLICKED, WAR_ROW_BOX_CLICKED */
 int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y, int width, int flags);
@@ -103,5 +118,10 @@ int war_view_handle_map_input(const mouse *m, const hotkeys *h, map_tile *tile, 
 void war_view_draw_box(void);
 /** @return 1 if a soldier of the legion is in the box */
 int war_view_is_in_box(const online_battle_legion *legion, const war_box *box);
+
+#ifdef ONLINE_UI_SCRIPT
+/** The callback gets every text of the panel that ends below its room, and the pixels that it lacks */
+void war_view_watch_long_texts(void (*callback)(const uint8_t *text, int missing_height));
+#endif
 
 #endif // WINDOW_ONLINE_WAR_VIEW_H

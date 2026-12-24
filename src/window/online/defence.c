@@ -15,7 +15,7 @@
 #include "window/online/ui.h"
 #include "window/online/war_view.h"
 
-#define BUTTON_HEIGHT 25
+#define BUTTON_HEIGHT WAR_BUTTON_HEIGHT
 #define ORDERS_HEIGHT 122
 
 static struct {
@@ -103,17 +103,32 @@ static int layout_doctrines(int x, int y, int width)
     return y;
 }
 
+/** What to do, before the chosen legion has a place */
+static war_paragraph get_help(int has_chosen)
+{
+    return (war_paragraph) { translation_for(!data.num_legions ? TR_ONLINE_NO_LEGIONS :
+        has_chosen ? TR_ONLINE_CHOOSE_RALLY : TR_ONLINE_DEFENCE_HELP), FONT_NORMAL_WHITE, 0 };
+}
+
+/** The room of the longest help, also while there are orders to give: the rows do not move when a legion is chosen */
+static int get_orders_height(int width)
+{
+    int height = ORDERS_HEIGHT;
+    for (int has_chosen = 0; has_chosen < 2; has_chosen++) {
+        war_paragraph help = get_help(has_chosen);
+        int help_height = 8 + war_view_paragraphs_height(&help, 1, width);
+        height = help_height > height ? help_height : height;
+    }
+    return height;
+}
+
 static void layout_orders(int x, int y, int width)
 {
     const online_battle_legion *legion = selected_legion();
-    if (!legion) {
-        ui_text_lines(translation_for(data.num_legions ? TR_ONLINE_DEFENCE_HELP : TR_ONLINE_NO_LEGIONS), x, y, width,
-            FONT_NORMAL_WHITE, 0);
-        return;
-    }
     int rally_x, rally_y, rally_layout;
-    if (!online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
-        ui_text_lines(translation_for(TR_ONLINE_CHOOSE_RALLY), x, y, width, FONT_NORMAL_WHITE, 0);
+    if (!legion || !online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
+        war_paragraph help = get_help(legion != 0);
+        war_view_layout_paragraphs(&help, 1, x, y, width);
         return;
     }
     online_battle_legion waiting = *legion;
@@ -146,9 +161,10 @@ static void layout_panel(void)
 {
     int x = war_view_panel_x() + 8;
     int width = WAR_PANEL_WIDTH - 16;
-    int bottom = screen_height() - BUTTON_HEIGHT - 8;
+    int bottom = war_view_panel_bottom();
     int list_y = layout_doctrines(x, WAR_PANEL_CONTENT_Y, width) + 6;
-    int visible = ui_list_visible_rows(bottom - ORDERS_HEIGHT - list_y, WAR_LEGION_ROW_HEIGHT);
+    int orders_y = bottom - get_orders_height(width);
+    int visible = ui_list_visible_rows(orders_y - list_y, WAR_LEGION_ROW_HEIGHT);
     int first = ui_list_begin(&data.list, x, list_y, width + 4, visible * WAR_LEGION_ROW_HEIGHT, WAR_LEGION_ROW_HEIGHT,
         data.num_legions);
     int row_width = data.num_legions > visible ? width - 28 : width;
@@ -159,7 +175,7 @@ static void layout_panel(void)
         }
     }
     layout_field();
-    layout_orders(x, bottom - ORDERS_HEIGHT + 8, width);
+    layout_orders(x, orders_y + 8, width);
     if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
         war_view_close();
         window_city_show();

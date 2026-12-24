@@ -28,9 +28,16 @@ press defence
 wait_name legion 1 @20000
 wait 300
 expect_stat rally_1 == 0
+# what is said below the list has its room also in the smallest window
+size 800 600
+wait 500
+shot battle-rally-small-nobody
 tab_to legion 1
 key Return
 wait 200
+shot battle-rally-small-chosen
+size 1024 768
+wait 500
 tab_to field
 wait 200
 expect_explained

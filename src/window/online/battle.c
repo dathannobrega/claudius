@@ -32,7 +32,8 @@
 #define STATUS_WIDTH 600
 #define STATUS_LABEL_WIDTH 150
 #define STATUS_VALUE_WIDTH 190
-#define BUTTON_HEIGHT 25
+#define BUTTON_HEIGHT WAR_BUTTON_HEIGHT
+#define MAX_PARAGRAPHS 2
 /** For the answer of the soldiers: several legions that are sent together answer once */
 #define MILLIS_BETWEEN_ANSWERS 600
 
@@ -486,38 +487,65 @@ static void change_formation(int layout)
     }
 }
 
-static void layout_help(int x, int y, int width)
+/** What to do, before a legion is chosen. @return how many texts */
+static int get_help(war_paragraph texts[MAX_PARAGRAPHS])
 {
-    int height = ui_text_lines(translation_for(TR_ONLINE_SELECT_LEGION), x, y, width, FONT_NORMAL_WHITE, 0);
-    if (data.num_own > 1) {
-        const hotkey_mapping *all = hotkey_for_action(HOTKEY_EDITOR_TOGGLE_BATTLE_INFO, 0);
-        ui_text_lines(online_text(TR_ONLINE_SELECT_SEVERAL,
-            all ? key_combination_display_name(all->key, all->modifiers) : string_from_ascii("-"), 0, 0),
-            x, y + height + 4, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    texts[0] = (war_paragraph) { translation_for(TR_ONLINE_SELECT_LEGION), FONT_NORMAL_WHITE, 0 };
+    if (data.num_own < 2) {
+        return 1;
     }
+    const hotkey_mapping *all = hotkey_for_action(HOTKEY_EDITOR_TOGGLE_BATTLE_INFO, 0);
+    texts[1] = (war_paragraph) { online_text(TR_ONLINE_SELECT_SEVERAL,
+        all ? key_combination_display_name(all->key, all->modifiers) : string_from_ascii("-"), 0, 0),
+        FONT_NORMAL_PLAIN, UI_COLOR_DIM };
+    return 2;
 }
 
-static void layout_orders(int x, int y, int width)
+/** What is said instead of the orders. @return how many texts, 0 if there are orders to give */
+static int get_texts(war_paragraph texts[MAX_PARAGRAPHS])
 {
     if (data.is_watching) {
-        ui_text_lines(translation_for(TR_ONLINE_HELP_WATCHER), x, y + 2, width, FONT_NORMAL_WHITE, 0);
-        return;
+        texts[0] = (war_paragraph) { translation_for(TR_ONLINE_HELP_WATCHER), FONT_NORMAL_WHITE, 0 };
+        return 1;
     }
     if (!data.num_chosen) {
-        layout_help(x, y, width);
-        return;
+        return get_help(texts);
     }
     // what can not be done is told only if nobody of them can
-    int num_broken = 0;
     for (int i = 0; i < data.num_chosen; i++) {
-        num_broken += data.chosen[i].is_broken;
+        if (!data.chosen[i].is_broken) {
+            return 0;
+        }
     }
-    const uint8_t *why_not = why_nobody_can(why_no_orders);
-    if (why_not && num_broken == data.num_chosen && can_give_orders()) {
-        ui_text_lines(why_not, x, y + 2, width, FONT_NORMAL_WHITE, 0);
+    texts[0] = (war_paragraph) { why_nobody_can(why_no_orders), FONT_NORMAL_WHITE, 0 };
+    return texts[0].text && can_give_orders();
+}
+
+/**
+ * What is below the list: the orders, or a text that can need more room than they do, in some languages. The list gets the
+ * rest. It keeps the room of the help while there are orders: if rows moved when a legion is chosen, a second click would go
+ * to another one
+ */
+static int get_orders_height(int width)
+{
+    war_paragraph texts[MAX_PARAGRAPHS];
+    int height = data.is_watching ? 0 : war_view_paragraphs_height(texts, get_help(texts), width);
+    int height_now = war_view_paragraphs_height(texts, get_texts(texts), width);
+    height = height_now > height ? height_now : height;
+    return height > ORDERS_HEIGHT ? height : ORDERS_HEIGHT;
+}
+
+/** @param bottom The orders end there, and texts begin at `y` */
+static void layout_orders(int x, int y, int bottom, int width)
+{
+    war_paragraph texts[MAX_PARAGRAPHS];
+    int num_texts = get_texts(texts);
+    if (num_texts) {
+        war_view_layout_paragraphs(texts, num_texts, x, y, width);
         return;
     }
-    int layout = war_view_layout_formations(data.chosen, data.num_chosen, x, y, width, why_not);
+    y = bottom - ORDERS_HEIGHT;
+    int layout = war_view_layout_formations(data.chosen, data.num_chosen, x, y, width, why_nobody_can(why_no_orders));
     if (layout >= 0) {
         change_formation(layout);
     }
@@ -572,9 +600,9 @@ static void layout_panel(void)
 {
     int x = war_view_panel_x() + 8;
     int width = WAR_PANEL_WIDTH - 16;
-    int bottom = screen_height() - BUTTON_HEIGHT - 8;
+    int bottom = war_view_panel_bottom();
     int list_y = WAR_PANEL_CONTENT_Y + 2;
-    int orders_y = bottom - ORDERS_HEIGHT;
+    int orders_y = bottom - get_orders_height(width);
     int list_height = orders_y - 6 - list_y;
     int visible = ui_list_visible_rows(list_height, WAR_LEGION_ROW_HEIGHT);
     int first = ui_list_begin(&data.list, x, list_y, width + 4, visible * WAR_LEGION_ROW_HEIGHT, WAR_LEGION_ROW_HEIGHT,
@@ -599,7 +627,7 @@ static void layout_panel(void)
     }
     if (data.info.has_ended || data.is_watching) {
         if (!data.info.has_ended) {
-            layout_orders(x, orders_y, width);
+            layout_orders(x, orders_y, bottom, width);
         }
         if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
             UI_FILLED)) {
@@ -609,7 +637,7 @@ static void layout_panel(void)
         return;
     }
     layout_field();
-    layout_orders(x, orders_y, width);
+    layout_orders(x, orders_y, bottom, width);
     if (ui_button_unless("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS), UI_FILLED | UI_IMPORTANT,
         why_no_retreat())) {

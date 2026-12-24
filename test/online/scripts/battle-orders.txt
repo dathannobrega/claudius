@@ -22,6 +22,8 @@ wait 800
 press enter
 wait_window city 20000
 wait 1000
+# the places below are of that city: without it there are trees on some, and where no legion can go nothing is sent
+expect_stat population > 1000
 fake attack
 wait_window siege
 wait 300
@@ -33,9 +35,9 @@ expect_stat chosen_legions == 0
 shot battle-orders-none
 # one legion: the order is sent, then the city takes it, and only then the soldiers answer
 press legion 1
-wait 100
-expect_stat chosen_legions == 1
+wait_stat chosen_legions == 1 5000
 expect_explained
+wait_name formation 0
 hover formation 0
 hint first formation
 hover formation 6
@@ -47,13 +49,12 @@ press legion 1
 go_to_tile 51 14
 wait 200
 tile_click 51 14
+wait_stat refusals == 1 5000
 expect_stat no_order_1 == 1
-expect_stat notices == 1
 shot battle-orders-no-way
 # here they can go. Nothing says yes before the city does
 tile_click 57 22
-wait 50
-expect_stat no_order_1 == 0
+wait_stat no_order_1 == 0 5000
 shot battle-orders-sent
 wait_stat accepted_order_1 == 1 5000
 expect_stat notices == 0
@@ -63,8 +64,7 @@ wait_stat soldiers_marching_1 > 11 5000
 # where several go they keep their places, and nobody stands over another
 press add legion 2
 press add legion 3
-wait 100
-expect_stat chosen_legions == 3
+wait_stat chosen_legions == 3 5000
 expect_explained
 hover formation 0
 hint column for some
@@ -81,25 +81,21 @@ expect_stat apart_2_3 > 2
 wait 1200
 shot battle-orders-group
 press add legion 2
-wait 100
-expect_stat chosen_legions == 2
+wait_stat chosen_legions == 2 5000
 # with the Shift key and the mouse in the list
 hold Shift+Left Shift
 press legion 4
 let_go Left Shift
-wait 100
-expect_stat chosen_legions == 3
+wait_stat chosen_legions == 3 5000
 key Escape
-wait 100
-expect_stat chosen_legions == 0
+wait_stat chosen_legions == 0 5000
 key Ctrl+A
-wait 100
-expect_stat chosen_legions == 4
+wait_stat chosen_legions == 4 5000
 # a formation for all: each one takes it if it can
 press formation 2
 wait_stat layout_1 == 2 5000
 wait_stat layout_4 == 2 5000
-expect_stat layout_3 == 2
+wait_stat layout_3 == 2 5000
 shot battle-orders-all
 # a box over the map
 key Escape
@@ -107,11 +103,9 @@ press legion 1
 press legion 1
 wait 300
 key Escape
-wait 100
-expect_stat chosen_legions == 0
+wait_stat chosen_legions == 0 5000
 drag 30 170 840 660
-wait 100
-expect_stat chosen_legions > 1
+wait_stat chosen_legions > 1 5000
 shot battle-orders-box
 key Escape
 wait 100
@@ -119,53 +113,47 @@ wait 100
 press legion 1
 wait 100
 fake break 1
-wait 200
+wait_stat broken_1 == 1 5000
 go_to_tile 51 14
 wait 200
 tile_click 57 22
-wait 100
-expect_stat notices == 1
+wait_stat refusals == 1 5000
 expect_stat no_order_1 == 1
 shot battle-orders-broken
 press add legion 2
-wait 100
-expect_stat chosen_legions == 2
+wait_stat chosen_legions == 2 5000
 tile_click 57 24
 wait_stat accepted_order_2 == 1 5000
 expect_stat no_order_1 == 1
-expect_stat notices == 1
+expect_stat refusals == 1
 shot battle-orders-some
 fake curse 3
 press legion 3
 wait 100
 tile_click 57 22
-wait 100
-expect_stat notices == 1
+wait_stat refusals == 1 5000
 shot battle-orders-cursed
 expect_off retreat legion
 expect_explained
 # what the server does not take, and what it never hears of
 press legion 4
 wait 100
-fake refuse
+fake refuse legion 4
 tile_click 57 22
-wait 600
-expect_stat accepted_order_4 == 0
-expect_stat sent_order_4 == 0
-expect_stat notices == 1
+wait_stat refusals == 1 5000
+expect_stat no_order_4 == 1
 shot battle-orders-refused
-fake lose
+fake lose legion 4
 tile_click 57 26
-wait 50
-expect_stat sent_order_4 == 1
-wait_stat no_order_4 == 1 9000
-expect_stat notices == 1
+wait_stat sent_order_4 == 1 5000
+wait_stat refusals == 1 12000
+expect_stat no_order_4 == 1
 shot battle-orders-lost
 # without the server no order is taken, and the player reads why
 fake drop 4000
-wait 500
+wait_stat state ! 4 5000
 tile_click 57 26
-wait 200
+wait_stat refusals == 1 5000
 expect_stat no_order_4 == 1
 shot battle-orders-away
 wait_stat state == 4 20000
@@ -173,8 +161,7 @@ wait 1500
 # and all of it again without the mouse: a legion, another one, and a place on the map
 tab_to legion 4
 key Return
-wait 200
-expect_stat chosen_legions == 1
+wait_stat chosen_legions == 1 5000
 key Up
 expect_focus legion 3
 key Up
@@ -182,8 +169,7 @@ expect_focus legion 2
 key Right
 expect_focus add legion 2
 key Space
-wait 200
-expect_stat chosen_legions == 2
+wait_stat chosen_legions == 2 5000
 shot battle-orders-keyboard-list
 tab_to field
 wait 100
@@ -208,6 +194,5 @@ size 800 600
 wait 500
 shot battle-orders-small
 key Escape
-wait 200
-expect_stat chosen_legions == 0
+wait_stat chosen_legions == 0 5000
 shot battle-orders-small-none

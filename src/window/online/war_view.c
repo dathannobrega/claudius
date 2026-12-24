@@ -44,6 +44,10 @@
 #define COLOR_OWN 0xff4a78c8
 #define COLOR_ENEMY 0xffc02a1a
 #define ADD_BOX_WIDTH 26
+/** Of the normal fonts, with the 5 pixels until the next line */
+#define TEXT_LINE_HEIGHT 16
+#define PARAGRAPH_GAP 4
+#define NUMBER_WIDTH 20
 #define CHOSEN_WIDTH 600
 #define CHOSEN_HEIGHT 44
 /** The sign of the connection is below */
@@ -51,8 +55,8 @@
 /** In pixels. A click with a hand that is not quiet is still a click */
 #define MIN_BOX_SIZE 8
 #define MAX_SOLDIERS 16
-/** Rows of tiles, of which there are two in the height of one */
 #define MILLIS_WITHOUT_HELP 8000
+/** Rows of tiles, of which there are two in the height of one */
 #define CURSOR_PAGE 12
 #define CURSOR_MARGIN 70
 
@@ -118,6 +122,46 @@ void war_view_draw_city(void)
 int war_view_panel_x(void)
 {
     return screen_width() - WAR_PANEL_WIDTH;
+}
+
+int war_view_panel_bottom(void)
+{
+    return screen_height() - WAR_BUTTON_HEIGHT - 8;
+}
+
+#ifdef ONLINE_UI_SCRIPT
+static void (*on_long_text)(const uint8_t *text, int missing_height);
+
+void war_view_watch_long_texts(void (*callback)(const uint8_t *text, int missing_height))
+{
+    on_long_text = callback;
+}
+#endif
+
+int war_view_paragraphs_height(const war_paragraph *paragraphs, int count, int width)
+{
+    int height = 0;
+    for (int i = 0; i < count; i++) {
+        int largest_width;
+        height += PARAGRAPH_GAP + TEXT_LINE_HEIGHT *
+            text_measure_multiline(paragraphs[i].text, width, paragraphs[i].font, &largest_width);
+    }
+    return height;
+}
+
+void war_view_layout_paragraphs(const war_paragraph *paragraphs, int count, int x, int y, int width)
+{
+    for (int i = 0; i < count; i++) {
+        const war_paragraph *now = &paragraphs[i];
+        ui_text_lines(now->text, x, y, width, now->font, now->color);
+        y += war_view_paragraphs_height(now, 1, width);
+#ifdef ONLINE_UI_SCRIPT
+        int end = y - PARAGRAPH_GAP - (TEXT_LINE_HEIGHT - 11);
+        if (on_long_text && ui_is_drawing() && end > war_view_panel_bottom()) {
+            on_long_text(now->text, end - war_view_panel_bottom());
+        }
+#endif
+    }
 }
 
 /* ---- Tiles and pixels ---- */
@@ -407,6 +451,22 @@ static int layout_add_box(const online_battle_legion *legion, int x, int y, int 
     return state & UI_CLICKED ? 1 : 0;
 }
 
+/** Beside the number of soldiers, or in its place where a scrollbar leaves less room: the standards on the map have it too */
+static void layout_state(const online_battle_legion *legion, const uint8_t *state, int x, int y, int width)
+{
+    int is_beside = ui_text_width(state, FONT_NORMAL_PLAIN) <= width - NUMBER_WIDTH;
+    if (is_beside) {
+        ui_text(online_text_number(legion->alive), x, y, FONT_NORMAL_WHITE, 0);
+        x += NUMBER_WIDTH;
+        width -= NUMBER_WIDTH;
+    } else if (!legion->is_broken && !legion->is_retreating && legion->is_fighting &&
+        ui_text_width(state, FONT_NORMAL_PLAIN) > width) {
+        state = translation_for(TR_ONLINE_LEGION_FIGHTING); // half of a number would be another number
+    }
+    ui_text_fit(state, x, y, width, FONT_NORMAL_PLAIN,
+        legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
+}
+
 int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y, int width, int flags)
 {
     int is_selected = flags & WAR_ROW_SELECTED;
@@ -426,10 +486,12 @@ int war_view_layout_legion_row(const online_battle_legion *legion, int x, int y,
     }
     ui_image_in(legion->image_id, x + 4, y + 3, 28, 28);
     const uint8_t *legion_does = legion_state(legion);
-    if (legion_does || (legion->ally_city && !is_gone)) {
+    if (legion_does) {
+        layout_state(legion, legion_does, x + 36, y + 6, width - 37);
+    } else if (legion->ally_city && !is_gone) {
         ui_text(online_text_number(legion->alive), x + 36, y + 6, FONT_NORMAL_WHITE, 0);
-        ui_text_fit(legion_does ? legion_does : online_empire_city_name(legion->ally_city), x + 56, y + 6, width - 57,
-            FONT_NORMAL_PLAIN, legion->is_broken || legion->is_retreating ? UI_COLOR_ALERT : UI_COLOR_DIM);
+        ui_text_fit(online_empire_city_name(legion->ally_city), x + 36 + NUMBER_WIDTH, y + 6, width - 37 - NUMBER_WIDTH,
+            FONT_NORMAL_PLAIN, UI_COLOR_DIM);
     } else {
         ui_text_fit(soldiers_of(legion), x + 36, y + 6, width - 40, is_gone ? FONT_NORMAL_PLAIN : FONT_NORMAL_WHITE,
             is_gone ? 0xff9a8f80 : 0);
@@ -667,7 +729,6 @@ void war_view_layout_chosen(const online_battle_legion *legions, int count)
     city_view_get_viewport(&view_x, &view_y, &view_width, &view_height);
     int width = view_width - 16 < CHOSEN_WIDTH ? view_width - 16 : CHOSEN_WIDTH;
     int x = view_x + (view_width - width) / 2;
-    int y = view_y + view_height - CHOSEN_MARGIN - CHOSEN_HEIGHT;
     int morale = 100;
     int alive = 0;
     int num_sent = 0;
@@ -694,8 +755,12 @@ void war_view_layout_chosen(const online_battle_legion *legions, int count)
         append(doing, ONLINE_TEXT_SIZE, translation_for(TR_ONLINE_ORDER_SENT), ' ');
     }
     append(doing, ONLINE_TEXT_SIZE, soldiers_do(legions, count), ' ');
-    ui_glass(x, y, width, CHOSEN_HEIGHT);
-    ui_glass(x, y, width, CHOSEN_HEIGHT);
+    int largest_width;
+    int num_lines = text_measure_multiline(doing, width - 24, FONT_NORMAL_PLAIN, &largest_width);
+    int height = CHOSEN_HEIGHT + (num_lines - 1) * TEXT_LINE_HEIGHT;
+    int y = view_y + view_height - CHOSEN_MARGIN - height;
+    ui_glass(x, y, width, height);
+    ui_glass(x, y, width, height);
     int right_width = ui_text_width(courage, FONT_NORMAL_PLAIN);
     // where there is room for it. The arrow says it too, and the tooltip in the list
     const uint8_t *facing = count == 1 ? facing_text(legions) : 0;
@@ -711,7 +776,7 @@ void war_view_layout_chosen(const online_battle_legion *legions, int count)
     ui_text_right(courage, x + width - 12 - right_width - 4, y + 9, right_width + 4, FONT_NORMAL_PLAIN,
         is_low ? UI_COLOR_ALERT : UI_COLOR_DIM);
     ui_text_fit(title, x + 12, y + 9, width - 36 - right_width, FONT_NORMAL_WHITE, 0);
-    ui_text_fit(doing, x + 12, y + 27, width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    ui_text_lines(doing, x + 12, y + 27, width - 24, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
 }
 
 /* ---- Formations ---- */
