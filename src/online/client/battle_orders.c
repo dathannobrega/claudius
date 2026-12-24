@@ -383,6 +383,12 @@ void online_battle_orders_change_layout(int formation_id, int layout)
     city_command_legion_layout(formation_get(formation_id), layout);
 }
 
+void online_battle_orders_hold_place(int formation_id, int is_on)
+{
+    int32_t args[] = { formation_id, is_on ? SIM_STANCE_HOLD : SIM_STANCE_NONE };
+    command_send(SIM_CMD_LEGION_STANCE, 2, args);
+}
+
 static int is_to_return(const sim_input *input)
 {
     return input->type == SIM_CMD_LEGION_RETURN || (input->type == SIM_CMD_LEGION_WITHDRAW && input->argc == 3 &&
@@ -407,11 +413,13 @@ static void refuse(tracked_order *tracked, online_order_problem problem)
 
 void online_battle_orders_handle_result(const sim_input *input, int result)
 {
-    if (input->type == SIM_CMD_LEGION_LAYOUT && input->argc && result != SIM_OK &&
+    int is_layout = input->type == SIM_CMD_LEGION_LAYOUT;
+    if ((is_layout || input->type == SIM_CMD_LEGION_STANCE) && input->argc && result != SIM_OK &&
         input->faction == online_battle_info_my_faction()) {
         online_battle_order order = { input->args[0], ONLINE_ORDER_NONE, 0, 0, 0 };
         online_order_problem problem = online_battle_orders_problem(input->args[0]);
-        add_news(&order, ONLINE_ORDER_NONE, problem == ONLINE_ORDER_OK ? ONLINE_ORDER_NOT_ITS_FORMATION : problem);
+        add_news(&order, ONLINE_ORDER_NONE, problem != ONLINE_ORDER_OK ? problem :
+            is_layout ? ONLINE_ORDER_NOT_ITS_FORMATION : ONLINE_ORDER_NOBODY);
         return;
     }
     if ((input->type != SIM_CMD_LEGION_MOVE && input->type != SIM_CMD_LEGION_RETURN &&

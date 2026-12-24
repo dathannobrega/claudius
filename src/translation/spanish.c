@@ -3476,6 +3476,11 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEAVE_FIGHT_AGAIN, "Acaba de dejar una lucha. Otra vez en %1." },
     { TR_ONLINE_LEAVING_FIGHT, "Ya está dejando la lucha." },
     { TR_ONLINE_ORDER_TOO_SOON, "Acaba de dejar una lucha y todavía no puede dejar otra." },
+    { TR_ONLINE_HOLD_PLACE, "Mantener puesto" },
+    { TR_ONLINE_HOLD_PLACE_TOOLTIP, "Forma donde la envíes y se gira hacia el enemigo más cercano. Los golpes le quitan un %1% menos, pero un %2% más por la espalda. Si se quiebra, vuelve." },
+    { TR_ONLINE_HOLD_PLACE_AWAY, "En un asedio sin ti forma donde espera y se gira hacia el enemigo más cercano. Los golpes le quitan menos, pero más por la espalda. Si se quiebra, vuelve." },
+    { TR_ONLINE_HOLD_PLACE_NOT_MOP_UP, "En limpieza no se mantiene ningún puesto. Elige antes una formación." },
+    { TR_ONLINE_LEGION_HOLDS_PLACE, "Mantiene su puesto." },
 };
 
 void translation_spanish(const translation_string **strings, int *num_strings)

@@ -43,10 +43,12 @@ typedef struct {
     const uint8_t *(*text)(void);
     /** @return 0 if this legion can do it. The button is on if one of them can */
     const uint8_t *(*why_not)(const online_battle_legion *legion);
-    void (*give)(int formation_id);
+    void (*give)(int formation_id, int is_on);
     /** Instead of `give`, for an order with a place: the button waits for a click on the map, as if they were sent there */
     void (*give_place)(const online_order_place *place);
-    translation_key tooltip;        /**< 0 if the text says it all */
+    /** For an order that stays until it is taken back: it is, if all of them have it. Otherwise 0 */
+    int (*is_on)(const online_battle_legion *legion);
+    const uint8_t *(*tooltip)(void); /**< 0 if the text says it all */
 } legion_order;
 
 static struct {
@@ -488,13 +490,50 @@ static const uint8_t *why_no_leaving(const online_battle_legion *legion)
     }
 }
 
+static const uint8_t *leave_fight_tooltip(void)
+{
+    return translation_for(TR_ONLINE_LEAVE_FIGHT_TOOLTIP);
+}
+
+static const uint8_t *hold_place_text(void)
+{
+    return translation_for(TR_ONLINE_HOLD_PLACE);
+}
+
+static const uint8_t *why_no_place(const online_battle_legion *legion)
+{
+    const uint8_t *why = why_no_orders(legion);
+    return why || legion->layout != FORMATION_MOP_UP ? why : translation_for(TR_ONLINE_HOLD_PLACE_NOT_MOP_UP);
+}
+
+static int does_hold_place(const online_battle_legion *legion)
+{
+    return legion->holds_place;
+}
+
+static const uint8_t *hold_place_tooltip(void)
+{
+    war_stance_info info;
+    war_get_stance(data.chosen_ids[0], &info);
+    return online_text(TR_ONLINE_HOLD_PLACE_TOOLTIP, online_text_number(100 - info.damage_in_line),
+        online_text_number(info.damage_behind_line - 100), 0);
+}
+
+static void retreat(int formation_id, int is_on)
+{
+    online_battle_orders_return(formation_id);
+}
+
 /**
  * One button for each, from top to bottom: a new order is one more line here, with what it says, when it is off and what
  * it sends. The list of legions leaves the room
  */
 static const legion_order ORDERS[] = {
-    { "leave fight", leave_fight_text, why_no_leaving, 0, online_battle_orders_leave_fight, TR_ONLINE_LEAVE_FIGHT_TOOLTIP },
-    { "retreat legion", retreat_text, why_no_orders, online_battle_orders_return, 0, 0 }
+    { .name = "hold place", .text = hold_place_text, .why_not = why_no_place, .give = online_battle_orders_hold_place,
+        .is_on = does_hold_place, .tooltip = hold_place_tooltip },
+    { .name = "leave fight", .text = leave_fight_text, .why_not = why_no_leaving,
+        .give_place = online_battle_orders_leave_fight, .tooltip = leave_fight_tooltip },
+    { .name = "retreat legion", .text = retreat_text, .why_not = why_no_orders, .give = retreat }
 };
 #define NUM_ORDERS ((int) (sizeof(ORDERS) / sizeof(ORDERS[0])))
 #define ORDER_ROW_HEIGHT (BUTTON_HEIGHT + 4)
@@ -512,6 +551,16 @@ static const uint8_t *why_nobody_can(const uint8_t *(*get_reason)(const online_b
         why_not = why_not ? why_not : why;
     }
     return why_not;
+}
+
+static int have_all(int (*is_on)(const online_battle_legion *legion))
+{
+    for (int i = 0; i < data.num_chosen; i++) {
+        if (!is_on(&data.chosen[i])) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static void change_formation(int layout)
@@ -591,18 +640,19 @@ static void layout_orders(int x, int y, int bottom, int width)
         const legion_order *order = &ORDERS[i];
         // while it waits it can always be taken back, also if the fight ends in the meantime
         int is_waiting = data.waiting == order;
+        int is_on = order->is_on && have_all(order->is_on);
         const uint8_t *why_not = is_waiting ? 0 : why_nobody_can(order->why_not);
         int is_pressed = ui_button_unless(order->name, x, y, width, BUTTON_HEIGHT, order->text(),
-            UI_FILLED | (is_waiting ? UI_SELECTED : 0), why_not);
+            UI_FILLED | (is_waiting || is_on ? UI_SELECTED : 0), why_not);
         if (order->tooltip && !why_not) {
-            ui_tooltip(x, y, width, BUTTON_HEIGHT, translation_for(order->tooltip));
+            ui_tooltip(x, y, width, BUTTON_HEIGHT, order->tooltip());
         }
         if (is_pressed && order->give_place) {
             data.waiting = is_waiting ? 0 : order;
         } else if (is_pressed) {
             for (int n = 0; n < data.num_chosen; n++) {
                 if (!order->why_not(&data.chosen[n])) {
-                    order->give(data.chosen_ids[n]);
+                    order->give(data.chosen_ids[n], !is_on);
                 }
             }
         }

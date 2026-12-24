@@ -451,6 +451,7 @@ can I give, what for, and who else gives.
 | Interaction | | Meets | | | P |
 | Actions with impact | | Meets | Can be changed again at any time: no question | | C |
 | Integrity | | Meets | | | |
+| Interaction | What a legion does without its governor | Meets | Only where it waits: the officers ran to the enemies with it | High | "Hold the place", also for a legion that has no place yet. The end of `keyboard-rally.txt`, P: `battle-rally-holds` |
 | Accessibility | The place of a legion (2.1.1) | Meets | Only with the mouse on the map | Medium | The map is a stop of the Tab key with a mark that the arrows move: Home is the legion, End where it waits, Enter says yes. `keyboard-rally.txt`, P: `battle-rally-*` |
 | Adaptation | | Meets | | | P |
 | Performance | | Meets | | | C |
@@ -466,7 +467,8 @@ can I give, what for, and who else gives.
 | Text | Formations | Meets | Only the name. Nobody could know what they are for | High | Attack and defence of this troop in this formation: standing, from another side, on the move and in a charge, and what an arrow takes. `formations_test.c` compares them with the blows of `combat.c` |
 | Interaction | "To the fort", "All to the forts", formations | Meets | Off without a reason when the battle is over, while reconnecting, or when they are already on their way. Formations were not even off: the click did nothing | Medium | Each says which. `expect_explained` in `keyboard-war.txt` |
 | Interaction | Sending a legion somewhere (4.1.3) | Meets | The sound and the mark said yes to any click, also to those for a legion that ran, that was cursed, or to a wharf | High | "Orders of a battle", below. `battle-orders.txt`, P: `battle-orders-*` |
-| Interaction | Leaving a fight | Meets | An order to move did nothing for whoever was in a duel, and nothing said so | High | A button that asks for the place, says why it is off, and can be taken back. `battle-leave.txt`, P: `battle-leave-*` |
+| Interaction | Leaving a fight | Meets | An order to move did nothing for whoever was in a duel, and nothing said so | High | A button that asks for the place, says why it is off, and can be taken back. `battle-tactics.txt`, P: `battle-tactics-*` |
+| Interaction | Holding a place | Meets | Whoever stood in a good line had to send each legion back to it again and again | High | A button that stays pressed, with what it gives and what it costs in numbers. For several legions it is on if all of them do it. Off, with the reason, while they mop up. `battle-tactics.txt`, P: `battle-tactics-holds` |
 | Interaction | Several legions | Meets | One by one | High | A box with the mouse, Shift and click, a square in each row, Ctrl+A for all. They keep their places to each other, formations and the way back are for all of them. The square is there for who cannot drag (2.5.7) nor hold a key. The same script |
 | Actions with impact | All back | Meets | Asks and says what follows | | P: `battle-question` |
 | Integrity | | Meets | Both ways to lose have a bar with a number and its limit | | P |

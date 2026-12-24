@@ -3476,6 +3476,11 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEAVE_FIGHT_AGAIN, "It has just left one. Again in %1." },
     { TR_ONLINE_LEAVING_FIGHT, "It is leaving its fight already." },
     { TR_ONLINE_ORDER_TOO_SOON, "It has just left a fight, and cannot leave another one yet." },
+    { TR_ONLINE_HOLD_PLACE, "Hold the place" },
+    { TR_ONLINE_HOLD_PLACE_TOOLTIP, "It stands in line where you send it and turns to the closest enemy. Blows take %1% less from it, but %2% more from behind. If it breaks, it comes back." },
+    { TR_ONLINE_HOLD_PLACE_AWAY, "In a siege without you it stands in line where it waits, and turns to the closest enemy. Blows take less from it, but more from behind. If it breaks, it comes back." },
+    { TR_ONLINE_HOLD_PLACE_NOT_MOP_UP, "Whoever mops up holds no place. Choose a formation first." },
+    { TR_ONLINE_LEGION_HOLDS_PLACE, "Holds its place." },
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

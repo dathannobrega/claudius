@@ -1,4 +1,5 @@
-# A legion leaves its fight: the button says why it can not, then asks for a place, can be taken back, and the legion runs there.
+# What a legion can be told besides where to go. To hold its place, which stays until it is taken back. And to leave its fight: the
+# button says why it can not, then asks for a place, can be taken back, and the legion runs there.
 # See README.md for the city it needs
 size 1024 768
 wait_window logo 20000
@@ -37,7 +38,33 @@ expect_off leave fight
 expect_explained
 hover leave fight
 wait 700
-shot battle-leave-no-fight
+shot battle-tactics-no-fight
+# to hold its place, until the same button is pressed again
+expect_stat holds_place_1 == 0
+press hold place
+wait_stat holds_place_1 == 1 5000
+hover hold place
+wait 700
+hint what holding a place does
+shot battle-tactics-holds
+press formation 6
+wait_stat layout_1 == 6 5000
+wait 200
+expect_off hold place
+expect_explained
+press formation 1
+wait_stat layout_1 == 1 5000
+# for several: all of them, unless all of them do it already
+press add legion 2
+wait_stat chosen_legions == 2 5000
+press hold place
+wait_stat holds_place_2 == 1 5000
+expect_stat holds_place_1 == 1
+wait 300
+press hold place
+wait_stat holds_place_1 == 0 5000
+wait_stat holds_place_2 == 0 5000
+key Escape
 # to the center, where the defenders are
 key Ctrl+A
 wait_stat chosen_legions == 4 5000
@@ -51,17 +78,17 @@ key Escape
 wait_stat chosen_legions == 0 5000
 press legion 1
 wait_stat chosen_legions == 1 5000
-expect_stat withdrawal_1 == 2
+wait_stat withdrawal_1 == 2 60000
 wait_name leave fight
 hover leave fight
 wait 700
 expect_explained
-shot battle-leave-ready
+shot battle-tactics-ready
 # the button waits for a place, and Escape takes it back without forgetting the legion
 press leave fight
 wait 200
 expect_stat asks_for_place == 1
-shot battle-leave-where
+shot battle-tactics-where
 key Escape
 wait 200
 expect_stat chosen_legions == 1
@@ -80,7 +107,7 @@ expect_stat asks_for_place == 0
 expect_off leave fight
 expect_explained
 wait_stat soldiers_marching_1 > 8 5000
-shot battle-leave-running
+shot battle-tactics-running
 size 800 600
 wait 400
-shot battle-leave-small
+shot battle-tactics-small

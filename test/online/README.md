@@ -42,7 +42,7 @@ A command per line, `#` starts a comment. A command that waits for something fai
 | `tile_hold X Y X Y`, `release` | the same as `tile_drag`, to see what is shown before the button is released |
 | `remember_tick`, `expect_stat ticks_passed > 90` | also `=`, `!` and `<` |
 | `wait_stat population > 0 60000`, `stats NOTE` | the names are in `ui_script.c` |
-| `expect_stat accepted_order_1 == 1` | in a battle, for the first legion of the list. Also `no_order_1`, `sent_order_1`, `done_order_1`, `layout_1`, `soldiers_marching_1`, `apart_1_2` (tiles between the places of two legions), `broken_1`, `rally_1`, `withdrawal_1` (a `war_withdrawal_state`), `asks_for_place`, `chosen_legions` and `refusals` (told since the last click) |
+| `expect_stat accepted_order_1 == 1` | in a battle, for the first legion of the list. Also `no_order_1`, `sent_order_1`, `done_order_1`, `layout_1`, `soldiers_marching_1`, `apart_1_2` (tiles between the places of two legions), `broken_1`, `rally_1`, `withdrawal_1` (a `war_withdrawal_state`), `holds_place_1`, `asks_for_place`, `chosen_legions` and `refusals` (told since the last click) |
 | `measure 100 NOTE` | how long the game takes for each of the next frames, without the wait for the screen |
 | `signal FILE`, `wait_file FILE [ms]` | to take turns with another program, such as one that kills the server |
 | `fake COMMAND` | something happens in the invented empire, see `fake_net.h` |
@@ -113,7 +113,7 @@ from the market to a rule and back, the last part with the keyboard only. It nee
 market, on the map and in the city, and at the prices and the news. It needs `CLAUDIUS_FAKE_KNOWN=1` too.
 
 `battle-orders.txt` gives orders in a battle: refused, sent, accepted and done, for one legion and for several, with the mouse and
-with the keyboard. `battle-leave.txt` takes a legion out of its fight. `battle-many.txt` is a siege with nine legions in the
+with the keyboard. `battle-tactics.txt` tells a legion to hold its place and to leave its fight. `battle-many.txt` is a siege with nine legions in the
 smallest window, where the list is longer than its room. `keyboard-rally.txt` chooses with the keyboard where a legion waits for a
 siege. All of them need the city with soldiers, and their texts change with the language: play them in the three. There `fake lose
 legion 1` loses the next order of the first legion of the list on its way, `fake refuse legion 1` is the server that does not take

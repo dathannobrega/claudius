@@ -190,6 +190,9 @@ static void fill_legion(online_battle_legion *legion, const formation *m)
     legion->layout = m->layout;
     legion->direction = m->layout == FORMATION_MOP_UP || m->direction < DIR_0_TOP || m->direction > DIR_7_TOP_LEFT ?
         -1 : m->direction;
+    war_stance_info stance;
+    war_get_stance(m->id, &stance);
+    legion->holds_place = stance.stance == SIM_STANCE_HOLD;
     // where it is, not where it goes
     legion->x = m->x_home;
     legion->y = m->y_home;

@@ -60,6 +60,19 @@ shot battle-rally-keyboard-found
 size 800 600
 wait 500
 shot battle-rally-small
+# and what it does there while the governor is away
+expect_stat holds_place_1 == 0
+tab_to hold place
+hint what it does without the governor
+key Return
+wait_stat holds_place_1 == 1 5000
+wait 700
+shot battle-rally-small-holds
+size 1024 768
+wait 500
+shot battle-rally-holds
+press hold place
+wait_stat holds_place_1 == 0 5000
 press done
 wait_window city 5000
 names

@@ -461,6 +461,9 @@ static int64_t stat_value(const char *name)
         return !find_own_legion(number, &legion) ? -1 : strcmp(which, "fighting") == 0 ? legion.num_fighting :
             strcmp(which, "marching") == 0 ? legion.num_marching : strcmp(which, "there") == 0 ? legion.num_in_place :
             legion.alive;
+    } else if (sscanf(name, "holds_place_%d", &number) == 1) {
+        online_battle_legion legion;
+        return find_own_legion(number, &legion) ? legion.holds_place : -1;
     } else if (sscanf(name, "withdrawal_%d", &number) == 1) {
         online_battle_legion legion;
         war_withdrawal withdrawal = { -1 };

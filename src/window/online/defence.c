@@ -7,6 +7,7 @@
 #include "input/scroll.h"
 #include "map/grid.h"
 #include "online/client/battle_info.h"
+#include "online/client/battle_orders.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
 #include "online/command.h"
@@ -16,7 +17,8 @@
 #include "window/online/war_view.h"
 
 #define BUTTON_HEIGHT WAR_BUTTON_HEIGHT
-#define ORDERS_HEIGHT 122
+#define HOLD_HEIGHT (BUTTON_HEIGHT + 6)
+#define ORDERS_HEIGHT (8 + WAR_FORMATIONS_HEIGHT + HOLD_HEIGHT)
 
 static struct {
     int selected;
@@ -116,15 +118,25 @@ static int get_orders_height(int width)
     int height = ORDERS_HEIGHT;
     for (int has_chosen = 0; has_chosen < 2; has_chosen++) {
         war_paragraph help = get_help(has_chosen);
-        int help_height = 8 + war_view_paragraphs_height(&help, 1, width);
+        int help_height = 8 + war_view_paragraphs_height(&help, 1, width) + (has_chosen ? HOLD_HEIGHT : 0);
         height = help_height > height ? help_height : height;
     }
     return height;
 }
 
-static void layout_orders(int x, int y, int width)
+/** Wherever it waits: also where the officers put it, if it has no place yet */
+static void layout_hold_place(const online_battle_legion *legion, int x, int y, int width)
 {
-    const online_battle_legion *legion = selected_legion();
+    if (ui_button("hold place", x, y, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_HOLD_PLACE),
+        UI_FILLED | (legion->holds_place ? UI_SELECTED : 0))) {
+        online_battle_orders_hold_place(legion->formation_id, !legion->holds_place);
+    }
+    ui_tooltip(x, y, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_HOLD_PLACE_AWAY));
+}
+
+/** Of the chosen legion: the formation in which it waits, or what to do as long as it has no place */
+static void layout_rally(const online_battle_legion *legion, int x, int y, int width)
+{
     int rally_x, rally_y, rally_layout;
     if (!legion || !online_battle_info_rally_point(data.selected, &rally_x, &rally_y, &rally_layout)) {
         war_paragraph help = get_help(legion != 0);
@@ -136,6 +148,16 @@ static void layout_orders(int x, int y, int width)
     int layout = war_view_layout_formations(&waiting, 1, x, y, width, 0);
     if (layout >= 0) {
         send_rally_point(data.selected, rally_x, rally_y, layout);
+    }
+}
+
+/** @param bottom The last button ends above it, and the rest begins at `y` */
+static void layout_orders(int x, int y, int bottom, int width)
+{
+    const online_battle_legion *legion = selected_legion();
+    layout_rally(legion, x, y, width);
+    if (legion) {
+        layout_hold_place(legion, x, bottom - HOLD_HEIGHT, width);
     }
 }
 
@@ -175,7 +197,7 @@ static void layout_panel(void)
         }
     }
     layout_field();
-    layout_orders(x, orders_y + 8, width);
+    layout_orders(x, orders_y + 8, bottom, width);
     if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
         war_view_close();
         window_city_show();

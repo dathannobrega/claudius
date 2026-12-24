@@ -373,6 +373,9 @@ static const uint8_t *soldiers_do(const online_battle_legion *legions, int count
             append(text, ONLINE_TEXT_SIZE, online_text(others[i].key, online_text_number(others[i].number), 0, 0), ' ');
         }
     }
+    if (count == 1 && legions[0].holds_place) {
+        append(text, ONLINE_TEXT_SIZE, translation_for(TR_ONLINE_LEGION_HOLDS_PLACE), ' ');
+    }
     return text;
 }
 

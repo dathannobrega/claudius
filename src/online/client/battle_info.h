@@ -59,11 +59,12 @@ typedef struct {
     int is_cursed;            /**< Mars is angry: it does not obey */
     int is_at_fort;           /**< It rests in its fort, or goes there */
     /* What each soldier does. The others look for enemies, run, or stand somewhere else */
-    int num_fighting;         /**< Against somebody: no order reaches them until that ends */
+    int num_fighting;         /**< Against somebody: they follow an order when that ends */
     int num_marching;         /**< On the way to where the legion was sent */
     int num_in_place;         /**< There */
     int distance_left;        /**< Tiles that those who are not there still have to go, all together */
     int layout;
+    int holds_place;          /**< It was told to: in this siege, and in peace in those without the governor */
     int direction;            /**< Where it looks on the map, DIR_*. -1 if each soldier looks wherever he likes */
     int x;
     int y;

@@ -81,6 +81,8 @@ void online_battle_orders_move(const online_order_place *place);
 void online_battle_orders_leave_fight(const online_order_place *place);
 void online_battle_orders_return(int formation_id);
 void online_battle_orders_change_layout(int formation_id, int layout);
+/** Also in peace, for the sieges in which the governor is away. See war_get_stance() */
+void online_battle_orders_hold_place(int formation_id, int is_on);
 
 /** @return 0 if the legion has nowhere to go */
 int online_battle_orders_get(int formation_id, online_battle_order *order);

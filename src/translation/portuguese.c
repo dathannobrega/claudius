@@ -3478,6 +3478,11 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEAVE_FIGHT_AGAIN, "Acabou de sair de uma luta. De novo em %1." },
     { TR_ONLINE_LEAVING_FIGHT, "Já está saindo da luta." },
     { TR_ONLINE_ORDER_TOO_SOON, "Acabou de sair de uma luta e ainda não pode sair de outra." },
+    { TR_ONLINE_HOLD_PLACE, "Manter posição" },
+    { TR_ONLINE_HOLD_PLACE_TOOLTIP, "Fica em linha onde você a mandar e se vira para o inimigo mais próximo. Os golpes tiram %1% menos dela, porém %2% mais pelas costas. Se quebrar, ela volta." },
+    { TR_ONLINE_HOLD_PLACE_AWAY, "Num cerco sem você, fica em linha onde espera e se vira para o inimigo mais próximo. Os golpes tiram menos dela, porém mais pelas costas. Se quebrar, ela volta." },
+    { TR_ONLINE_HOLD_PLACE_NOT_MOP_UP, "Em limpeza ninguém mantém posição. Escolha antes uma formação." },
+    { TR_ONLINE_LEGION_HOLDS_PLACE, "Mantém a posição." },
 };
 
 void translation_portuguese(const translation_string **strings, int *num_strings)
