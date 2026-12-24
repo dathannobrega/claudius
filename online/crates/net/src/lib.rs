@@ -15,6 +15,7 @@ mod goals;
 mod keys;
 mod market;
 mod network;
+mod panels;
 mod playback;
 mod queue;
 mod society;

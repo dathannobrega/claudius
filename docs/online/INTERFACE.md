@@ -81,14 +81,14 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 |---|---|---|---|---|---|
 | Task and hierarchy | | Meets | The way back is the first entry | | P: `city-menu` |
 | Identity | | Meets | One panel, no colours of its own | | P |
-| Navigation | | Meets | From the market back to the city, from the others back to the menu | | `keyboard.txt` |
+| Navigation | | Meets | From the market and the notices of the empire back to the city, from the others back to the menu | | `keyboard.txt` |
 | Text | "Defence orders" | Meets | Each entry has the title of what it opens | | P |
 | Interaction | In a battle | Meets | Map, market, goals, diplomacy and defence orders were off without a word | Medium | "Leave the battle first." C, and `expect_explained` in the city |
 | Actions with impact | Leave city, battle, game | Meets | Asks, and says what goes on without the player | | P: `battle-question` |
 | Integrity | "Diplomacy (3)" | Meets | Counts what waits: proposals and unread messages | | C |
 | Accessibility | | Meets | | | `keyboard.txt`, P: `keyboard-menu` |
-| Adaptation | 640x480 to 1920x1080 | Meets | Fits at 480 of height | | P at 800x600 and 1024x768, C for the others |
-| Performance | | Meets | Eleven parts | | |
+| Adaptation | 640x480 to 1920x1080 | Meets | Fits at 480 of height, also with the notices of the empire: then the entries are nearer to each other | | P at 800x600 and 1024x768, C for the others |
+| Performance | | Meets | Twelve parts | | |
 
 ## Connection: `connect.c`
 
@@ -120,6 +120,26 @@ If something in the empire changes in every single frame, that costs 0.6 to 0.9 
 | Integrity | Server with another version | Meets | Says whether the game or the server is the old one | | P: `update-server-older`, `update-server-newer` |
 | Accessibility | Keyboard | Meets | As all the windows of the toolkit | | C |
 | Performance | | Meets | Downloads and replaces in another thread: the window goes on | | `update_test.py` |
+
+## Notices of the empire: `panel.c`, and its sign over the city
+
+The only window whose texts come from the server, see "Panels" in `ARCHITECTURE.md`. What is in it is the matter of who writes it: these
+are the criteria for what the game does with it.
+
+| Criterion | Where and when | Result | Evidence and effect | Severity | Correction and how it was tried |
+|---|---|---|---|---|---|
+| Task and hierarchy | | Meets | Title, parts in the order of the server, answer, pages, buttons. Without a button that closes it the game adds one | | P: `panel-all` |
+| Identity | The sign | Meets | Glass with a stripe, as the notices. In the menu and on the map the colour of what is new, and the number of them | | P: `panel-sign`, `panel-map` |
+| Navigation | Where it is | Meets | It never opens by itself. A sign until it was opened, then in the menu and on the map. From it and from what it opens Escape goes back to the city or the map | | `screens-panel.txt` |
+| Text | Sentences of the server | Meets | In the three languages, or the server does not start. Another language of the game reads them in English, as the online texts that it lacks | | `panels/tests.rs`. P in the three |
+| Text | The longest that there can be | Meets | Lines are as many as needed, and a title of 40 wide letters takes the smaller font. Nothing is cut | | P: `panel-long` |
+| Interaction | A button that asks the server | Meets | "Wait...", and then what came of it, above the buttons. While reconnecting, in a battle and without a city it is off and says why | | `expect_explained`. P: `panel-done`, `panel-refused` |
+| Interaction | A panel changes or goes away while it is read | Meets | A click meant for the one before does nothing: `ui_row()` with its content. Without any left the window closes | | `screens-panel.txt` |
+| Actions with impact | | Meets | A button does no more than other windows do in one click, and its text says it | | C |
+| Integrity | A panel that is wrong | Meets | It is as if it was not there. The reason goes to the log, not to the player, who can do nothing about it | | `session.rs`, and with a real server |
+| Accessibility | | Meets | Every number and button is a stop of the keyboard, also those that are off | | The script opens, chooses, presses and turns pages with the keyboard only |
+| Adaptation | 800x600 to 1024x768 | Meets | What does not fit is on another page. The window has the size of the largest page, so the buttons stay where they are | | P at both sizes |
+| Performance | Eight panels with all that there can be | Meets | Their size is found in every frame: 7.7 ms at 1024x768 with the processor alone, and 8.4 for 95% of 100 frames. Less than half of a frame | | `measure` in the script |
 
 ## Map of the empire: `empire.c`
 
@@ -333,6 +353,7 @@ can I give, what for, and who else gives.
 | Task and hierarchy | | Meets | Armies above, the next request and the connection below | | P |
 | Identity | | Meets | Glass, as other signs over the map | | P |
 | Navigation | The sign of the request opens the requests | Meets | And tells how to hide it. When Rome asks for nothing it is that of the great work: never both | | P: `keyboard-city`, `work-sign` |
+| Text | What a sign is for | Meets | Its help was written and never shown: the window of the city did not ask for it | Low | `window_online_hud_get_tooltip()`. `hint` in `screens-panel.txt` |
 | Text | State of the connection | Meets | "38 ms, 5 ticks ahead" | Low | "Connection: answers in 38 ms, 250 ms in reserve" |
 | Interaction | Reconnecting, catching up | Meets | A sign in the middle, below | | P |
 | Actions with impact | | Does not apply | | | |

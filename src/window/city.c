@@ -966,6 +966,11 @@ static void get_tooltip(tooltip_context *c)
         c->text_id = text_id;
         return;
     }
+#ifdef CLAUDIUS_ONLINE
+    if (window_online_hud_get_tooltip(c)) {
+        return;
+    }
+#endif
     widget_city_get_tooltip(c);
 }
 

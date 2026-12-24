@@ -5,7 +5,7 @@
 use crate::abi::*;
 use crate::client::{Client, Event, Settings, Timing};
 use crate::text::to_c;
-use claudius_protocol::{SimInput, SocietyRequest, StreamKey, MAX_ARGS};
+use claudius_protocol::{Dialect, PanelNumber, SimInput, SocietyRequest, StreamKey, MAX_ARGS, MAX_PANEL_PARTS};
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, CStr as RustCStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -105,7 +105,8 @@ pub unsafe extern "C" fn cn_init(data_dir: *const c_char, sim_build_id: *const c
         let mut library = library();
         // ends the old one first, they share the files
         *library = None;
-        let client = Client::new(Settings { data_dir, sim_build, timing: Timing::default() }).ok()?;
+        let (timing, dialect) = (Timing::default(), Dialect::default());
+        let client = Client::new(Settings { data_dir, sim_build, timing, dialect }).ok()?;
         *library = Some(Library { client, data: Vec::new() });
         Some(())
     }));
@@ -513,6 +514,70 @@ pub unsafe extern "C" fn cn_work_get(out: *mut CnWork) -> c_int {
 #[no_mangle]
 pub extern "C" fn cn_give_to_work(city: i64, resource: i32, quantity: i32) -> c_int {
     with(0, |library| library.client.give_to_work(city, resource, quantity))
+}
+
+// ---------------------------------------------------------------- the windows that the server describes
+
+#[no_mangle]
+pub extern "C" fn cn_panel_count() -> c_int {
+    with(0, |library| library.client.panel_count() as c_int)
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_panel_get(index: c_int, language: c_int, out: *mut CnPanel) -> c_int {
+    let index = usize::try_from(index).ok();
+    let panel = with(None, |library| library.client.panel(index?, language.into()));
+    unsafe { write(out, panel) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_panel_part_get(
+    panel: c_int,
+    index: c_int,
+    language: c_int,
+    out: *mut CnPanelPart,
+) -> c_int {
+    let (panel, index) = (usize::try_from(panel).ok(), usize::try_from(index).ok());
+    let part = with(None, |library| library.client.panel_part(panel?, index?, language.into()));
+    unsafe { write(out, part) }
+}
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_panel_button_get(
+    panel: c_int,
+    index: c_int,
+    language: c_int,
+    out: *mut CnPanelButton,
+) -> c_int {
+    let (panel, index) = (usize::try_from(panel).ok(), usize::try_from(index).ok());
+    let button = with(None, |library| library.client.panel_button(panel?, index?, language.into()));
+    unsafe { write(out, button) }
+}
+
+/// # Safety
+/// The names must be NULL or NUL terminated strings, and `numbers` must point to as many of them as `count` says.
+#[no_mangle]
+pub unsafe extern "C" fn cn_press_panel_button(
+    panel: *const c_char,
+    button: *const c_char,
+    numbers: *const CnPanelNumber,
+    count: c_int,
+) -> c_int {
+    let count = usize::try_from(count).unwrap_or(0).min(MAX_PANEL_PARTS);
+    let numbers = if numbers.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(numbers, count) } };
+    let numbers = numbers.iter().map(|CnPanelNumber { value, name }| {
+        let name = name.split(|byte| *byte == 0).next().unwrap_or_default();
+        PanelNumber { name: String::from_utf8_lossy(name).into_owned(), value: *value }
+    });
+    let numbers = numbers.collect();
+    let (panel, button) = unsafe { (string(panel), string(button)) };
+    with(0, |library| library.client.press_panel_button(panel, button, numbers))
 }
 
 // ---------------------------------------------------------------- pacts, alliances and messages

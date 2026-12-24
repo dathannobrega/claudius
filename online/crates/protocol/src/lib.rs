@@ -6,21 +6,31 @@
 mod codec;
 mod goals;
 mod messages;
+mod panels;
 mod sim;
 mod society;
 mod trade_rules;
+mod versions;
 mod works;
 
 pub use codec::{decode, encode, frame, CodecError, FrameDecoder, MAX_BULK_FRAME, MAX_FRAME};
 pub use goals::*;
 pub use messages::*;
+pub use panels::*;
 pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
 pub use society::*;
 pub use trade_rules::*;
+pub use versions::Dialect;
 pub use works::*;
 
-/// Bumped on any change of the messages. Client and server must match exactly.
-pub const PROTOCOL_VERSION: u16 = 10;
+/// Version of the messages. It grows by one when something is added to those of the last release, always at the end of an enum, and
+/// `UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages` writes down what came with it.
+pub const PROTOCOL_VERSION: u16 = 11;
+
+/// The oldest version, of a game or of a server, that the other side still talks to. What an older one does not know is not sent to
+/// it, see [`Dialect`]. Only if something that already exists has to change this grows too, and then the players and the server have
+/// to be updated on the same day. The versions up to 10 only talked to themselves.
+pub const OLDEST_PROTOCOL: u16 = 11;
 
 /// Default port, for both QUIC (UDP) and the TLS fallback (TCP).
 pub const DEFAULT_PORT: u16 = 29073;

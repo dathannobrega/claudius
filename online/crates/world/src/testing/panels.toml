@@ -1,0 +1,40 @@
+# What every server of the tests shows: see `fast_config`. The first one is for the tests of the buttons
+
+[[panel]]
+name = "fair"
+enabled = true
+title = { en = "The fair", es = "La feria", pt = "A feira" }
+[[panel.part]]
+kind = "number"
+name = "loads"
+text = { en = "Loads", es = "Cargas", pt = "Cargas" }
+min = 1
+max = 9
+step = 2
+start = 3
+[[panel.button]]
+name = "buy"
+does = "buy_from_rome"
+product = "wheat"
+quantity = "loads"
+text = { en = "Buy", es = "Comprar", pt = "Comprar" }
+[[panel.button]]
+name = "tomorrow"
+does = "buy_from_rome"
+product = "wheat"
+quantity = 1
+text = { en = "Buy one", es = "Comprar una", pt = "Comprar uma" }
+why_not = { en = "Not today.", es = "Hoy no.", pt = "Hoje não." }
+[[panel.button]]
+name = "market"
+does = "open"
+screen = "market"
+text = { en = "Market", es = "Mercado", pt = "Mercado" }
+
+[[panel]]
+name = "notice"
+enabled = true
+title = { en = "A notice", es = "Un aviso", pt = "Um aviso" }
+[[panel.part]]
+kind = "paragraph"
+text = { en = "It rains.", es = "Llueve.", pt = "Chove." }

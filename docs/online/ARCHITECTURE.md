@@ -56,12 +56,13 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/presentation.{c,h}` | Calculating the images of the map again, because the camera turned or a city was loaded, does not change the city |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
+| `src/online/query/` | What the game asks its copy of the city, and changes nothing in it. [Not in the identity](#what-has-to-be-the-same) |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
 | `src/window/online/` | Screens of the online game. All are made with `ui.c`, which also gives them the keyboard: a layout only names its parts, and `ui_button_unless()` says why a button is off |
 | `src/translation/language_choice.{c,h}` | [Which language](#languages) our texts are in |
-| `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
+| `online/crates/sim-id` | [Identity of the simulation](#what-has-to-be-the-same), a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
-| `online/crates/protocol` | Messages between client and world, limits, framing |
+| `online/crates/protocol` | Messages between client and world, limits, framing. `messages.txt`: [since which version](#what-has-to-be-the-same) each one exists |
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
@@ -526,14 +527,89 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 - Goods and legions have names in `c3.eng`. The online windows ask `online_text_resource()` and `online_text_legion()`, which use our
   own names (`TR_ONLINE_RESOURCE_*`, `TR_ONLINE_LEGION_NAME_*`) when the chosen language is not that of the original game.
 - `online_text()` puts the arguments in a text and chooses between one and many, `online_text_number()` writes a number as the language
-  does. The server sends numbers, ids and what players wrote: the sentences are in the tables.
+  does. The server sends numbers, ids and what players wrote: the sentences are in the tables. [Panels](#panels) are the only
+  exception.
 - `test/translation/check.sh` compiles the tables and names every text that is missing, that lacks or adds an argument, or that has a
   letter outside the fonts, and fails if a language is near the end of the memory for texts (`TRANSLATION_BUFFER_SIZE`).
   `cargo test -p claudius-sim-id` runs it, and so does the CI. `--report` lists the translations that are much longer than the English.
 
+## Panels
+
+Windows that the server describes and the game only draws, so that a new one needs neither a new game nor a new simulation: a notice,
+or something to choose. The player reads "notices of the empire". They are in `online/config/panels.toml`, which says all that can be
+in one, and are read when the server starts; `check-config` says what is wrong in them. A mistake in a panel keeps the server from
+starting, also in one that is not enabled, so look before you stop it. Settings of before the panels are fine: then there are those of
+the file that comes with the server, all of them off. Whoever is playing comes back by himself and has the new ones.
+
+```
+ panels.toml ─► world/src/panels.rs ─► WorldUpdate::Panel ─► net/src/panels.rs ─► net.h ─► client/panels.c ─► window/online/panel.c
+                        ▲                                                                                          │
+   the same rules ◄─────┴──────────── ClientMessage::Panel (names of the panel and the button, numbers chosen) ◄───┘
+```
+
+- **The server says what, the game says where.** A panel is a title, some parts one below the other (paragraph, product, bar, row of a
+  list, number to choose) and three buttons at most. There are no coordinates, colours, fonts, pictures of its own, addresses, files or
+  programs. `panel.c` is made with `ui.c`, so keyboard, focus and the reason of a button that is off are as in every other window,
+  and what does not fit goes to another page.
+- **The texts are the only sentences that the server sends**, in English, Spanish and Portuguese at once, all of them required. It is an
+  exception for what is not known when a game is made. Everything else goes on sending codes: a text in a panel cannot be corrected by
+  `test/translation/check.sh`, and does not exist in the other languages that the game may have. Do not use panels for what a
+  notice or a window of the game says already.
+- **A button can do nothing that its player could not do.** Either the game does it (close, open one of six windows), or the server is told
+  which button it was. What it does then is only written in the server, and ends in a `ClientMessage` that goes through the same
+  rules, limits and books as if the game had sent it. `on_press` does not trust the numbers, the names nor that the button could be
+  pressed. `tests/world/panels.rs` compares the journal of a city whose governor pressed a button with that of one who did it by hand.
+- **Both sides look at everything**: `Panel::check` in `protocol/src/panels.rs` has the limits of size, number and letters. The game does
+  not open a panel that breaks one or has a part of a kind that it does not know: it writes the reason in its log and goes on
+  without it. This is why a panel travels sealed, as bytes with a length: a bad one cannot spoil the message around it. `Dialect`
+  looks inside, so that a new kind of part does not go to a game that came before it.
+- **Nothing jumps in front of anybody.** A sign over the city has the title until the player opened it. Then it is in the menu and on the
+  map. The game remembers what was read by the content (`read_panels` in `online.ini`), so a panel that changes is new again.
+
+To add a kind of part, a window that can be opened or something that a button does:
+
+1. Something that a button does: `Button` and `Deed` in `world/src/panels.rs`, and a line in `panels.toml`. Nothing changes in the game.
+2. A part or a window: a variant at the end of `PanelPart` or `PanelScreen`, [as in any message](#what-has-to-be-the-same), and then
+   `abi.rs`, `net.h` and `panel.c`. Games of before do not get the panels that use it.
+3. A panel that is not the same for everybody: a rule can send `WorldUpdate::Panel` to one account with `Unit::publish_to`, and a new one
+   with the same name takes its place. Its buttons need a name that `on_press` knows. Nobody does it yet.
+
+Pictures and animations that the server sends are not there: they need a limit for what is downloaded, a place to keep it, and
+somebody who looks at them.
+
 ## New versions
 
 The game replaces itself with the last release: `RELEASES.md`. Nothing of it is part of the simulation.
+
+### What has to be the same
+
+A game enters a server when two things are right. The less that they ask for, the fewer the days on which everybody is updated together.
+
+- **The simulation is the same.** `online/crates/sim-id` makes its identity from the C sources that can change a city. Two directories of
+  `src/online` do not count: `client`, and `query`, which has what the game asks its copy of the city, such as how many loads would
+  still fit. A new question goes to `query` if only the game asks it and if it leaves the city as it was; what the city itself needs
+  to go on is simulation. Two tests guard the border: nothing of the simulation includes something from there (`sim-id`), and
+  `sim-sys/tests/queries.rs` asks every question that is declared in those headers in each of 1700 ticks and compares the city with
+  one that nobody asked. A question that is not in the test makes it fail.
+- **Each side understands the protocol of the other.** `PROTOCOL_VERSION` is what a program speaks, and `OLDEST_PROTOCOL` the oldest version
+  of the other side that it still talks to. The game says its version in `Hello` and the server in `Challenge`, and both keep to the
+  lower one. Whoever knows more leaves out what the other does not know: the server in `Peer`, through which everything passes that
+  a player gets, and the game in `Client::send`, where the player reads that the server is of an older version.
+
+How to add something to the messages:
+
+1. A new variant at the end of an enum (postcard writes its place, not its name). What already exists never changes, not even with one
+   more field: a new variant is the way to say it in another manner.
+2. If the players already have the current version, `PROTOCOL_VERSION` grows by one.
+3. `UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages` writes in `messages.txt` since which version it exists. From
+   there `Dialect` knows what an older game cannot read. Nobody has to remember it: without this the test fails.
+4. An older game does not hear of it, so the rules cannot count on that it did. If somebody waits for an answer, the older game gets
+   the nearest one that it knows (`Dialect::translate`).
+
+`.ci_scripts/messages_check.sh` compares the list with that of the last release. If something has to change that the players already have,
+`OLDEST_PROTOCOL` grows too, and that is an update day. `Hello` and `Goodbye` never change, so that also then each side can say what is
+wrong. `tests/world/versions.rs` plays with a game of the last version on a server of the next one, and
+`Dialect::of_the_future` makes such a server from what exists today.
 
 ## The world server
 
@@ -587,7 +663,8 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
 - **Atlas**: `online/scripts/atlas-deposits.py` chooses the seeds of the places so that iron, marble and gold are only in the
   regions where Rome had them. A city keeps its land for ever, so run it before the empire has players, or it only counts for
   the free places. Run it again after changing `land.c` or `founding.c`: other seeds may have the deposits then.
-- The configuration is `online/config/world.toml` and the places of the empire are in `online/config/atlas.toml`.
+- The configuration is `online/config/world.toml`, the places of the empire are in `online/config/atlas.toml` and the
+  [panels](#panels) in `online/config/panels.toml`.
 - A unit costs a few milliseconds and there is one at a time, so the ceiling is some hundreds of requests per second for the
   whole empire. Playing a city does not use units.
 

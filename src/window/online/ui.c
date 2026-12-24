@@ -1315,14 +1315,16 @@ void ui_text_right(const uint8_t *text, int x, int y, int width, font_t font, co
     }
 }
 
-int ui_text_lines(const uint8_t *text, int x, int y, int width, font_t font, color_t color)
+int ui_text_height(const uint8_t *text, int width, font_t font)
 {
-    if (data.is_drawing) {
-        return text_draw_multiline(text, x, y, width, 0, font, color);
-    }
     int largest_width;
     int num_lines = text_measure_multiline(text, width, font, &largest_width);
     return num_lines * (font_definition_for(font)->line_height + LINE_HEIGHT_EXTRA);
+}
+
+int ui_text_lines(const uint8_t *text, int x, int y, int width, font_t font, color_t color)
+{
+    return data.is_drawing ? text_draw_multiline(text, x, y, width, 0, font, color) : ui_text_height(text, width, font);
 }
 
 void ui_image(int image_id, int x, int y)

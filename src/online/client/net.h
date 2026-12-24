@@ -40,7 +40,7 @@ typedef enum {
     CN_ERROR_BAD_ADDRESS,
     CN_ERROR_UNREACHABLE,
     CN_ERROR_SERVER_CHANGED,   /**< The server's identity is not the one we know: possible attack */
-    CN_ERROR_UPDATE_NEEDED,    /**< Protocol or simulation differ */
+    CN_ERROR_UPDATE_NEEDED,    /**< Another simulation, or a protocol that is too old for the other side */
     CN_ERROR_NAME_INVALID,
     CN_ERROR_NAME_TAKEN,
     CN_ERROR_SERVER_FULL,
@@ -86,7 +86,8 @@ typedef enum {
                                     extra: those that are still there */
     CN_EVENT_CARGO_SACKED,     /**< somebody lost a siege, and all that waited outside. id: battle, city: the one that lost it,
                                     value: loads, extra: those that the winner took. The others burned */
-    CN_EVENT_NEWS              /**< a price will change. id, resource, value: percent of the usual price, time: from then on */
+    CN_EVENT_NEWS,             /**< a price will change. id, resource, value: percent of the usual price, time: from then on */
+    CN_EVENT_PANEL_IGNORED     /**< the server sent a panel that this game cannot show. text: why, in English, for the log */
 } cn_event_type;
 
 typedef enum {
@@ -113,7 +114,8 @@ typedef enum {
     CN_REPLY_NEIGHBOUR,
     CN_REPLY_NOT_ALLIED,
     CN_REPLY_CAMP_FULL,      /**< Allies have as many legions in the city, or on their way to it, as there is room for */
-    CN_REPLY_EMPIRE_QUOTA_EXCEEDED /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
+    CN_REPLY_EMPIRE_QUOTA_EXCEEDED, /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
+    CN_REPLY_REALM_TOO_OLD   /**< The server is of an older version and does not know this. It was not sent */
 } cn_reply_code;
 
 typedef enum {
@@ -712,6 +714,82 @@ int cn_monument_count(void);
 int cn_monument_get(int index, cn_monument *out);
 /** Loads, or denarii with the resource 0. What the city gave comes as a CN_EVENT_WORKS */
 int cn_give_to_work(int64_t city, int32_t resource, int32_t quantity);
+
+/* ---- panels: windows that the server describes. The texts are the only ones that it sends, in three languages ---- */
+
+#define CN_MAX_PANELS 8
+#define CN_MAX_PANEL_PARTS 16
+#define CN_MAX_PANEL_BUTTONS 3
+#define CN_PANEL_NAME_SIZE 33
+#define CN_PANEL_TEXT_SIZE 804   /**< UTF-8. 400 letters are the most */
+
+/** Any other number is English too */
+typedef enum {
+    CN_LANGUAGE_ENGLISH = 0,
+    CN_LANGUAGE_SPANISH,
+    CN_LANGUAGE_PORTUGUESE
+} cn_language;
+
+typedef enum {
+    CN_PART_PARAGRAPH = 0,
+    CN_PART_PRODUCT,         /**< beside the picture of `resource`, 0: denarii. The game may not have it */
+    CN_PART_BAR,             /**< value: percent */
+    CN_PART_ROW,             /**< a line of a list, with something at its `right` */
+    CN_PART_NUMBER           /**< the player chooses from min to max. value: what is proposed. It fits in the steps */
+} cn_panel_part_kind;
+
+typedef enum {
+    CN_ACT_CLOSE = 0,
+    CN_ACT_OPEN,             /**< screen */
+    CN_ACT_ASK               /**< cn_press_panel_button(). Only the server knows what it does */
+} cn_panel_act;
+
+typedef enum {
+    CN_SCREEN_MAP = 0,
+    CN_SCREEN_MARKET,
+    CN_SCREEN_REQUESTS,
+    CN_SCREEN_GREAT_WORK,
+    CN_SCREEN_DIPLOMACY,
+    CN_SCREEN_DEFENCE
+} cn_panel_screen;
+
+typedef struct {
+    int64_t content;         /**< another number whenever something in it changes */
+    int32_t num_parts;       /**< at least 1 */
+    int32_t num_buttons;     /**< maybe none, not even to close it */
+    char name[CN_PANEL_NAME_SIZE];
+    char title[CN_PANEL_TEXT_SIZE];
+} cn_panel;
+
+typedef struct {
+    int32_t kind;            /**< cn_panel_part_kind */
+    int32_t resource;
+    int32_t value, min, max, step;
+    char name[CN_PANEL_NAME_SIZE]; /**< only of a number */
+    char text[CN_PANEL_TEXT_SIZE];
+    char right[CN_PANEL_TEXT_SIZE];
+} cn_panel_part;
+
+typedef struct {
+    int32_t act;             /**< cn_panel_act */
+    int32_t screen;          /**< cn_panel_screen */
+    char name[CN_PANEL_NAME_SIZE];
+    char text[CN_PANEL_TEXT_SIZE];
+    char why_not[CN_PANEL_TEXT_SIZE]; /**< empty if it can be pressed */
+} cn_panel_button;
+
+typedef struct {
+    int32_t value;
+    char name[CN_PANEL_NAME_SIZE];
+} cn_panel_number;
+
+/** Those that the game can show, in the order of the server. They change with CN_EVENT_WORLD_CHANGED */
+int cn_panel_count(void);
+int cn_panel_get(int index, int language, cn_panel *out);
+int cn_panel_part_get(int panel, int index, int language, cn_panel_part *out);
+int cn_panel_button_get(int panel, int index, int language, cn_panel_button *out);
+/** With all the numbers of the panel. @return the request */
+int cn_press_panel_button(const char *panel, const char *button, const cn_panel_number *numbers, int count);
 
 /* ---- pacts, alliances and messages ---- */
 typedef enum {

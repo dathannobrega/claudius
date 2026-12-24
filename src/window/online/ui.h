@@ -150,6 +150,8 @@ int ui_text_width(const uint8_t *text, font_t font);
 void ui_text_fit(const uint8_t *text, int x, int y, int width, font_t font, color_t color);
 void ui_text_centered(const uint8_t *text, int x, int y, int width, font_t font, color_t color);
 void ui_text_right(const uint8_t *text, int x, int y, int width, font_t font, color_t color);
+/** What ui_text_lines() will take. Nothing is drawn */
+int ui_text_height(const uint8_t *text, int width, font_t font);
 /** @return the height of the text, also while the input is handled */
 int ui_text_lines(const uint8_t *text, int x, int y, int width, font_t font, color_t color);
 void ui_image(int image_id, int x, int y);

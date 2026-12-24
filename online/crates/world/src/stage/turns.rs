@@ -245,7 +245,7 @@ impl Stage {
         let bulk = next_bulk();
         let coming = ServerMessage::SnapshotComing { stream: self.id.key, tick: snapshot.tick, bulk };
         watcher.since = snapshot.tick;
-        if !watcher.send(&coming) || !watcher.check(watcher.sender.send_bulk(bulk, snapshot.data.clone())) {
+        if !watcher.send(&coming) || !watcher.check(watcher.peer.send_bulk(bulk, snapshot.data.clone())) {
             self.busy_at = Instant::now();
             return;
         }

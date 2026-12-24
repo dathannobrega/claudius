@@ -85,7 +85,7 @@ static const struct {
     { "update", WINDOW_ONLINE_UPDATE },
     { "goals", WINDOW_ONLINE_GOALS }, { "diplomacy", WINDOW_ONLINE_DIPLOMACY }, { "popup", WINDOW_POPUP_DIALOG },
     { "message", WINDOW_PLAIN_MESSAGE_DIALOG },
-    { "send_goods", WINDOW_ONLINE_SEND_GOODS }, { "trade_rule", WINDOW_ONLINE_TRADE_RULE },
+    { "send_goods", WINDOW_ONLINE_SEND_GOODS }, { "trade_rule", WINDOW_ONLINE_TRADE_RULE }, { "panel", WINDOW_ONLINE_PANEL },
     { "top_menu", WINDOW_TOP_MENU }, { "config", WINDOW_CONFIG }, { "advisors", WINDOW_ADVISORS },
     { "building_info", WINDOW_BUILDING_INFO }, { "build_menu", WINDOW_BUILD_MENU },
     { "message", WINDOW_MESSAGE_DIALOG }, { "message_list", WINDOW_MESSAGE_LIST }, { "logo", WINDOW_LOGO },

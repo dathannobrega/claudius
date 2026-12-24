@@ -83,6 +83,7 @@ pub enum EventType {
     CargoLost,
     CargoSacked,
     News,
+    PanelIgnored,
 }
 
 #[repr(i32)]
@@ -112,6 +113,8 @@ pub enum ReplyCode {
     NotAllied,
     CampFull,
     EmpireQuotaExceeded,
+    /// Ours: the server would not understand the request.
+    RealmTooOld,
 }
 
 impl From<RequestError> for ReplyCode {
@@ -790,4 +793,86 @@ pub enum UpdateError {
     DiskFull,
     File,
     NotPossible,
+}
+
+// ---------------------------------------------------------------- panels
+
+pub const PANEL_NAME_SIZE: usize = claudius_protocol::MAX_PANEL_NAME + 1;
+/// Of the letters that a panel can have none takes more than two bytes.
+pub const PANEL_TEXT_SIZE: usize = 2 * claudius_protocol::MAX_PANEL_PARAGRAPH + 4;
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    English = 0,
+    Spanish,
+    Portuguese,
+}
+
+impl From<i32> for Language {
+    fn from(language: i32) -> Self {
+        [Language::Spanish, Language::Portuguese]
+            .into_iter()
+            .find(|known| *known as i32 == language)
+            .unwrap_or(Language::English)
+    }
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelPartKind {
+    Paragraph = 0,
+    Product,
+    Bar,
+    Row,
+    Number,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelActCode {
+    Close = 0,
+    Open,
+    Ask,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPanel {
+    pub content: i64,
+    pub num_parts: i32,
+    pub num_buttons: i32,
+    pub name: [u8; PANEL_NAME_SIZE],
+    pub title: [u8; PANEL_TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPanelPart {
+    pub kind: i32,
+    pub resource: i32,
+    pub value: i32,
+    pub min: i32,
+    pub max: i32,
+    pub step: i32,
+    pub name: [u8; PANEL_NAME_SIZE],
+    pub text: [u8; PANEL_TEXT_SIZE],
+    pub right: [u8; PANEL_TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPanelButton {
+    pub act: i32,
+    pub screen: i32,
+    pub name: [u8; PANEL_NAME_SIZE],
+    pub text: [u8; PANEL_TEXT_SIZE],
+    pub why_not: [u8; PANEL_TEXT_SIZE],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnPanelNumber {
+    pub value: i32,
+    pub name: [u8; PANEL_NAME_SIZE],
 }

@@ -18,12 +18,6 @@ int economy_apply(const sim_input *input);
  */
 int economy_take_tribute(int resource);
 
-/**
- * How many loads would fit now, with the orders that the player gave to his warehouses and granaries. It changes nothing: the
- * server does not ask, and both have to stay the same.
- */
-int economy_room_for(int resource);
-
 /** Emits SIM_EVT_TRIBUTE and SIM_EVT_CITY_REPORT in online cities. Called at the end of every month. */
 void economy_report_month(void);
 

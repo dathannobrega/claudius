@@ -10,7 +10,7 @@ use crate::stage::Backoff;
 use crate::supervisor::Supervisor;
 use crate::worker::Worker;
 use crate::world::World;
-use crate::{db, economy, empire, goals, http, neighbours, session, society, war, works};
+use crate::{db, economy, empire, goals, http, neighbours, panels, session, society, war, works};
 use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Request, Response};
 use claudius_protocol::{encode, GoodbyeReason, Notice, ServerMessage};
@@ -54,6 +54,7 @@ impl Server {
         goals::configure(config.goals.clone());
         society::configure(config.society.clone());
         works::configure(config.works.clone());
+        panels::configure(config.panels.clone());
         let (broken_tx, broken) = watch::channel(None);
         let url = config.database.url.clone();
         hold_lock(url.clone(), broken_tx).await?;

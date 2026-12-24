@@ -405,6 +405,11 @@ int sim_poll_event(sim_event *out)
     return 1;
 }
 
+int sim_has_city(void)
+{
+    return data.has_city;
+}
+
 int sim_get_summary(sim_summary *out)
 {
     memset(out, 0, sizeof(sim_summary));
@@ -432,12 +437,6 @@ int sim_get_summary(sim_summary *out)
             empire_can_produce_resource_naturally(r) : 0;
     }
     return SIM_OK;
-}
-
-int sim_get_room(int resource)
-{
-    int is_stored = resource >= RESOURCE_MIN && resource < RESOURCE_MAX && resource_is_storable(resource);
-    return data.has_city && is_stored ? economy_room_for(resource) : 0;
 }
 
 int sim_get_legions(sim_legion *out, int max)

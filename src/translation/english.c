@@ -2439,7 +2439,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_ERROR_BAD_ADDRESS, "The address is not valid. Write the name of a server, with its port if it is not the usual one: example.org:29073" },
     { TR_ONLINE_ERROR_UNREACHABLE, "The server does not answer. Check the address and your connection, or try again later." },
     { TR_ONLINE_ERROR_SERVER_CHANGED, "The server that answers at this address is not the one you visited before: its fingerprint is another one. Someone may be trying to impersonate it. Nothing was sent. Ask whoever runs it. If it really changed, delete its line in the list of known servers, in the online folder of the game." },
-    { TR_ONLINE_ERROR_UPDATE_NEEDED, "Your version of the game is not the one of the server. Both have to be the same." },
+    { TR_ONLINE_ERROR_UPDATE_NEEDED, "Your version of the game and the one of the server do not fit together. One of them has to be updated." },
     { TR_ONLINE_ERROR_NAME_INVALID, "Choose a name for yourself, from 3 to 32 characters." },
     { TR_ONLINE_ERROR_NAME_TAKEN, "Another governor already uses this name. Choose another one." },
     { TR_ONLINE_ERROR_SERVER_FULL, "The server is full. Try again later." },
@@ -2469,6 +2469,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_REPLY_NOT_ALLIED, "You are not in the same alliance." },
     { TR_ONLINE_REPLY_CAMP_FULL, "There is no room in the camp of this city for so many legions of allies." },
     { TR_ONLINE_REPLY_EMPIRE_QUOTA_EXCEEDED, "The other cities have used up what Rome trades for now. Wait until the quota is renewed." },
+    { TR_ONLINE_REPLY_REALM_TOO_OLD, "The server does not know this yet: its version is older than the one of your game." },
     { TR_ONLINE_DAYS_HOURS, "%1 d %2 h" },
     { TR_ONLINE_HOURS_MINUTES, "%1 h %2 min" },
     { TR_ONLINE_MINUTES_SECONDS, "%1 min %2 s" },
@@ -3411,6 +3412,17 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEGION_NAME_BOARS, "\"The Boars\"" },
     { TR_ONLINE_LEGION_NAME_HYDRAS, "\"The Hydras\"" },
     { TR_ONLINE_LEGION_NAME_LIONS, "\"The Lions\"" },
+    // windows that the server describes
+    { TR_ONLINE_PANELS, "Notices of the empire" },
+    { TR_ONLINE_PANELS_UNREAD, "Notices: %1 new" },
+    { TR_ONLINE_PANEL_SIGN_HELP, "A notice of the empire. Open it whenever you like: it is also in the menu and on the map." },
+    { TR_ONLINE_PANEL_PREVIOUS, "Previous" },
+    { TR_ONLINE_PANEL_NEXT, "Next" },
+    { TR_ONLINE_PANEL_PAGE, "%1 of %2" },
+    { TR_ONLINE_PANEL_FIRST_PAGE, "This is the first page." },
+    { TR_ONLINE_PANEL_LAST_PAGE, "This is the last page." },
+    { TR_ONLINE_PANEL_DONE, "Done. The empire has accepted it." },
+    { TR_ONLINE_PANEL_NEEDS_CITY, "For this you need a city." },
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

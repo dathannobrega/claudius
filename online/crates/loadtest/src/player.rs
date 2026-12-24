@@ -9,7 +9,7 @@ use crate::Options;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_net::abi::{CloseCode, EventType, ReplyCode, State};
 use claudius_net::{Client, Event, Settings, Timing};
-use claudius_protocol::{CityId, StreamKey, TICKS_PER_SECOND};
+use claudius_protocol::{CityId, Dialect, StreamKey, TICKS_PER_SECOND};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -81,7 +81,8 @@ impl Player {
         let data_dir = std::path::absolute(&options.data)?.join(number.to_string());
         let is_mirror = number < options.mirrors;
         let mirror = is_mirror.then(|| Simulation::start(&options.worker, data_dir.join("simulation"))).transpose()?;
-        let client = Client::new(Settings { data_dir, sim_build, timing: Timing::default() })?;
+        let (timing, dialect) = (Timing::default(), Dialect::default());
+        let client = Client::new(Settings { data_dir, sim_build, timing, dialect })?;
         Ok(Player {
             number,
             name: format!("{} {number}", options.name),
