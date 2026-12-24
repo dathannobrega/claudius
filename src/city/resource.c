@@ -25,6 +25,7 @@
 #include "game/resource.h"
 #include "game/tutorial.h"
 #include "map/road_access.h"
+#include "online/sim.h"
 #include "scenario/allowed_building.h"
 #include "scenario/event/controller.h"
 #include "scenario/event/data.h"
@@ -164,6 +165,10 @@ int city_resource_is_potential(resource_type r)
 {
     if (!resource_is_storable(r)) {
         return empire_can_produce_resource_potentially(r);
+    }
+    if (sim_is_online()) {
+        // the list is not part of the city: the player makes it again with some windows, and a server opens none
+        return empire_can_import_resource_potentially(r);
     }
 
     const resource_list *list = city_resource_get_potential();

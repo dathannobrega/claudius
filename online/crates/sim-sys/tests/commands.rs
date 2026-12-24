@@ -5,7 +5,7 @@ use claudius_sim_sys::inspect::{terrain, Building, Map};
 use claudius_sim_sys::script::{self, Symbols};
 use claudius_sim_sys::{RawInput, Sim, SimError, MAX_ARGS};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -106,11 +106,11 @@ fn city_on_the_map(sim: &mut Sim) -> (Vec<u32>, Vec<Building>, i64) {
     (tiles, sim.buildings(), sim.denarii())
 }
 
-/// Runs this very test in another process, which only prints the hashes of the city.
-fn hashes_of_another_process(test: &str) -> String {
+/// Runs this very test in another process, which finds `task` in the environment and only prints the hashes of the city.
+fn hashes_of_another_process(test: &str, task: &str) -> String {
     let output = std::process::Command::new(std::env::current_exe().expect("this program"))
         .args(["--exact", test, "--nocapture"])
-        .env(ONLY_HASHES, "1")
+        .env(ONLY_HASHES, task)
         .output()
         .expect("another process");
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -127,8 +127,8 @@ fn a_city_built_with_commands_works_and_repeats_itself() {
         println!("\n{ONLY_HASHES} {hashes:x?}");
         return;
     }
-    let one = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself");
-    let other = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself");
+    let one = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself", "");
+    let other = hashes_of_another_process("a_city_built_with_commands_works_and_repeats_itself", "");
     assert_eq!(one.split(',').count(), 12, "{one}");
     assert_eq!(one, other);
 
@@ -162,6 +162,54 @@ fn a_city_built_with_commands_works_and_repeats_itself() {
     assert!(food_in_market > 0, "the market never had food");
     assert!(oil_in_warehouse > 0, "the workshop never delivered oil");
     assert_eq!((sim.value("tax"), sim.value("wages")), (7, 34));
+}
+
+/// Orders one of each building in a copy of the city, always in the same place. What the city says and becomes, by type.
+fn one_of_each(sim: &mut Sim, copy: &[u8]) -> Vec<(i32, i32, u64)> {
+    const SPACE: i32 = 9;
+    sim.load(copy).expect("city");
+    let map = sim.map();
+    let place = (0..(map.height - SPACE) * map.width)
+        .map(|i| (i % map.width, i / map.width))
+        .filter(|(x, _)| x + SPACE <= map.width)
+        .find(|(x, y)| (0..SPACE * SPACE).all(|i| sim.terrain(x + i % SPACE, y + i / SPACE) == 0))
+        .expect("free land");
+    let kinds = Symbols::default().buildings().into_iter().map(|(_, kind)| kind);
+    kinds
+        .map(|kind| {
+            sim.load(copy).expect("city");
+            let answer = sim.apply(&construct(kind, place, place, 0, commands::CONSTRUCT_MONUMENTS));
+            (kind, answer.err().map_or(0, SimError::code), sim.hash())
+        })
+        .collect()
+}
+
+/// The server and the game of the player load the city, and only one of them founded it or opens windows.
+#[test]
+fn who_only_loads_a_city_allows_the_same_buildings() {
+    if let Some(copy) = std::env::var_os(ONLY_HASHES) {
+        let answers = one_of_each(&mut engine().0, &std::fs::read(copy).expect("copy"));
+        println!("\n{ONLY_HASHES} {answers:?}");
+        return;
+    }
+    let mut engine = engine();
+    let sim = &mut engine.0;
+    sim.new_city(Path::new("land:plain"), RICH, SEED).expect("new city");
+    let copy = sim.save().expect("copy");
+    let here = one_of_each(sim, &copy);
+    let ids = Symbols::default();
+    for name in ["COLOSSEUM", "GRAND_TEMPLE_CERES", "PANTHEON", "LARGE_MAUSOLEUM", "CARAVANSERAI"] {
+        assert!(here.iter().any(|(kind, code, _)| (*kind, *code) == (ids.id(name), 0)), "{name} was refused");
+    }
+
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("one-of-each-{}.clsn", std::process::id()));
+    std::fs::write(&path, &copy).expect("copy");
+    let there =
+        hashes_of_another_process("who_only_loads_a_city_allows_the_same_buildings", path.to_str().expect("path"));
+    std::fs::remove_file(&path).expect("copy");
+    let here = format!("{here:?}");
+    let different: Vec<_> = here.split("), (").zip(there.split("), (")).filter(|(here, there)| here != there).collect();
+    assert!(different.is_empty() && here.len() == there.len(), "(type, answer, city): {different:?}");
 }
 
 #[test]

@@ -517,7 +517,7 @@ static void initialize_online_city(void)
     building_construction_clear_type();
     game_undo_disable();
     game_state_reset_overlay();
-    building_menu_update();
+    city_resource_determine_available(1); // also updates the menu
 
     game_cheat_reset_markets_filled();
     setting_set_default_game_speed();
