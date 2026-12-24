@@ -242,7 +242,8 @@ struct Case {
     outside: i32,
     /// That are on the road, those that wait at the gates included.
     coming: i32,
-    /// That the governor wants to buy with orders of his own.
+    /// That the governor wants to buy with orders of his own, for as much as the rule pays or more. A cheaper one may wait for
+    /// days while others sell for the price of the rule, so it does not count.
     by_hand: i32,
     /// Its order in the market.
     lot: Option<Order>,
@@ -462,7 +463,7 @@ fn write_question() -> String {
               where destination = r.city and resource = r.resource)::int
                  + (select coalesce(sum(quantity), 0) from rome_trades
                     where city = r.city and resource = r.resource and not is_sell)::int,
-             (select coalesce(sum(remaining), 0) {mine} and not o.by_rule)::int,
+             (select coalesce(sum(remaining), 0) {mine} and not o.by_rule and o.unit_price >= r.unit_price)::int,
              (select max(id) {mine} and o.by_rule and o.is_open),
              (select coalesce(sum(remaining), 0) {mine} and o.by_rule and o.is_open)::int,
              exists (select 1 {mine} and o.by_rule and not o.is_open),

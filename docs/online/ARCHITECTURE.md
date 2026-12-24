@@ -212,7 +212,9 @@ are 40". One for each good of a city at the most, and `[economy.rules]` has the 
 - **Out of the way of others.** One question to the database, outside of any unit, tells whether the rules have something to do
   (`economy::rules::is_idle`). A city without rules, or whose rules wait or have enough, does not take the turn of anybody in the empire.
 - **How much.** To sell: what is stored and outside of the walls, less what was asked for and has no answer yet, less what is kept.
-  To buy: the amount, less what is stored, outside, on its way, asked for and in the market. It ends at what is left in the
+  To buy: the amount, less what is stored, outside, on its way, asked for and in the market. An order that the governor placed by hand counts only if
+  it pays as much as the rule or more: a cheaper one could wait for days and stop the rule. If both are met there is more than the amount.
+  It ends at what is left in the
   hour, and of the treasury. If loads of that good are outside of the walls the rule waits: the city has just said that they do not fit.
 - **An order as any other**, through `orders`, `crossings` and the ledger. The rule asks for as much as others want now at its price or a better one,
   plus what is missing in its lot, and when the city has answered the order meets those of the others, the best price first. What is left

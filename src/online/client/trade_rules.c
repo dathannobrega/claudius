@@ -29,6 +29,20 @@ static int loads_on_way(int64_t city, int resource)
     return loads;
 }
 
+/** Loads that the governor buys by himself. As the server sees it, only if he pays at least as much as the rule */
+static int loads_by_hand(const cn_trade_rule *rule)
+{
+    int loads = 0;
+    for (int i = 0; i < cn_order_count(); i++) {
+        cn_order order;
+        if (cn_order_get(i, &order) && order.city == rule->city && order.resource == rule->resource &&
+            order.side == ONLINE_RULE_BUYS && order.unit_price >= rule->unit_price && !cn_order_is_of_rule(order.id)) {
+            loads += order.remaining;
+        }
+    }
+    return loads;
+}
+
 static const uint8_t *describe_last_hour(const cn_trade_rule *rule)
 {
     return online_text(TR_ONLINE_RULE_LAST_HOUR, online_text_number(rule->loads), online_text_number(rule->denarii), 0);
@@ -89,14 +103,27 @@ static void describe_waiting(const cn_trade_rule *rule, online_rule_situation *s
     }
 }
 
+/** It had nothing to do when the month ended. Since then the city may have used what it had */
 static void describe_satisfied(const cn_trade_rule *rule, online_rule_situation *situation)
 {
     if (rule->side == ONLINE_RULE_SELLS) {
         situation->title = online_text(TR_ONLINE_RULE_NOTHING_TO_SELL, online_text_number(rule->amount), 0, 0);
         situation->help = translation_for(TR_ONLINE_RULE_NOTHING_HELP);
         situation->detail = rule->loads ? describe_last_hour(rule) : 0;
-    } else if (loads_on_way(rule->city, rule->resource)) {
+        return;
+    }
+    int on_way = loads_on_way(rule->city, rule->resource);
+    int available = online_goods_available(rule->city, rule->resource);
+    int by_hand = loads_by_hand(rule);
+    int is_short = available >= 0 && available + on_way < rule->amount;
+    if (is_short && by_hand) {
+        situation->title = translation_for(TR_ONLINE_RULE_ORDER_BY_HAND);
+        situation->detail = online_text(TR_ONLINE_RULE_ORDER_LOADS, online_text_number(by_hand), 0, 0);
+        situation->help = translation_for(TR_ONLINE_RULE_ORDER_BY_HAND_HELP);
+    } else if (on_way) {
         set_trading(rule, situation);
+    } else if (is_short) {
+        describe_waiting(rule, situation);
     } else {
         situation->title = translation_for(TR_ONLINE_RULE_COMPLETE);
         situation->help = translation_for(TR_ONLINE_RULE_COMPLETE_HELP);
@@ -181,7 +208,7 @@ static int find_missing(const cn_trade_rule *rule)
     for (int i = 0; i < cn_order_count(); i++) {
         cn_order order;
         if (cn_order_get(i, &order) && order.city == rule->city && order.resource == rule->resource &&
-            order.side == ONLINE_RULE_BUYS) {
+            order.side == ONLINE_RULE_BUYS && order.unit_price >= rule->unit_price) {
             missing -= order.remaining;
         }
     }

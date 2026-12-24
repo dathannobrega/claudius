@@ -159,5 +159,10 @@ fake market rules none
 wait 300
 expect_stat rules = 0
 expect_stat own_orders = 0
+# an order by hand does what a rule would, unless it pays less
+fake market rules by hand
+wait 300
+expect_stat rules = 3
+shot rules-by-hand
 key_until city Escape
 expect_stat desyncs = 0
