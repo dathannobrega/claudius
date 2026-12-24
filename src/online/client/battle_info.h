@@ -1,6 +1,7 @@
 #ifndef ONLINE_CLIENT_BATTLE_INFO_H
 #define ONLINE_CLIENT_BATTLE_INFO_H
 
+#include "map/point.h"
 #include "online/sim_types.h"
 
 #include <stdint.h>
@@ -36,6 +37,9 @@ typedef struct {
     int damage_cap_percent;   /**< Not more than this can be destroyed, 0 if it is not known */
 } online_battle_info;
 
+/** In a siege a legion that fought loses its courage at this morale. A copy of war_battle.c, watched by formations_test.c */
+#define ONLINE_BREAKING_MORALE 45
+
 typedef struct {
     int formation_id;
     int number;               /**< 1 for the first legion of its side */
@@ -49,9 +53,19 @@ typedef struct {
     int is_fighting;
     int is_under_fire;
     int is_retreating;
+    int is_cursed;            /**< Mars is angry: it does not obey */
+    int is_at_fort;           /**< It rests in its fort, or goes there */
+    /* What each soldier does. The others look for enemies, run, or stand somewhere else */
+    int num_fighting;         /**< Against somebody: no order reaches them until that ends */
+    int num_marching;         /**< On the way to where the legion was sent */
+    int num_in_place;         /**< There */
+    int distance_left;        /**< Tiles that those who are not there still have to go, all together */
     int layout;
+    int direction;            /**< Where it looks on the map, DIR_*. -1 if each soldier looks wherever he likes */
     int x;
     int y;
+    int going_x;              /**< Where it was sent */
+    int going_y;
     int image_id;             /**< Its standard */
     int name_group;
     int name_id;
@@ -73,6 +87,8 @@ int online_battle_info_obeys(int formation_id);
 
 /** @return the formation of the legion of the own side with a soldier or with its standard in the tile, or 0 */
 int online_battle_info_own_legion_at(int grid_offset);
+/** Tiles of its soldiers that are alive. @return how many were written */
+int online_battle_info_soldiers(int formation_id, map_point *tiles, int max);
 int online_battle_info_can_use_layout(int formation_id, int layout);
 void online_battle_info_go_to_own_legions(void);
 

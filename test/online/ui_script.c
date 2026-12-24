@@ -7,6 +7,7 @@
 #include "city/map.h"
 #include "city/view.h"
 #include "city/warning.h"
+#include "core/calc.h"
 #include "core/encoding.h"
 #include "game/settings.h"
 #include "game/system.h"
@@ -15,6 +16,8 @@
 #include "graphics/window.h"
 #include "map/grid.h"
 #include "map/terrain.h"
+#include "online/client/battle_info.h"
+#include "online/client/battle_orders.h"
 #include "online/client/driver.h"
 #include "online/client/empire.h"
 #include "online/client/goods.h"
@@ -23,6 +26,7 @@
 #include "online/client/session.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
+#include "window/online/battle.h"
 #include "window/online/ui.h"
 
 #include "SDL.h"
@@ -158,6 +162,9 @@ static void press_key(const char *name, int is_down)
     if (strncmp(name, "Shift+", 6) == 0) {
         event.key.keysym.mod = KMOD_LSHIFT;
         name += 6;
+    } else if (strncmp(name, "Ctrl+", 5) == 0) {
+        event.key.keysym.mod = KMOD_LCTRL;
+        name += 5;
     }
     event.type = is_down ? SDL_KEYDOWN : SDL_KEYUP;
     event.key.state = is_down ? SDL_PRESSED : SDL_RELEASED;
@@ -308,9 +315,38 @@ static int find_rocks(int width, int height, int *area_x, int *area_y)
 
 /* ---- What is asked ---- */
 
+/** @param number 1 for the first one of the list */
+static int find_own_legion(int number, online_battle_legion *legion)
+{
+    online_battle_legion legions[40];
+    int count = online_battle_info_legions(online_battle_info_my_faction(), legions, 40);
+    if (number < 1 || number > count) {
+        return 0;
+    }
+    *legion = legions[number - 1];
+    return 1;
+}
+
+static int find_order(int number, online_battle_order *order)
+{
+    online_battle_legion legion;
+    return find_own_legion(number, &legion) && online_battle_orders_get(legion.formation_id, order);
+}
+
+static int has_order(const char *state, int number)
+{
+    online_battle_order order;
+    int has_any = find_order(number, &order);
+    return strcmp(state, "no") == 0 ? !has_any : has_any &&
+        ((strcmp(state, "sent") == 0 && order.state == ONLINE_ORDER_SENT) ||
+        (strcmp(state, "accepted") == 0 && order.state == ONLINE_ORDER_ACCEPTED) ||
+        (strcmp(state, "done") == 0 && order.state == ONLINE_ORDER_DONE));
+}
+
 static int64_t stat_value(const char *name)
 {
-    int resource;
+    int resource, number, other;
+    char which[24];
     cn_stats stats;
     cn_get_stats(&stats);
     const online_driver_stats *driver = online_driver_get_stats();
@@ -381,6 +417,28 @@ static int64_t stat_value(const char *name)
     } else if (strcmp(name, "legions") == 0) {
         sim_legion legions[40];
         return sim_get_legions(legions, 40);
+    } else if (strcmp(name, "chosen_legions") == 0) {
+        return window_online_battle_num_chosen();
+    } else if (sscanf(name, "%23[a-z]_order_%d", which, &number) == 2) {
+        // 1 if the legion with this number, from the first of the list on, has such an order
+        return has_order(which, number);
+    } else if (sscanf(name, "rally_%d", &number) == 1) {
+        online_battle_legion legion;
+        int x, y, layout;
+        return find_own_legion(number, &legion) &&
+            online_battle_info_rally_point(legion.formation_id, &x, &y, &layout) ? x * 1000 + y : 0;
+    } else if (sscanf(name, "soldiers_%23[a-z]_%d", which, &number) == 2) {
+        online_battle_legion legion;
+        return !find_own_legion(number, &legion) ? -1 : strcmp(which, "fighting") == 0 ? legion.num_fighting :
+            strcmp(which, "marching") == 0 ? legion.num_marching : strcmp(which, "there") == 0 ? legion.num_in_place :
+            legion.alive;
+    } else if (sscanf(name, "layout_%d", &number) == 1) {
+        online_battle_legion legion;
+        return find_own_legion(number, &legion) ? legion.layout : -1;
+    } else if (sscanf(name, "apart_%d_%d", &number, &other) == 2) {
+        // tiles between the places where two legions go
+        online_battle_order a, b;
+        return find_order(number, &a) && find_order(other, &b) ? calc_maximum_distance(a.x, a.y, b.x, b.y) : -1;
     } else if (strcmp(name, "speed") == 0) {
         return setting_game_speed();
     } else if (strcmp(name, "camera_x") == 0 || strcmp(name, "camera_y") == 0) {
@@ -648,6 +706,9 @@ static result run_line(void)
     } else if (strcmp(command, "key") == 0) {
         press_key(rest, data.step == 0);
         return data.step++ == 0 ? REPEAT : NEXT_FRAME;
+    } else if (strcmp(command, "hold") == 0 || strcmp(command, "let_go") == 0) {
+        press_key(rest, command[0] == 'h');
+        return NEXT_FRAME;
     } else if (strcmp(command, "key_until") == 0) {
         // messages of the city appear when they like, and the first key may only close one of them
         sscanf(rest, "%s %7s", word, operation);

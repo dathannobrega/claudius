@@ -621,8 +621,10 @@ set(ONLINE_CLIENT_FILES "")
 if(ONLINE)
     set(ONLINE_CLIENT_FILES
         src/online/client/battle_info.c
+        src/online/client/battle_orders.c
         src/online/client/driver.c
         src/online/client/empire.c
+        src/online/client/formation_effects.c
         src/online/client/geography.c
         src/online/client/goals.c
         src/online/client/goods.c

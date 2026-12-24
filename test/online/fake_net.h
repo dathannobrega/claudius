@@ -8,7 +8,8 @@
  * "drop 3000", "resync", "full", "restart", "chat", "late 800", "hurry 1200" (ticks), "refuse", "refuse by the rules" (of
  * the game), "lost", "idle", "tribute", "away", "away quiet", "rome sold out" (to the others), "rome renews"; at sea:
  * "port NAME", "fleet", "closed", "open", "cargo", "close other", "escort", "truce"; among allies: "help coming",
- * "help here", "help there", "help siege", "help enters", "help news"; "old version" ends the connection. See README.md
+ * "help here", "help there", "help siege", "help enters", "help news"; in a battle: "lose" (the next order on its way),
+ * "break 1", "curse 1" (the first legion of the player); "old version" ends the connection. See README.md
  */
 void fake_net_command(const char *command);
 

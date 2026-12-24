@@ -1,20 +1,25 @@
 #include "battle.h"
 
 #include "city/view.h"
-#include "figure/formation.h"
-#include "figure/formation_legion.h"
+#include "core/hotkey_config.h"
+#include "core/string.h"
+#include "core/time.h"
 #include "game/orientation.h"
 #include "graphics/screen.h"
 #include "graphics/window.h"
+#include "input/keys.h"
 #include "input/scroll.h"
 #include "map/grid.h"
 #include "online/city_command.h"
 #include "online/client/battle_info.h"
+#include "online/client/battle_orders.h"
 #include "online/client/empire.h"
+#include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
 #include "online/command.h"
 #include "online/war.h"
+#include "sound/effect.h"
 #include "sound/speech.h"
 #include "window/online/hud.h"
 #include "window/online/menu.h"
@@ -27,11 +32,24 @@
 #define STATUS_WIDTH 600
 #define STATUS_LABEL_WIDTH 150
 #define STATUS_VALUE_WIDTH 190
-#define ORDERS_HEIGHT 172
 #define BUTTON_HEIGHT 25
+/** For the answer of the soldiers: several legions that are sent together answer once */
+#define MILLIS_BETWEEN_ANSWERS 600
+
+/** Something that the chosen legions can be told, besides where to go and in which formation */
+typedef struct {
+    const char *name;
+    const uint8_t *(*text)(void);
+    /** @return 0 if this legion can do it. The button is on if one of them can */
+    const uint8_t *(*why_not)(const online_battle_legion *legion);
+    void (*give)(int formation_id);
+} legion_order;
 
 static struct {
-    int selected;                   /**< Formation, 0 = none */
+    int chosen_ids[WAR_MAX_LEGIONS]; /**< Formations, the first one that was chosen in front */
+    int num_chosen;
+    online_battle_legion chosen[WAR_MAX_LEGIONS]; /**< The same legions, as they are now */
+    time_millis last_answer;
     ui_list list;
     online_battle_info info;
     online_battle_legion own[WAR_MAX_LEGIONS];
@@ -41,14 +59,38 @@ static struct {
     int is_watching;                /**< The governor of the city commands the own legions */
 } data;
 
-static const online_battle_legion *selected_legion(void)
+static const online_battle_legion *find_legion(int formation_id)
 {
     for (int i = 0; i < data.num_own; i++) {
-        if (data.own[i].formation_id == data.selected && data.own[i].alive > 0) {
+        if (data.own[i].formation_id == formation_id && data.own[i].alive > 0) {
             return &data.own[i];
         }
     }
     return 0;
+}
+
+static int is_chosen(int formation_id)
+{
+    for (int i = 0; i < data.num_chosen; i++) {
+        if (data.chosen_ids[i] == formation_id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whoever has no soldiers any more is not chosen either */
+static void refresh_chosen(void)
+{
+    int count = 0;
+    for (int i = 0; i < data.num_chosen; i++) {
+        const online_battle_legion *legion = find_legion(data.chosen_ids[i]);
+        if (legion) {
+            data.chosen_ids[count] = legion->formation_id;
+            data.chosen[count++] = *legion;
+        }
+    }
+    data.num_chosen = count;
 }
 
 static void refresh(void)
@@ -62,9 +104,7 @@ static void refresh(void)
     int enemy_faction = my_faction == SIM_FACTION_ATTACKER ? SIM_FACTION_CITY : SIM_FACTION_ATTACKER;
     data.num_own = online_battle_info_legions(my_faction, data.own, WAR_MAX_LEGIONS);
     data.num_enemies = online_battle_info_legions(enemy_faction, data.enemies, WAR_MAX_LEGIONS);
-    if (!selected_legion()) {
-        data.selected = 0;
-    }
+    refresh_chosen();
 }
 
 static int is_attacker(void)
@@ -86,16 +126,6 @@ static int has_legions_to_retreat(void)
 static int can_give_orders(void)
 {
     return !data.info.has_ended && !data.is_watching && !online_session_is_reconnecting();
-}
-
-/** @return 0 if the legion obeys */
-static const uint8_t *why_no_orders(const online_battle_legion *legion)
-{
-    if (!can_give_orders()) {
-        return translation_for(data.info.has_ended ? TR_ONLINE_BATTLE_IS_OVER :
-            data.is_watching ? TR_ONLINE_HELP_WATCHER : TR_ONLINE_RECONNECTING);
-    }
-    return legion->is_retreating ? translation_for(TR_ONLINE_LEGIONS_ON_THEIR_WAY) : 0;
 }
 
 /** @return 0 if there is somebody left who can be told to leave */
@@ -121,30 +151,164 @@ static void go_to_legion(const online_battle_legion *legion)
     city_view_go_to_grid_offset(map_grid_offset(legion->x, legion->y));
 }
 
-static void select_legion(int formation_id, int is_camera_moved)
+static void add_legion(int formation_id)
 {
-    int was_selected = data.selected == formation_id;
-    data.selected = formation_id;
-    const online_battle_legion *legion = selected_legion();
-    if (legion && is_camera_moved && was_selected) {
-        go_to_legion(legion);
+    const online_battle_legion *legion = find_legion(formation_id);
+    if (legion && !is_chosen(formation_id)) {
+        data.chosen_ids[data.num_chosen] = formation_id;
+        data.chosen[data.num_chosen++] = *legion;
+        war_view_place_cursor(legion->x, legion->y);
     }
 }
 
-static void order_move(int x, int y, int grid_offset)
+static void add_or_take_out(int formation_id)
 {
-    const online_battle_legion *legion = selected_legion();
-    if (!legion || legion->is_broken || legion->is_retreating) {
+    if (is_chosen(formation_id)) {
+        for (int i = 0; i < data.num_chosen; i++) {
+            if (data.chosen_ids[i] == formation_id) {
+                data.chosen_ids[i] = 0;
+            }
+        }
+        refresh_chosen();
+    } else {
+        add_legion(formation_id);
+    }
+}
+
+static void choose_only(int formation_id)
+{
+    data.num_chosen = 0;
+    add_legion(formation_id);
+}
+
+static void choose_all(void)
+{
+    data.num_chosen = 0;
+    for (int i = 0; i < data.num_own; i++) {
+        add_legion(data.own[i].formation_id);
+    }
+}
+
+static int is_adding(void)
+{
+    return (hotkey_get_modifiers() & KEY_MOD_SHIFT) != 0;
+}
+
+static void choose_in_box(const war_box *box)
+{
+    int is_first = !is_adding();
+    for (int i = 0; i < data.num_own; i++) {
+        if (data.own[i].alive > 0 && war_view_is_in_box(&data.own[i], box)) {
+            if (is_first) {
+                data.num_chosen = 0; // an empty box changes nothing
+                is_first = 0;
+            }
+            add_legion(data.own[i].formation_id);
+        }
+    }
+}
+
+static const uint8_t *problem_text(online_order_problem problem)
+{
+    static const translation_key texts[ONLINE_ORDER_PROBLEM_MAX] = {
+        [ONLINE_ORDER_NOBODY] = TR_ONLINE_LEGION_EMPTY,
+        [ONLINE_ORDER_BROKEN] = TR_ONLINE_LEGION_WILL_RALLY,
+        [ONLINE_ORDER_BROKEN_FOR_GOOD] = TR_ONLINE_LEGION_WILL_NOT_RALLY,
+        [ONLINE_ORDER_LEAVING] = TR_ONLINE_LEGIONS_ON_THEIR_WAY,
+        [ONLINE_ORDER_CURSED] = TR_ONLINE_LEGION_CURSED,
+        [ONLINE_ORDER_NO_WAY] = TR_ONLINE_ORDER_NO_WAY,
+        [ONLINE_ORDER_NOT_ITS_FORMATION] = TR_ONLINE_ORDER_NOT_ITS_FORMATION,
+        [ONLINE_ORDER_OVER] = TR_ONLINE_BATTLE_IS_OVER,
+        [ONLINE_ORDER_WATCHING] = TR_ONLINE_HELP_WATCHER,
+        [ONLINE_ORDER_NOT_CONNECTED] = TR_ONLINE_RECONNECTING,
+        [ONLINE_ORDER_LOST] = TR_ONLINE_ORDER_LOST,
+        [ONLINE_ORDER_GIVEN_UP] = TR_ONLINE_ORDER_GIVEN_UP
+    };
+    return translation_for(texts[problem]);
+}
+
+/** @return 0 if the legion obeys */
+static const uint8_t *why_no_orders(const online_battle_legion *legion)
+{
+    online_order_problem problem = online_battle_orders_problem(legion->formation_id);
+    return problem == ONLINE_ORDER_OK ? 0 : problem_text(problem);
+}
+
+/** @param count Of the legions that do not do it */
+static void explain(int formation_id, online_order_problem problem, int count)
+{
+    const online_battle_legion *legion = find_legion(formation_id);
+    const uint8_t *why = problem_text(problem);
+    if (count > 1) {
+        why = online_text(TR_ONLINE_ORDER_NOT_FOR_SOME, online_text_number(count), why, 0);
+    } else if (legion && data.num_own > 1 && problem != ONLINE_ORDER_NOT_CONNECTED && problem != ONLINE_ORDER_OVER &&
+        problem != ONLINE_ORDER_WATCHING) {
+        why = online_text(TR_ONLINE_ORDER_NOT_FOR, online_text_legion(legion->name_group, legion->name_id), why, 0);
+    }
+    online_notices_add_refusal(why);
+}
+
+/**
+ * What the game knows that will not be done is told now, and nothing is sent. The rest is only on its way: the soldiers
+ * answer when the city has taken it, see handle_news()
+ */
+static void order_move(int x, int y)
+{
+    online_order_place places[WAR_MAX_LEGIONS];
+    int num_refused = 0;
+    const online_order_place *refused = 0;
+    if (!data.num_chosen) {
         return;
     }
-    const formation *m = formation_get(data.selected);
-    if (!is_attacker() && formation_legion_at_building(grid_offset) == data.selected) {
-        city_command_legion_return_home(m);
-    } else {
-        city_command_legion_move(m, x, y);
+    for (int i = 0; i < data.num_chosen; i++) {
+        places[i].formation_id = data.chosen_ids[i];
     }
-    war_view_mark_order(x, y);
-    sound_speech_play_file("wavs/cohort5.wav");
+    online_battle_orders_find_places(x, y, places, data.num_chosen);
+    for (int i = 0; i < data.num_chosen; i++) {
+        if (places[i].problem != ONLINE_ORDER_OK) {
+            num_refused++;
+            refused = refused ? refused : &places[i];
+        } else {
+            online_battle_orders_move(&places[i]);
+        }
+    }
+    if (num_refused == data.num_chosen) {
+        war_view_mark_refusal(x, y);
+        sound_effect_play(SOUND_EFFECT_SIDEBAR);
+    } else {
+        sound_effect_play(SOUND_EFFECT_ICON);
+    }
+    if (refused) {
+        explain(refused->formation_id, refused->problem, num_refused);
+    } else {
+        online_notices_forget_refusal();
+    }
+}
+
+static void answer(void)
+{
+    time_millis now = time_get_millis();
+    if (now - data.last_answer > MILLIS_BETWEEN_ANSWERS) {
+        data.last_answer = now;
+        sound_speech_play_file("wavs/cohort5.wav");
+    }
+}
+
+/** What came of the orders since the last frame */
+static void handle_news(void)
+{
+    online_order_news news;
+    while (online_battle_orders_next_news(&news)) {
+        if (news.state == ONLINE_ORDER_ACCEPTED) {
+            answer();
+        } else if (news.state == ONLINE_ORDER_NONE) {
+            explain(news.formation_id, news.problem, 1);
+            if (news.x || news.y) {
+                war_view_mark_refusal(news.x, news.y);
+            }
+            sound_effect_play(SOUND_EFFECT_SIDEBAR);
+        }
+    }
 }
 
 static void on_retreat_all_confirmed(int is_accepted, int is_checked)
@@ -274,32 +438,133 @@ static void layout_status(void)
     ui_block_mouse(x, y, width, WAR_STATUS_HEIGHT);
 }
 
+static const uint8_t *retreat_text(void)
+{
+    if (is_attacker()) {
+        return translation_for(TR_ONLINE_RETREAT_LEGION);
+    }
+    for (int i = 0; i < data.num_chosen; i++) {
+        if (!data.chosen[i].ally_city) {
+            return translation_for(data.num_chosen == 1 ? TR_ONLINE_RETURN_TO_FORT : TR_ONLINE_RETURN_TO_FORTS);
+        }
+    }
+    return translation_for(TR_ONLINE_HELP_BACK_TO_CAMP);
+}
+
+/**
+ * One button for each, from top to bottom: a new order is one more line here, with what it says, when it is off and what
+ * it sends. The list of legions leaves the room
+ */
+static const legion_order ORDERS[] = {
+    { "retreat legion", retreat_text, why_no_orders, online_battle_orders_return }
+};
+#define NUM_ORDERS ((int) (sizeof(ORDERS) / sizeof(ORDERS[0])))
+#define ORDER_ROW_HEIGHT (BUTTON_HEIGHT + 4)
+#define ORDERS_HEIGHT (WAR_FORMATIONS_HEIGHT + 4 + NUM_ORDERS * ORDER_ROW_HEIGHT + 9)
+
+/** @return 0 if one of the chosen legions can do it, or why the first one can not */
+static const uint8_t *why_nobody_can(const uint8_t *(*get_reason)(const online_battle_legion *legion))
+{
+    const uint8_t *why_not = 0;
+    for (int i = 0; i < data.num_chosen; i++) {
+        const uint8_t *why = get_reason(&data.chosen[i]);
+        if (!why) {
+            return 0;
+        }
+        why_not = why_not ? why_not : why;
+    }
+    return why_not;
+}
+
+static void change_formation(int layout)
+{
+    for (int i = 0; i < data.num_chosen; i++) {
+        int id = data.chosen_ids[i];
+        if (online_battle_info_can_use_layout(id, layout) && online_battle_orders_problem(id) == ONLINE_ORDER_OK) {
+            online_battle_orders_change_layout(id, layout);
+        }
+    }
+}
+
+static void layout_help(int x, int y, int width)
+{
+    int height = ui_text_lines(translation_for(TR_ONLINE_SELECT_LEGION), x, y, width, FONT_NORMAL_WHITE, 0);
+    if (data.num_own > 1) {
+        const hotkey_mapping *all = hotkey_for_action(HOTKEY_EDITOR_TOGGLE_BATTLE_INFO, 0);
+        ui_text_lines(online_text(TR_ONLINE_SELECT_SEVERAL,
+            all ? key_combination_display_name(all->key, all->modifiers) : string_from_ascii("-"), 0, 0),
+            x, y + height + 4, width, FONT_NORMAL_PLAIN, UI_COLOR_DIM);
+    }
+}
+
 static void layout_orders(int x, int y, int width)
 {
-    const online_battle_legion *legion = selected_legion();
     if (data.is_watching) {
         ui_text_lines(translation_for(TR_ONLINE_HELP_WATCHER), x, y + 2, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    if (!legion) {
-        ui_text_lines(translation_for(TR_ONLINE_SELECT_LEGION), x, y + 6, width, FONT_NORMAL_WHITE, 0);
+    if (!data.num_chosen) {
+        layout_help(x, y, width);
         return;
     }
-    if (legion->is_broken && !data.info.has_ended) {
-        ui_text_lines(translation_for(legion->can_rally ? TR_ONLINE_LEGION_WILL_RALLY :
-            TR_ONLINE_LEGION_WILL_NOT_RALLY), x, y + 2, width, FONT_NORMAL_WHITE, 0);
+    // what can not be done is told only if nobody of them can
+    int num_broken = 0;
+    for (int i = 0; i < data.num_chosen; i++) {
+        num_broken += data.chosen[i].is_broken;
+    }
+    const uint8_t *why_not = why_nobody_can(why_no_orders);
+    if (why_not && num_broken == data.num_chosen && can_give_orders()) {
+        ui_text_lines(why_not, x, y + 2, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    const uint8_t *why_not = why_no_orders(legion);
-    int layout = war_view_layout_formations(legion, formation_get(data.selected)->layout, x, y, width, why_not);
+    int layout = war_view_layout_formations(data.chosen, data.num_chosen, x, y, width, why_not);
     if (layout >= 0) {
-        city_command_legion_layout(formation_get(data.selected), layout);
+        change_formation(layout);
     }
-    y += 96;
-    if (ui_button_unless("retreat legion", x, y, width, BUTTON_HEIGHT,
-        translation_for(is_attacker() ? TR_ONLINE_RETREAT_LEGION :
-            legion->ally_city ? TR_ONLINE_HELP_BACK_TO_CAMP : TR_ONLINE_RETURN_TO_FORT), UI_FILLED, why_not)) {
-        city_command_legion_return_home(formation_get(data.selected));
+    y += WAR_FORMATIONS_HEIGHT + 4;
+    for (int i = 0; i < NUM_ORDERS; i++) {
+        const legion_order *order = &ORDERS[i];
+        if (ui_button_unless(order->name, x, y, width, BUTTON_HEIGHT, order->text(), UI_FILLED,
+            why_nobody_can(order->why_not))) {
+            for (int n = 0; n < data.num_chosen; n++) {
+                if (!order->why_not(&data.chosen[n])) {
+                    order->give(data.chosen_ids[n]);
+                }
+            }
+        }
+        y += ORDER_ROW_HEIGHT;
+    }
+}
+
+/** With the mouse or with the keyboard: a legion that is there is chosen, and otherwise the chosen ones go there */
+static void act_on_tile(const map_tile *tile)
+{
+    int clicked = online_battle_info_own_legion_at(tile->grid_offset);
+    if (clicked && is_adding()) {
+        add_or_take_out(clicked);
+    } else if (clicked) {
+        choose_only(clicked);
+    } else {
+        order_move(tile->x, tile->y);
+    }
+}
+
+static void layout_field(void)
+{
+    map_point home = { map_grid_width() / 2, map_grid_height() / 2 };
+    const online_battle_legion *legion = data.num_chosen ? &data.chosen[0] : 0;
+    for (int i = 0; i < data.num_own && !legion; i++) {
+        legion = data.own[i].alive > 0 ? &data.own[i] : 0;
+    }
+    if (legion) {
+        home.x = legion->x;
+        home.y = legion->y;
+    }
+    map_point objective = { data.info.objective_x, data.info.objective_y };
+    map_tile tile;
+    if (war_view_layout_field(&home, data.info.has_objective ? &objective : &home,
+        translation_for(TR_ONLINE_FIELD_KEYS), &tile)) {
+        act_on_tile(&tile);
     }
 }
 
@@ -309,20 +574,32 @@ static void layout_panel(void)
     int width = WAR_PANEL_WIDTH - 16;
     int bottom = screen_height() - BUTTON_HEIGHT - 8;
     int list_y = WAR_PANEL_CONTENT_Y + 2;
-    int list_height = bottom - ORDERS_HEIGHT + 32 - list_y;
+    int orders_y = bottom - ORDERS_HEIGHT;
+    int list_height = orders_y - 6 - list_y;
     int visible = ui_list_visible_rows(list_height, WAR_LEGION_ROW_HEIGHT);
     int first = ui_list_begin(&data.list, x, list_y, width + 4, visible * WAR_LEGION_ROW_HEIGHT, WAR_LEGION_ROW_HEIGHT,
         data.num_own);
     int row_width = data.num_own > visible ? width - 28 : width;
     for (int i = first; i < data.num_own && i < first + visible; i++) {
-        if (war_view_layout_legion_row(&data.own[i], x, list_y + (i - first) * WAR_LEGION_ROW_HEIGHT, row_width,
-            data.own[i].formation_id == data.selected) && data.own[i].alive > 0) {
-            select_legion(data.own[i].formation_id, 1);
+        const online_battle_legion *legion = &data.own[i];
+        int was_chosen = is_chosen(legion->formation_id);
+        int clicked = war_view_layout_legion_row(legion, x, list_y + (i - first) * WAR_LEGION_ROW_HEIGHT, row_width,
+            (was_chosen ? WAR_ROW_SELECTED : 0) | (data.num_own > 1 && !data.is_watching ? WAR_ROW_HAS_BOX : 0));
+        if (!clicked || legion->alive <= 0) {
+            continue;
+        }
+        if (clicked == WAR_ROW_BOX_CLICKED || is_adding()) {
+            add_or_take_out(legion->formation_id);
+        } else {
+            if (was_chosen && data.num_chosen == 1) {
+                go_to_legion(legion);
+            }
+            choose_only(legion->formation_id);
         }
     }
     if (data.info.has_ended || data.is_watching) {
         if (!data.info.has_ended) {
-            layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
+            layout_orders(x, orders_y, width);
         }
         if (ui_button("leave battle", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_LEAVE_BATTLE),
             UI_FILLED)) {
@@ -331,7 +608,8 @@ static void layout_panel(void)
         ui_block_mouse(war_view_panel_x(), WAR_PANEL_CONTENT_Y - 4, WAR_PANEL_WIDTH, screen_height());
         return;
     }
-    layout_orders(x, bottom - ORDERS_HEIGHT + 38, width);
+    layout_field();
+    layout_orders(x, orders_y, width);
     if (ui_button_unless("retreat all", x, bottom, width, BUTTON_HEIGHT,
         translation_for(is_attacker() ? TR_ONLINE_RETREAT_ALL : TR_ONLINE_ALL_TO_FORTS), UI_FILLED | UI_IMPORTANT,
         why_no_retreat())) {
@@ -351,13 +629,26 @@ static void draw_over_map(void)
     if (data.info.breach_x) {
         war_view_draw_label_below(data.info.breach_x, data.info.breach_y, translation_for(TR_ONLINE_BREACH), 0xffc02a1a);
     }
+    if (!data.info.has_ended) {
+        for (int i = 0; i < data.num_enemies; i++) {
+            war_view_draw_facing(&data.enemies[i], 1, 0);
+        }
+        for (int i = 0; i < data.num_own; i++) {
+            online_battle_order order;
+            war_view_draw_facing(&data.own[i], 0, is_chosen(data.own[i].formation_id));
+            if (online_battle_orders_get(data.own[i].formation_id, &order)) {
+                war_view_draw_order(&data.own[i], &order);
+            }
+        }
+    }
     war_view_draw_order_mark();
     for (int i = 0; i < data.num_enemies; i++) {
         war_view_draw_banner(&data.enemies[i], 1, 0);
     }
     for (int i = 0; i < data.num_own; i++) {
-        war_view_draw_banner(&data.own[i], 0, data.own[i].formation_id == data.selected);
+        war_view_draw_banner(&data.own[i], 0, is_chosen(data.own[i].formation_id));
     }
+    war_view_draw_box();
 }
 
 static void layout(void)
@@ -366,6 +657,7 @@ static void layout(void)
         draw_over_map();
     }
     layout_status();
+    war_view_layout_chosen(data.chosen, data.num_chosen);
     const uint8_t *city = translation_for(TR_ONLINE_UNKNOWN_CITY);
     cn_battle battle;
     if (online_empire_find_battle(online_session_place_id(), &battle)) {
@@ -396,14 +688,14 @@ static void cycle_legion(void)
 {
     int start = 0;
     for (int i = 0; i < data.num_own; i++) {
-        if (data.own[i].formation_id == data.selected) {
+        if (data.num_chosen && data.own[i].formation_id == data.chosen_ids[0]) {
             start = i + 1;
         }
     }
     for (int i = 0; i < data.num_own; i++) {
         const online_battle_legion *legion = &data.own[(start + i) % data.num_own];
         if (legion->alive > 0) {
-            data.selected = legion->formation_id;
+            choose_only(legion->formation_id);
             go_to_legion(legion);
             return;
         }
@@ -414,6 +706,9 @@ static void handle_hotkeys(const hotkeys *h)
 {
     if (h->cycle_legion) {
         cycle_legion();
+    }
+    if (h->toggle_editor_battle_info) {
+        choose_all(); // Ctrl+A. The map editor uses it for something else, and is never open here
     }
     if (h->rotate_map_left) {
         game_orientation_rotate_left();
@@ -429,6 +724,7 @@ static void handle_hotkeys(const hotkeys *h)
 static void handle_input(const mouse *m, const hotkeys *h)
 {
     refresh();
+    handle_news();
     if (window_online_hud_handle_input(m, h)) {
         return;
     }
@@ -439,20 +735,19 @@ static void handle_input(const mouse *m, const hotkeys *h)
     handle_hotkeys(h);
     map_tile tile;
     int is_right_clicked;
-    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked)) {
-        int clicked = online_battle_info_own_legion_at(tile.grid_offset);
-        if (clicked) {
-            select_legion(clicked, 0);
-        } else if (selected_legion() && can_give_orders()) {
-            order_move(tile.x, tile.y, tile.grid_offset);
-        }
+    war_box box;
+    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked, &box)) {
+        act_on_tile(&tile);
+    }
+    if (box.width) {
+        choose_in_box(&box);
     }
     if (is_right_clicked) {
-        data.selected = 0;
+        data.num_chosen = 0;
     }
     if (h->close_pressed) {
-        if (data.selected) {
-            data.selected = 0;
+        if (data.num_chosen) {
+            data.num_chosen = 0;
         } else {
             window_online_menu_show();
         }
@@ -473,3 +768,10 @@ void window_online_battle_show(void)
     };
     window_show(&window);
 }
+
+#ifdef ONLINE_UI_SCRIPT
+int window_online_battle_num_chosen(void)
+{
+    return data.num_chosen;
+}
+#endif

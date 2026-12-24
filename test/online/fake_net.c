@@ -1,7 +1,9 @@
 #include "fake_net.h"
 
+#include "figure/formation.h"
 #include "game/resource.h"
 #include "game/system.h"
+#include "online/client/battle_info.h"
 #include "online/client/net.h"
 #include "online/sim.h"
 
@@ -102,6 +104,7 @@ static struct {
     int num_inputs;
     uint32_t inputs_sent;
     int refuse_next;             /**< A cn_reply_code */
+    int is_next_lost;            /**< Nobody will ever hear of the next command */
     int64_t last_restart;
 } net;
 
@@ -758,6 +761,14 @@ static void help_command(const char *command, cn_city *own)
     }
 }
 
+/** @param number 1 for the first one in the list of the battle */
+static formation *legion_of_player(int number)
+{
+    online_battle_legion legions[40];
+    int count = online_battle_info_legions(online_battle_info_my_faction(), legions, 40);
+    return formation_get(number > 0 && number <= count ? legions[number - 1].formation_id : 0);
+}
+
 void fake_net_command(const char *command)
 {
     int number = 0;
@@ -891,6 +902,13 @@ void fake_net_command(const char *command)
         net.refuse_next = CN_REPLY_RATE_LIMITED;
     } else if (strcmp(command, "refuse by the rules") == 0) {
         net.refuse_next = CN_REPLY_REFUSED;
+    } else if (strcmp(command, "lose") == 0) {
+        net.is_next_lost = 1;
+    } else if (sscanf(command, "curse %d", &number) == 1) {
+        legion_of_player(number)->cursed_by_mars = 96;
+    } else if (sscanf(command, "break %d", &number) == 1) {
+        formation_change_morale(legion_of_player(number), -100);
+        legion_of_player(number)->months_low_morale = 1;
     } else if (strcmp(command, "chat") == 0) {
         static const char *lines[] = {
             "Salve! Does anybody sell marble?", "I have 20 blocks in Carrara, look at the market",
@@ -1037,6 +1055,10 @@ int cn_can_step(uint32_t next_tick)
 
 void cn_send_input(const sim_input *input)
 {
+    if (net.is_next_lost) {
+        net.is_next_lost = 0;
+        return;
+    }
     net.inputs_sent++;
     int is_watching = 0;
     for (int i = 0; net.place == 2 && i < net.num_battles; i++) {

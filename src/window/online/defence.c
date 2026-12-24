@@ -50,6 +50,33 @@ static void send_rally_point(int formation_id, int x, int y, int layout)
     war_view_mark_order(x, y);
 }
 
+static void select_legion(const online_battle_legion *legion)
+{
+    data.selected = legion->formation_id;
+    war_view_place_cursor(legion->x, legion->y);
+}
+
+/** With the mouse or with the keyboard: a legion that is there is chosen, and otherwise the chosen one will wait there */
+static void act_on_tile(const map_tile *tile)
+{
+    int clicked = online_battle_info_own_legion_at(tile->grid_offset);
+    if (clicked) {
+        data.selected = clicked;
+        return;
+    }
+    if (!data.selected) {
+        return;
+    }
+    int x, y, layout_id;
+    if (!online_battle_info_rally_point(data.selected, &x, &y, &layout_id)) {
+        layout_id = formation_get(data.selected)->layout;
+    }
+    if (!online_battle_info_can_use_layout(data.selected, layout_id)) {
+        layout_id = FORMATION_DOUBLE_LINE_1;
+    }
+    send_rally_point(data.selected, tile->x, tile->y, layout_id);
+}
+
 static int layout_doctrines(int x, int y, int width)
 {
     static const struct {
@@ -89,9 +116,29 @@ static void layout_orders(int x, int y, int width)
         ui_text_lines(translation_for(TR_ONLINE_CHOOSE_RALLY), x, y, width, FONT_NORMAL_WHITE, 0);
         return;
     }
-    int layout = war_view_layout_formations(legion, rally_layout, x, y, width, 0);
+    online_battle_legion waiting = *legion;
+    waiting.layout = rally_layout;
+    int layout = war_view_layout_formations(&waiting, 1, x, y, width, 0);
     if (layout >= 0) {
         send_rally_point(data.selected, rally_x, rally_y, layout);
+    }
+}
+
+/** Without the mouse: Home is the legion, and End where it waits */
+static void layout_field(void)
+{
+    const online_battle_legion *legion = selected_legion();
+    legion = legion ? legion : data.num_legions ? &data.legions[0] : 0;
+    if (!legion) {
+        return;
+    }
+    map_point home = { legion->x, legion->y };
+    map_point rally = home;
+    int layout_id;
+    online_battle_info_rally_point(legion->formation_id, &rally.x, &rally.y, &layout_id);
+    map_tile tile;
+    if (war_view_layout_field(&home, &rally, translation_for(TR_ONLINE_DEFENCE_FIELD_KEYS), &tile)) {
+        act_on_tile(&tile);
     }
 }
 
@@ -107,10 +154,11 @@ static void layout_panel(void)
     int row_width = data.num_legions > visible ? width - 28 : width;
     for (int i = first; i < data.num_legions && i < first + visible; i++) {
         if (war_view_layout_legion_row(&data.legions[i], x, list_y + (i - first) * WAR_LEGION_ROW_HEIGHT, row_width,
-            data.legions[i].formation_id == data.selected)) {
-            data.selected = data.legions[i].formation_id;
+            data.legions[i].formation_id == data.selected ? WAR_ROW_SELECTED : 0)) {
+            select_legion(&data.legions[i]);
         }
     }
+    layout_field();
     layout_orders(x, bottom - ORDERS_HEIGHT + 8, width);
     if (ui_button("done", x, bottom, width, BUTTON_HEIGHT, translation_for(TR_ONLINE_BACK_TO_CITY), UI_FILLED)) {
         war_view_close();
@@ -172,20 +220,8 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
     map_tile tile;
     int is_right_clicked;
-    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked)) {
-        int clicked = online_battle_info_own_legion_at(tile.grid_offset);
-        if (clicked) {
-            data.selected = clicked;
-        } else if (data.selected) {
-            int x, y, layout_id;
-            if (!online_battle_info_rally_point(data.selected, &x, &y, &layout_id)) {
-                layout_id = formation_get(data.selected)->layout;
-            }
-            if (!online_battle_info_can_use_layout(data.selected, layout_id)) {
-                layout_id = FORMATION_DOUBLE_LINE_1;
-            }
-            send_rally_point(data.selected, tile.x, tile.y, layout_id);
-        }
+    if (war_view_handle_map_input(m, h, &tile, &is_right_clicked, 0)) {
+        act_on_tile(&tile);
     }
     if (h->close_pressed || is_right_clicked) {
         if (data.selected) {
