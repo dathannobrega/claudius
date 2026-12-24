@@ -84,8 +84,14 @@ int war_can_catch(const figure *f, const figure *opponent)
     if (war_is_truce() && is_in_siege(f) && is_in_siege(opponent)) {
         return 0;
     }
+    if (!war_is_fighting()) {
+        return 1;
+    }
+    if (is_running(f) || war_is_withdrawing(f->formation_id)) {
+        return 0;
+    }
     // only horses run after those who run
-    return !war_is_fighting() || (!is_running(f) && (!is_running(opponent) || f->type == FIGURE_FORT_MOUNTED));
+    return f->type == FIGURE_FORT_MOUNTED || (!is_running(opponent) && !war_is_withdrawing(opponent->formation_id));
 }
 
 int war_find_target(const figure *f, int max_distance)
@@ -120,7 +126,8 @@ int war_march_speed(const figure *f, int speed)
         f->action_state != FIGURE_ACTION_86_SOLDIER_MOPPING_UP)) {
         return speed;
     }
-    return speed * MARCH_SPEED / 100;
+    // whoever leaves his fight runs, and whoever wants him marches
+    return war_is_withdrawing(f->formation_id) ? speed : speed * MARCH_SPEED / 100;
 }
 
 /** The rest of the division is not lost: it is one point more in as many blows as it says */

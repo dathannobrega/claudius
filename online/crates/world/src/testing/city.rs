@@ -283,7 +283,7 @@ impl FakeCity {
                 self.end_battle(false, FACTION_CITY, 1);
                 OK
             }
-            CMD_LEGION_MOVE..=CMD_DEFENSE_DOCTRINE => {
+            CMD_LEGION_MOVE..=CMD_LEGION_WITHDRAW => {
                 let own = match input.faction {
                     FACTION_CITY => &self.legions,
                     FACTION_ALLY => return NOT_ALLOWED,

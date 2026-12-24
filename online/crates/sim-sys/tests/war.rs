@@ -1355,21 +1355,29 @@ fn cities_saved_before_there_were_wars_can_be_loaded() {
 /// A siege may be going on when the server gets the version with the longer ones. It ends with the rules of now.
 #[test]
 fn a_siege_saved_by_an_older_version_goes_on() {
-    for (map, towers, ticks) in [(SMALL, None, 0), (SMALL, None, 1_500), (BIG, Some(8), 2_500)] {
+    let sieges = [
+        (SMALL, None, 0, true),
+        (SMALL, None, 1_500, true),
+        (BIG, Some(8), 2_500, true),
+        (SMALL, None, 0, false),
+        (SMALL, None, 1_500, false),
+    ];
+    for (map, towers, ticks, without_siege) in sieges {
         with_city_on(map, move |sim| {
             garrison(sim, 3, 16);
             if let Some(towers) = towers {
                 sim.build_walls(14, towers, true).expect("walls");
             }
             // nothing is lost in peace
-            let (hash, old) = (sim.hash(), sim.save_without_siege());
+            let old_save = if without_siege { Sim::save_without_siege } else { Sim::save_without_tactics };
+            let (hash, old) = (sim.hash(), old_save(sim));
             assert!(old.len() < sim.save().expect("save").len());
             sim.load(&old).expect("an old snapshot");
             assert_eq!(sim.hash(), hash, "in peace the new part of the state is empty");
 
             begin(sim, 18_000, 30, AI, AI, &army(4));
             run(sim, ticks);
-            let (before, legions, old) = (info(sim), sim.legions(), sim.save_without_siege());
+            let (before, legions, old) = (info(sim), sim.legions(), old_save(sim));
             let end = |sim: &mut Sim| {
                 sim.load(&old).expect("an old snapshot");
                 let after = info(sim);
@@ -1609,6 +1617,80 @@ fn whoever_stands_behind_a_fight_obeys() {
     });
 }
 
+/// The first legion of the attacker with soldiers in a fight.
+fn wait_for_fight(sim: &mut Sim) -> i32 {
+    for _ in 0..LONG {
+        run(sim, 1);
+        let ids: Vec<i32> = sim.battle_legions(FACTION_ATTACKER).iter().map(|l| l.formation_id).collect();
+        if let Some(&id) = ids.iter().find(|&&id| sim.look_at_legion(id).fighting >= 6) {
+            return id;
+        }
+    }
+    panic!("nobody fights");
+}
+
+#[test]
+fn a_legion_leaves_its_fight() {
+    const NO_FIGHT: i32 = 1;
+    const READY: i32 = 2;
+    const GOES_ON: i32 = 3;
+    const TOO_SOON: i32 = 4;
+    with_city(|sim| {
+        let own = garrison(sim, 2, 16);
+        assert_eq!(sim.withdrawal(own).state, 0, "there is no battle");
+        begin(sim, LONG, 20, AI, AI, &army(2));
+        let id = legions_of(sim, FACTION_ATTACKER)[0].formation_id;
+        assert_eq!(sim.withdrawal(id).state, NO_FIGHT);
+        let (morale, camp) = (legion(sim, id).morale, sim.look_at_legion(id));
+        attacker(sim, WITHDRAW, &[id, camp.x + 2, camp.y]).expect("a move as any other");
+        assert_eq!((legion(sim, id).morale, sim.withdrawal(id).state), (morale, NO_FIGHT), "it is free");
+        assert_eq!(city(sim, WITHDRAW, &[id, camp.x, camp.y]), Err(SimError::NotAllowed), "of somebody else");
+        assert_eq!(attacker(sim, WITHDRAW, &[id, -1, 5]), Err(SimError::BadArgs));
+        assert_eq!(attacker(sim, WITHDRAW, &[id, camp.x]), Err(SimError::BadArgs));
+
+        let id = wait_for_fight(sim);
+        system(sim, CONTROL, &[FACTION_ATTACKER.into(), HUMAN]).expect("control");
+        let snapshot = sim.save().expect("save");
+        let place = legion(sim, id);
+        let fighting = |sim: &mut Sim, order: u16| {
+            sim.load(&snapshot).expect("load");
+            attacker(sim, LAYOUT, &[id, DOUBLE_LINE]).expect("layout");
+            attacker(sim, order, &[id, camp.x, camp.y]).expect("order");
+            let now = sim.look_at_legion(id).fighting;
+            run(sim, 90);
+            [now, sim.look_at_legion(id).fighting]
+        };
+        let [now, later] = fighting(sim, MOVE);
+        assert!(now >= 6 && later >= 3, "an order to move does not take anybody out of a fight: {now} {later}");
+        assert_eq!(fighting(sim, WITHDRAW), [0, 0]);
+
+        sim.load(&snapshot).expect("load");
+        let before = sim.withdrawal(id);
+        assert_eq!((before.state, before.ticks_left, before.morale_cost), (READY, 0, 5));
+        attacker(sim, WITHDRAW, &[id, camp.x, camp.y]).expect("withdraw");
+        let after = sim.withdrawal(id);
+        assert_eq!((after.state, after.ticks_left), (GOES_ON, 300));
+        assert_eq!(legion(sim, id).morale, place.morale - 5);
+        attacker(sim, WITHDRAW, &[id, camp.x + 1, camp.y]).expect("somewhere else");
+        assert_eq!(legion(sim, id).morale, place.morale - 5, "it is one withdrawal");
+
+        // back into the fight: it has to stay there for a while
+        run(sim, 110);
+        for _ in 0..150 {
+            attacker(sim, LAYOUT, &[id, MOP_UP]).expect("layout");
+            run(sim, 1);
+            if sim.look_at_legion(id).fighting > 0 {
+                break;
+            }
+        }
+        assert_eq!(sim.withdrawal(id).state, TOO_SOON, "{:?}", sim.look_at_legion(id));
+        assert_eq!(attacker(sim, WITHDRAW, &[id, camp.x, camp.y]), Err(SimError::Rejected));
+        let ticks = sim.withdrawal(id).ticks_left;
+        run(sim, ticks as u32);
+        assert_ne!(sim.withdrawal(id).state, TOO_SOON);
+    });
+}
+
 #[test]
 fn hostile_orders() {
     for seed in 1..=6_u64 {
@@ -1635,7 +1717,9 @@ fn hostile_orders() {
                 CONTROL,
                 FINISH,
                 SHIELD,
-                0x4006,
+                WITHDRAW,
+                WITHDRAW,
+                0x4007,
                 0x8107,
             ];
             let (mut begun, mut ended, mut accepted) = (0, 0, 0);
@@ -1699,7 +1783,7 @@ fn hostile_orders() {
                                     argc = 4;
                                 }
                             }
-                            MOVE => argc = 3,
+                            MOVE | WITHDRAW => argc = 3,
                             LAYOUT => argc = 2,
                             RETURN => argc = 1,
                             RALLY => argc = 4,

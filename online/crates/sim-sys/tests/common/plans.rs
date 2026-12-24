@@ -16,16 +16,21 @@ pub struct Plan {
     has_reserve: bool,
     /// One legion goes round the line and falls on the enemies from behind.
     has_flank: bool,
+    /// Who loses his courage, or is alone against several, leaves the fight and comes back later.
+    withdraws: bool,
 }
 
-const LINE: Plan = Plan { name: "formation", has_commander: true, has_reserve: false, has_flank: false };
+const LINE: Plan =
+    Plan { name: "formation", has_commander: true, has_reserve: false, has_flank: false, withdraws: false };
 
-pub const PLANS: [Plan; 5] = [
+pub const PLANS: [Plan; 7] = [
     Plan { name: "computer", has_commander: false, ..LINE },
     LINE,
     Plan { name: "reserve", has_reserve: true, ..LINE },
     Plan { name: "flank", has_flank: true, ..LINE },
     Plan { name: "both", has_reserve: true, has_flank: true, ..LINE },
+    Plan { name: "withdraw", withdraws: true, ..LINE },
+    Plan { name: "all", has_reserve: true, has_flank: true, withdraws: true, ..LINE },
 ];
 
 impl Plan {
@@ -58,6 +63,11 @@ const TICKS_TO_GO_ON: u32 = 400;
 const SOLDIERS_IN_FIGHT: i32 = 4;
 const WIDTH_OF_LEGION: i32 = 8;
 const RESERVE_MORALE: i32 = 60;
+/// With this courage a legion leaves the fight, and with this one it is ready for the next. Somebody waits so long for it.
+const TIRED_MORALE: i32 = 54;
+const RESTED_MORALE: i32 = 65;
+const TICKS_TO_REST: u32 = 1500;
+const DISTANCE_TO_REST: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Duty {
@@ -74,6 +84,8 @@ struct Post {
     layout: i32,
     /// It left its post to attack somebody.
     is_away: bool,
+    /// Since when it has been resting, 0 if it is not.
+    rests_since: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -218,7 +230,7 @@ impl Commander {
             let (x, y) = if is_wide { (x + aside, y - front.1 * behind) } else { (x - front.0 * behind, y + aside) };
             if let Some((x, y)) = self.order_move(sim, unit.id, x, y) {
                 self.order_layout(sim, unit.id, layout);
-                self.posts.insert(unit.id, Post { duty, x, y, layout, is_away: false });
+                self.posts.insert(unit.id, Post { duty, x, y, layout, is_away: false, rests_since: 0 });
             }
         }
         self.orders = 0;
@@ -253,6 +265,31 @@ impl Commander {
         }
     }
 
+    fn has_to_withdraw(&self, own: &[Unit], enemies: &[Unit], unit: &Unit) -> bool {
+        let near = |units: &[Unit], distance: i32| {
+            let is_near = |other: &&Unit| !other.is_broken && other.distance(unit.at.x, unit.at.y) <= distance;
+            units.iter().filter(is_near).count()
+        };
+        let friends = own.iter().filter(|friend| friend.id != unit.id && !friend.is_broken).count();
+        friends > 0 && (unit.morale <= TIRED_MORALE || (near(enemies, 6) > 1 && near(own, 10) < 2))
+    }
+
+    /// To where the enemies are the furthest.
+    fn withdraw(&mut self, sim: &mut Sim, enemies: &[Unit], unit: &Unit, tick: u32) {
+        let mut places: Vec<(i32, i32)> = Vec::new();
+        for (dx, dy) in [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)] {
+            places.push((unit.at.x + dx * DISTANCE_TO_REST, unit.at.y + dy * DISTANCE_TO_REST));
+        }
+        places.sort_by_key(|&(x, y)| -closest(enemies, x, y).map_or(0, |enemy| enemy.distance(x, y)));
+        for (x, y) in places {
+            if send(sim, self.side, WITHDRAW, &[unit.id, x, y]).is_ok() {
+                self.orders = self.orders.saturating_sub(1);
+                self.posts.get_mut(&unit.id).expect("a post").rests_since = tick;
+                return;
+            }
+        }
+    }
+
     fn command(&mut self, sim: &mut Sim, own: &[Unit], enemies: &[Unit], tick: u32) {
         if own.iter().map(|unit| unit.at.fighting).sum::<i32>() >= SOLDIERS_IN_FIGHT {
             self.quiet_since = tick;
@@ -269,6 +306,18 @@ impl Commander {
             let Some(&post) = self.posts.get(&unit.id) else { continue };
             let enemy = closest(enemies, unit.at.x, unit.at.y).copied();
             let distance = enemy.map_or(i32::MAX, |enemy| enemy.distance(unit.at.x, unit.at.y));
+            if post.rests_since > 0 {
+                if unit.morale >= RESTED_MORALE || distance <= 5 || tick - post.rests_since > TICKS_TO_REST {
+                    self.order_move(sim, unit.id, post.x, post.y);
+                    self.order_layout(sim, unit.id, post.layout);
+                    self.posts.insert(unit.id, Post { is_away: false, rests_since: 0, ..post });
+                }
+                continue;
+            }
+            if self.plan.withdraws && unit.at.fighting > 0 && self.has_to_withdraw(own, enemies, unit) {
+                self.withdraw(sim, enemies, unit, tick);
+                continue;
+            }
             if post.is_away {
                 // done, back to its place
                 if distance > 14 || (unit.at.fighting == 0 && unit.distance(post.x, post.y) > 25) {

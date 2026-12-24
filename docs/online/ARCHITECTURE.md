@@ -217,8 +217,8 @@ Everything is in `online/crates/world/src/economy/`, its tables in `migrations/0
 ### In the engine
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
-`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, and `war_path.c` the way in
-through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
+`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, `war_tactics.c` what a
+commander can do in it besides sending his legions somewhere, and `war_path.c` the way in through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
 state goes at its end, because an older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
@@ -250,6 +250,13 @@ state goes at its end, because an older snapshot is read as its beginning.
 - **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes
   back to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost
   battle.
+- **Orders in a fight.** An order to move does not take a soldier out of his duel, as in the original game: of a legion that fights
+  nobody has arrived after half a minute. `SIM_CMD_LEGION_WITHDRAW` does it: for five seconds its soldiers run, at the speed of
+  the other battles and without hitting anybody, and only horses catch them. It costs 5 points of courage, never the last ones,
+  and a legion can do it again after 15 seconds. It is another order and not what every move does, because somebody who
+  corrects the place of a legion while it wins must not lose for that. Without a fight it is a move like any other and free, so
+  a late order does no harm. `war_get_withdrawal()` tells the screens whether it can be given. The computer uses it when it waits
+  for its broken legions.
 - **The stage** (`war_stage`: approach, walls, streets, heart) is what the screens explain, together with the wall that the
   attackers dig. The officers of the city also use it, to look again at where the attack comes from.
 - **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can
@@ -573,6 +580,7 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
+- `online/target/release/examples/battles --leave` says what happens to a legion that is told to leave its fight, with each order.
 - `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on sixteen lands,
   without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
   and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are

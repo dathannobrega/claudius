@@ -139,6 +139,13 @@ typedef struct {
     int32_t refuge_y[WAR_MAX_PARTICIPANTS];
 } war_siege;
 
+/* How the legions fight, which came later than the long sieges. Everything is 0 in a battle that began before that */
+typedef struct {
+    int32_t last_withdrawal_ends; /**< The last of all of them, in ticks of the battle */
+    int32_t withdraws_until[WAR_MAX_PARTICIPANTS]; /**< In ticks of the battle: until then the legion runs from its fight */
+    int32_t withdraws_again[WAR_MAX_PARTICIPANTS]; /**< And from then on it can do it again */
+} war_tactics;
+
 typedef struct {
     int32_t shield;
     int32_t doctrine;
@@ -147,7 +154,8 @@ typedef struct {
     war_march marches[WAR_MAX_MARCHES];
     war_rally_point rally_points[WAR_MAX_RALLY_POINTS];
     war_battle battle;
-    war_siege siege; /**< The last one: the older states end before it */
+    war_siege siege; /**< Some states end before it, */
+    war_tactics tactics; /**< and others before this one */
 } war_state;
 
 extern war_state war;
@@ -162,6 +170,9 @@ int war_was_ref_used(int32_t ref_lo, int32_t ref_hi, war_ref_kind kind);
 void war_remember_ref(int32_t ref_lo, int32_t ref_hi, war_ref_kind kind);
 
 const war_rally_point *war_find_rally_point(int formation_id);
+
+/** @return SIM_OK if the legion would obey the order to go there, or another sim_result */
+int war_check_move(const formation *m, int x, int y);
 
 /** Orders, as the player gives them. @return sim_result */
 int war_order_move(formation *m, int x, int y);
@@ -201,6 +212,10 @@ int war_battle_distance_to_objective(int x, int y);
 int war_find_place_at_objective(int is_invader, int index, map_point *place);
 /** @return 1 if it still has enough soldiers to come back to the fight after it broke */
 int war_battle_can_rally(const war_participant *participant);
+/** With this courage or less a legion that fights breaks */
+#define WAR_BREAKING_MORALE 45
+/** The soldiers of the legion stop fighting, and so does everybody who was in the same fight */
+void war_battle_leave_fight(const formation *m);
 
 /* war_path.c */
 
@@ -232,6 +247,11 @@ int war_is_wall(int grid_offset);
 void war_rules_end_tick(void);
 
 int war_get_truce_ticks_left(void);
+
+/* war_tactics.c */
+int war_order_withdraw(formation *m, int x, int y);
+/** @return 1 if it is running out of a fight right now */
+int war_is_withdrawing(int formation_id);
 
 /* war_ai.c */
 void war_ai_update(void);

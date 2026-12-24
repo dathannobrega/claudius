@@ -18,8 +18,12 @@ typedef char assert_only_numbers_of_32_bits[sizeof(war_state) % sizeof(int32_t) 
 
 #define STATE_SIZE (sizeof(war_state) / sizeof(int32_t))
 
-/** Of the cities saved before the sieges became longer. One that was going on then ends with the rules of now */
+/**
+ * Of the cities saved before the sieges became longer, and before there was more to do in them than to move. A battle that was
+ * going on then ends with the rules of now
+ */
 #define SIZE_WITHOUT_SIEGE offsetof(war_state, siege)
+#define SIZE_WITHOUT_TACTICS offsetof(war_state, tactics)
 
 // of the interface: not saved, and the simulation never looks at it
 static int player_faction = SIM_FACTION_CITY;
@@ -111,7 +115,7 @@ static int is_broken_in_battle(const formation *m)
     return war_is_fighting() && formation_has_low_morale(m) && war_battle_get_participant(m->id);
 }
 
-int war_order_move(formation *m, int x, int y)
+int war_check_move(const formation *m, int x, int y)
 {
     if (!map_grid_is_inside(x, y, 1)) {
         return SIM_ERR_BAD_ARGS;
@@ -119,22 +123,31 @@ int war_order_move(formation *m, int x, int y)
     if (!obeys(m) || is_broken_in_battle(m)) {
         return SIM_ERR_REJECTED;
     }
-    map_tile tile = { .x = x, .y = y, .grid_offset = map_grid_offset(x, y) };
+    int grid_offset = map_grid_offset(x, y);
     if (formation_is_invader(m)) {
-        if (!map_routing_noncitizen_is_passable(tile.grid_offset) ||
-            !map_routing_invader_can_travel(m->x_home, m->y_home, x, y, 8, INVADER_ROUTE_THROUGH_COMBAT)) {
-            return SIM_ERR_REJECTED;
-        }
-    } else if (formation_legion_at_building(tile.grid_offset) == (int) m->id) {
-        formation_legion_return_home(m);
-        return SIM_OK;
-    } else if (x != m->x_home || y != m->y_home) {
-        map_routing_calculate_distances(m->x_home, m->y_home);
-        if (map_routing_distance(tile.grid_offset) <= 0) {
-            return SIM_ERR_REJECTED;
-        }
+        return map_routing_noncitizen_is_passable(grid_offset) &&
+            map_routing_invader_can_travel(m->x_home, m->y_home, x, y, 8, INVADER_ROUTE_THROUGH_COMBAT) ?
+            SIM_OK : SIM_ERR_REJECTED;
     }
-    formation_legion_move_to(m, &tile);
+    if (formation_legion_at_building(grid_offset) == (int) m->id || (x == m->x_home && y == m->y_home)) {
+        return SIM_OK;
+    }
+    map_routing_calculate_distances(m->x_home, m->y_home);
+    return map_routing_distance(grid_offset) > 0 ? SIM_OK : SIM_ERR_REJECTED;
+}
+
+int war_order_move(formation *m, int x, int y)
+{
+    int result = war_check_move(m, x, y);
+    if (result != SIM_OK) {
+        return result;
+    }
+    map_tile tile = { .x = x, .y = y, .grid_offset = map_grid_offset(x, y) };
+    if (!formation_is_invader(m) && formation_legion_at_building(tile.grid_offset) == (int) m->id) {
+        formation_legion_return_home(m);
+    } else {
+        formation_legion_move_to(m, &tile);
+    }
     return SIM_OK;
 }
 
@@ -211,7 +224,7 @@ static int set_rally_point(const formation *m, int x, int y, int layout)
 static int apply_order(const sim_input *input)
 {
     const int32_t *args = input->args;
-    int argc = input->type == SIM_CMD_LEGION_MOVE ? 3 : input->type == SIM_CMD_LEGION_LAYOUT ? 2 :
+    int argc = input->type == SIM_CMD_LEGION_MOVE || input->type == SIM_CMD_LEGION_WITHDRAW ? 3 : input->type == SIM_CMD_LEGION_LAYOUT ? 2 :
         input->type == SIM_CMD_LEGION_RETURN ? 1 : 4;
     formation *m = input->argc == argc ? war_get_legion(args[0]) : 0;
     if (!m) {
@@ -226,6 +239,8 @@ static int apply_order(const sim_input *input)
     switch (input->type) {
         case SIM_CMD_LEGION_MOVE:
             return war_order_move(m, args[1], args[2]);
+        case SIM_CMD_LEGION_WITHDRAW:
+            return war_order_withdraw(m, args[1], args[2]);
         case SIM_CMD_LEGION_LAYOUT:
             return war_order_layout(m, args[1]);
         case SIM_CMD_LEGION_RETURN:
@@ -264,6 +279,7 @@ int war_apply(const sim_input *input)
         case SIM_CMD_LEGION_LAYOUT:
         case SIM_CMD_LEGION_RETURN:
         case SIM_CMD_LEGION_RALLY:
+        case SIM_CMD_LEGION_WITHDRAW:
             return apply_order(input);
         case SIM_CMD_BATTLE_RETREAT_ALL:
             return input->faction == SIM_FACTION_ATTACKER ? war_battle_retreat_all() : SIM_ERR_NOT_ALLOWED;
@@ -439,6 +455,16 @@ static int is_valid_siege(const war_siege *siege)
         siege->ai_num_regroups >= 0 && siege->ai_defense_ticks >= 0;
 }
 
+static int is_valid_tactics(const war_tactics *tactics)
+{
+    for (int i = 0; i < WAR_MAX_PARTICIPANTS; i++) {
+        if (tactics->withdraws_until[i] < 0 || tactics->withdraws_again[i] < 0) {
+            return 0;
+        }
+    }
+    return tactics->last_withdrawal_ends >= 0;
+}
+
 static int is_valid_state(void)
 {
     if (!is_between(war.shield, 0, 1) ||
@@ -458,7 +484,7 @@ static int is_valid_state(void)
             return 0;
         }
     }
-    return is_valid_battle(&war.battle) && is_valid_siege(&war.siege);
+    return is_valid_battle(&war.battle) && is_valid_siege(&war.siege) && is_valid_tactics(&war.tactics);
 }
 
 int war_load_state(buffer *buf)
@@ -468,7 +494,7 @@ int war_load_state(buffer *buf)
         war_reset(); // saved before there were wars
         return 1;
     }
-    if (size != sizeof(war_state) && size != SIZE_WITHOUT_SIEGE) {
+    if (size != sizeof(war_state) && size != SIZE_WITHOUT_SIEGE && size != SIZE_WITHOUT_TACTICS) {
         return 0;
     }
     war_reset();

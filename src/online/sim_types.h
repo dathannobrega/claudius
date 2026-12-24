@@ -67,6 +67,7 @@ typedef enum {
     SIM_CMD_BATTLE_RETREAT_ALL,        /**< ordered retreat of the whole faction; attacker only */
     SIM_CMD_LEGION_RALLY,              /**< formation_id, x, y, layout: where the legion stands when the AI defends */
     SIM_CMD_DEFENSE_DOCTRINE,          /**< doctrine (SIM_DOCTRINE_*) */
+    SIM_CMD_LEGION_WITHDRAW,           /**< formation_id, x, y: as SIM_CMD_LEGION_MOVE, but it also leaves its fight */
 
     /* System: economy. `ref` is unique, the same ref is never applied twice. */
     SIM_SYS_TREASURY_CREDIT = 0x8000,  /**< ref_lo, ref_hi, amount */

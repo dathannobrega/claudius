@@ -12,6 +12,8 @@
 //! battles --plans formation,reserve [--opponent computer] [-j PROCESSES] [--samples N] [--sizes 3v4,3v3] [--walls no]
 //!   what a plan of tests/common/plans.rs is worth: 3v4 are three legions with the plan against four of the opponent, and in
 //!   half of the battles they attack. No plan and no size is chosen after seeing who won
+//! battles --leave [--samples N]
+//!   what happens to a legion that is told to leave its fight, with an order to move and with one to withdraw
 //! battles --trace LAND SEED ATTACKERS DEFENDERS TOWERS [MIX] [TICKS] [PLAN OF THE ATTACKER] [PLAN OF THE CITY]
 //!   tells one battle. LAND is a map of res/maps or a land such as land:valley, TOWERS is `no` without walls
 //!
@@ -576,6 +578,88 @@ fn trace(args: &[String]) {
     finish(&mut sim, 10, 10);
 }
 
+const SECOND: u32 = 20;
+
+/// One of two legions that have fought for ten seconds is told to go twelve tiles away. How many of its soldiers fight, are there
+/// and are alive after some time?
+fn leave(samples: usize) {
+    const TIMES: [u32; 4] = [5, 10, 30, 60];
+    let mut sim = engine();
+    let mut cities: HashMap<usize, Vec<u8>> = HashMap::new();
+    println!("{:10}{:12}   percentage of the soldiers that fight, are there, are alive, after the order", "", "");
+    for (name, order) in [("move", MOVE), ("withdraw", WITHDRAW)] {
+        let mut totals = [[0; 3]; TIMES.len()];
+        let (mut soldiers, mut legions) = (0, 0);
+        for sample in 0..samples {
+            let (city, mix) = choose_sample(sample);
+            let snapshot = cities.entry(city).or_insert_with(|| found_city(&mut sim, CITIES[city]));
+            sim.load(snapshot).expect("load");
+            let kinds = [[LEGIONARY, INFANTRY], [MOUNTED, LEGIONARY], [INFANTRY, MOUNTED]][mix % 3];
+            assert_eq!(sim.set_garrison_of(&kinds, 16, true, 90), 2);
+            begin(&mut sim, LONG, 20, AI, AI, &kinds.map(|kind| (kind, 16, 16, 90, 1)).to_vec());
+            let Some((id, x, y)) = wait_for_fight(&mut sim) else { continue };
+            system(&mut sim, CONTROL, &[FACTION_ATTACKER.into(), HUMAN]).expect("control");
+            let _ = attacker(&mut sim, LAYOUT, &[id, DOUBLE_LINE]);
+            let places = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)];
+            let mut places = places.map(|(dx, dy)| (x + dx * 12, y + dy * 12));
+            let enemies: Vec<_> =
+                sim.battle_legions(FACTION_CITY).iter().map(|l| sim.look_at_legion(l.formation_id)).collect();
+            places.sort_by_key(|&(x, y)| {
+                let distance =
+                    enemies.iter().filter(|e| e.alive > 0).map(|e| (e.x - x).abs().max((e.y - y).abs())).min();
+                std::cmp::Reverse(distance)
+            });
+            let Some(&place) = places.iter().find(|&&(x, y)| attacker(&mut sim, order, &[id, x, y]).is_ok()) else {
+                continue;
+            };
+            legions += 1;
+            soldiers += sim.look_at_legion(id).alive;
+            let mut seconds = 0;
+            for (total, time) in totals.iter_mut().zip(TIMES) {
+                run(&mut sim, (time - seconds) * SECOND);
+                seconds = time;
+                let at = sim.look_at_legion(id);
+                let is_there = (at.x - place.0).abs().max((at.y - place.1).abs()) <= 4;
+                total[0] += at.fighting;
+                total[1] += if is_there { at.alive - at.fighting } else { 0 };
+                total[2] += at.alive;
+            }
+        }
+        print!("{name:10}{legions:3} legions");
+        for (total, time) in totals.iter().zip(TIMES) {
+            print!(
+                "   {time:2} s: {}",
+                total.map(|count| format!("{:3.0}%", f64::from(count) * 100.0 / f64::from(soldiers))).join(" ")
+            );
+        }
+        println!();
+    }
+}
+
+/// Until half of a legion of the attacker has been fighting for ten seconds. Returns it and where it is.
+fn wait_for_fight(sim: &mut Sim) -> Option<(i32, i32, i32)> {
+    let is_fighting = |sim: &mut Sim, id: i32| {
+        let at = sim.look_at_legion(id);
+        (at.fighting * 2 >= at.alive && at.alive > 0).then_some((id, at.x, at.y))
+    };
+    for _ in 0..LONG as u32 / SECOND {
+        run(sim, SECOND);
+        if info(sim).has_ended != 0 {
+            return None;
+        }
+        let legions: Vec<_> = sim.battle_legions(FACTION_ATTACKER).iter().map(|l| l.formation_id).collect();
+        if let Some(&id) = legions.iter().find(|&&id| is_fighting(sim, id).is_some()) {
+            run(sim, 10 * SECOND);
+            let is_broken =
+                sim.battle_legions(FACTION_ATTACKER).iter().any(|l| l.formation_id == id && l.is_broken != 0);
+            if let (Some(result), false) = (is_fighting(sim, id), is_broken) {
+                return Some(result);
+            }
+        }
+    }
+    None
+}
+
 fn read_results(file: &str) -> Vec<Battle> {
     std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}")).lines().map(Battle::from_line).collect()
 }
@@ -585,6 +669,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--work") => return work(Path::new(&args[1]), Help::from_words(&args[2], &args[3])),
         Some("--trace") => return trace(&args[1..]),
+        Some("--leave") => return leave(args.get(2).map_or(48, |samples| samples.parse().expect("a number"))),
         _ => {}
     }
     let mut options: HashMap<&str, &str> = HashMap::new();

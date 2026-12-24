@@ -54,6 +54,7 @@ pub mod kinds {
     pub const CMD_BATTLE_RETREAT_ALL: u16 = 0x4003;
     pub const CMD_LEGION_RALLY: u16 = 0x4004;
     pub const CMD_DEFENSE_DOCTRINE: u16 = 0x4005;
+    pub const CMD_LEGION_WITHDRAW: u16 = 0x4006;
 
     pub const SYS_TREASURY_CREDIT: u16 = 0x8000;
     pub const SYS_TREASURY_DEBIT: u16 = 0x8001;

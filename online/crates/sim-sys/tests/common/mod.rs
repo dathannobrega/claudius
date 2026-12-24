@@ -14,6 +14,7 @@ pub const RETURN: u16 = 0x4002;
 pub const RETREAT_ALL: u16 = 0x4003;
 pub const RALLY: u16 = 0x4004;
 pub const DOCTRINE: u16 = 0x4005;
+pub const WITHDRAW: u16 = 0x4006;
 pub const DISPATCH: u16 = 0x8100;
 pub const LEGION_RETURN: u16 = 0x8101;
 pub const BEGIN: u16 = 0x8102;

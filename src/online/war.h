@@ -149,6 +149,25 @@ typedef struct {
  */
 int war_get_legions(int faction, war_legion_info *legions, int max);
 
+/** What the order to withdraw, SIM_CMD_LEGION_WITHDRAW, would do now */
+typedef enum {
+    WAR_WITHDRAWAL_IMPOSSIBLE = 0,  /**< There is no battle, or the legion is not in it */
+    WAR_WITHDRAWAL_NO_FIGHT = 1,    /**< It just goes there, as with any order to move, and at no cost */
+    WAR_WITHDRAWAL_READY = 2,       /**< It leaves its fight, for a little courage */
+    WAR_WITHDRAWAL_GOES_ON = 3,     /**< It is doing it right now, and can still be sent somewhere else */
+    WAR_WITHDRAWAL_TOO_SOON = 4,    /**< It did it a moment ago and fights again. The order is refused */
+    WAR_WITHDRAWAL_BROKEN = 5,      /**< It lost its courage and obeys nobody until it rallies */
+    WAR_WITHDRAWAL_MAX = 6
+} war_withdrawal_state;
+
+typedef struct {
+    int state;                  /**< war_withdrawal_state */
+    int ticks_left;             /**< Until it could leave another fight */
+    int morale_cost;
+} war_withdrawal;
+
+void war_get_withdrawal(int formation_id, war_withdrawal *withdrawal);
+
 /** Where a legion stands when the computer defends the city. @return 0 if the player did not choose a place */
 int war_get_rally_point(int formation_id, int *x, int *y, int *layout);
 

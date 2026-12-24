@@ -43,6 +43,8 @@ extern "C" {
     fn war_in_battle() -> c_int;
     fn testkit_remove_war_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn testkit_remove_siege_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn testkit_remove_tactics_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
+    fn war_get_withdrawal(formation_id: c_int, withdrawal: *mut Withdrawal);
     fn sim_set_online(online: c_int);
 }
 
@@ -116,6 +118,16 @@ pub struct BattleLegion {
     pub is_broken: i32,
     pub can_rally: i32,
     pub is_retreating: i32,
+}
+
+/// Mirror of `war_withdrawal` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Withdrawal {
+    /// `war_withdrawal_state`: 0 impossible, 1 no fight, 2 ready, 3 goes on, 4 too soon, 5 broken.
+    pub state: i32,
+    pub ticks_left: i32,
+    pub morale_cost: i32,
 }
 
 /// Where the soldiers of a legion are.
@@ -252,6 +264,15 @@ impl Sim {
         snapshot
     }
 
+    /// A snapshot as the versions wrote it in which a legion could not leave its fight.
+    pub fn save_without_tactics(&mut self) -> Vec<u8> {
+        let mut snapshot = self.save().expect("snapshot");
+        // SAFETY: it only makes the snapshot shorter
+        let size = unsafe { testkit_remove_tactics_from_snapshot(snapshot.as_mut_ptr(), snapshot.len()) };
+        snapshot.truncate(size);
+        snapshot
+    }
+
     /// Figures and formations of other players, invaders or allies.
     pub fn count_foreigners(&mut self) -> i32 {
         // SAFETY: a city is loaded
@@ -363,6 +384,13 @@ impl Sim {
         // SAFETY: the engine writes at most `len` entries
         let count = unsafe { war_get_legions(faction.into(), legions.as_mut_ptr(), legions.len() as c_int) };
         legions[..count.max(0) as usize].to_vec()
+    }
+
+    pub fn withdrawal(&mut self, formation_id: i32) -> Withdrawal {
+        let mut withdrawal = Withdrawal::default();
+        // SAFETY: `withdrawal` is writable
+        unsafe { war_get_withdrawal(formation_id, &mut withdrawal) };
+        withdrawal
     }
 
     /// Tile and layout chosen by the governor for a legion.
