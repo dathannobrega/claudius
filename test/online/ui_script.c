@@ -27,6 +27,7 @@
 #include "online/client/trade_rules.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
+#include "online/war.h"
 #include "window/online/battle.h"
 #include "window/online/ui.h"
 #include "window/online/war_view.h"
@@ -445,6 +446,8 @@ static int64_t stat_value(const char *name)
         return sim_get_legions(legions, 40);
     } else if (strcmp(name, "chosen_legions") == 0) {
         return window_online_battle_num_chosen();
+    } else if (strcmp(name, "asks_for_place") == 0) {
+        return window_online_battle_asks_for_place();
     } else if (sscanf(name, "%23[a-z]_order_%d", which, &number) == 2) {
         // 1 if the legion with this number, from the first of the list on, has such an order
         return has_order(which, number);
@@ -458,6 +461,13 @@ static int64_t stat_value(const char *name)
         return !find_own_legion(number, &legion) ? -1 : strcmp(which, "fighting") == 0 ? legion.num_fighting :
             strcmp(which, "marching") == 0 ? legion.num_marching : strcmp(which, "there") == 0 ? legion.num_in_place :
             legion.alive;
+    } else if (sscanf(name, "withdrawal_%d", &number) == 1) {
+        online_battle_legion legion;
+        war_withdrawal withdrawal = { -1 };
+        if (find_own_legion(number, &legion)) {
+            war_get_withdrawal(legion.formation_id, &withdrawal);
+        }
+        return withdrawal.state;
     } else if (sscanf(name, "layout_%d", &number) == 1) {
         online_battle_legion legion;
         return find_own_legion(number, &legion) ? legion.layout : -1;

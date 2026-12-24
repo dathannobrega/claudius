@@ -44,10 +44,9 @@
 #define TICKS_BETWEEN_MORALE_RECOVERY 400
 
 /*
- * A legion breaks when about half of it is dead, and runs behind its own lines. There it recovers as long as nobody follows
- * it, and with this courage it comes back, if enough are left
+ * A legion breaks with WAR_BREAKING_MORALE, when about half of it is dead, and runs behind its own lines. There it recovers
+ * as long as nobody follows it, and with this courage it comes back, if enough are left
  */
-#define BREAKING_MORALE 45
 #define TICKS_BETWEEN_RALLYING 100
 #define RALLYING_MORALE 8
 #define RALLIED_MORALE 55
@@ -292,6 +291,8 @@ int war_battle_begin(const sim_input *input)
 
     memset(&war.battle, 0, sizeof(war.battle));
     memset(&war.siege, 0, sizeof(war.siege));
+    memset(&war.tactics, 0, sizeof(war.tactics));
+    war_reset_numbers();
     war.battle.ref_lo = args[0];
     war.battle.ref_hi = args[1];
     war.battle.duration = args[2];
@@ -695,7 +696,7 @@ static int is_fighting_against(const figure *f, const figure *other)
  * The soldiers of a broken legion do not stay to be killed. Who fought against them is free as well, and so is everybody who
  * was in the same fight: nobody may be left giving blows to somebody who does not see him
  */
-static void leave_fight(const formation *m)
+void war_battle_leave_fight(const formation *m)
 {
     static uint8_t is_leaving[MAX_FIGURES_IN_FIGHT];
     static int fighters[MAX_FIGURES_IN_FIGHT];
@@ -739,7 +740,7 @@ static void break_legion(formation *m)
                 war_side(other->faction_id) == war_side(m->faction_id) ? -MORALE_SHARED : MORALE_SHARED);
         }
     }
-    leave_fight(m);
+    war_battle_leave_fight(m);
     for (int i = 0; i < formation_num_listed_figures(m); i++) {
         figure *f = figure_get(m->figures[i]);
         if (war_is_soldier_of(f, m->id)) {
@@ -762,7 +763,7 @@ static void update_refuge(int index)
     if (!m || !participant->alive || m->in_distant_battle) {
         return;
     }
-    if (!formation_has_low_morale(m) && m->morale <= BREAKING_MORALE && m->recent_fight) {
+    if (!formation_has_low_morale(m) && m->morale <= WAR_BREAKING_MORALE && m->recent_fight) {
         break_legion(m);
     }
     int is_invader = participant->faction == SIM_FACTION_ATTACKER;
@@ -1124,6 +1125,8 @@ int war_battle_finish(const sim_input *input)
         calm_down_defenders();
         memset(&war.battle, 0, sizeof(war.battle));
         memset(&war.siege, 0, sizeof(war.siege));
+        memset(&war.tactics, 0, sizeof(war.tactics));
+        memset(&war.numbers, 0, sizeof(war.numbers));
         formation_calculate_figures();
     }
     sim_emit(SIM_EVT_BATTLE_FINISHED, 2, args);

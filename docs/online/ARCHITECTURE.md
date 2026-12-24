@@ -249,9 +249,10 @@ are 40". One for each good of a city at the most, and `[economy.rules]` has the 
 ### In the engine
 
 `src/online/war.c` has the commands and the state, `war_march.c` the legions that leave and come back, `war_battle.c` the siege and
-`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, and `war_path.c` the way in
-through the walls. Everything they keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New
-state goes at its end, because an older snapshot is read as its beginning.
+`war_ai.c` the computer as commander. `war_rules.c` has what a fight of a siege has that others do not, `war_tactics.c` what a
+commander can do in it besides sending his legions somewhere, and `war_path.c` the way in through the walls. Everything they
+keep is `war_state`, only numbers of 32 bits: saved, hashed and validated as a whole. New state goes at its end, because an
+older snapshot is read as its beginning.
 
 - **Marches.** A dispatch always has one answer, at most 4,800 ticks later: whoever cannot get to the exit by then has left.
   The fort keeps the place of those who are away: the barracks do not fill it. If the fort is destroyed, nobody comes home.
@@ -274,14 +275,27 @@ state goes at its end, because an older snapshot is read as its beginning.
   online city in peace have those of upstream. Soldiers march at half of their speed and a blow takes about a fifth, a
   little more from those of the city, who have all the advantages of the place. Nobody but the cavalry stops a legion that
   runs. Walls, gates and towers fall in minutes under heavy infantry, and in twice that under the others. A bolt of a tower
-  hurts but does not kill at once, so towers without soldiers only win time. All these numbers are constants with a comment.
-  Measure with `battles` after touching one.
+  hurts but does not kill at once, so towers without soldiers only win time.
+- **The numbers of the fights** are data. The usual ones are the table of `war_rules.c`, and `[war.fights]` in `world.toml` has
+  those that a realm wants different: they go into the simulation with `SIM_SYS_BATTLE_NUMBERS`, between `BEGIN` and the first
+  legion, so everybody who sees that battle has the same ones and no player needs a new version. They stay until the battle
+  is over, whatever happens to the file. A battle that began before a number existed has the usual one. A new number goes at
+  the end of `sim_war_number`, with its range in the table and in `WAR_NUMBERS` of `claudius-protocol`. Measure before touching
+  one: `battles --numbers march_speed=70`.
 - **The truce.** In the first minute no soldier nor tower fights (`war_is_truce()`): a camp may be beside a fort, and
   whoever has just been told of the siege needs time to look and to give orders. Everybody can march, and the attackers can
   dig.
 - **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes
   back to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost
   battle.
+- **Orders in a fight.** An order to move does not take a soldier out of his duel, as in the original game, but he remembers it and
+  goes there as soon as the duel is over. To give the same order again to a legion that is obeying it changes nothing at all, so
+  no screen has to repeat one. `SIM_CMD_LEGION_WITHDRAW` takes them out: for five seconds its soldiers run, at the speed of
+  the other battles and without hitting anybody, and only horses catch them. It costs 5 points of courage, never the last ones,
+  and a legion can do it again after 15 seconds. It is another order and not what every move does, because somebody who
+  corrects the place of a legion while it wins must not lose for that. Without a fight it is a move like any other and free, so
+  a late order does no harm. `war_get_withdrawal()` tells the screens whether it can be given. The computer uses it when it waits
+  for its broken legions.
 - **The stage** (`war_stage`: approach, walls, streets, heart) is what the screens explain, together with the wall that the
   attackers dig. The officers of the city also use it, to look again at where the attack comes from.
 - **How it ends.** The invaders win when nobody has been defending the city for one minute (10 seconds when no legion can
@@ -681,12 +695,18 @@ wrong. `tests/world/versions.rs` plays with a game of the last version on a serv
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
-- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands,
+- `online/target/release/examples/battles --leave` says what happens to a legion that is told to leave its fight, with each order.
+- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on sixteen lands,
   without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
   and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are
   those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
-  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: ten minutes, the attacker
-  wins half of the times without walls and one of five or six against eight towers. A battle is over in other places after a
+  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: eight minutes, the attacker
+  wins half of the times without walls and one of five against four towers.
+  With `--plans formation,flank` one side is not the computer but a plan of `tests/common/plans.rs`, which gives two orders
+  every two seconds as somebody with a mouse does: `3v4` are three legions with the plan against four without it, and in half
+  of the battles they attack. That says whether the better commander can win with fewer soldiers. Each percentage has its
+  interval, because 48 battles say it with an error of 14 points: compare two versions with the same samples, and with
+  `--samples 48` or more, since on some lands one side nearly always wins. A battle is over in other places after a
   change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
   claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who

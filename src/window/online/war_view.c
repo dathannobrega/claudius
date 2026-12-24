@@ -47,7 +47,7 @@
 /** Of the normal fonts, with the 5 pixels until the next line */
 #define TEXT_LINE_HEIGHT 16
 #define PARAGRAPH_GAP 4
-#define NUMBER_WIDTH 20
+#define NUMBER_WIDTH 22
 #define CHOSEN_WIDTH 600
 #define CHOSEN_HEIGHT 44
 /** The sign of the connection is below */

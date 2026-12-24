@@ -12,7 +12,6 @@
 
 #include <string.h>
 
-#define MILLIS_PER_TICK 50
 
 /** In tiles, between a legion that fights and the soldiers that it fights against */
 #define DISTANCE_OF_FIGHT 8

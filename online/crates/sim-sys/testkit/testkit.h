@@ -96,6 +96,14 @@ int testkit_count_foreigners(void);
 /** @return Soldiers of the legion that rest in its fort */
 int testkit_count_resting(int formation_id);
 
+/**
+ * Where the soldiers of a legion are, and not only its standard
+ * @param out x and y in the middle of them, how many of them are fighting, where the legion looks, and how many of them stand
+ *        and wait at their standard
+ * @return Alive soldiers
+ */
+int testkit_look_at_legion(int formation_id, int32_t *out);
+
 /** @return Towers that have a sentry and a ballista */
 int testkit_count_manned_towers(void);
 
@@ -152,11 +160,17 @@ void testkit_wars_before_tick(uint32_t tick);
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size);
 
 /**
- * Makes a snapshot like those of the versions in which a siege took two minutes: the war did not have the last part of its
- * state, war_siege.
+ * Makes a snapshot like those of the versions in which a siege took two minutes: the war did not have the last parts of its
+ * state, war_siege and what came after it.
  * @return The new size
  */
 size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size);
+
+/** The same with the versions in which the legions could only be moved: only war_siege is there */
+size_t testkit_remove_tactics_from_snapshot(uint8_t *snapshot, size_t size);
+
+/** @param values Receives the usual value, the least and the most. @return The name of a sim_war_number, or 0 */
+const char *testkit_describe_war_number(int number, int32_t *values);
 
 /** @param points Receives x and y of the entry point, x and y of the exit point */
 void testkit_get_map_points(int32_t *points);

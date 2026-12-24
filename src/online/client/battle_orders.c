@@ -12,6 +12,7 @@
 #include "online/client/battle_info.h"
 #include "online/client/net.h"
 #include "online/client/session.h"
+#include "online/command.h"
 #include "online/sim.h"
 #include "online/war.h"
 
@@ -26,9 +27,6 @@
 #define MILLIS_TO_SEE_IT_DONE 1500
 /** Half a minute without fighting and without coming any closer */
 #define TICKS_UNTIL_GIVEN_UP 600
-/** See repeat_order() */
-#define TICKS_UNTIL_REPEATED 20
-#define MAX_REPEATS 20
 
 /** Tiles around the middle of a group. Whoever comes from the other side of the city does not end at the other side of it */
 #define MAX_DISTANCE_IN_GROUP 12
@@ -44,8 +42,6 @@ typedef struct {
     time_millis since;
     int least_distance;       /**< Tiles that were left, when they were closest */
     uint32_t last_progress;   /**< Tick of the city */
-    uint32_t last_given;      /**< The same */
-    int num_repeats;
 } tracked_order;
 
 static struct {
@@ -283,8 +279,7 @@ static void set_state(tracked_order *tracked, online_order_state state)
     tracked->seen.state = state;
     tracked->since = time_get_millis();
     tracked->least_distance = 0;
-    tracked->last_progress = tracked->last_given = sim_tick();
-    tracked->num_repeats = 0;
+    tracked->last_progress = sim_tick();
 }
 
 static tracked_order *track(int formation_id, int x, int y, int is_return, online_order_state state)
@@ -365,6 +360,17 @@ void online_battle_orders_move(const online_order_place *place)
     city_command_legion_move(m, place->x, place->y);
 }
 
+void online_battle_orders_leave_fight(const online_order_place *place)
+{
+    if (place->problem != ONLINE_ORDER_OK) {
+        return;
+    }
+    // to its fort as well: the place is a tile of it then. If they mop up, that ends by itself
+    track(place->formation_id, place->x, place->y, place->is_return, ONLINE_ORDER_SENT);
+    int32_t args[] = { place->formation_id, place->x, place->y };
+    command_send(SIM_CMD_LEGION_WITHDRAW, 3, args);
+}
+
 void online_battle_orders_return(int formation_id)
 {
     const formation *m = formation_get(formation_id);
@@ -375,6 +381,22 @@ void online_battle_orders_return(int formation_id)
 void online_battle_orders_change_layout(int formation_id, int layout)
 {
     city_command_legion_layout(formation_get(formation_id), layout);
+}
+
+static int is_to_return(const sim_input *input)
+{
+    return input->type == SIM_CMD_LEGION_RETURN || (input->type == SIM_CMD_LEGION_WITHDRAW && input->argc == 3 &&
+        map_grid_is_inside(input->args[1], input->args[2], 1) &&
+        formation_legion_at_building(map_grid_offset(input->args[1], input->args[2])) == input->args[0]);
+}
+
+/** Only for an order that the simulation did not take, although the legion listens */
+static online_order_problem problem_of(const sim_input *input)
+{
+    war_withdrawal withdrawal;
+    war_get_withdrawal(input->args[0], &withdrawal);
+    return input->type == SIM_CMD_LEGION_WITHDRAW && withdrawal.state == WAR_WITHDRAWAL_TOO_SOON ?
+        ONLINE_ORDER_TOO_SOON : ONLINE_ORDER_NO_WAY;
 }
 
 static void refuse(tracked_order *tracked, online_order_problem problem)
@@ -392,11 +414,12 @@ void online_battle_orders_handle_result(const sim_input *input, int result)
         add_news(&order, ONLINE_ORDER_NONE, problem == ONLINE_ORDER_OK ? ONLINE_ORDER_NOT_ITS_FORMATION : problem);
         return;
     }
-    if ((input->type != SIM_CMD_LEGION_MOVE && input->type != SIM_CMD_LEGION_RETURN) || input->argc < 1 ||
+    if ((input->type != SIM_CMD_LEGION_MOVE && input->type != SIM_CMD_LEGION_RETURN &&
+        input->type != SIM_CMD_LEGION_WITHDRAW) || input->argc < 1 ||
         input->faction != online_battle_info_my_faction() || online_battle_info_is_watching()) {
         return;
     }
-    int is_return = input->type == SIM_CMD_LEGION_RETURN;
+    int is_return = is_to_return(input);
     tracked_order *tracked = find_order(input->args[0]);
     if (!tracked) {
         const formation *m = formation_get(input->args[0]);
@@ -410,36 +433,13 @@ void online_battle_orders_handle_result(const sim_input *input, int result)
     }
     if (result != SIM_OK || !did_happen(&tracked->seen)) {
         online_order_problem problem = online_battle_orders_problem(input->args[0]);
-        refuse(tracked, problem == ONLINE_ORDER_OK ? ONLINE_ORDER_NO_WAY : problem);
+        refuse(tracked, problem == ONLINE_ORDER_OK ? problem_of(input) : problem);
         return;
     }
     set_state(tracked, ONLINE_ORDER_ACCEPTED);
     add_news(&tracked->seen, ONLINE_ORDER_ACCEPTED, ONLINE_ORDER_OK);
     if (tracked->seen.is_return && input->faction == SIM_FACTION_ATTACKER) {
         tracked->seen.state = ONLINE_ORDER_NONE; // it leaves the city, and everything else says so
-    }
-}
-
-/**
- * An order is only for the soldiers who are free in that moment. Those who were in a fight stay where it ended, and some who
- * stood still take it for done before their first step. As long as the legion fights they do not look at where they should be.
- * The player has told all of them, and not only the others, so it is said again to whoever stands there
- */
-static void repeat_order(tracked_order *tracked, const online_battle_legion *legion)
-{
-    int num_waiting = legion->alive - legion->num_fighting - legion->num_marching - legion->num_in_place;
-    // where most of them are there already, the order would only break up the formation in which they stand
-    if (num_waiting <= 0 || legion->num_in_place * 2 > legion->alive || tracked->num_repeats >= MAX_REPEATS ||
-        online_session_is_reconnecting() || sim_tick() - tracked->last_given < TICKS_UNTIL_REPEATED) {
-        return;
-    }
-    tracked->last_given = sim_tick();
-    tracked->num_repeats++;
-    const formation *m = formation_get(legion->formation_id);
-    if (tracked->seen.is_return) {
-        city_command_legion_return_home(m);
-    } else {
-        city_command_legion_move(m, tracked->seen.x, tracked->seen.y);
     }
 }
 
@@ -456,7 +456,6 @@ static void follow(tracked_order *tracked)
         add_news(&tracked->seen, ONLINE_ORDER_DONE, ONLINE_ORDER_OK);
         return;
     }
-    repeat_order(tracked, &legion);
     if (legion.num_fighting || !tracked->least_distance || legion.distance_left < tracked->least_distance) {
         tracked->least_distance = legion.distance_left;
         tracked->last_progress = sim_tick();

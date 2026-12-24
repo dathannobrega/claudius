@@ -12,6 +12,9 @@
  * war of the simulation (online/war.h).
  */
 
+/** Of a siege, whatever the speed of the city in peace is */
+#define MILLIS_PER_TICK 50
+
 typedef struct {
     int is_fighting;          /**< 0 before the first invader arrives and after the end */
     int has_ended;

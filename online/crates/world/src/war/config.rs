@@ -1,7 +1,11 @@
 use crate::config::seconds;
-use anyhow::{ensure, Result};
-use claudius_protocol::{Millis, MIN_ARMY_SOLDIERS, TICKS_PER_SECOND};
+use anyhow::{ensure, Context, Result};
+use claudius_protocol::kinds::{FACTION_CITY, SYS_BATTLE_NUMBERS};
+use claudius_protocol::{
+    ref_args, BattleId, Millis, SimInput, MIN_ARMY_SOLDIERS, TICKS_PER_SECOND, WAR_NUMBERS, WAR_NUMBERS_IN_INPUT,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// `[war]` in the configuration file.
@@ -51,6 +55,9 @@ pub struct WarConfig {
     pub loot: LootConfig,
     pub sea: SeaConfig,
     pub reinforcements: ReinforcementsConfig,
+    /// `[war.fights]`: numbers of the fights that are not the usual ones, by their names in `WAR_NUMBERS`. Each battle takes
+    /// with it those of the moment in which it begins.
+    pub fights: BTreeMap<String, i32>,
 }
 
 /// `[war.shield]`: when a city cannot be attacked. Whoever sends an army loses it.
@@ -150,6 +157,7 @@ impl Default for WarConfig {
             loot: LootConfig::default(),
             sea: SeaConfig::default(),
             reinforcements: ReinforcementsConfig::default(),
+            fights: BTreeMap::new(),
         }
     }
 }
@@ -224,6 +232,18 @@ impl WarConfig {
         (self.battle_duration.as_secs_f64() * f64::from(TICKS_PER_SECOND)) as i32
     }
 
+    /// What a battle has to know before its first legion. Nothing if all the numbers are the usual ones.
+    pub fn numbers_of(&self, battle: BattleId) -> Vec<SimInput> {
+        let pairs: Vec<[i32; 2]> = (0..)
+            .zip(&WAR_NUMBERS)
+            .filter_map(|(id, (name, ..))| self.fights.get(*name).map(|value| [id, *value]))
+            .collect();
+        let input = |pairs: &[[i32; 2]]| {
+            SimInput::new(SYS_BATTLE_NUMBERS, FACTION_CITY, [&ref_args(battle), pairs.as_flattened()].concat())
+        };
+        pairs.chunks(WAR_NUMBERS_IN_INPUT).map(input).collect()
+    }
+
     pub fn check(&self) -> Result<()> {
         let day = Duration::from_secs(DAY);
         let window = Duration::from_secs(60 * u64::from(self.siege_window_minutes));
@@ -264,6 +284,11 @@ impl WarConfig {
             (0..=MAX_ALLIES as i32).contains(&self.reinforcements.max_legions),
             "war.reinforcements.max_legions must be from 0 to {MAX_ALLIES}"
         );
+        for (name, value) in &self.fights {
+            let number = WAR_NUMBERS.iter().find(|(known, ..)| known == name);
+            let (_, min, max) = number.with_context(|| format!("war.fights.{name}: there is no such number"))?;
+            ensure!((min..=max).contains(&value), "war.fights.{name} must be from {min} to {max}");
+        }
         self.sea.check()
     }
 }
@@ -323,6 +348,8 @@ mod tests {
         assert!(refuses(|config| config.sea.capture_percent = 51).contains("the most is 50"));
         assert!(refuses(|config| config.sea.blockade_duration = Duration::ZERO).contains("a minute"));
         assert!(refuses(|config| config.reinforcements.max_legions = 13).contains("from 0 to 12"));
+        assert!(refuses(|config| config.fights = [("march_sped".into(), 60)].into()).contains("no such number"));
+        assert!(refuses(|config| config.fights = [("march_speed".into(), 101)].into()).contains("from 10 to 100"));
         // a demonstration: always open, marches of seconds
         let fast = WarConfig {
             siege_window_minutes: 1440,
@@ -339,5 +366,24 @@ mod tests {
         let (war, economy) = (WarConfig::default(), crate::economy::EconomyConfig::default());
         assert!(war.land_crossing > economy.land_crossing && war.sea_crossing > economy.sea_crossing);
         assert!(war.shortest_march > economy.shortest_trip);
+    }
+
+    #[test]
+    fn a_battle_takes_the_numbers_of_the_file() {
+        const BATTLE: BattleId = (5 << 32) | 9;
+        let numbers = |text: &str| {
+            let config: WarConfig = toml::from_str(text).unwrap();
+            config.check().unwrap();
+            let inputs = config.numbers_of(BATTLE);
+            assert!(inputs.iter().all(|input| input.kind == SYS_BATTLE_NUMBERS && input.args[..2] == [9, 5]));
+            inputs.into_iter().map(|input| input.args[2..].to_vec()).collect::<Vec<_>>()
+        };
+        assert!(numbers("max_marches = 2").is_empty(), "the usual ones are not told");
+        assert_eq!(numbers("[fights]\ntower_strength = 200\nmarch_speed = 70"), [[1, 70, 8, 200]]);
+        // all of them do not fit in one input
+        let all: String = WAR_NUMBERS.iter().map(|(name, _, max)| format!("{name} = {max}\n")).collect();
+        let expected: Vec<i32> = (0..).zip(&WAR_NUMBERS).flat_map(|(id, (_, _, max))| [id, *max]).collect();
+        let inputs = numbers(&format!("[fights]\n{all}"));
+        assert_eq!((inputs.len(), inputs.concat()), (WAR_NUMBERS.len().div_ceil(WAR_NUMBERS_IN_INPUT), expected));
     }
 }

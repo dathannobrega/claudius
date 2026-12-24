@@ -36,6 +36,27 @@ typedef struct {
     int32_t args[SIM_MAX_ARGS];
 } sim_event;
 
+/**
+ * The numbers of the fights of a siege. The server sends those that are not the usual ones with each battle, so it can change
+ * them without a new version of the game. What each one is, and how much it can be, is in online/war_rules.c. They are saved in
+ * this order: new ones go at the end
+ */
+typedef enum {
+    SIM_WAR_TRUCE_TICKS = 0,
+    SIM_WAR_MARCH_SPEED = 1,
+    SIM_WAR_DAMAGE_TO_ATTACKERS = 2,
+    SIM_WAR_DAMAGE_TO_CITY = 3,
+    SIM_WAR_DAMAGE_OF_BOLTS = 4,
+    SIM_WAR_WALL_BLOW_TICKS = 5,
+    SIM_WAR_WALL_BLOWS_OF_HEAVY_INFANTRY = 6,
+    SIM_WAR_WALL_BLOWS_OF_OTHERS = 7,
+    SIM_WAR_TOWER_STRENGTH = 8,
+    SIM_WAR_WITHDRAWAL_TICKS = 9,
+    SIM_WAR_WITHDRAWAL_WAIT_TICKS = 10,
+    SIM_WAR_WITHDRAWAL_MORALE = 11,
+    SIM_WAR_NUMBER_MAX = 12
+} sim_war_number;
+
 enum {
     SIM_FACTION_NONE = 0,
     SIM_FACTION_CITY = 1,      /**< The governor of the city, the defender in a battle */
@@ -67,6 +88,7 @@ typedef enum {
     SIM_CMD_BATTLE_RETREAT_ALL,        /**< ordered retreat of the whole faction; attacker only */
     SIM_CMD_LEGION_RALLY,              /**< formation_id, x, y, layout: where the legion stands when the AI defends */
     SIM_CMD_DEFENSE_DOCTRINE,          /**< doctrine (SIM_DOCTRINE_*) */
+    SIM_CMD_LEGION_WITHDRAW,           /**< formation_id, x, y: as SIM_CMD_LEGION_MOVE, but it also leaves its fight */
 
     /* System: economy. `ref` is unique, the same ref is never applied twice. */
     SIM_SYS_TREASURY_CREDIT = 0x8000,  /**< ref_lo, ref_hi, amount */
@@ -87,6 +109,8 @@ typedef enum {
     SIM_SYS_BATTLE_CONTROL,            /**< faction, control (SIM_CONTROL_*) */
     SIM_SYS_BATTLE_FINISH,             /**< battle_lo, battle_hi, loot_resources_percent, loot_treasury_percent: cleans up after SIM_EVT_BATTLE_ENDED */
     SIM_SYS_SET_SHIELD,                /**< shield_active: only informs the city, protection is enforced by the server */
+    SIM_SYS_BATTLE_NUMBERS,            /**< battle_lo, battle_hi, and pairs: sim_war_number, value. After SIM_SYS_BATTLE_BEGIN and before the
+                                            first legion. Those that nobody tells are the usual ones */
 
     /* System: the governor */
     SIM_SYS_SET_ABSENCE = 0x8200,      /**< is_away: until he is back nothing gets worse by itself, see online/absence.h */

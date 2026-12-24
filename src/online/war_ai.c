@@ -227,6 +227,21 @@ static void order_move(ai_legion *legion, int x, int y, int layout)
     }
 }
 
+/** Out of its fight. @return 0 if it does not fight, or cannot leave */
+static int withdraw(const ai_legion *legion, int x, int y)
+{
+    war_withdrawal withdrawal;
+    war_get_withdrawal(legion->m->id, &withdrawal);
+    if (withdrawal.state == WAR_WITHDRAWAL_GOES_ON) {
+        return 1;
+    }
+    if (withdrawal.state != WAR_WITHDRAWAL_READY || war_order_withdraw(legion->m, x, y) != SIM_OK) {
+        return 0;
+    }
+    is_repeated(legion->participant, ORDER_MOVE, x, y);
+    return 1;
+}
+
 /** Those that throw stay at a distance, the others run to them */
 static void engage(ai_legion *legion, const ai_legion *enemy, int is_invader)
 {
@@ -500,6 +515,11 @@ static void attack(ai_side *own, const ai_side *enemies)
         for (int i = 0; i < own->num_legions; i++) {
             ai_legion *legion = &own->legions[i];
             if (!legion->can_act || is_ranged(legion->m) != ranged) {
+                continue;
+            }
+            // too few to win: they do not stay in their fights until they are even fewer
+            if (is_waiting && withdraw(legion, war.battle.ai_advance_x, war.battle.ai_advance_y)) {
+                index++;
                 continue;
             }
             const ai_legion *enemy = war_is_truce() ? 0 :

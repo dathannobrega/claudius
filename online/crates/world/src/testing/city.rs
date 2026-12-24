@@ -263,6 +263,10 @@ impl FakeCity {
                 self.emit(false, EVT_BATTLE_FINISHED, [low, high]);
                 OK
             }
+            SYS_BATTLE_NUMBERS => match &self.battle {
+                Some(battle) if battle.id == reference && battle.attackers.is_empty() => OK,
+                _ => NOT_ALLOWED,
+            },
             SYS_SET_SHIELD => {
                 self.shield = arg(0);
                 OK
@@ -283,7 +287,7 @@ impl FakeCity {
                 self.end_battle(false, FACTION_CITY, 1);
                 OK
             }
-            CMD_LEGION_MOVE..=CMD_DEFENSE_DOCTRINE => {
+            CMD_LEGION_MOVE..=CMD_LEGION_WITHDRAW => {
                 let own = match input.faction {
                     FACTION_CITY => &self.legions,
                     FACTION_ALLY => return NOT_ALLOWED,

@@ -493,6 +493,19 @@ static void look_for_another_way(figure *f)
     }
 }
 
+/**
+ * At the speed of a siege there are ticks without a step, and after them the direction still says what the last way ended with.
+ * Whoever was told to go somewhere else would have arrived there before his first step
+ */
+static void walk(figure *f, int num_ticks, int tick_percentage)
+{
+    if (war_in_battle() && (f->direction == DIR_FIGURE_AT_DESTINATION || f->direction == DIR_FIGURE_REROUTE ||
+        f->direction == DIR_FIGURE_LOST)) {
+        f->direction = f->previous_tile_direction;
+    }
+    figure_movement_move_ticks_with_percentage(f, num_ticks, tick_percentage);
+}
+
 /** Behind the lines of his own side, where the legion gathers again */
 static void run_to_refuge(figure *f, const formation *m, int speed_factor, int speed_factor_percentage)
 {
@@ -506,7 +519,7 @@ static void run_to_refuge(figure *f, const formation *m, int speed_factor, int s
         return;
     }
     f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
-    figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+    walk(f, speed_factor, speed_factor_percentage);
     if (f->direction == DIR_FIGURE_REROUTE) {
         figure_route_remove(f);
     } else if (f->direction == DIR_FIGURE_LOST) {
@@ -611,7 +624,7 @@ void figure_soldier_action(figure *f)
             f->destination_x = f->formation_position_x.soldier;
             f->destination_y = f->formation_position_y.soldier;
             f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
-            figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+            walk(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                 f->action_state = FIGURE_ACTION_80_SOLDIER_AT_REST;
             } else if (f->direction == DIR_FIGURE_REROUTE) {
@@ -628,7 +641,7 @@ void figure_soldier_action(figure *f)
             f->formation_at_rest = 1;
             f->destination_x = f->source_x;
             f->destination_y = f->source_y;
-            figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+            walk(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION || f->direction == DIR_FIGURE_LOST) {
                 f->state = FIGURE_STATE_DEAD;
             } else if (f->direction == DIR_FIGURE_REROUTE) {
@@ -640,7 +653,7 @@ void figure_soldier_action(figure *f)
             f->formation_at_rest = 0;
             set_destination_at_standard(f, m);
             f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
-            figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+            walk(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                 f->action_state = FIGURE_ACTION_84_SOLDIER_AT_STANDARD;
                 f->image_offset = 0;
@@ -666,6 +679,12 @@ void figure_soldier_action(figure *f)
             map_figure_update(f);
             if (war_in_battle() && f->wait_ticks > 0) {
                 f->wait_ticks--;
+                if (!f->wait_ticks && m->layout != FORMATION_MOP_UP) {
+                    // there was no way to where he was sent, and now there may be one
+                    f->action_state = m->is_at_fort ? FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT :
+                        FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD;
+                    break;
+                }
             } else {
                 set_destination_at_standard(f, m);
             }
@@ -682,7 +701,7 @@ void figure_soldier_action(figure *f)
         case FIGURE_ACTION_85_SOLDIER_GOING_TO_MILITARY_ACADEMY:
             m->has_military_training = 1;
             f->formation_at_rest = 1;
-            figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+            walk(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                 f->action_state = FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT;
             } else if (f->direction == DIR_FIGURE_REROUTE) {
@@ -694,7 +713,7 @@ void figure_soldier_action(figure *f)
         case FIGURE_ACTION_86_SOLDIER_MOPPING_UP:
             f->formation_at_rest = 0;
             if (find_mop_up_target(f)) {
-                figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+                walk(f, speed_factor, speed_factor_percentage);
                 if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                     figure *target = figure_get(f->target_figure_id);
                     f->destination_x = target->x;
@@ -716,7 +735,7 @@ void figure_soldier_action(figure *f)
                 f->formation_at_rest = 0;
                 f->destination_x = exit->x;
                 f->destination_y = exit->y;
-                figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+                walk(f, speed_factor, speed_factor_percentage);
                 if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                     f->action_state = FIGURE_ACTION_89_SOLDIER_AT_DISTANT_BATTLE;
                     figure_route_remove(f);
@@ -738,7 +757,7 @@ void figure_soldier_action(figure *f)
             f->destination_x = f->formation_position_x.soldier;
             f->destination_y = f->formation_position_y.soldier;
             f->destination_grid_offset = map_grid_offset(f->destination_x, f->destination_y);
-            figure_movement_move_ticks_with_percentage(f, speed_factor, speed_factor_percentage);
+            walk(f, speed_factor, speed_factor_percentage);
             if (f->direction == DIR_FIGURE_AT_DESTINATION) {
                 f->action_state = FIGURE_ACTION_80_SOLDIER_AT_REST;
             } else if (f->direction == DIR_FIGURE_REROUTE) {

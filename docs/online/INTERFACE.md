@@ -466,6 +466,7 @@ can I give, what for, and who else gives.
 | Text | Formations | Meets | Only the name. Nobody could know what they are for | High | Attack and defence of this troop in this formation: standing, from another side, on the move and in a charge, and what an arrow takes. `formations_test.c` compares them with the blows of `combat.c` |
 | Interaction | "To the fort", "All to the forts", formations | Meets | Off without a reason when the battle is over, while reconnecting, or when they are already on their way. Formations were not even off: the click did nothing | Medium | Each says which. `expect_explained` in `keyboard-war.txt` |
 | Interaction | Sending a legion somewhere (4.1.3) | Meets | The sound and the mark said yes to any click, also to those for a legion that ran, that was cursed, or to a wharf | High | "Orders of a battle", below. `battle-orders.txt`, P: `battle-orders-*` |
+| Interaction | Leaving a fight | Meets | An order to move did nothing for whoever was in a duel, and nothing said so | High | A button that asks for the place, says why it is off, and can be taken back. `battle-leave.txt`, P: `battle-leave-*` |
 | Interaction | Several legions | Meets | One by one | High | A box with the mouse, Shift and click, a square in each row, Ctrl+A for all. They keep their places to each other, formations and the way back are for all of them. The square is there for who cannot drag (2.5.7) nor hold a key. The same script |
 | Actions with impact | All back | Meets | Asks and says what follows | | P: `battle-question` |
 | Integrity | | Meets | Both ways to lose have a bar with a number and its limit | | P |
@@ -491,11 +492,14 @@ each one, and the window says only what it knows:
 
 What it can not know before: whether the server takes one more order now, and whether the way is still free when it arrives.
 
-The simulation gives an order only to the soldiers who are free in that moment. Those in a fight never hear of it, and some who
-stand next to a fight take it for done before their first step. The client says it again to whoever stands there without having
-arrived, once a second and at most twenty times, and not when most of the legion is in its place.
+An order is for all the soldiers of the legion: whoever is in a duel follows it when that is over. To leave the fight at once is an
+order of its own, "Leave the fight", because it costs morale: nobody should pay that for a click that only corrects a place. It is
+off, and says why, while nobody fights or when the legion has just done it. Then it asks "Where to?", and the next click on the map,
+or Enter with the mark of the keyboard, is the place. Escape, the right button or the same button take it back, and the legions
+stay chosen.
 
-A new order for legions is a line of `ORDERS` in `battle.c`: its name, its text, why a legion can not follow it, and what is sent.
+A new order for legions is a line of `ORDERS` in `battle.c`: its name, its text, why a legion can not follow it, and what is sent, at
+once or with a place that the player clicks.
 
 ## Diplomacy: `diplomacy.c`
 

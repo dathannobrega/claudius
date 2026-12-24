@@ -3471,6 +3471,13 @@ static translation_string all_strings[] = {
     { TR_ONLINE_FORMATION_NEEDS_TRAINING, "Os soldados precisam treinar antes em uma academia militar." },
     { TR_ONLINE_FORMATION_ONLY_INFANTRY, "Só legionários e infantaria formam uma coluna." },
     { TR_ONLINE_FORMATION_NOT_INFANTRY, "Só cavalaria, arqueiros e lanceiros usam esta formação." },
+    { TR_ONLINE_LEAVE_FIGHT, "Sair da luta" },
+    { TR_ONLINE_LEAVE_FIGHT_WHERE, "Para onde?" },
+    { TR_ONLINE_LEAVE_FIGHT_TOOLTIP, "Param de lutar e correm para onde você clicar. Só a cavalaria os alcança. Custa um pouco de moral." },
+    { TR_ONLINE_NOT_IN_FIGHT, "Ela não está lutando." },
+    { TR_ONLINE_LEAVE_FIGHT_AGAIN, "Acabou de sair de uma luta. De novo em %1." },
+    { TR_ONLINE_LEAVING_FIGHT, "Já está saindo da luta." },
+    { TR_ONLINE_ORDER_TOO_SOON, "Acabou de sair de uma luta e ainda não pode sair de outra." },
 };
 
 void translation_portuguese(const translation_string **strings, int *num_strings)

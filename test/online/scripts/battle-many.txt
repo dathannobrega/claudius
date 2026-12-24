@@ -39,6 +39,8 @@ wait_stat chosen_legions == 0 5000
 move -80 230
 wheel -8
 wait 300
+wheel -8
+wait 300
 names
 press legion 9
 wait_stat chosen_legions == 1 5000

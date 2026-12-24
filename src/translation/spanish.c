@@ -3424,7 +3424,7 @@ static translation_string all_strings[] = {
     { TR_ONLINE_HELP_REPORT_GLORY, "Parte de la gloria de esta defensa es tuya." },
     { TR_ONLINE_MISSED_HELP_WON, "Tus legiones ayudaron a salvar %1" },
     { TR_ONLINE_MISSED_HELP_LOST, "%1 cayó a pesar de tus legiones" },
-    { TR_ONLINE_LEGION_FIGHTING_COUNT, "Luchando %1" },
+    { TR_ONLINE_LEGION_FIGHTING_COUNT, "Luchan %1" },
     { TR_ONLINE_SOLDIERS_FIGHTING, "%1 de %2 siguen luchando." },
     { TR_ONLINE_SOLDIERS_MARCHING, "En camino: %1." },
     { TR_ONLINE_SOLDIERS_IN_PLACE, "En su sitio: %1." },
@@ -3469,6 +3469,13 @@ static translation_string all_strings[] = {
     { TR_ONLINE_FORMATION_NEEDS_TRAINING, "Los soldados tienen que entrenarse antes en una academia militar." },
     { TR_ONLINE_FORMATION_ONLY_INFANTRY, "Solo los legionarios y la infantería forman una columna." },
     { TR_ONLINE_FORMATION_NOT_INFANTRY, "Solo la caballería, los arqueros y los jabalineros adoptan esta formación." },
+    { TR_ONLINE_LEAVE_FIGHT, "Dejar la lucha" },
+    { TR_ONLINE_LEAVE_FIGHT_WHERE, "¿Adónde?" },
+    { TR_ONLINE_LEAVE_FIGHT_TOOLTIP, "Dejan de luchar y corren al lugar donde hagas clic. Solo la caballería los alcanza. Cuesta algo de moral." },
+    { TR_ONLINE_NOT_IN_FIGHT, "No está luchando." },
+    { TR_ONLINE_LEAVE_FIGHT_AGAIN, "Acaba de dejar una lucha. Otra vez en %1." },
+    { TR_ONLINE_LEAVING_FIGHT, "Ya está dejando la lucha." },
+    { TR_ONLINE_ORDER_TOO_SOON, "Acaba de dejar una lucha y todavía no puede dejar otra." },
 };
 
 void translation_spanish(const translation_string **strings, int *num_strings)

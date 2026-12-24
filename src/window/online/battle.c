@@ -44,11 +44,15 @@ typedef struct {
     /** @return 0 if this legion can do it. The button is on if one of them can */
     const uint8_t *(*why_not)(const online_battle_legion *legion);
     void (*give)(int formation_id);
+    /** Instead of `give`, for an order with a place: the button waits for a click on the map, as if they were sent there */
+    void (*give_place)(const online_order_place *place);
+    translation_key tooltip;        /**< 0 if the text says it all */
 } legion_order;
 
 static struct {
     int chosen_ids[WAR_MAX_LEGIONS]; /**< Formations, the first one that was chosen in front */
     int num_chosen;
+    const legion_order *waiting;    /**< For the place where the chosen legions should do it. 0: they are sent there */
     online_battle_legion chosen[WAR_MAX_LEGIONS]; /**< The same legions, as they are now */
     time_millis last_answer;
     ui_list list;
@@ -92,6 +96,7 @@ static void refresh_chosen(void)
         }
     }
     data.num_chosen = count;
+    data.waiting = count ? data.waiting : 0;
 }
 
 static void refresh(void)
@@ -158,6 +163,7 @@ static void add_legion(int formation_id)
     if (legion && !is_chosen(formation_id)) {
         data.chosen_ids[data.num_chosen] = formation_id;
         data.chosen[data.num_chosen++] = *legion;
+        data.waiting = 0;
         war_view_place_cursor(legion->x, legion->y);
     }
 }
@@ -223,7 +229,8 @@ static const uint8_t *problem_text(online_order_problem problem)
         [ONLINE_ORDER_WATCHING] = TR_ONLINE_HELP_WATCHER,
         [ONLINE_ORDER_NOT_CONNECTED] = TR_ONLINE_RECONNECTING,
         [ONLINE_ORDER_LOST] = TR_ONLINE_ORDER_LOST,
-        [ONLINE_ORDER_GIVEN_UP] = TR_ONLINE_ORDER_GIVEN_UP
+        [ONLINE_ORDER_GIVEN_UP] = TR_ONLINE_ORDER_GIVEN_UP,
+        [ONLINE_ORDER_TOO_SOON] = TR_ONLINE_ORDER_TOO_SOON
     };
     return translation_for(texts[problem]);
 }
@@ -255,6 +262,7 @@ static void explain(int formation_id, online_order_problem problem, int count)
  */
 static void order_move(int x, int y)
 {
+    void (*give)(const online_order_place *place) = data.waiting ? data.waiting->give_place : online_battle_orders_move;
     online_order_place places[WAR_MAX_LEGIONS];
     int num_refused = 0;
     const online_order_place *refused = 0;
@@ -270,13 +278,15 @@ static void order_move(int x, int y)
             num_refused++;
             refused = refused ? refused : &places[i];
         } else {
-            online_battle_orders_move(&places[i]);
+            give(&places[i]);
         }
     }
     if (num_refused == data.num_chosen) {
+        // an order that waits for a place goes on waiting for another one
         war_view_mark_refusal(x, y);
         sound_effect_play(SOUND_EFFECT_SIDEBAR);
     } else {
+        data.waiting = 0;
         sound_effect_play(SOUND_EFFECT_ICON);
     }
     if (refused) {
@@ -452,12 +462,39 @@ static const uint8_t *retreat_text(void)
     return translation_for(TR_ONLINE_HELP_BACK_TO_CAMP);
 }
 
+static const uint8_t *leave_fight_text(void)
+{
+    return translation_for(data.waiting ? TR_ONLINE_LEAVE_FIGHT_WHERE : TR_ONLINE_LEAVE_FIGHT);
+}
+
+static const uint8_t *why_no_leaving(const online_battle_legion *legion)
+{
+    const uint8_t *why = why_no_orders(legion);
+    if (why) {
+        return why;
+    }
+    war_withdrawal withdrawal;
+    war_get_withdrawal(legion->formation_id, &withdrawal);
+    switch (withdrawal.state) {
+        case WAR_WITHDRAWAL_READY:
+            return 0;
+        case WAR_WITHDRAWAL_TOO_SOON:
+            return online_text(TR_ONLINE_LEAVE_FIGHT_AGAIN,
+                online_text_duration((int64_t) withdrawal.ticks_left * MILLIS_PER_TICK), 0, 0);
+        case WAR_WITHDRAWAL_GOES_ON:
+            return translation_for(TR_ONLINE_LEAVING_FIGHT);
+        default:
+            return translation_for(TR_ONLINE_NOT_IN_FIGHT);
+    }
+}
+
 /**
  * One button for each, from top to bottom: a new order is one more line here, with what it says, when it is off and what
  * it sends. The list of legions leaves the room
  */
 static const legion_order ORDERS[] = {
-    { "retreat legion", retreat_text, why_no_orders, online_battle_orders_return }
+    { "leave fight", leave_fight_text, why_no_leaving, 0, online_battle_orders_leave_fight, TR_ONLINE_LEAVE_FIGHT_TOOLTIP },
+    { "retreat legion", retreat_text, why_no_orders, online_battle_orders_return, 0, 0 }
 };
 #define NUM_ORDERS ((int) (sizeof(ORDERS) / sizeof(ORDERS[0])))
 #define ORDER_ROW_HEIGHT (BUTTON_HEIGHT + 4)
@@ -552,8 +589,17 @@ static void layout_orders(int x, int y, int bottom, int width)
     y += WAR_FORMATIONS_HEIGHT + 4;
     for (int i = 0; i < NUM_ORDERS; i++) {
         const legion_order *order = &ORDERS[i];
-        if (ui_button_unless(order->name, x, y, width, BUTTON_HEIGHT, order->text(), UI_FILLED,
-            why_nobody_can(order->why_not))) {
+        // while it waits it can always be taken back, also if the fight ends in the meantime
+        int is_waiting = data.waiting == order;
+        const uint8_t *why_not = is_waiting ? 0 : why_nobody_can(order->why_not);
+        int is_pressed = ui_button_unless(order->name, x, y, width, BUTTON_HEIGHT, order->text(),
+            UI_FILLED | (is_waiting ? UI_SELECTED : 0), why_not);
+        if (order->tooltip && !why_not) {
+            ui_tooltip(x, y, width, BUTTON_HEIGHT, translation_for(order->tooltip));
+        }
+        if (is_pressed && order->give_place) {
+            data.waiting = is_waiting ? 0 : order;
+        } else if (is_pressed) {
             for (int n = 0; n < data.num_chosen; n++) {
                 if (!order->why_not(&data.chosen[n])) {
                     order->give(data.chosen_ids[n]);
@@ -564,10 +610,13 @@ static void layout_orders(int x, int y, int bottom, int width)
     }
 }
 
-/** With the mouse or with the keyboard: a legion that is there is chosen, and otherwise the chosen ones go there */
+/**
+ * With the mouse or with the keyboard: a legion that is there is chosen, and otherwise the chosen ones go there. Whoever is
+ * asked for a place gives one, also behind another legion of his
+ */
 static void act_on_tile(const map_tile *tile)
 {
-    int clicked = online_battle_info_own_legion_at(tile->grid_offset);
+    int clicked = data.waiting ? 0 : online_battle_info_own_legion_at(tile->grid_offset);
     if (clicked && is_adding()) {
         add_or_take_out(clicked);
     } else if (clicked) {
@@ -770,11 +819,15 @@ static void handle_input(const mouse *m, const hotkeys *h)
     if (box.width) {
         choose_in_box(&box);
     }
-    if (is_right_clicked) {
+    if (is_right_clicked && data.waiting) {
+        data.waiting = 0;
+    } else if (is_right_clicked) {
         data.num_chosen = 0;
     }
     if (h->close_pressed) {
-        if (data.num_chosen) {
+        if (data.waiting) {
+            data.waiting = 0;
+        } else if (data.num_chosen) {
             data.num_chosen = 0;
         } else {
             window_online_menu_show();
@@ -801,5 +854,10 @@ void window_online_battle_show(void)
 int window_online_battle_num_chosen(void)
 {
     return data.num_chosen;
+}
+
+int window_online_battle_asks_for_place(void)
+{
+    return data.waiting != 0;
 }
 #endif

@@ -26,6 +26,7 @@ typedef enum {
     ONLINE_ORDER_NOT_CONNECTED,
     ONLINE_ORDER_LOST,           /**< It was sent, and never came back */
     ONLINE_ORDER_GIVEN_UP,       /**< It was accepted, and the legion has stopped before it got there */
+    ONLINE_ORDER_TOO_SOON,       /**< It has just left a fight, and is in another one */
     ONLINE_ORDER_PROBLEM_MAX
 } online_order_problem;
 
@@ -76,6 +77,8 @@ online_order_problem online_battle_orders_problem(int formation_id);
 void online_battle_orders_find_places(int x, int y, online_order_place *places, int count);
 
 void online_battle_orders_move(const online_order_place *place);
+/** As online_battle_orders_move(), and whoever fights stops fighting. See war_get_withdrawal() */
+void online_battle_orders_leave_fight(const online_order_place *place);
 void online_battle_orders_return(int formation_id);
 void online_battle_orders_change_layout(int formation_id, int layout);
 

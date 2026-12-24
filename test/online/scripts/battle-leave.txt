@@ -1,0 +1,86 @@
+# A legion leaves its fight: the button says why it can not, then asks for a place, can be taken back, and the legion runs there.
+# See README.md for the city it needs
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+wait 300
+press accept
+wait_window empire
+wait 800
+press enter
+wait_window city 20000
+wait 1000
+expect_stat population > 1000
+fake attack
+wait_window siege
+wait 300
+press command battle
+wait_window battle 20000
+wait 2500
+# without a fight there is none to leave, and the button says so
+press legion 1
+wait_stat chosen_legions == 1 5000
+wait_stat withdrawal_1 == 1 5000
+expect_off leave fight
+expect_explained
+hover leave fight
+wait 700
+shot battle-leave-no-fight
+# to the center, where the defenders are
+key Ctrl+A
+wait_stat chosen_legions == 4 5000
+go_to_tile 51 14
+wait 200
+tile_click 52 15
+wait_stat accepted_order_1 == 1 5000
+fake hurry 1300
+wait_stat soldiers_fighting_1 > 2 60000
+key Escape
+wait_stat chosen_legions == 0 5000
+press legion 1
+wait_stat chosen_legions == 1 5000
+expect_stat withdrawal_1 == 2
+wait_name leave fight
+hover leave fight
+wait 700
+expect_explained
+shot battle-leave-ready
+# the button waits for a place, and Escape takes it back without forgetting the legion
+press leave fight
+wait 200
+expect_stat asks_for_place == 1
+shot battle-leave-where
+key Escape
+wait 200
+expect_stat chosen_legions == 1
+expect_stat asks_for_place == 0
+# back to where they came from. A fight can end at any moment, and then nobody has to leave it
+go_to_tile 57 30
+wait 200
+wait_stat soldiers_fighting_1 > 2 60000
+wait_name leave fight
+press leave fight
+wait 50
+tile_click 57 30
+wait_stat accepted_order_1 == 1 5000
+wait_stat withdrawal_1 == 3 3000
+expect_stat asks_for_place == 0
+expect_off leave fight
+expect_explained
+wait_stat soldiers_marching_1 > 8 5000
+shot battle-leave-running
+size 800 600
+wait 400
+shot battle-leave-small

@@ -25,6 +25,7 @@
 #include "online/war.h"
 #include "online/war_internal.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #define MAX_LEGIONS_IN_WAR 12
@@ -295,6 +296,29 @@ int testkit_count_resting(int formation_id)
     return total;
 }
 
+int testkit_look_at_legion(int formation_id, int32_t *out)
+{
+    const formation *m = formation_get(formation_id);
+    int total = 0;
+    memset(out, 0, 5 * sizeof(int32_t));
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        const figure *f = figure_get(i);
+        if (m->in_use == 1 && war_is_soldier_of(f, formation_id)) {
+            out[0] += f->x;
+            out[1] += f->y;
+            out[2] += f->action_state == FIGURE_ACTION_150_ATTACK;
+            out[4] += f->action_state == FIGURE_ACTION_84_SOLDIER_AT_STANDARD;
+            total++;
+        }
+    }
+    if (total) {
+        out[0] /= total;
+        out[1] /= total;
+    }
+    out[3] = m->direction;
+    return total;
+}
+
 int testkit_count_manned_towers(void)
 {
     int total = 0;
@@ -474,12 +498,17 @@ static void begin_war(int number)
     }
 }
 
-/** When the computer does not command the attackers: straight to the objective */
+/** When the computer does not command the attackers: straight to the objective, and from time to time out of a fight */
 static void order_attack(const war_battle_info *battle)
 {
     war_legion_info legions[MAX_LEGIONS_IN_WAR];
     int count = war_get_legions(SIM_FACTION_ATTACKER, legions, MAX_LEGIONS_IN_WAR);
     for (int i = 0; i < count; i++) {
+        const formation *m = formation_get(legions[i].formation_id);
+        if ((battle->ticks_left / 100 + i) % 5 == 0 && apply(SIM_FACTION_ATTACKER, SIM_CMD_LEGION_WITHDRAW, 3,
+            (int32_t[]) { m->id, m->x, m->y }) == SIM_OK) {
+            continue;
+        }
         for (int j = 0; j < 9; j++) {
             int32_t args[] = {
                 legions[i].formation_id, battle->objective_x + 3 + (i + j) % 3, battle->objective_y + 3 + (i + j) / 3
@@ -507,18 +536,28 @@ static size_t find_war_in_snapshot(const uint8_t *snapshot)
     return start;
 }
 
-size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size)
+static size_t remove_end_of_war(uint8_t *snapshot, size_t size, size_t removed)
 {
     size_t start = find_war_in_snapshot(snapshot);
     uint32_t old_size = read_size(snapshot + start);
-    uint32_t new_size = old_size - (uint32_t) sizeof(war_siege);
+    uint32_t new_size = old_size - (uint32_t) removed;
     memmove(snapshot + start + new_size, snapshot + start + old_size, size - start - old_size);
     for (int i = 0; i < 4; i++) {
         snapshot[start + i] = (uint8_t) (new_size >> (8 * i));
     }
-    size -= sizeof(war_siege);
+    size -= removed;
     sim_snapshot_write_checksum(snapshot, size);
     return size;
+}
+
+size_t testkit_remove_siege_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    return remove_end_of_war(snapshot, size, sizeof(war_state) - offsetof(war_state, siege));
+}
+
+size_t testkit_remove_tactics_from_snapshot(uint8_t *snapshot, size_t size)
+{
+    return remove_end_of_war(snapshot, size, sizeof(war_state) - offsetof(war_state, tactics));
 }
 
 size_t testkit_remove_war_from_snapshot(uint8_t *snapshot, size_t size)
@@ -573,4 +612,16 @@ void testkit_wars_before_tick(uint32_t tick)
     if (step == 500) {
         begin_war(number);
     }
+}
+
+const char *testkit_describe_war_number(int number, int32_t *values)
+{
+    const char *name = 0;
+    int usual, min, max;
+    if (war_describe_number(number, &name, &usual, &min, &max)) {
+        values[0] = usual;
+        values[1] = min;
+        values[2] = max;
+    }
+    return name;
 }
