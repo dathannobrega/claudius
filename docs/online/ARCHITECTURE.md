@@ -256,8 +256,9 @@ older snapshot is read as its beginning.
 - **Broken legions.** A legion breaks when about half of it is dead. It runs behind its own line, obeys nobody, and comes
   back to the fight after half a minute or so without enemies near, if four soldiers are left. So a lost clash is not a lost
   battle.
-- **Orders in a fight.** An order to move does not take a soldier out of his duel, as in the original game: of a legion that fights
-  nobody has arrived after half a minute. `SIM_CMD_LEGION_WITHDRAW` does it: for five seconds its soldiers run, at the speed of
+- **Orders in a fight.** An order to move does not take a soldier out of his duel, as in the original game, but he remembers it and
+  goes there as soon as the duel is over. To give the same order again to a legion that is obeying it changes nothing at all, so
+  no screen has to repeat one. `SIM_CMD_LEGION_WITHDRAW` takes them out: for five seconds its soldiers run, at the speed of
   the other battles and without hitting anybody, and only horses catch them. It costs 5 points of courage, never the last ones,
   and a legion can do it again after 15 seconds. It is another order and not what every move does, because somebody who
   corrects the place of a legion while it wins must not lose for that. Without a fight it is a move like any other and free, so

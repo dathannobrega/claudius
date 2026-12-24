@@ -17,6 +17,11 @@ void formation_legion_change_layout(formation *m, int new_layout);
 
 void formation_legion_restore_layout(formation *m);
 
+/** @return 1 if in a siege everybody goes there already or is there, so that the same order again is no news */
+int formation_legion_is_going_to(const formation *m, int x, int y);
+
+int formation_legion_is_going_home(const formation *m);
+
 void formation_legion_move_to(formation *m, const map_tile *tile);
 
 int formation_legion_can_return_to_position(const formation *m);

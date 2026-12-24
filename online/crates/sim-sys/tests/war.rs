@@ -5,7 +5,7 @@
 mod common;
 
 use claudius_sim_sys::inspect::land_kinds;
-use claudius_sim_sys::testkit::describe_war_number;
+use claudius_sim_sys::testkit::{describe_war_number, Whereabouts};
 use claudius_sim_sys::{Legion, RawEvent, Sim, SimError, FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY};
 use common::*;
 use std::collections::HashMap;
@@ -1638,46 +1638,106 @@ fn a_battle_has_the_numbers_that_the_server_tells() {
     });
 }
 
-/// Sends a legion of the city to the first place in this square where it can go. @return `false` if there is none.
-fn send_near(sim: &mut Sim, id: i32, x: i32, y: i32, size: i32) -> bool {
-    (0..size * size).any(|n| city(sim, MOVE, &[id, x + n % size - size / 2, y + n / size - size / 2]).is_ok())
+/// Three legions of the city stand in line in the middle of it. For each one that fights with some of its soldiers it calls
+/// `test` with the legion, what it is doing and a place where it can go, and then everything goes on as if nothing had happened.
+fn in_each_fight(sim: &mut Sim, mut test: impl FnMut(&mut Sim, i32, Whereabouts, [i32; 2])) {
+    garrison(sim, 3, 16);
+    let ids: Vec<i32> = legions_of(sim, FACTION_CITY).iter().filter(|l| l.alive > 0).map(|l| l.formation_id).collect();
+    begin(sim, LONG, 20, HUMAN, AI, &army(4));
+    run(sim, 1);
+    let battle = info(sim);
+    let find = |sim: &mut Sim, id: i32, x: i32, y: i32, size: i32| {
+        let mut places = (0..size * size).map(|n| [x + n % size - size / 2, y + n / size - size / 2]);
+        places.find(|&[x, y]| city(sim, MOVE, &[id, x, y]).is_ok())
+    };
+    for (i, &id) in (0..).zip(&ids) {
+        find(sim, id, battle.objective_x + 5 + 4 * i, battle.objective_y + 5, 20).expect("a place in the city");
+    }
+    let mut cases = 0;
+    while cases < 20 && info(sim).is_fighting != 0 {
+        run(sim, 50);
+        for &id in &ids {
+            let at = sim.look_at_legion(id);
+            if at.fighting < 2 || at.standing < 4 {
+                continue;
+            }
+            let saved = sim.save().expect("save");
+            // where most of the legion has a place
+            let far = (0..400).map(|n| [at.x + n % 20 * 2 - 20, at.y + n / 20 * 2 - 20]);
+            let far = far.filter(|[x, y]| (12..=16).contains(&(at.x - x).abs().max((at.y - y).abs())));
+            let mut count = |[x, y]: [i32; 2]| {
+                if city(sim, MOVE, &[id, x, y]).is_err() {
+                    return 0;
+                }
+                (0..45).filter(|n| city(sim, MOVE, &[id, x + n % 9 - 4, y + n / 9 - 2]).is_ok()).count()
+            };
+            let best = far.map(|place| (count(place), place)).max().filter(|(free, _)| *free >= 24);
+            if let Some((_, place)) = best {
+                sim.load(&saved).expect("load");
+                test(sim, id, at, place);
+                cases += 1;
+            }
+            sim.load(&saved).expect("load");
+        }
+    }
+    assert!(cases >= 10, "only {cases} fights in line");
 }
 
 /// At the speed of a siege there are ticks without a step, and in them whoever stood still had already arrived.
 #[test]
 fn whoever_stands_behind_a_fight_obeys() {
     with_city(|sim| {
-        garrison(sim, 3, 16);
-        let ids: Vec<i32> =
-            legions_of(sim, FACTION_CITY).iter().filter(|l| l.alive > 0).map(|l| l.formation_id).collect();
-        begin(sim, LONG, 20, HUMAN, AI, &army(4));
-        run(sim, 1);
-        let battle = info(sim);
-        for (i, &id) in (0..).zip(&ids) {
-            assert!(send_near(sim, id, battle.objective_x + 5 + 4 * i, battle.objective_y + 5, 20));
-        }
-        let mut cases = 0;
-        while cases < 20 && info(sim).is_fighting != 0 {
-            run(sim, 50);
-            for &id in &ids {
-                let before = sim.look_at_legion(id);
-                if before.fighting < 2 || before.standing < 4 {
-                    continue;
+        in_each_fight(sim, |sim, id, before, [x, y]| {
+            city(sim, MOVE, &[id, x, y]).expect("move");
+            run(sim, 10);
+            let after = sim.look_at_legion(id);
+            assert_eq!(after.standing, 0, "{before:?} {after:?}");
+        });
+    });
+}
+
+/// For some there may be no way for a while, so this counts them all.
+#[test]
+fn whoever_fights_obeys_afterwards() {
+    with_city(|sim| {
+        let (mut standing, mut alive) = (0, 0);
+        in_each_fight(sim, |sim, id, _, [x, y]| {
+            city(sim, MOVE, &[id, x, y]).expect("move");
+            for _ in 0..25 {
+                run(sim, 10);
+                let at = sim.look_at_legion(id);
+                if (at.x - x).abs().max((at.y - y).abs()) > 6 {
+                    standing += at.standing;
+                    alive += at.alive;
                 }
-                let saved = sim.save().expect("save");
-                if [(-14, 0), (14, 0), (0, -14), (0, 14)]
-                    .iter()
-                    .any(|(dx, dy)| send_near(sim, id, before.x + dx, before.y + dy, 5))
-                {
-                    run(sim, 10);
-                    let after = sim.look_at_legion(id);
-                    assert_eq!(after.standing, 0, "case {cases}: {before:?} {after:?}");
-                    cases += 1;
-                }
-                sim.load(&saved).expect("load");
             }
-        }
-        assert!(cases >= 10, "only {cases} fights in line");
+        });
+        assert!(standing * 50 < alive, "{standing} of {alive} stood still");
+    });
+}
+
+/// A screen may send it again and again to be sure.
+#[test]
+fn the_same_order_again_changes_nothing() {
+    with_city(|sim| {
+        in_each_fight(sim, |sim, id, _, [x, y]| {
+            let saved = sim.save().expect("save");
+            // a withdrawal takes 100 ticks, and after it the same order would be another one
+            for (order, most) in [(MOVE, 15), (WITHDRAW, 5)] {
+                let mut results = Vec::new();
+                for times in [1, most] {
+                    sim.load(&saved).expect("load");
+                    for time in 0..15 {
+                        if time < times {
+                            city(sim, order, &[id, x, y]).expect("an order");
+                        }
+                        run(sim, 20);
+                    }
+                    results.push((legion(sim, id).morale, sim.hash()));
+                }
+                assert_eq!(results[0], results[1], "order {order:#x} to {x}, {y}");
+            }
+        });
     });
 }
 

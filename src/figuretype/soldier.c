@@ -679,6 +679,12 @@ void figure_soldier_action(figure *f)
             map_figure_update(f);
             if (war_in_battle() && f->wait_ticks > 0) {
                 f->wait_ticks--;
+                if (!f->wait_ticks && m->layout != FORMATION_MOP_UP) {
+                    // there was no way to where he was sent, and now there may be one
+                    f->action_state = m->is_at_fort ? FIGURE_ACTION_81_SOLDIER_GOING_TO_FORT :
+                        FIGURE_ACTION_83_SOLDIER_GOING_TO_STANDARD;
+                    break;
+                }
             } else {
                 set_destination_at_standard(f, m);
             }

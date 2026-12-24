@@ -136,16 +136,21 @@ int war_check_move(const formation *m, int x, int y)
     return map_routing_distance(grid_offset) > 0 ? SIM_OK : SIM_ERR_REJECTED;
 }
 
+static int is_own_fort(const formation *m, int x, int y)
+{
+    return !formation_is_invader(m) && formation_legion_at_building(map_grid_offset(x, y)) == (int) m->id;
+}
+
 int war_order_move(formation *m, int x, int y)
 {
     int result = war_check_move(m, x, y);
     if (result != SIM_OK) {
         return result;
     }
-    map_tile tile = { .x = x, .y = y, .grid_offset = map_grid_offset(x, y) };
-    if (!formation_is_invader(m) && formation_legion_at_building(tile.grid_offset) == (int) m->id) {
+    if (is_own_fort(m, x, y)) {
         formation_legion_return_home(m);
     } else {
+        map_tile tile = { .x = x, .y = y, .grid_offset = map_grid_offset(x, y) };
         formation_legion_move_to(m, &tile);
     }
     return SIM_OK;
@@ -221,10 +226,29 @@ static int set_rally_point(const formation *m, int x, int y, int layout)
     return SIM_ERR_REJECTED;
 }
 
+/** What the legion is already doing: to hear it again must not cost anything nor change what happens */
+static int is_known_order(const formation *m, const sim_input *input)
+{
+    const int32_t *args = input->args;
+    int is_move = input->type == SIM_CMD_LEGION_MOVE ||
+        (input->type == SIM_CMD_LEGION_WITHDRAW && war_is_withdrawing(m->id));
+    if (!is_move || war_check_move(m, args[1], args[2]) != SIM_OK) {
+        return 0;
+    }
+    if (is_own_fort(m, args[1], args[2])) {
+        return formation_legion_is_going_home(m);
+    }
+    if (formation_is_city_legion(m) && args[1] == m->x_home && args[2] == m->y_home) {
+        return 1; // the middle of the legion is there: nobody moves for that
+    }
+    return formation_legion_is_going_to(m, args[1], args[2]);
+}
+
 static int apply_order(const sim_input *input)
 {
     const int32_t *args = input->args;
-    int argc = input->type == SIM_CMD_LEGION_MOVE || input->type == SIM_CMD_LEGION_WITHDRAW ? 3 : input->type == SIM_CMD_LEGION_LAYOUT ? 2 :
+    int argc = input->type == SIM_CMD_LEGION_MOVE || input->type == SIM_CMD_LEGION_WITHDRAW ? 3 :
+        input->type == SIM_CMD_LEGION_LAYOUT ? 2 :
         input->type == SIM_CMD_LEGION_RETURN ? 1 : 4;
     formation *m = input->argc == argc ? war_get_legion(args[0]) : 0;
     if (!m) {
@@ -232,6 +256,9 @@ static int apply_order(const sim_input *input)
     }
     if (war_side(m->faction_id) != input->faction) {
         return SIM_ERR_NOT_ALLOWED;
+    }
+    if (is_known_order(m, input)) {
+        return SIM_OK;
     }
     if (sim_is_online()) {
         formation_calculate_figures(); // the last count may have soldiers that no longer exist
