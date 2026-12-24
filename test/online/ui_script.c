@@ -21,6 +21,7 @@
 #include "online/client/net.h"
 #include "online/client/notices.h"
 #include "online/client/session.h"
+#include "online/client/trade_rules.h"
 #include "online/rock_clearing.h"
 #include "online/sim.h"
 #include "window/online/ui.h"
@@ -84,7 +85,7 @@ static const struct {
     { "update", WINDOW_ONLINE_UPDATE },
     { "goals", WINDOW_ONLINE_GOALS }, { "diplomacy", WINDOW_ONLINE_DIPLOMACY }, { "popup", WINDOW_POPUP_DIALOG },
     { "message", WINDOW_PLAIN_MESSAGE_DIALOG },
-    { "send_goods", WINDOW_ONLINE_SEND_GOODS },
+    { "send_goods", WINDOW_ONLINE_SEND_GOODS }, { "trade_rule", WINDOW_ONLINE_TRADE_RULE },
     { "top_menu", WINDOW_TOP_MENU }, { "config", WINDOW_CONFIG }, { "advisors", WINDOW_ADVISORS },
     { "building_info", WINDOW_BUILDING_INFO }, { "build_menu", WINDOW_BUILD_MENU },
     { "message", WINDOW_MESSAGE_DIALOG }, { "message_list", WINDOW_MESSAGE_LIST }, { "logo", WINDOW_LOGO },
@@ -364,6 +365,17 @@ static int64_t stat_value(const char *name)
             count += cn_order_get(i, &order) && order.mine;
         }
         return count;
+    } else if (strcmp(name, "rules") == 0) {
+        return cn_trade_rule_count();
+    } else if (sscanf(name, "rule_price_%d", &resource) == 1) {
+        cn_trade_rule rule;
+        return online_rules_find(online_session_place_id(), resource, &rule) ? rule.unit_price : 0;
+    } else if (strcmp(name, "rules_paused") == 0) {
+        cn_rule_limits limits;
+        return cn_rule_limits_get(online_session_place_id(), &limits) ? limits.is_paused : -1;
+    } else if (strcmp(name, "rules_budget") == 0) {
+        cn_rule_limits limits;
+        return cn_rule_limits_get(online_session_place_id(), &limits) ? limits.budget : -1;
     } else if (strcmp(name, "notices") == 0) {
         return online_notices_count();
     } else if (strcmp(name, "warnings") == 0) {

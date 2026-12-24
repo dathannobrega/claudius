@@ -22,7 +22,8 @@ void fake_net_command(const char *command);
  * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
  * "end", "goods", "message NAME|text", "alliance NAME|text"
  * Market: "outside" and "outside of another" are goods that did not fit in a city, "lost", "sacked" and "sacks" are notices, and
- * "news" change two prices
+ * "news" change two prices. "rules" are some of everything that a rule of trade can be doing, "month" is the end of one, in which
+ * they do something, and "rules none" forgets them
  * Update: "new", "none", "checking", "installing" and "error N", see cu_error
  */
 void fake_goals_command(const char *command);
@@ -44,5 +45,8 @@ int fake_net_reply(int code);
 /** @return 1 once after "refuse" */
 int fake_net_refuses(void);
 void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity);
+/** @return its id */
+int64_t fake_net_add_own_order(int64_t city, int side, int resource, int quantity, int price);
+void fake_net_remove_order(int64_t id);
 
 #endif // TEST_ONLINE_FAKE_NET_H

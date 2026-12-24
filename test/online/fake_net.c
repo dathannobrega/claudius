@@ -1549,6 +1549,22 @@ int fake_net_refuses(void)
     return is_refused;
 }
 
+int64_t fake_net_add_own_order(int64_t city, int side, int resource, int quantity, int price)
+{
+    add_order(city, 1, side, resource, quantity, price);
+    return net.next_id;
+}
+
+void fake_net_remove_order(int64_t id)
+{
+    for (int i = 0; i < net.num_orders; i++) {
+        if (net.orders[i].id == id) {
+            net.orders[i] = net.orders[--net.num_orders];
+            return;
+        }
+    }
+}
+
 void fake_net_add_shipment(int64_t from, int64_t to, int resource, int quantity)
 {
     add_shipment(from, to, resource, quantity, 0, 0, 1500);

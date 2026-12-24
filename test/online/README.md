@@ -103,8 +103,11 @@ the same example, and it needs `CLAUDIUS_FAKE_KNOWN=1` too.
 
 `market.txt` buys from Rome until nothing is left, and then uses the market with the keyboard only. It needs the city with soldiers.
 
+`trade-rules.txt` makes a rule that sells, looks at everything that rules can be doing, pauses them, changes how much they spend, and goes
+from the market to a rule and back, the last part with the keyboard only. It needs the same city.
+
 `stock.txt` orders more than fits in that city, looks at what waits outside of its walls and at what a sack leaves of it, in the
-market, on the map and in the city, and at the prices and the news.
+market, on the map and in the city, and at the prices and the news. It needs `CLAUDIUS_FAKE_KNOWN=1` too.
 
 `keyboard.txt` goes through the map, the windows of diplomacy and goals, a city and its menu with the keyboard only, with the same
 city, `keyboard-founding.txt` founds one, without `CLAUDIUS_FAKE_OWN_CITY`, and `keyboard-war.txt` changes the hours of siege, sends

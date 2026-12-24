@@ -631,6 +631,7 @@ if(ONLINE)
         src/online/client/session.c
         src/online/client/society.c
         src/online/client/text.c
+        src/online/client/trade_rules.c
         src/online/client/updater.c
         src/online/client/works.c
         src/window/online/army.c
@@ -656,6 +657,8 @@ if(ONLINE)
         src/window/online/siege.c
         src/window/online/siege_window.c
         src/window/online/talk.c
+        src/window/online/trade_advisor.c
+        src/window/online/trade_rule.c
         src/window/online/ui.c
         src/window/online/update.c
         src/window/online/upkeep.c

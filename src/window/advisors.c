@@ -42,6 +42,9 @@
 #include "window/advisor/religion.h"
 #include "window/advisor/trade.h"
 #include "window/advisor/housing.h"
+#ifdef CLAUDIUS_ONLINE
+#include "window/online/ui.h"
+#endif
 
 static void button_change_advisor(const generic_button *button);
 static void button_help(int param1, int param2);
@@ -140,6 +143,10 @@ void window_advisors_set_advisor(advisor_type advisor)
 {
     current_advisor = advisor;
     setting_set_last_advisor(advisor);
+#ifdef CLAUDIUS_ONLINE
+    // those of the advisor that was seen until now are not there any more
+    ui_forget_keys();
+#endif
     set_advisor_window();
 }
 
