@@ -55,6 +55,7 @@ pub mod kinds {
     pub const CMD_LEGION_RALLY: u16 = 0x4004;
     pub const CMD_DEFENSE_DOCTRINE: u16 = 0x4005;
     pub const CMD_LEGION_WITHDRAW: u16 = 0x4006;
+    pub const CMD_LEGION_STANCE: u16 = 0x4007;
 
     pub const SYS_TREASURY_CREDIT: u16 = 0x8000;
     pub const SYS_TREASURY_DEBIT: u16 = 0x8001;
@@ -99,7 +100,7 @@ pub mod kinds {
 
 /// `sim_war_number`: the numbers of the fights of a siege, in its order, each one with its name in `[war.fights]` of the
 /// configuration, the least and the most that it can be. The usual ones are in `src/online/war_rules.c`.
-pub const WAR_NUMBERS: [(&str, i32, i32); 12] = [
+pub const WAR_NUMBERS: [(&str, i32, i32); 15] = [
     ("truce_ticks", 0, 12_000),
     ("march_speed", 10, 100),
     ("damage_to_attackers", 10, 1000),
@@ -112,6 +113,9 @@ pub const WAR_NUMBERS: [(&str, i32, i32); 12] = [
     ("withdrawal_ticks", 0, 1200),
     ("withdrawal_wait_ticks", 0, 12_000),
     ("withdrawal_morale", 0, 50),
+    ("damage_in_line_of_attackers", 10, 100),
+    ("damage_in_line_of_city", 10, 100),
+    ("damage_behind_line", 100, 500),
 ];
 
 /// Pairs of a number and its value that fit in one `SYS_BATTLE_NUMBERS`.

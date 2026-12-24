@@ -147,6 +147,9 @@ int war_order_move(formation *m, int x, int y)
     if (result != SIM_OK) {
         return result;
     }
+    if (x != m->standard_x || y != m->standard_y) {
+        war_tactics_leave_line(m);
+    }
     if (is_own_fort(m, x, y)) {
         formation_legion_return_home(m);
     } else {
@@ -185,6 +188,7 @@ int war_order_return(formation *m)
         formation_legion_restore_layout(m);
         return war_order_move(m, m->x, m->y);
     }
+    war_tactics_leave_line(m);
     formation_legion_return_home(m);
     return SIM_OK;
 }
@@ -244,13 +248,44 @@ static int is_known_order(const formation *m, const sim_input *input)
     return formation_legion_is_going_to(m, args[1], args[2]);
 }
 
+static int get_num_args(int order)
+{
+    switch (order) {
+        case SIM_CMD_LEGION_RETURN:
+            return 1;
+        case SIM_CMD_LEGION_LAYOUT:
+        case SIM_CMD_LEGION_STANCE:
+            return 2;
+        case SIM_CMD_LEGION_RALLY:
+            return 4;
+        default:
+            return 3;
+    }
+}
+
+static int obey(formation *m, const sim_input *input)
+{
+    const int32_t *args = input->args;
+    switch (input->type) {
+        case SIM_CMD_LEGION_MOVE:
+            return war_order_move(m, args[1], args[2]);
+        case SIM_CMD_LEGION_WITHDRAW:
+            return war_order_withdraw(m, args[1], args[2]);
+        case SIM_CMD_LEGION_LAYOUT:
+            return war_order_layout(m, args[1]);
+        case SIM_CMD_LEGION_RETURN:
+            return war_order_return(m);
+        case SIM_CMD_LEGION_STANCE:
+            return war_order_stance(m, args[1]);
+        default:
+            return formation_is_city_legion(m) ? set_rally_point(m, args[1], args[2], args[3]) : SIM_ERR_NOT_ALLOWED;
+    }
+}
+
 static int apply_order(const sim_input *input)
 {
     const int32_t *args = input->args;
-    int argc = input->type == SIM_CMD_LEGION_MOVE || input->type == SIM_CMD_LEGION_WITHDRAW ? 3 :
-        input->type == SIM_CMD_LEGION_LAYOUT ? 2 :
-        input->type == SIM_CMD_LEGION_RETURN ? 1 : 4;
-    formation *m = input->argc == argc ? war_get_legion(args[0]) : 0;
+    formation *m = input->argc == get_num_args(input->type) ? war_get_legion(args[0]) : 0;
     if (!m) {
         return SIM_ERR_BAD_ARGS;
     }
@@ -263,18 +298,11 @@ static int apply_order(const sim_input *input)
     if (sim_is_online()) {
         formation_calculate_figures(); // the last count may have soldiers that no longer exist
     }
-    switch (input->type) {
-        case SIM_CMD_LEGION_MOVE:
-            return war_order_move(m, args[1], args[2]);
-        case SIM_CMD_LEGION_WITHDRAW:
-            return war_order_withdraw(m, args[1], args[2]);
-        case SIM_CMD_LEGION_LAYOUT:
-            return war_order_layout(m, args[1]);
-        case SIM_CMD_LEGION_RETURN:
-            return war_order_return(m);
-        default:
-            return formation_is_city_legion(m) ? set_rally_point(m, args[1], args[2], args[3]) : SIM_ERR_NOT_ALLOWED;
+    int result = obey(m, input);
+    if (result == SIM_OK) {
+        war_tactics_order_given(m, input);
     }
+    return result;
 }
 
 static int set_doctrine(const sim_input *input)
@@ -307,6 +335,7 @@ int war_apply(const sim_input *input)
         case SIM_CMD_LEGION_RETURN:
         case SIM_CMD_LEGION_RALLY:
         case SIM_CMD_LEGION_WITHDRAW:
+        case SIM_CMD_LEGION_STANCE:
             return apply_order(input);
         case SIM_CMD_BATTLE_RETREAT_ALL:
             return input->faction == SIM_FACTION_ATTACKER ? war_battle_retreat_all() : SIM_ERR_NOT_ALLOWED;
@@ -345,6 +374,7 @@ void war_legion_deleted(int formation_id)
     war_march_legion_deleted(formation_id);
     war_battle_legion_deleted(formation_id);
     remove_rally_point(formation_id);
+    war_tactics_legion_deleted(formation_id);
 }
 
 int war_get_rally_point(int formation_id, int *x, int *y, int *layout)
@@ -487,7 +517,12 @@ static int is_valid_siege(const war_siege *siege)
 static int is_valid_tactics(const war_tactics *tactics)
 {
     for (int i = 0; i < WAR_MAX_PARTICIPANTS; i++) {
-        if (tactics->withdraws_until[i] < 0 || tactics->withdraws_again[i] < 0) {
+        if (tactics->withdraws_until[i] < 0 || tactics->withdraws_again[i] < 0 || tactics->doing_since[i] < 0 ||
+            !is_between(tactics->stance[i], SIM_STANCE_NONE, SIM_STANCE_MAX - 1) ||
+            !is_between(tactics->doing[i], WAR_STANCE_IN_PLACE, WAR_STANCE_ACTION_MAX - 1) ||
+            !is_between(tactics->post_x[i], 0, GRID_SIZE - 1) || !is_between(tactics->post_y[i], 0, GRID_SIZE - 1) ||
+            !is_between(tactics->post_layout[i], 0, FORMATION_MOP_UP) ||
+            !is_between(tactics->front[i], 0, 8)) {
             return 0;
         }
     }
@@ -514,7 +549,7 @@ static int is_valid_state(void)
         }
     }
     return is_valid_battle(&war.battle) && is_valid_siege(&war.siege) && is_valid_tactics(&war.tactics) &&
-        war_are_valid_numbers(&war.numbers);
+        war_are_valid_numbers(&war.numbers) && war_are_valid_plans(war.plans);
 }
 
 int war_load_state(buffer *buf)

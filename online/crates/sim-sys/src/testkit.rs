@@ -46,6 +46,7 @@ extern "C" {
     fn testkit_remove_tactics_from_snapshot(snapshot: *mut u8, size: usize) -> usize;
     fn testkit_describe_war_number(number: c_int, values: *mut i32) -> *const c_char;
     fn war_get_withdrawal(formation_id: c_int, withdrawal: *mut Withdrawal);
+    fn war_get_stance(formation_id: c_int, stance: *mut Stance);
     fn sim_set_online(online: c_int);
 }
 
@@ -129,6 +130,21 @@ pub struct Withdrawal {
     pub state: i32,
     pub ticks_left: i32,
     pub morale_cost: i32,
+}
+
+/// Mirror of `war_stance_info` in `src/online/war.h`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stance {
+    pub can_choose: i32,
+    /// `sim_stance`: 0 none, 1 holds its place.
+    pub stance: i32,
+    /// `war_stance_action`: 0 in place, 1 obeys, 2 attacks.
+    pub action: i32,
+    /// Direction, or -1 while it does not stand in line.
+    pub front: i32,
+    pub damage_in_line: i32,
+    pub damage_behind_line: i32,
 }
 
 /// Name of a `sim_war_number`, with its usual value, the least and the most.
@@ -401,6 +417,13 @@ impl Sim {
         // SAFETY: `withdrawal` is writable
         unsafe { war_get_withdrawal(formation_id, &mut withdrawal) };
         withdrawal
+    }
+
+    pub fn stance(&mut self, formation_id: i32) -> Stance {
+        let mut stance = Stance::default();
+        // SAFETY: `stance` is writable
+        unsafe { war_get_stance(formation_id, &mut stance) };
+        stance
     }
 
     /// Tile and layout chosen by the governor for a legion.

@@ -144,6 +144,13 @@ typedef struct {
     int32_t last_withdrawal_ends; /**< The last of all of them, in ticks of the battle */
     int32_t withdraws_until[WAR_MAX_PARTICIPANTS]; /**< In ticks of the battle: until then the legion runs from its fight */
     int32_t withdraws_again[WAR_MAX_PARTICIPANTS]; /**< And from then on it can do it again */
+    int32_t stance[WAR_MAX_PARTICIPANTS]; /**< sim_stance */
+    int32_t doing[WAR_MAX_PARTICIPANTS]; /**< war_stance_action: what the legion does because of its stance */
+    int32_t doing_since[WAR_MAX_PARTICIPANTS]; /**< In ticks of the battle */
+    int32_t post_x[WAR_MAX_PARTICIPANTS]; /**< Where its commander sent it. 0: nowhere yet, so there is no place to hold */
+    int32_t post_y[WAR_MAX_PARTICIPANTS];
+    int32_t post_layout[WAR_MAX_PARTICIPANTS];
+    int32_t front[WAR_MAX_PARTICIPANTS]; /**< One more than where it looks while it holds its place. 0: it does not */
 } war_tactics;
 
 /**
@@ -157,6 +164,12 @@ typedef struct {
     int32_t values[WAR_PLACES_FOR_NUMBERS];
 } war_numbers;
 
+/** In peace, for the sieges in which the computer defends the city */
+typedef struct {
+    int32_t formation_id;
+    int32_t stance; /**< sim_stance */
+} war_plan;
+
 typedef struct {
     int32_t shield;
     int32_t doctrine;
@@ -168,6 +181,7 @@ typedef struct {
     war_siege siege; /**< Some states end before it, */
     war_tactics tactics; /**< and others before this one */
     war_numbers numbers;
+    war_plan plans[WAR_MAX_RALLY_POINTS];
 } war_state;
 
 extern war_state war;
@@ -271,6 +285,18 @@ int war_get_truce_ticks_left(void);
 int war_order_withdraw(formation *m, int x, int y);
 /** @return 1 if it is running out of a fight right now */
 int war_is_withdrawing(int formation_id);
+int war_order_stance(formation *m, int stance);
+/** Who stands in line looks there, unless he already fights: then he cannot turn */
+void war_tactics_turn(formation *m, int direction);
+void war_tactics_leave_line(const formation *m);
+/** @return What a blow takes from who gets it, in percent: a legion that stands in line is strong in front and weak behind */
+int war_blow_percentage(const figure *f, const figure *target);
+/** A new legion of the battle: it has the stance that was chosen in peace */
+void war_tactics_legion_added(const war_participant *participant);
+/** Its commander told it to do something else, so what it did by itself is over */
+void war_tactics_order_given(const formation *m, const sim_input *input);
+void war_tactics_legion_deleted(int formation_id);
+int war_are_valid_plans(const war_plan *plans);
 
 /* war_ai.c */
 void war_ai_update(void);

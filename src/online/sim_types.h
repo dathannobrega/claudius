@@ -54,7 +54,10 @@ typedef enum {
     SIM_WAR_WITHDRAWAL_TICKS = 9,
     SIM_WAR_WITHDRAWAL_WAIT_TICKS = 10,
     SIM_WAR_WITHDRAWAL_MORALE = 11,
-    SIM_WAR_NUMBER_MAX = 12
+    SIM_WAR_DAMAGE_IN_LINE_OF_ATTACKERS = 12,
+    SIM_WAR_DAMAGE_IN_LINE_OF_CITY = 13,
+    SIM_WAR_DAMAGE_BEHIND_LINE = 14,
+    SIM_WAR_NUMBER_MAX = 15
 } sim_war_number;
 
 enum {
@@ -89,6 +92,8 @@ typedef enum {
     SIM_CMD_LEGION_RALLY,              /**< formation_id, x, y, layout: where the legion stands when the AI defends */
     SIM_CMD_DEFENSE_DOCTRINE,          /**< doctrine (SIM_DOCTRINE_*) */
     SIM_CMD_LEGION_WITHDRAW,           /**< formation_id, x, y: as SIM_CMD_LEGION_MOVE, but it also leaves its fight */
+    SIM_CMD_LEGION_STANCE,             /**< formation_id, sim_stance: what it does by itself. In a siege it is for that siege, and in peace it is
+                                            for the ones in which the AI defends */
 
     /* System: economy. `ref` is unique, the same ref is never applied twice. */
     SIM_SYS_TREASURY_CREDIT = 0x8000,  /**< ref_lo, ref_hi, amount */
@@ -120,6 +125,14 @@ typedef enum {
 } sim_input_type;
 
 enum { SIM_CONTROL_HUMAN = 0, SIM_CONTROL_AI = 1 };
+/** What a legion does while nobody tells it anything else */
+typedef enum {
+    SIM_STANCE_NONE = 0, /**< It stands there and waits for orders, and the AI does with it what it thinks best */
+    SIM_STANCE_HOLD = 1, /**< It keeps the place where it was sent, in line and with its front to the enemies. It only leaves it for somebody
+                              who throws at it and is alone, and comes back */
+    SIM_STANCE_MAX = 2
+} sim_stance;
+
 enum { SIM_DOCTRINE_DEFEND_GATES = 0, SIM_DOCTRINE_HOLD_CENTER = 1, SIM_DOCTRINE_AGGRESSIVE_SALLY = 2 };
 
 typedef enum {

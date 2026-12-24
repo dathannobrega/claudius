@@ -270,6 +270,7 @@ static war_participant *add_participant(formation *m, int id, int soldiers)
         .faction = m->faction_id, .id = id, .formation_id = m->id, .figure_type = m->figure_type,
         .initial = soldiers, .alive = soldiers, .morale = m->morale, .ai_x = m->x, .ai_y = m->y
     };
+    war_tactics_legion_added(participant);
     return participant;
 }
 
