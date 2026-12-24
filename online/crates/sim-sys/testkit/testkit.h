@@ -96,6 +96,13 @@ int testkit_count_foreigners(void);
 /** @return Soldiers of the legion that rest in its fort */
 int testkit_count_resting(int formation_id);
 
+/**
+ * Where the soldiers of a legion are, and not only its standard
+ * @param out x and y in the middle of them, how many of them are fighting, and where the legion looks
+ * @return Alive soldiers
+ */
+int testkit_look_at_legion(int formation_id, int32_t *out);
+
 /** @return Towers that have a sentry and a ballista */
 int testkit_count_manned_towers(void);
 

@@ -573,12 +573,17 @@ The game replaces itself with the last release: `RELEASES.md`. Nothing of it is 
   `tests/war.rs` that armies come in, take the center, and get out. `CLAUDIUS_TEST_LANDS=1000` tries that many seeds of each kind.
 - State that the simulation keeps between ticks in a static variable must be in the saved game or in `extra_state.c`. The run of
   the script that visits another city before each load finds what was forgotten.
-- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on seven lands,
+- `online/target/release/examples/battles [-j PROCESSES]` prints who wins between armies of several sizes on sixteen lands,
   without walls and with 0 to 16 towers, how long it takes, and the time of each tick. The same numbers every time. `--save`
   and `--against` compare two engines, `--trace` tells one battle, and with `--allies N` that many legions of the defence are
   those of allies, who come `--late MINUTES`. Four attackers against four win 26% of 120 battles, against 2+2 31%, against 2+2
-  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: ten minutes, the attacker
-  wins half of the times without walls and one of five or six against eight towers. A battle is over in other places after a
+  that come after three minutes 28%, and after six minutes 47%. What to expect of equal armies: eight minutes, the attacker
+  wins half of the times without walls and one of five against four towers.
+  With `--plans formation,flank` one side is not the computer but a plan of `tests/common/plans.rs`, which gives two orders
+  every two seconds as somebody with a mouse does: `3v4` are three legions with the plan against four without it, and in half
+  of the battles they attack. That says whether the better commander can win with fewer soldiers. Each percentage has its
+  interval, because 48 battles say it with an error of 14 points: compare two versions with the same samples, and with
+  `--samples 48` or more, since on some lands one side nearly always wins. A battle is over in other places after a
   change of the rules, so `claudius-world replay` only repeats those of the same version. `cargo test --release -p
   claudius-sim-sys --test war` has the rules of the war.
 - Every setting of the game (`CONFIG_GP_*`) must be imposed by the server, see `is_gameplay_key()` in `core/config.c`, or players who

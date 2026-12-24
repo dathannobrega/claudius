@@ -22,6 +22,7 @@ extern "C" {
     fn testkit_count_foreigners() -> c_int;
     fn testkit_kill_soldiers(is_invader: c_int) -> c_int;
     fn testkit_count_resting(formation_id: c_int) -> c_int;
+    fn testkit_look_at_legion(formation_id: c_int, out: *mut i32) -> c_int;
     fn testkit_count_manned_towers() -> c_int;
     fn testkit_strike(days: c_int, striker_id: c_int) -> c_int;
     fn testkit_count_strikes() -> c_int;
@@ -115,6 +116,17 @@ pub struct BattleLegion {
     pub is_broken: i32,
     pub can_rally: i32,
     pub is_retreating: i32,
+}
+
+/// Where the soldiers of a legion are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Whereabouts {
+    pub x: i32,
+    pub y: i32,
+    pub alive: i32,
+    pub fighting: i32,
+    /// Where the legion looks, 0 to 7 from the north clockwise.
+    pub direction: i32,
 }
 
 /// Unusual things that can happen to a city. Same order as in `testkit.h`.
@@ -254,6 +266,13 @@ impl Sim {
     pub fn count_resting(&mut self, formation_id: i32) -> i32 {
         // SAFETY: a city is loaded
         unsafe { testkit_count_resting(formation_id) }
+    }
+
+    pub fn look_at_legion(&mut self, formation_id: i32) -> Whereabouts {
+        let mut out = [0; 4];
+        // SAFETY: writes four numbers, and it returns nobody for a legion that does not exist
+        let alive = unsafe { testkit_look_at_legion(formation_id, out.as_mut_ptr()) };
+        Whereabouts { x: out[0], y: out[1], alive, fighting: out[2], direction: out[3] }
     }
 
     /// Towers that have a sentry and a ballista.
