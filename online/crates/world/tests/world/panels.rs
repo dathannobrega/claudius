@@ -4,7 +4,7 @@ use crate::economy::keep_the_journal;
 use crate::war::check_books;
 use crate::Game;
 use anyhow::{ensure, Result};
-use claudius_protocol::kinds::{SYS_SET_ABSENCE, SYS_TREASURY_CREDIT};
+use claudius_protocol::kinds::{SYS_IMPORT, SYS_SET_ABSENCE, SYS_TREASURY_CREDIT};
 use claudius_protocol::{
     CityId, ClientMessage, Dialect, PanelNumber, PanelRequest, ReplyValue, RequestError, SealedPanel, Side, SimInput,
     StreamKey, WorldUpdate, PROTOCOL_VERSION,
@@ -46,7 +46,9 @@ async fn asked(game: &Game, city: CityId) -> Result<Vec<(u16, Vec<i32>)>> {
     let sql = "select input from test_journal where kind = 0 and stage = $1 order by tick, idx";
     let rows = game.db.query(sql, &[&city]).await?;
     let inputs: Result<Vec<SimInput>, _> = rows.iter().map(|row| postcard::from_bytes(row.get(0))).collect();
-    let inputs = inputs?.into_iter().filter(|input| ![SYS_SET_ABSENCE, SYS_TREASURY_CREDIT].contains(&input.kind));
+    // what was bought comes when it comes
+    let others = [SYS_SET_ABSENCE, SYS_TREASURY_CREDIT, SYS_IMPORT];
+    let inputs = inputs?.into_iter().filter(|input| !others.contains(&input.kind));
     Ok(inputs.map(|input| (input.kind, input.args.iter().skip(2).copied().collect())).collect())
 }
 
