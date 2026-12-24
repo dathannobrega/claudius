@@ -6,6 +6,7 @@
 mod codec;
 mod goals;
 mod messages;
+mod panels;
 mod sim;
 mod society;
 mod versions;
@@ -14,6 +15,7 @@ mod works;
 pub use codec::{decode, encode, frame, CodecError, FrameDecoder, MAX_BULK_FRAME, MAX_FRAME};
 pub use goals::*;
 pub use messages::*;
+pub use panels::*;
 pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
 pub use society::*;
 pub use versions::Dialect;

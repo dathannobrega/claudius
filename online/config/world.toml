@@ -488,3 +488,9 @@ kind = "road"
 name = "Londinium"
 x = 188
 y = 165
+
+# Windows that this server describes, and every game shows: a notice, or something to choose. They need no new version of the game.
+[panels]
+# What is in them, and how to write another one. It is read when the server starts. "": there are none,
+# and the same if this file, that comes with the server, is missing. Any other one must be there
+file = "online/config/panels.toml"

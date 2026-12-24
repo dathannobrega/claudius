@@ -117,6 +117,10 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnWorkNeed = "cn_work_need" { resource, asked, given, most, mine, on_way });
     compare!(all, CnWorkBoon = "cn_work_boon" { kind, percent, until });
     compare!(all, CnMonument = "cn_monument" { season, kind, x, y, stages_done, stages, place, builders });
+    compare!(all, CnPanel = "cn_panel" { content, num_parts, num_buttons, name, title });
+    compare!(all, CnPanelPart = "cn_panel_part" { kind, resource, value, min, max, step, name, text, right });
+    compare!(all, CnPanelButton = "cn_panel_button" { act, screen, name, text, why_not });
+    compare!(all, CnPanelNumber = "cn_panel_number" { value, name });
     compare!(all, CnGovernor = "cn_governor" {
         account, city, alliance, peace_ends, last_message, offer_to_me, offer_by_me, invitation_to_me, invitation_by_me,
         is_me, peace, online, population, silenced, unread, name, alliance_name
@@ -203,6 +207,29 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_CARGO_LOST = EventType::CargoLost,
         CN_EVENT_CARGO_SACKED = EventType::CargoSacked,
         CN_EVENT_NEWS = EventType::News,
+        CN_EVENT_PANEL_IGNORED = EventType::PanelIgnored,
+        CN_MAX_PANELS = MAX_PANELS,
+        CN_MAX_PANEL_PARTS = MAX_PANEL_PARTS,
+        CN_MAX_PANEL_BUTTONS = MAX_PANEL_BUTTONS,
+        CN_PANEL_NAME_SIZE = PANEL_NAME_SIZE,
+        CN_PANEL_TEXT_SIZE = PANEL_TEXT_SIZE,
+        CN_LANGUAGE_ENGLISH = Language::English,
+        CN_LANGUAGE_SPANISH = Language::Spanish,
+        CN_LANGUAGE_PORTUGUESE = Language::Portuguese,
+        CN_PART_PARAGRAPH = PanelPartKind::Paragraph,
+        CN_PART_PRODUCT = PanelPartKind::Product,
+        CN_PART_BAR = PanelPartKind::Bar,
+        CN_PART_ROW = PanelPartKind::Row,
+        CN_PART_NUMBER = PanelPartKind::Number,
+        CN_ACT_CLOSE = PanelActCode::Close,
+        CN_ACT_OPEN = PanelActCode::Open,
+        CN_ACT_ASK = PanelActCode::Ask,
+        CN_SCREEN_MAP = PanelScreen::Map,
+        CN_SCREEN_MARKET = PanelScreen::Market,
+        CN_SCREEN_REQUESTS = PanelScreen::Requests,
+        CN_SCREEN_GREAT_WORK = PanelScreen::GreatWork,
+        CN_SCREEN_DIPLOMACY = PanelScreen::Diplomacy,
+        CN_SCREEN_DEFENCE = PanelScreen::Defence,
         CN_HELP_COMING = HelpEvent::Coming,
         CN_HELP_ARRIVED = HelpEvent::Arrived,
         CN_HELP_LEFT = HelpEvent::Left,

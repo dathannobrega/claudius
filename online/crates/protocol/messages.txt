@@ -38,6 +38,7 @@
 11 ClientMessage::Goals { request: u32, what: GoalRequest }
 11 ClientMessage::Reinforce { request: u32, from: CityId, to: CityId, formations: Vec<i32> }
 11 ClientMessage::Works { request: u32, what: WorkRequest }
+11 ClientMessage::Panel { request: u32, what: PanelRequest }
 11 CloseReason::Left
 11 CloseReason::Besieged(BattleId)
 11 CloseReason::BattleOver
@@ -79,6 +80,19 @@
 11 const MAX_CHAT = 300
 11 const MAX_FRAME = 256*1024
 11 const MAX_NAME = 32
+11 const MAX_PANELS = 8
+11 const MAX_PANEL_BUTTONS = 3
+11 const MAX_PANEL_LABEL = 32
+11 const MAX_PANEL_LINE = 44
+11 const MAX_PANEL_NAME = 32
+11 const MAX_PANEL_NUMBER = 1_000_000
+11 const MAX_PANEL_NUMBERS = 4
+11 const MAX_PANEL_PARAGRAPH = 400
+11 const MAX_PANEL_PARTS = 16
+11 const MAX_PANEL_REASON = 120
+11 const MAX_PANEL_SIZE = 16*1024
+11 const MAX_PANEL_TITLE = 40
+11 const MAX_PANEL_VALUE = 20
 11 const MAX_RESOURCES = 64
 11 struct March { id: MarchId, owner: AccountId, from: CityId, to: CityId, state: MarchState, soldiers: i32, departed: Millis, arrives: Millis, demand: Option<Resource>, mission: Mission }
 11 type MarchId = i64
@@ -153,6 +167,24 @@
 11 struct Order { id: OrderId, city: CityId, side: Side, resource: Resource, remaining: i32, unit_price: i32 }
 11 type OrderId = i64
 11 struct Outside { city: CityId, resource: Resource, loads: i32, loses: i32, loses_at: Option<Millis> }
+11 struct Panel { name: String, title: Words, parts: Vec<PanelPart>, buttons: Vec<PanelButton> }
+11 PanelAct::Close
+11 PanelAct::Open(PanelScreen)
+11 PanelAct::Ask
+11 struct PanelButton { name: String, text: Words, act: PanelAct, why_not: Option<Words> }
+11 struct PanelNumber { name: String, value: i32 }
+11 PanelPart::Paragraph { text: Words }
+11 PanelPart::Product { resource: Resource, text: Words }
+11 PanelPart::Bar { text: Words, percent: u8 }
+11 PanelPart::Row { text: Words, value: Words }
+11 PanelPart::Number { name: String, text: Words, min: i32, max: i32, step: i32, start: i32 }
+11 PanelRequest::Press { panel: String, button: String, numbers: Vec<PanelNumber> }
+11 PanelScreen::Map
+11 PanelScreen::Market
+11 PanelScreen::Requests
+11 PanelScreen::GreatWork
+11 PanelScreen::Diplomacy
+11 PanelScreen::Defence
 11 struct Price { resource: Resource, points: Vec<PricePoint> }
 11 struct PricePoint { at: Millis, sells_at: i32, buys_at: i32 }
 11 struct Proposal { id: ProposalId, from: AccountId, to: AccountId, alliance: Option<AllianceId>, at: Millis }
@@ -274,6 +306,7 @@
 11 struct Turn { from: u32, until: u32, inputs: Vec<TurnInput>, hash: Option<(u32,u64)> }
 11 struct TurnInput { tick: u32, input: SimInput, own_seq: Option<u32> }
 11 struct Welcome { account: AccountId, name: String, server_name: String, server_time: Millis, cities: Vec<CityId> }
+11 struct Words { en: String, es: String, pt: String }
 11 struct Work { season: i32, kind: WorkKind, place: String, x: u16, y: u16, stage: u8, stages: u8, opens: Millis, limited_until: Millis, ends: Millis, needs: Vec<WorkNeed>, builders: Vec<Standing> }
 11 struct WorkBoon { kind: WorkKind, percent: i32, until: Millis }
 11 WorkKind::Lighthouse
@@ -318,3 +351,4 @@
 11 WorldUpdate::NewsGone(NewsId)
 11 WorldUpdate::Outside(Outside)
 11 WorldUpdate::OutsideTotal { city: CityId, loads: i32 }
+11 WorldUpdate::Panel(SealedPanel)

@@ -30,6 +30,18 @@ The release fails, and nothing is published, if the messages are not those that 
 do anything in the games, those that are connected come back by themselves. It only has to come from a release that is published
 as the last one or was, and never from a pre-release.
 
+What only the server says needs no release at all: a notice to the players or something for them to choose is a panel, see "Panels" in
+`ARCHITECTURE.md`. With the server of `install.sh` they are in `/etc/claudius/panels.toml`, and no update replaces that file. A server
+that is older than the panels goes on with its own settings: add these two lines to `/etc/claudius/world.toml` first.
+
+```toml
+[panels]
+file = "/etc/claudius/panels.toml"
+```
+
+Then, as the user `claudius` in `/opt/claudius/current`: `bin/claudius-world --config /etc/claudius/world.toml check-config` says what is
+wrong, and `systemctl restart claudius-world` shows them. The games come back by themselves.
+
 ## Update day: a new simulation
 
 The realm and the games change together. With the number of the pre-release that waits:

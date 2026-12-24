@@ -453,7 +453,8 @@ fn request_number(message: &ClientMessage) -> Option<u32> {
         | ClientMessage::SetSiegeWindow { request, .. }
         | ClientMessage::Society { request, .. }
         | ClientMessage::Goals { request, .. }
-        | ClientMessage::Works { request, .. } => Some(*request),
+        | ClientMessage::Works { request, .. }
+        | ClientMessage::Panel { request, .. } => Some(*request),
         ClientMessage::Hello(_)
         | ClientMessage::Auth { .. }
         | ClientMessage::LeaveCity

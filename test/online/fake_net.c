@@ -768,6 +768,9 @@ void fake_net_command(const char *command)
         fake_society_command(command + 8);
     } else if (strncmp(command, "works ", 6) == 0) {
         fake_works_command(command + 6);
+    } else if (strncmp(command, "panels ", 7) == 0) {
+        fake_panels_command(command + 7);
+        world_changed();
     } else if (strncmp(command, "market ", 7) == 0 && own) {
         fake_market_command(command + 7, own, foreign_city());
         world_changed();

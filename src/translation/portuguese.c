@@ -3335,6 +3335,17 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEGION_NAME_BOARS, "\"Os Javalis\"" },
     { TR_ONLINE_LEGION_NAME_HYDRAS, "\"As Hidras\"" },
     { TR_ONLINE_LEGION_NAME_LIONS, "\"Os Leões\"" },
+    // windows that the server describes
+    { TR_ONLINE_PANELS, "Avisos do império" },
+    { TR_ONLINE_PANELS_UNREAD, "Avisos: %1 por ler" },
+    { TR_ONLINE_PANEL_SIGN_HELP, "Um aviso do império. Abra quando quiser: ele também está no menu e no mapa." },
+    { TR_ONLINE_PANEL_PREVIOUS, "Anterior" },
+    { TR_ONLINE_PANEL_NEXT, "Próxima" },
+    { TR_ONLINE_PANEL_PAGE, "%1 de %2" },
+    { TR_ONLINE_PANEL_FIRST_PAGE, "Esta é a primeira página." },
+    { TR_ONLINE_PANEL_LAST_PAGE, "Esta é a última página." },
+    { TR_ONLINE_PANEL_DONE, "Feito. O império aceitou." },
+    { TR_ONLINE_PANEL_NEEDS_CITY, "Para isto você precisa de uma cidade." },
 };
 
 void translation_portuguese(const translation_string **strings, int *num_strings)

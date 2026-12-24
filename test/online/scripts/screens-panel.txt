@@ -1,0 +1,211 @@
+# The windows that the server describes: where they are told of, one with everything that there can be, the largest ones, and what
+# happens with one that is wrong. From the second part on with the keyboard only. It needs no other city than a new one
+size 1024 768
+wait_window logo 20000
+click 512 400
+wait_window main_menu
+wait 400
+dialog_click 320 182
+wait_window connect
+press name
+erase 30
+text Quintus
+press address
+erase 40
+text example.org
+press connect
+wait_name accept
+press accept
+wait_window empire
+wait 800
+# whoever has nothing to read sees nothing new
+expect_no_name panels
+fake panels usual
+wait 300
+shot panel-map
+press enter
+wait_window city 20000
+wait 1000
+shot panel-sign
+hover panel
+wait 900
+hint panel-sign
+press panel
+wait_window panel
+wait 300
+expect_explained
+shot panel-notice
+press panel button 0
+wait_window city
+wait 300
+# it was read: no sign any more, and it is still in the menu
+expect_no_name panel
+key Escape
+wait_window menu
+wait 300
+shot panel-menu
+press panels
+wait_window panel
+key Escape
+wait_window city
+# other words in the same panel are to be read again, and a wrong panel is as if it was not there
+fake panels changed
+fake panels malformed
+wait 300
+shot panel-sign-again
+fake panels none
+wait 300
+expect_no_name panel
+expect_window city
+
+# everything that there can be in one, on the smallest screen
+size 800 600
+fake panels all
+wait 500
+shot panel-sign-small
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+wait 300
+expect_explained
+expect_off panel button 2
+shot panel-all
+tab_to number 5 less
+expect_focus number 5 less
+key Right
+expect_focus number 5 more
+key Return
+key Return
+wait 200
+tab_to panel button 2
+hint panel-why-not
+tab_to panel button 0
+key Return
+wait 600
+shot panel-done
+fake refuse
+key Return
+wait 600
+shot panel-refused
+# from the panel to a screen of the game, and Escape goes to the city
+tab_to panel button 1
+key Return
+wait_window market
+wait 300
+key Escape
+wait_window city
+fake panels opens map
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+tab_to panel button 1
+key Return
+wait_window empire
+wait 300
+key Escape
+wait_window city
+fake panels opens requests
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+tab_to panel button 1
+key Return
+wait_window goals
+wait 300
+key Escape
+wait_window city
+fake panels opens work
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+tab_to panel button 1
+key Return
+wait_window goals
+wait 300
+key Escape
+wait_window city
+fake panels opens diplomacy
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+tab_to panel button 1
+key Return
+wait_window diplomacy
+wait 300
+key Escape
+wait_window city
+fake panels opens defence
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+tab_to panel button 1
+key Return
+wait_window defence
+wait 300
+# the first one leaves the keyboard, as everywhere over the map
+key_until city Escape
+
+# several of them are pages, and the window stays where it is
+fake panels several
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+wait 300
+expect_off previous page
+shot panel-several
+tab_to next page
+key Return
+wait 300
+expect_off next page
+expect_explained
+shot panel-several-last
+# the panels go away while they are read
+fake panels none
+wait_window city
+key_until menu Escape
+expect_no_name panels
+key Escape
+wait_window city
+
+# the largest ones: nothing is cut, and what does not fit is on another page
+fake panels long
+key_until menu Escape
+tab_to panels
+key Return
+wait_window panel
+wait 300
+expect_explained
+shot panel-long
+tab_to next page
+key Return
+wait 300
+shot panel-long-second
+size 1024 768
+wait 300
+expect_explained
+shot panel-long-large
+measure 100 the largest panels
+key Escape
+wait_window city
+# the map has it too
+size 800 600
+key_until menu Escape
+tab_to empire
+key Return
+wait_window empire
+wait 500
+tab_to panels
+shot panel-map-small
+key Return
+wait_window panel
+key Escape
+wait_window empire
+wait 200
+expect_focus panels

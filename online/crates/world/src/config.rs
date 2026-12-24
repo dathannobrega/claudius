@@ -3,6 +3,7 @@
 use crate::economy::EconomyConfig;
 use crate::goals::GoalsConfig;
 use crate::neighbours::NeighboursConfig;
+use crate::panels::PanelsConfig;
 use crate::society::SocietyConfig;
 use crate::war::WarConfig;
 use crate::works::WorksConfig;
@@ -33,6 +34,7 @@ pub struct Config {
     pub goals: GoalsConfig,
     pub society: SocietyConfig,
     pub works: WorksConfig,
+    pub panels: PanelsConfig,
     /// Not in the file. The tests pretend that the server is newer than a game.
     #[serde(skip)]
     pub dialect: Dialect,
@@ -387,7 +389,7 @@ mod tests {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             if line.starts_with('[') {
                 let name = line.trim_start_matches('[');
-                is_new = ["neighbours", "goals", "society", "works", "economy.outside"]
+                is_new = ["neighbours", "goals", "society", "works", "panels", "economy.outside"]
                     .iter()
                     .any(|new| name.starts_with(new));
             }

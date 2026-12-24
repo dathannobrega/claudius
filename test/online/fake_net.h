@@ -13,12 +13,15 @@
 void fake_net_command(const char *command);
 
 /**
- * What comes after "goals ", after "works ", after "society ", after "market " and after "update ".
+ * What comes after "goals ", after "works ", after "panels ", after "society ", after "market " and after "update ".
  * Goals: "steps", "last steps", "many", "enough", "not yet" and "usual" are what Rome asks for, "first" and "first season" change the
  * rankings, "fulfil", "fulfil unpaid" and "season" are notices.
  * Works: "usual", "road", "opens", "unlimited", "many" (goods), "small", "large" (amounts), "ready", "none" and "new" (nobody
  * has given anything yet) are the great work of the season; "hand over" is the answer of the city to the gifts, and "begins",
  * "done", "done by you" and "missing" are notices.
+ * Panels: "usual" is a notice, "changed" is the same one with other words, "all" has a part of each kind, "several" are the first and the
+ * last of these, "long" is the most of everything that the server may send, "opens SCREEN" has a button to a screen of the game, "none",
+ * and "malformed" is one that the library left out
  * Society: "busy" for a bit of everything, "own alliance", "removed", and with the name of a governor "offer", "invite", "accept",
  * "end", "goods", "message NAME|text", "alliance NAME|text"
  * Market: "outside" and "outside of another" are goods that did not fit in a city, "lost", "sacked" and "sacks" are notices, and
@@ -27,6 +30,7 @@ void fake_net_command(const char *command);
  */
 void fake_goals_command(const char *command);
 void fake_works_command(const char *command);
+void fake_panels_command(const char *command);
 void fake_society_command(const char *command);
 void fake_market_command(const char *command, cn_city *own, cn_city *other);
 void fake_update_command(const char *command);

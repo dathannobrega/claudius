@@ -2,10 +2,10 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPrice, CnPricePoint,
-    CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats,
-    CnTitle, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
-    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPanel, CnPanelButton,
+    CnPanelPart, CnPrice, CnPricePoint, CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnShipment, CnSlot,
+    CnSociety, CnStanding, CnStats, CnTitle, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType,
+    HelpEndCode, HelpEvent, Language, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -13,6 +13,7 @@ use crate::goals;
 use crate::keys::{KnownServers, PlayerKey};
 use crate::market;
 use crate::network::{self, Command, Context, Update, UpdateKind};
+use crate::panels;
 use crate::playback::{self, News, Playback};
 use crate::queue::{queue, QueueReceiver};
 use crate::society::conversation;
@@ -461,6 +462,9 @@ impl Client {
                 if let (WorldUpdate::News(news), None) = (&update, &self.next_world) {
                     self.events.push_back(market::news_event(news));
                 }
+                if let WorldUpdate::Panel(sealed) = &update {
+                    self.events.extend(panels::ignored_event(sealed));
+                }
                 self.next_world.as_mut().unwrap_or(&mut self.world).apply(update);
             }
         }
@@ -762,6 +766,34 @@ impl Client {
             request,
             what: WorkRequest::Give { city, resource, quantity },
         })
+    }
+
+    // ---------------------------------------------------------------- the windows that the server describes
+
+    pub fn panel_count(&self) -> usize {
+        self.world.panels.count()
+    }
+
+    pub fn panel(&self, index: usize, language: Language) -> Option<CnPanel> {
+        self.world.panels.panel(index, language)
+    }
+
+    pub fn panel_part(&self, panel: usize, index: usize, language: Language) -> Option<CnPanelPart> {
+        self.world.panels.part(panel, index, language)
+    }
+
+    pub fn panel_button(&self, panel: usize, index: usize, language: Language) -> Option<CnPanelButton> {
+        self.world.panels.button(panel, index, language)
+    }
+
+    pub fn press_panel_button(&mut self, panel: String, button: String, numbers: Vec<PanelNumber>) -> i32 {
+        let is_name = |name: &str| (1..=MAX_PANEL_NAME).contains(&name.len());
+        let is_good = is_name(&panel) && is_name(&button) && numbers.iter().all(|number| is_name(&number.name));
+        let what = PanelRequest::Press { panel, button, numbers };
+        let what = (is_good
+            && matches!(&what, PanelRequest::Press { numbers, .. } if numbers.len() <= MAX_PANEL_NUMBERS))
+        .then_some(what);
+        self.ask(what, |request, what| ClientMessage::Panel { request, what })
     }
 
     // ---------------------------------------------------------------- requests

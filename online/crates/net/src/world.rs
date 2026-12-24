@@ -8,6 +8,7 @@ use crate::abi::{
 use crate::client::Event;
 use crate::goals::Goals;
 use crate::market::Market;
+use crate::panels::Panels;
 use crate::society::{Governors, Society};
 use crate::text::{shorten, to_c};
 use crate::works::Works;
@@ -72,6 +73,7 @@ pub struct World {
     pub goals: Goals,
     pub society: Society,
     pub works: Works,
+    pub panels: Panels,
     /// Made again when they are needed after a change, as the lists of the tables.
     governors: Option<Governors>,
     alliances: Option<Vec<CnAlliance>>,
@@ -105,6 +107,7 @@ impl World {
             goals: Goals::new(account),
             society: Society::new(account),
             works: Works::new(account),
+            panels: Panels::default(),
             governors: None,
             alliances: None,
         }
@@ -181,6 +184,7 @@ impl World {
             }
             WorldUpdate::Goals(update) => self.goals.apply(update),
             WorldUpdate::Works(update) => self.works.apply(update),
+            WorldUpdate::Panel(sealed) => self.panels.apply(&sealed),
             WorldUpdate::Society(update) => {
                 self.society.apply(update);
                 (self.governors, self.alliances) = (None, None);

@@ -10,6 +10,7 @@ mod lockstep;
 mod login;
 mod measure;
 mod operation;
+mod panels;
 mod program;
 mod real;
 mod real_allies;

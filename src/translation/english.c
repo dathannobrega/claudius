@@ -3333,6 +3333,17 @@ static translation_string all_strings[] = {
     { TR_ONLINE_LEGION_NAME_BOARS, "\"The Boars\"" },
     { TR_ONLINE_LEGION_NAME_HYDRAS, "\"The Hydras\"" },
     { TR_ONLINE_LEGION_NAME_LIONS, "\"The Lions\"" },
+    // windows that the server describes
+    { TR_ONLINE_PANELS, "Notices of the empire" },
+    { TR_ONLINE_PANELS_UNREAD, "Notices: %1 new" },
+    { TR_ONLINE_PANEL_SIGN_HELP, "A notice of the empire. Open it whenever you like: it is also in the menu and on the map." },
+    { TR_ONLINE_PANEL_PREVIOUS, "Previous" },
+    { TR_ONLINE_PANEL_NEXT, "Next" },
+    { TR_ONLINE_PANEL_PAGE, "%1 of %2" },
+    { TR_ONLINE_PANEL_FIRST_PAGE, "This is the first page." },
+    { TR_ONLINE_PANEL_LAST_PAGE, "This is the last page." },
+    { TR_ONLINE_PANEL_DONE, "Done. The empire has accepted it." },
+    { TR_ONLINE_PANEL_NEEDS_CITY, "For this you need a city." },
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

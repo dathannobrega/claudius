@@ -4,7 +4,7 @@ use claudius_world::config::Config;
 use claudius_world::replay::replay;
 use claudius_world::rules::EmpireRules;
 use claudius_world::server::{identify, Server};
-use claudius_world::{db, economy, sensors, war};
+use claudius_world::{db, economy, panels, sensors, war};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,7 +15,7 @@ mod listener;
 const USAGE: &str = "usage: claudius-world [--config FILE] COMMAND
 
   run              runs the empire until SIGTERM or Ctrl-C
-  check-config     reads the configuration and the atlas, founds a city as a test, and shows the result
+  check-config     reads the configuration, the atlas and the panels, founds a city as a test, and shows the result
   audit            checks the books of the market and the armies, also while the empire is open
   sensors [DAYS]   how the game went in the last days (default: 7), also while the empire is open. Names nobody
   replay BATTLE    simulates a finished battle again and compares how it ends
@@ -80,8 +80,10 @@ async fn main() -> ExitCode {
     })
 }
 
-async fn run(config: Config) -> Result<ExitCode> {
+async fn run(mut config: Config) -> Result<ExitCode> {
     let places = atlas::read(&config.simulation.atlas, &config.simulation.maps)?;
+    config.panels.shown = panels::read(&config.panels.file)?;
+    tracing::info!(panels = panels::names(&config.panels.shown), "panels that everybody sees");
     let listener = listener::Listener::bind(&config).await?;
     let server = Server::start(config, Box::new(EmpireRules), &places, listener.identity()).await?;
     tracing::info!(address = %listener.address(), http = ?server.http, "the empire is open");
@@ -127,6 +129,7 @@ async fn stop_signal() -> Result<&'static str> {
 
 async fn check_config(mut config: Config) -> Result<ExitCode> {
     let places = atlas::read(&config.simulation.atlas, &config.simulation.maps)?;
+    let panels = panels::read(&config.panels.file)?;
     let sim_build = identify(&config).await?;
     if let Some(place) = places.first() {
         atlas::try_founding(&config, place).await?;
@@ -134,6 +137,7 @@ async fn check_config(mut config: Config) -> Result<ExitCode> {
     config.database.url = without_password(&config.database.url);
     println!("{}", toml::to_string(&config).context("showing the configuration")?);
     println!("# {} places in the atlas, simulation {sim_build}", places.len());
+    println!("# panels that everybody sees: {}", panels::names(&panels));
     Ok(ExitCode::SUCCESS)
 }
 

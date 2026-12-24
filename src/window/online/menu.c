@@ -4,6 +4,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "online/client/battle_info.h"
+#include "online/client/panels.h"
 #include "online/client/preferences.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
@@ -14,6 +15,7 @@
 #include "window/online/empire.h"
 #include "window/online/goals.h"
 #include "window/online/market.h"
+#include "window/online/panel.h"
 #include "window/online/ui.h"
 #include "window/popup_dialog.h"
 
@@ -21,10 +23,13 @@
 #define HEIGHT_BLOCKS 28
 #define BUTTON_WIDTH 224
 #define BUTTON_SPACING 35
+/** With one entry more, in a menu of the same size: it has to fit in the smallest screens */
+#define NARROW_SPACING 31
 
 static struct {
     int x;
     int y;
+    int spacing;
 } next;
 
 static void on_leave_confirmed(int is_accepted, int is_checked)
@@ -56,7 +61,7 @@ void window_online_menu_leave_city(void)
 static int entry_unless(const char *name, const uint8_t *text, int flags, const uint8_t *why_not)
 {
     int is_clicked = ui_button_unless(name, next.x, next.y, BUTTON_WIDTH, 27, text, flags, why_not);
-    next.y += BUTTON_SPACING;
+    next.y += next.spacing;
     return is_clicked;
 }
 
@@ -72,6 +77,7 @@ static void layout(void)
     ui_dialog(WIDTH_BLOCKS, HEIGHT_BLOCKS, translation_for(TR_ONLINE_EMPIRE), &next.x, &next.y);
     next.x += (WIDTH_BLOCKS * 16 - BUTTON_WIDTH) / 2;
     next.y += 58;
+    next.spacing = online_panels_count() ? NARROW_SPACING : BUTTON_SPACING;
     if (entry("continue", is_battle ? TR_ONLINE_BACK_TO_BATTLE : TR_ONLINE_BACK_TO_CITY)) {
         window_go_back();
         return;
@@ -96,6 +102,15 @@ static void layout(void)
     if (entry_unless("defence", translation_for(TR_ONLINE_DEFENCE_ORDERS), 0, why_not)) {
         window_online_defence_show();
         return;
+    }
+    if (online_panels_count()) {
+        int unread = online_panels_unread();
+        if (entry_unless("panels", unread ? online_text(TR_ONLINE_PANELS_UNREAD, online_text_number(unread), 0, 0) :
+            translation_for(TR_ONLINE_PANELS), unread ? UI_NEWS : 0, 0)) {
+            window_go_back();
+            window_online_panel_show();
+            return;
+        }
     }
     if (entry("options", TR_ONLINE_OPTIONS)) {
         window_go_back();

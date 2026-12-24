@@ -3,8 +3,8 @@
 mod script;
 
 use claudius_net::abi::{
-    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
-    ReplyCode, SocietyNoticeCode, State, WorkEvent,
+    BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, Language, MissionCode,
+    PeaceCode, ReplyCode, SocietyNoticeCode, State, WorkEvent,
 };
 use claudius_net::Client;
 use claudius_protocol::*;
@@ -492,6 +492,61 @@ async fn the_great_work() {
     guest.send(missing());
     player.until(EventType::Works).await;
     assert_eq!((player.client.work(), player.client.work_needs().len()), (None, 0));
+}
+
+/// The game goes on without a panel that it can not show, and a button that nobody ever described is not pressed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_panel_is_left_out() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    player.state(State::Online).await;
+    let words = |text: &str| Words { en: text.into(), es: format!("{text} es"), pt: format!("{text} pt") };
+    let panel = |name: &str| Panel {
+        name: name.into(),
+        title: words("Title"),
+        parts: vec![PanelPart::Number {
+            name: "loads".into(),
+            text: words("Loads"),
+            min: 1,
+            max: 9,
+            step: 1,
+            start: 2,
+        }],
+        buttons: vec![PanelButton { name: "sell".into(), text: words("Sell"), act: PanelAct::Ask, why_not: None }],
+    };
+    let good = |name| WorldUpdate::Panel(SealedPanel::new(&panel(name)).unwrap());
+    // half of one, a kind of part that nobody knows, and one whose text is an address
+    let bytes = encode(&panel("bad"));
+    let half = bytes[..bytes.len() / 2].to_vec();
+    let mut unknown = bytes.clone();
+    let part = unknown.windows(6).position(|bytes| bytes == b"\x05loads").unwrap() - 1;
+    unknown[part] = 77;
+    let address = encode(&Panel { title: words("www.example.org"), ..panel("bad") });
+    let wrong = [half, unknown, address].map(|bytes| WorldUpdate::Panel(SealedPanel::from_bytes(bytes)));
+    let [half, unknown, address] = wrong;
+    guest.world(vec![good("first"), half, unknown, address, good("second")]);
+    let mut reasons = Vec::new();
+    for _ in 0..3 {
+        reasons.push(player.until(EventType::PanelIgnored).await.text);
+    }
+    assert!(reasons[2].contains("address"), "{reasons:?}");
+    assert_eq!((player.client.panel_count(), player.client.state()), (2, State::Online));
+    let second = player.client.panel(1, Language::Portuguese).unwrap();
+    assert!(second.name.starts_with(b"second\0") && second.title.starts_with(b"Title pt\0"));
+
+    let numbers = || vec![PanelNumber { name: "loads".into(), value: 4 }];
+    let request = player.client.press_panel_button("second".into(), "sell".into(), numbers());
+    let what = PanelRequest::Press { panel: "second".into(), button: "sell".into(), numbers: numbers() };
+    assert_eq!(guest.next().await, ClientMessage::Panel { request: request as u32, what });
+    guest.reply(request, Err(RequestError::NoGoods));
+    assert_eq!(player.reply(request).await, (ReplyCode::NoGoods, 0));
+    for (panel, button) in [("", "sell"), ("second", ""), ("second", &"x".repeat(MAX_PANEL_NAME + 1)[..])] {
+        let request = player.client.press_panel_button(panel.into(), button.into(), numbers());
+        assert_eq!(player.reply(request).await, (ReplyCode::Invalid, 0));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

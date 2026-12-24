@@ -628,6 +628,7 @@ if(ONLINE)
         src/online/client/goals.c
         src/online/client/goods.c
         src/online/client/notices.c
+        src/online/client/panels.c
         src/online/client/preferences.c
         src/online/client/session.c
         src/online/client/society.c
@@ -648,6 +649,7 @@ if(ONLINE)
         src/window/online/market.c
         src/window/online/market_prices.c
         src/window/online/outside_view.c
+        src/window/online/panel.c
         src/window/online/menu.c
         src/window/online/notices.c
         src/window/online/report.c
@@ -669,6 +671,7 @@ if(ONLINE)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_net.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_goals.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_market.c)
+        list(APPEND ONLINE_CLIENT_FILES test/online/fake_panels.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_society.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_update.c)
         list(APPEND ONLINE_CLIENT_FILES test/online/fake_works.c)

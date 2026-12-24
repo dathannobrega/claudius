@@ -20,6 +20,7 @@
 #include "online/client/goals.h"
 #include "online/client/net.h"
 #include "online/client/notices.h"
+#include "online/client/panels.h"
 #include "online/client/session.h"
 #include "online/client/society.h"
 #include "online/client/text.h"
@@ -34,6 +35,7 @@
 #include "window/online/great_work.h"
 #include "window/online/market.h"
 #include "window/online/notices.h"
+#include "window/online/panel.h"
 #include "window/online/siege_window.h"
 #include "window/online/talk.h"
 #include "window/online/ui.h"
@@ -1617,6 +1619,25 @@ static void layout_filter(void)
     ui_block_mouse(0, y, data.width, FILTER_HEIGHT);
 }
 
+/** Only if the realm has something to say */
+static void layout_panels_button(int x, int y)
+{
+    if (!online_panels_count()) {
+        return;
+    }
+    int unread = online_panels_unread();
+    const uint8_t *text = unread ? online_text(TR_ONLINE_PANELS_UNREAD, online_text_number(unread), 0, 0) :
+        translation_for(TR_ONLINE_PANELS);
+    int width = ui_text_width(text, FONT_NORMAL_BLACK) + 24;
+    if (ui_is_drawing()) {
+        large_label_draw_bg(x, y, width, 26);
+    }
+    if (ui_button("panels", x, y, width, 26, text, unread ? UI_NEWS : 0)) {
+        ui_release_keyboard();
+        window_online_panel_show();
+    }
+}
+
 static void layout_chat(void)
 {
     int width = data.width - 16 < CHAT_MAX_WIDTH ? data.width - 16 : CHAT_MAX_WIDTH;
@@ -1632,6 +1653,7 @@ static void layout_chat(void)
         if (ui_button("open chat", x, y, 130, 26, text, unread ? UI_NEWS : 0)) {
             data.is_chat_open = 1;
         }
+        layout_panels_button(x + 138, y);
         return;
     }
     int y = screen_height() - CHAT_HEIGHT - 8;

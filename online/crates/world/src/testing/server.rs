@@ -55,6 +55,8 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     war.battle_duration = Duration::from_secs(600);
     war.shield.new_city = Duration::ZERO;
     war.shield.min_population = 0;
+    config.panels.file = concat!(env!("CARGO_MANIFEST_DIR"), "/src/testing/panels.toml").into();
+    config.panels.shown = crate::panels::read(&config.panels.file).expect("the panels of the tests");
     let plenty = Rate { per_second: 10_000.0, burst: 10_000.0 };
     let limits = &mut config.limits;
     limits.handshakes = plenty;

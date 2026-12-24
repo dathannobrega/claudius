@@ -1,8 +1,8 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
 use crate::{
-    GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate, WorkNotice,
-    WorkRequest, WorkUpdate,
+    GoalNotice, GoalRequest, GoalUpdate, PanelRequest, Resource, SealedPanel, SocietyNotice, SocietyRequest,
+    SocietyUpdate, WorkNotice, WorkRequest, WorkUpdate,
 };
 use serde::{Deserialize, Serialize};
 
@@ -158,6 +158,10 @@ pub enum ClientMessage {
     Works {
         request: u32,
         what: WorkRequest,
+    },
+    Panel {
+        request: u32,
+        what: PanelRequest,
     },
 }
 
@@ -404,6 +408,8 @@ pub enum WorldUpdate {
         city: CityId,
         loads: i32,
     },
+    /// A window that the server describes. When connecting come all that there are.
+    Panel(SealedPanel),
 }
 
 /// What the cities that the server governs ask and pay for a good.
@@ -971,6 +977,7 @@ impl Validate for ClientMessage {
             | ClientMessage::Reinforce { formations, .. } => limits.at_most(formations.len(), 20),
             ClientMessage::Chat { text } => limits.at_most(text.len(), MAX_CHAT * 4),
             ClientMessage::Society { what, .. } => what.validate(limits),
+            ClientMessage::Panel { what, .. } => what.validate(limits),
             _ => {}
         }
     }

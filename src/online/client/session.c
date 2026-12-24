@@ -594,6 +594,10 @@ static void handle_event(const cn_event *event)
         case CN_EVENT_NEWS:
             online_goods_handle_event(event);
             break;
+        case CN_EVENT_PANEL_IGNORED:
+            // the player can do nothing about it, and misses nothing that the game needs
+            log_error("The server sent a panel that this game does not understand. It is left out:", event->text, 0);
+            break;
         case CN_EVENT_ARMY_TOO_SMALL:
             online_notices_add(ONLINE_NOTICE_BAD, event->value ? online_text(TR_ONLINE_ARMY_TOO_SMALL, city,
                 online_text_number(event->value), online_text_number(event->extra)) :
