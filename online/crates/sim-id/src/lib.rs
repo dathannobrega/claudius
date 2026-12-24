@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 const SIMULATION_DIRS: [&str; 10] =
     ["building", "city", "core", "empire", "figure", "figuretype", "game", "map", "online", "scenario"];
 
-/// Only the game of the player has it: it may change without changing what a city does.
+/// These may change without changing what a city does. Only the game of the player has the first one. The other has what the game
+/// asks its copy of the city, see `src/online/query/room.h`.
 const CLIENT_DIR: &str = "src/online/client";
+const QUERY_DIR: &str = "src/online/query";
 
 /// Root of the C repository, given the manifest dir of a crate in `online/crates/*`.
 pub fn repository_root(manifest_dir: &Path) -> PathBuf {
@@ -23,7 +25,7 @@ pub fn simulation_files(root: &Path) -> Vec<PathBuf> {
     for dir in SIMULATION_DIRS {
         collect(&root.join("src").join(dir), &mut files);
     }
-    files.retain(|path| !path.starts_with(root.join(CLIENT_DIR)));
+    files.retain(|path| [CLIENT_DIR, QUERY_DIR].iter().all(|dir| !path.starts_with(root.join(dir))));
     files.sort_by_key(|path| relative_name(root, path));
     files
 }
@@ -86,9 +88,29 @@ mod tests {
         let root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
         let files: Vec<String> = simulation_files(&root).iter().map(|path| relative_name(&root, path)).collect();
         assert!(files.contains(&"src/online/sim.c".into()) && files.contains(&"src/core/random.c".into()));
-        assert!(files.is_sorted() && !files.iter().any(|name| name.starts_with("src/online/client/")));
-        assert!(root.join(CLIENT_DIR).is_dir());
+        assert!(files.is_sorted());
+        for dir in [CLIENT_DIR, QUERY_DIR] {
+            assert!(root.join(dir).is_dir() && !files.iter().any(|name| name.starts_with(dir)), "{dir}");
+        }
         let id = simulation_id(&root);
         assert!(id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit()), "{id}");
+    }
+
+    /// What does not count for the identity cannot decide anything: nothing of the simulation may call it. The exception is the
+    /// loop of the game, which has the window and is in no server.
+    #[test]
+    fn the_simulation_does_not_use_what_does_not_count() {
+        let root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
+        let mut found = Vec::new();
+        for path in simulation_files(&root) {
+            let content = std::fs::read(&path).unwrap();
+            for line in String::from_utf8_lossy(&content).lines().filter(|line| line.trim_start().starts_with('#')) {
+                if [CLIENT_DIR, QUERY_DIR].iter().any(|dir| line.contains(&dir["src/online".len()..])) {
+                    found.push(format!("{}: {line}", relative_name(&root, &path)));
+                }
+            }
+        }
+        let allowed = [r#"src/game/game.c: #include "online/client/session.h""#];
+        assert_eq!(found, allowed, "a city would change without changing the identity of the simulation");
     }
 }

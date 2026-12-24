@@ -56,12 +56,13 @@ layer. Nothing of the previous `src/network` and `src/multiplayer` code is reuse
 | `src/online/presentation.{c,h}` | Calculating the images of the map again, because the camera turned or a city was loaded, does not change the city |
 | `src/online/headless_platform.c`, `sim_headless.c` | Only in the worker: replaces SDL |
 | `src/online/image_groups.c` | Only in the worker: ids of the original images, made by `online/scripts/image-groups.py` |
+| `src/online/query/` | What the game asks its copy of the city, and changes nothing in it. [Not in the identity](#what-has-to-be-the-same) |
 | `src/online/client/` | Only in the desktop client: talks to `libclaudius_net` |
 | `src/window/online/` | Screens of the online game. All are made with `ui.c`, which also gives them the keyboard: a layout only names its parts, and `ui_button_unless()` says why a button is off |
 | `src/translation/language_choice.{c,h}` | [Which language](#languages) our texts are in |
-| `online/crates/sim-id` | Identity of the simulation, a hash of its sources |
+| `online/crates/sim-id` | [Identity of the simulation](#what-has-to-be-the-same), a hash of its sources |
 | `online/crates/sim-sys` | Compiles the engine for the worker, safe wrapper. `examples/simtool` runs a city from the shell |
-| `online/crates/protocol` | Messages between client and world, limits, framing |
+| `online/crates/protocol` | Messages between client and world, limits, framing. `messages.txt`: [since which version](#what-has-to-be-the-same) each one exists |
 | `online/crates/ipc` | Messages between world and worker |
 | `online/crates/worker` | `claudius-sim-worker` |
 | `online/crates/transport` | QUIC, TLS over TCP, server identity |
@@ -503,6 +504,36 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 ## New versions
 
 The game replaces itself with the last release: `RELEASES.md`. Nothing of it is part of the simulation.
+
+### What has to be the same
+
+A game enters a server when two things are right. The less that they ask for, the fewer the days on which everybody is updated together.
+
+- **The simulation is the same.** `online/crates/sim-id` makes its identity from the C sources that can change a city. Two directories of
+  `src/online` do not count: `client`, and `query`, which has what the game asks its copy of the city, such as how many loads would
+  still fit. A new question goes to `query` if only the game asks it and if it leaves the city as it was; what the city itself needs
+  to go on is simulation. Two tests guard the border: nothing of the simulation includes something from there (`sim-id`), and
+  `sim-sys/tests/queries.rs` asks every question that is declared in those headers in each of 1700 ticks and compares the city with
+  one that nobody asked. A question that is not in the test makes it fail.
+- **Each side understands the protocol of the other.** `PROTOCOL_VERSION` is what a program speaks, and `OLDEST_PROTOCOL` the oldest version
+  of the other side that it still talks to. The game says its version in `Hello` and the server in `Challenge`, and both keep to the
+  lower one. Whoever knows more leaves out what the other does not know: the server in `Peer`, through which everything passes that
+  a player gets, and the game in `Client::send`, where the player reads that the server is of an older version.
+
+How to add something to the messages:
+
+1. A new variant at the end of an enum (postcard writes its place, not its name). What already exists never changes, not even with one
+   more field: a new variant is the way to say it in another manner.
+2. If the players already have the current version, `PROTOCOL_VERSION` grows by one.
+3. `UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages` writes in `messages.txt` since which version it exists. From
+   there `Dialect` knows what an older game cannot read. Nobody has to remember it: without this the test fails.
+4. An older game does not hear of it, so the rules cannot count on that it did. If somebody waits for an answer, the older game gets
+   the nearest one that it knows (`Dialect::translate`).
+
+`.ci_scripts/messages_check.sh` compares the list with that of the last release. If something has to change that the players already have,
+`OLDEST_PROTOCOL` grows too, and that is an update day. `Hello` and `Goodbye` never change, so that also then each side can say what is
+wrong. `tests/world/versions.rs` plays with a game of the last version on a server of the next one, and
+`Dialect::of_the_future` makes such a server from what exists today.
 
 ## The world server
 

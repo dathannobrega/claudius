@@ -3,9 +3,9 @@ use crate::worker::Worker;
 use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Engine, Request, Response};
 use claudius_protocol::{
-    auth_transcript, decode, encode, AccountId, Away, City, CityId, ClientMessage, CloseReason, GoodbyeReason, Hello,
-    Notice, ReplyValue, RequestError, ServerMessage, SimInput, Slot, SlotId, StreamKey, Turn, Welcome, WorldUpdate,
-    HASH_INTERVAL_TICKS, PROTOCOL_VERSION,
+    auth_transcript, decode, encode, AccountId, Away, City, CityId, ClientMessage, CloseReason, Dialect, GoodbyeReason,
+    Hello, Notice, ReplyValue, RequestError, ServerMessage, SimInput, Slot, SlotId, StreamKey, Turn, Welcome,
+    WorldUpdate, HASH_INTERVAL_TICKS, PROTOCOL_VERSION,
 };
 use claudius_transport::{Connection, Incoming};
 use ed25519_dalek::{Signer, SigningKey};
@@ -183,17 +183,27 @@ pub struct Player {
     pub name: String,
     pub identity: [u8; 32],
     pub sim_build: String,
+    /// The version of the game. It breaks if it hears something that came later.
+    pub protocol: u16,
+    /// Who knows what came with each version.
+    pub dialect: Dialect,
 }
 
 impl Player {
     pub fn new(name: &str) -> Player {
-        let key = SigningKey::from_bytes(&rand::random());
-        Player { key, name: name.into(), identity: [7; 32], sim_build: "fake".into() }
+        Player {
+            key: SigningKey::from_bytes(&rand::random()),
+            name: name.into(),
+            identity: [7; 32],
+            sim_build: "fake".into(),
+            protocol: PROTOCOL_VERSION,
+            dialect: Dialect::default(),
+        }
     }
 
     pub fn hello(&self) -> Hello {
         Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol: self.protocol,
             sim_build: self.sim_build.clone(),
             public_key: self.key.verifying_key().to_bytes(),
             name: self.name.clone(),
@@ -211,6 +221,8 @@ impl Player {
     pub async fn connect(&self, connection: Connection, copy: Copy) -> Result<TestClient, Option<GoodbyeReason>> {
         let mut client = TestClient {
             connection,
+            protocol: self.protocol,
+            dialect: self.dialect,
             account: 0,
             cities: Vec::new(),
             slots: BTreeMap::new(),
@@ -231,7 +243,7 @@ impl Player {
         client.send(&ClientMessage::Hello(self.hello()));
         loop {
             match client.receive().await {
-                Ok(Some(ServerMessage::Challenge { nonce })) => client.send(&self.sign(&nonce)),
+                Ok(Some(ServerMessage::Challenge { nonce, .. })) => client.send(&self.sign(&nonce)),
                 Ok(Some(ServerMessage::Welcome(Welcome { account, cities, .. }))) => {
                     client.account = account;
                     client.cities = cities;
@@ -247,6 +259,8 @@ impl Player {
 
 pub struct TestClient {
     connection: Connection,
+    protocol: u16,
+    dialect: Dialect,
     pub account: AccountId,
     pub cities: Vec<CityId>,
     pub slots: BTreeMap<SlotId, Slot>,
@@ -305,6 +319,8 @@ impl TestClient {
             }
             Some(Incoming::Control(bytes)) => decode::<ServerMessage>(&bytes).context("message of the server")?,
         };
+        // a game cannot read what came after it, and has to leave
+        ensure!(self.dialect.is_known(&message, self.protocol), "too new for version {}: {message:?}", self.protocol);
         match message.clone() {
             ServerMessage::Goodbye { reason, .. } => self.goodbye = Some(reason),
             ServerMessage::Reply { request, result } => {

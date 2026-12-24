@@ -281,6 +281,7 @@ fn types_are_those_of_the_headers() {
         CN_REPLY_NOT_ALLIED = ReplyCode::NotAllied,
         CN_REPLY_CAMP_FULL = ReplyCode::CampFull,
         CN_REPLY_EMPIRE_QUOTA_EXCEEDED = ReplyCode::EmpireQuotaExceeded,
+        CN_REPLY_REALM_TOO_OLD = ReplyCode::RealmTooOld,
         CN_CLOSE_LEFT = CloseCode::Left,
         CN_CLOSE_BESIEGED = CloseCode::Besieged,
         CN_CLOSE_BATTLE_OVER = CloseCode::BattleOver,

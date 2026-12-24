@@ -5,7 +5,7 @@
 use crate::abi::*;
 use crate::client::{Client, Event, Settings, Timing};
 use crate::text::to_c;
-use claudius_protocol::{SimInput, SocietyRequest, StreamKey, MAX_ARGS};
+use claudius_protocol::{Dialect, SimInput, SocietyRequest, StreamKey, MAX_ARGS};
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, CStr as RustCStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -105,7 +105,8 @@ pub unsafe extern "C" fn cn_init(data_dir: *const c_char, sim_build_id: *const c
         let mut library = library();
         // ends the old one first, they share the files
         *library = None;
-        let client = Client::new(Settings { data_dir, sim_build, timing: Timing::default() }).ok()?;
+        let (timing, dialect) = (Timing::default(), Dialect::default());
+        let client = Client::new(Settings { data_dir, sim_build, timing, dialect }).ok()?;
         *library = Some(Library { client, data: Vec::new() });
         Some(())
     }));

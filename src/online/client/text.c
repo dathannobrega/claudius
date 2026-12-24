@@ -219,7 +219,7 @@ const uint8_t *online_text_legion(int name_group, int name_id)
 
 const uint8_t *online_text_reply(int reply_code)
 {
-    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_EMPIRE_QUOTA_EXCEEDED) {
+    if (reply_code <= CN_REPLY_OK || reply_code > CN_REPLY_REALM_TOO_OLD) {
         reply_code = CN_REPLY_INTERNAL;
     }
     return translation_for(TR_ONLINE_REPLY_NOT_FOUND + reply_code - CN_REPLY_NOT_FOUND);

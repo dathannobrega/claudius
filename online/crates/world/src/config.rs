@@ -7,6 +7,7 @@ use crate::society::SocietyConfig;
 use crate::war::WarConfig;
 use crate::works::WorksConfig;
 use anyhow::{ensure, Context, Result};
+use claudius_protocol::Dialect;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -32,6 +33,9 @@ pub struct Config {
     pub goals: GoalsConfig,
     pub society: SocietyConfig,
     pub works: WorksConfig,
+    /// Not in the file. The tests pretend that the server is newer than a game.
+    #[serde(skip)]
+    pub dialect: Dialect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

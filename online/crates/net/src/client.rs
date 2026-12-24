@@ -42,6 +42,7 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub sim_build: String,
     pub timing: Timing,
+    pub dialect: Dialect,
 }
 
 #[derive(Clone, Debug)]
@@ -118,6 +119,8 @@ enum Pending {
 
 struct Link {
     sender: Sender,
+    /// In which the server and we talk. It may be older than ours.
+    version: u16,
     is_quic: bool,
     commands: u32,
 }
@@ -126,6 +129,7 @@ pub struct Client {
     commands: mpsc::UnboundedSender<Command>,
     updates: QueueReceiver<Update>,
     thread: Option<std::thread::JoinHandle<()>>,
+    dialect: Dialect,
     session: u32,
 
     state: State,
@@ -161,6 +165,7 @@ impl Client {
         let known = KnownServers::load(settings.data_dir.join("known_servers"))?;
         let clock = Clock::new();
         let (updates, receiver) = queue();
+        let dialect = settings.dialect;
         let context = Arc::new(Context {
             settings,
             player,
@@ -180,6 +185,7 @@ impl Client {
             commands,
             updates: receiver,
             thread: Some(thread),
+            dialect,
             session: 0,
             state: State::Offline,
             error: ErrorCode::None,
@@ -369,10 +375,10 @@ impl Client {
                 self.set_state(State::ConfirmServer);
             }
             UpdateKind::LoggingIn => self.set_state(State::LoggingIn),
-            UpdateKind::Welcome { welcome, sender, is_quic } => {
+            UpdateKind::Welcome { welcome, sender, version, is_quic } => {
                 self.server_name = shorten(welcome.server_name, crate::abi::NAME_SIZE - 1);
                 self.next_world = Some(World::new(welcome.account));
-                self.link = Some(Link { sender, is_quic, commands: 0 });
+                self.link = Some(Link { sender, version, is_quic, commands: 0 });
             }
             UpdateKind::Message(message) => self.message(message),
             UpdateKind::Snapshot { bulk, data } => self.playback.snapshot(bulk, data, Instant::now()),
@@ -926,8 +932,13 @@ impl Client {
             return self.refuse(ReplyCode::RateLimited);
         }
         let request = self.new_request();
+        let message = message(request as u32, arguments);
+        if !self.is_known(&message) {
+            self.reply(request, ReplyCode::RealmTooOld, 0);
+            return request;
+        }
         self.pending.insert(request, Pending::Asked);
-        self.send(&message(request as u32, arguments));
+        self.send(&message);
         request
     }
 
@@ -943,8 +954,14 @@ impl Client {
         self.last_request
     }
 
+    /// Whether the server is new enough to read it.
+    fn is_known(&self, message: &ClientMessage) -> bool {
+        self.link.as_ref().is_none_or(|link| self.dialect.is_known(message, link.version))
+    }
+
     fn send(&mut self, message: &ClientMessage) {
-        if let Some(link) = &self.link {
+        // a server that cannot read a message ends the connection
+        if let Some(link) = self.link.as_ref().filter(|_| self.is_known(message)) {
             if link.sender.send(encode(message)).is_err() {
                 // the network thread notices, and connects again
                 link.sender.close();

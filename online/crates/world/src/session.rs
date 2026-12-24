@@ -6,17 +6,17 @@
 
 use crate::empire::Outgoing;
 use crate::limits::Bucket;
+use crate::peer::Peer;
 use crate::server::Server;
 use crate::stage::{ConnectionId, StageMessage, Watcher};
 use crate::supervisor::Seat;
 use crate::{atlas, empire, missed, society};
 use anyhow::Result;
 use claudius_protocol::{
-    auth_transcript, decode, encode, kinds, AccountId, CityId, ClientMessage, GoalRequest, GoodbyeReason, Hello,
-    ReplyValue, RequestError, ServerMessage, SocietyRequest, StreamKey, Welcome, WorldUpdate, MAX_FRAME,
-    PROTOCOL_VERSION,
+    auth_transcript, decode, kinds, AccountId, CityId, ClientMessage, GoalRequest, GoodbyeReason, Hello, ReplyValue,
+    RequestError, ServerMessage, SocietyRequest, StreamKey, Welcome, WorldUpdate,
 };
-use claudius_transport::{Connection, Incoming, Receiver, SendError, Sender};
+use claudius_transport::{Connection, Incoming, Receiver, SendError};
 use ed25519_dalek::{Signature, VerifyingKey};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -26,7 +26,6 @@ use tokio_postgres::error::SqlState;
 
 /// Requests of one player that may wait for their turn.
 const MAX_WAITING_REQUESTS: usize = 32;
-const UPDATES_PER_MESSAGE: usize = 200;
 
 /// Why a connection ends.
 enum End {
@@ -62,16 +61,18 @@ pub async fn serve(server: Arc<Server>, connection: Connection) {
     let id: ConnectionId = NEXT.fetch_add(1, Ordering::Relaxed);
     let metrics = server.world.metrics();
     metrics.connections.add(1);
-    let Connection { kind, peer, sender, mut receiver } = connection;
+    let Connection { kind, peer: address, sender, mut receiver } = connection;
+    let mut peer = Peer::new(sender, server.world.config.dialect);
 
     let timeout = server.world.config.limits.handshake_timeout;
     let login =
-        tokio::time::timeout(timeout, log_in(&server, &sender, &mut receiver)).await.unwrap_or(Err(End::Closed));
+        tokio::time::timeout(timeout, log_in(&server, &mut peer, &mut receiver)).await.unwrap_or(Err(End::Closed));
     let end = match login {
         Ok(login) => {
-            tracing::info!(connection = id, ?kind, %peer, account = login.account, name = login.name, "player connected");
             let account = login.account;
-            let end = play(&server, id, login, &sender, &mut receiver).await;
+            tracing::info!(connection = id, ?kind, peer = %address, account, name = login.name, protocol = peer.version(),
+                "player connected");
+            let end = play(&server, id, login, &peer, &mut receiver).await;
             tracing::info!(connection = id, account, "player gone");
             end
         }
@@ -86,18 +87,14 @@ pub async fn serve(server: Arc<Server>, connection: Connection) {
             GoodbyeReason::Misbehaving => metrics.peers_misbehaving_total.inc(),
             _ => {}
         }
-        tracing::debug!(connection = id, %peer, ?reason, detail, "goodbye");
-        let _ = sender.send(encode(&ServerMessage::Goodbye { reason, detail }));
+        tracing::debug!(connection = id, peer = %address, ?reason, detail, "goodbye");
+        let _ = peer.send(&ServerMessage::Goodbye { reason, detail });
     }
-    sender.close();
+    peer.close();
     // without a receiver the transport may give up on the last words, but whoever does not read them cannot stay for ever
-    let _ = tokio::time::timeout(LAST_WORDS, sender.finished()).await;
+    let _ = tokio::time::timeout(LAST_WORDS, peer.finished()).await;
     drop(receiver);
     metrics.connections.add(-1);
-}
-
-fn send(sender: &Sender, message: &ServerMessage) -> Result<(), End> {
-    Ok(sender.send(encode(message))?)
 }
 
 async fn next_message(receiver: &mut Receiver) -> Result<ClientMessage, End> {
@@ -111,18 +108,19 @@ async fn next_message(receiver: &mut Receiver) -> Result<ClientMessage, End> {
     }
 }
 
-async fn log_in(server: &Server, sender: &Sender, receiver: &mut Receiver) -> Result<Login, End> {
+async fn log_in(server: &Server, peer: &mut Peer, receiver: &mut Receiver) -> Result<Login, End> {
     let ClientMessage::Hello(hello) = next_message(receiver).await? else {
         return goodbye(GoodbyeReason::Misbehaving, "say hello first");
     };
-    if hello.protocol != PROTOCOL_VERSION {
-        return goodbye(GoodbyeReason::ProtocolMismatch, format!("the server speaks version {PROTOCOL_VERSION}"));
+    let dialect = server.world.config.dialect;
+    if !peer.agree_on(hello.protocol) {
+        return goodbye(GoodbyeReason::ProtocolMismatch, format!("the server speaks the versions {dialect:?}"));
     }
     if hello.sim_build != server.world.sim_build {
         return goodbye(GoodbyeReason::SimulationMismatch, server.world.sim_build.clone());
     }
     let nonce: [u8; 32] = rand::random();
-    send(sender, &ServerMessage::Challenge { nonce })?;
+    peer.send(&ServerMessage::Challenge { nonce, protocol: dialect.newest })?;
     let ClientMessage::Auth { signature: (first, second) } = next_message(receiver).await? else {
         return goodbye(GoodbyeReason::Misbehaving, "the challenge was not answered");
     };
@@ -174,7 +172,7 @@ async fn find_account(server: &Server, hello: &Hello) -> Result<Result<Login, En
     Ok(Ok(Login { account, name: row.get(1), cities }))
 }
 
-async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sender, receiver: &mut Receiver) -> End {
+async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, peer: &Peer, receiver: &mut Receiver) -> End {
     let account = login.account;
     let Some(kicked) = server.players.enter(account, id) else {
         return End::Goodbye(GoodbyeReason::ServerFull, String::new());
@@ -195,10 +193,10 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             server_time: empire::now(),
             cities: login.cities,
         };
-        send(sender, &ServerMessage::Welcome(welcome))?;
+        peer.send(&ServerMessage::Welcome(welcome))?;
         // whoever knows the world hears what is said from then on
         let talk = server.players.listen();
-        let updates = match send_world(server, account, sender).await {
+        let updates = match send_world(server, account, peer).await {
             Ok(updates) => updates?,
             Err(error) => {
                 tracing::error!(account, error = format!("{error:#}"), "cannot send the world");
@@ -212,7 +210,7 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             id,
             account,
             name: login.name,
-            sender: sender.clone(),
+            peer: peer.clone(),
             seat: seat.clone(),
             replies,
         };
@@ -223,7 +221,7 @@ async fn play(server: &Arc<Server>, id: ConnectionId, login: Login, sender: &Sen
             server,
             id,
             account,
-            sender,
+            peer,
             seat: &seat,
             requests,
             command_limit: Bucket::new(limits.commands, now),
@@ -261,7 +259,7 @@ async fn show_presence(server: &Server, account: AccountId) {
 type Updates = broadcast::Receiver<Arc<Vec<Outgoing>>>;
 
 /// Subscribes and reads everything inside the same unit: nothing is committed in between, so nothing is lost or repeated.
-async fn send_world(server: &Server, account: AccountId, sender: &Sender) -> Result<Result<Updates, End>> {
+async fn send_world(server: &Server, account: AccountId, peer: &Peer) -> Result<Result<Updates, End>> {
     let unit = server.world.empire.begin().await?;
     let updates = server.world.empire.subscribe();
     let mut world: Vec<WorldUpdate> = atlas::slots(&unit).await?.into_iter().map(WorldUpdate::Slot).collect();
@@ -270,38 +268,18 @@ async fn send_world(server: &Server, account: AccountId, sender: &Sender) -> Res
     let chat = society::chat_history(&unit, account).await?;
     unit.rollback().await?;
     // what was said before comes before the end of the world, and so the client knows that it is not new
-    let sent = send_updates(sender, world)
-        .and_then(|()| chat.iter().try_for_each(|line| send(sender, line)))
-        .and_then(|()| send_updates(sender, vec![WorldUpdate::SyncDone]));
-    Ok(sent.map(|()| updates))
-}
-
-fn send_updates(sender: &Sender, mut updates: Vec<WorldUpdate>) -> Result<(), End> {
-    while !updates.is_empty() {
-        let mut count = updates.len().min(UPDATES_PER_MESSAGE);
-        let (message, rest) = loop {
-            let rest = updates.split_off(count);
-            let message = encode(&ServerMessage::World(updates));
-            if message.len() <= MAX_FRAME || count == 1 {
-                break (message, rest);
-            }
-            // does not happen with the current types, but a frame that is too large would end the connection
-            let Ok(ServerMessage::World(mut all)) = decode(&message) else { return Err(End::Closed) };
-            all.extend(rest);
-            updates = all;
-            count /= 2;
-        };
-        sender.send(message)?;
-        updates = rest;
-    }
-    Ok(())
+    let sent = peer
+        .send_updates(world)
+        .and_then(|()| chat.iter().try_for_each(|line| peer.send(line)))
+        .and_then(|()| peer.send_updates(vec![WorldUpdate::SyncDone]));
+    Ok(sent.map(|()| updates).map_err(End::from))
 }
 
 struct Session<'a> {
     server: &'a Arc<Server>,
     id: ConnectionId,
     account: AccountId,
-    sender: &'a Sender,
+    peer: &'a Peer,
     seat: &'a Seat,
     requests: mpsc::Sender<ClientMessage>,
     command_limit: Bucket,
@@ -338,10 +316,10 @@ impl Session<'_> {
                     // some updates were lost, and the client has to start over
                     Err(_) => return Err(End::Closed),
                 },
-                Some(reply) = replies.recv() => send(self.sender, &reply)?,
+                Some(reply) = replies.recv() => self.peer.send(&reply)?,
                 message = talk.recv() => {
                     if let Ok(message) = message {
-                        send(self.sender, &message)?;
+                        self.peer.send(&message)?;
                     }
                 }
                 message = next_message(receiver) => {
@@ -364,18 +342,18 @@ impl Session<'_> {
                 Outgoing::World(update) => updates.push(update.clone()),
                 Outgoing::Private(account, update) if *account == self.account => updates.push(update.clone()),
                 Outgoing::Notice(account, notice) if *account == self.account => {
-                    send_updates(self.sender, std::mem::take(&mut updates))?;
-                    send(self.sender, &ServerMessage::Notice(notice.clone()))?;
+                    self.peer.send_updates(std::mem::take(&mut updates))?;
+                    self.peer.send(&ServerMessage::Notice(notice.clone()))?;
                 }
                 Outgoing::Chat(line) => {
-                    send_updates(self.sender, std::mem::take(&mut updates))?;
-                    send(self.sender, line)?;
+                    self.peer.send_updates(std::mem::take(&mut updates))?;
+                    self.peer.send(line)?;
                 }
                 Outgoing::Unknown => return Err(End::Closed),
                 _ => {}
             }
         }
-        send_updates(self.sender, updates)
+        Ok(self.peer.send_updates(updates)?)
     }
 
     fn on_message(&mut self, message: ClientMessage) -> Result<(), End> {
@@ -391,7 +369,7 @@ impl Session<'_> {
                 goodbye(GoodbyeReason::Misbehaving, "already logged in")
             }
             ClientMessage::Ping { nonce } => {
-                send(self.sender, &ServerMessage::Pong { nonce, server_time: empire::now() })
+                Ok(self.peer.send(&ServerMessage::Pong { nonce, server_time: empire::now() })?)
             }
             ClientMessage::Chat { text } => {
                 let is_allowed = self.chat_limit.take(now);
@@ -414,7 +392,7 @@ impl Session<'_> {
                 } else {
                     RequestError::NotInCity
                 };
-                send(self.sender, &ServerMessage::CommandRefused { seq, reason: refused })
+                Ok(self.peer.send(&ServerMessage::CommandRefused { seq, reason: refused })?)
             }
             ClientMessage::Resync => {
                 // a snapshot is expensive, for the server and for the line
@@ -438,7 +416,7 @@ impl Session<'_> {
                 match number {
                     Some(request) => {
                         let result = Err(RequestError::RateLimited);
-                        send(self.sender, &ServerMessage::Reply { request, result })
+                        Ok(self.peer.send(&ServerMessage::Reply { request, result })?)
                     }
                     // the player would stay in the city without knowing it
                     None => goodbye(GoodbyeReason::Misbehaving, "too many requests"),
@@ -493,7 +471,7 @@ struct Clerk {
     id: ConnectionId,
     account: AccountId,
     name: String,
-    sender: Sender,
+    peer: Peer,
     seat: Seat,
     replies: mpsc::UnboundedSender<ServerMessage>,
 }
@@ -539,7 +517,7 @@ impl Clerk {
                     Some(_) => {
                         // entering is what makes him present
                         if let Some(away) = missed::report(world, self.account, *city).await? {
-                            let _ = send(&self.sender, &ServerMessage::Away(away));
+                            let _ = self.peer.send(&ServerMessage::Away(away));
                         }
                         self.enter(StreamKey::City(*city), kinds::FACTION_CITY, *request);
                         Ok(None)
@@ -578,7 +556,7 @@ impl Clerk {
             connection: self.id,
             account: self.account,
             faction,
-            sender: self.sender.clone(),
+            peer: self.peer.clone(),
             metrics: self.server.world.empire.metrics().clone(),
             seat: self.seat.clone(),
             ticket: self.seat.reserve(),

@@ -1,6 +1,6 @@
 use crate::Game;
 use anyhow::Result;
-use claudius_protocol::{ClientMessage, GoodbyeReason, RequestError, StreamKey};
+use claudius_protocol::{ClientMessage, GoodbyeReason, RequestError, StreamKey, OLDEST_PROTOCOL};
 use claudius_world::testing::{Copy, Player, TestClient};
 use std::time::Duration;
 
@@ -91,7 +91,7 @@ async fn wrong_version_and_wrong_order() -> Result<()> {
     };
     let encode = |message: &ClientMessage| claudius_protocol::encode(message);
     let mut old = player.hello();
-    old.protocol += 1;
+    old.protocol = OLDEST_PROTOCOL - 1;
     assert_eq!(talk(vec![encode(&ClientMessage::Hello(old))]).await?, Some(GoodbyeReason::ProtocolMismatch));
     let hello = encode(&ClientMessage::Hello(player.hello()));
     assert_eq!(talk(vec![encode(&player.sign(&[0; 32]))]).await?, Some(GoodbyeReason::Misbehaving));

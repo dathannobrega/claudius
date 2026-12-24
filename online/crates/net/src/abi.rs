@@ -112,6 +112,8 @@ pub enum ReplyCode {
     NotAllied,
     CampFull,
     EmpireQuotaExceeded,
+    /// Ours: the server would not understand the request.
+    RealmTooOld,
 }
 
 impl From<RequestError> for ReplyCode {

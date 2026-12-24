@@ -1,7 +1,8 @@
 use crate::metrics::Metrics;
+use crate::peer::Peer;
 use crate::supervisor::Seat;
-use claudius_protocol::{encode, AccountId, CloseReason, ReplyValue, RequestError, ServerMessage, StreamKey};
-use claudius_transport::{SendError, Sender};
+use claudius_protocol::{AccountId, CloseReason, ReplyValue, RequestError, ServerMessage, StreamKey};
+use claudius_transport::SendError;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ pub struct Watcher {
     pub account: AccountId,
     /// Whose commands it sends.
     pub faction: u8,
-    pub sender: Sender,
+    pub peer: Peer,
     pub metrics: Arc<Metrics>,
     /// Where the player finds the stage.
     pub seat: Seat,
@@ -29,11 +30,7 @@ pub struct Watcher {
 impl Watcher {
     /// `false` if the connection is of no use any more. The session notices by itself.
     pub fn send(&self, message: &ServerMessage) -> bool {
-        self.send_encoded(encode(message).into())
-    }
-
-    pub fn send_encoded(&self, message: bytes::Bytes) -> bool {
-        self.check(self.sender.send(message))
+        self.check(self.peer.send(message))
     }
 
     pub fn check(&self, result: Result<(), SendError>) -> bool {
@@ -44,7 +41,7 @@ impl Watcher {
                 if error == SendError::TooSlow {
                     self.metrics.peers_too_slow_total.inc();
                 }
-                self.sender.close();
+                self.peer.close();
             }
         }
         result.is_ok()

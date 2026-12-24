@@ -40,7 +40,7 @@ typedef enum {
     CN_ERROR_BAD_ADDRESS,
     CN_ERROR_UNREACHABLE,
     CN_ERROR_SERVER_CHANGED,   /**< The server's identity is not the one we know: possible attack */
-    CN_ERROR_UPDATE_NEEDED,    /**< Protocol or simulation differ */
+    CN_ERROR_UPDATE_NEEDED,    /**< Another simulation, or a protocol that is too old for the other side */
     CN_ERROR_NAME_INVALID,
     CN_ERROR_NAME_TAKEN,
     CN_ERROR_SERVER_FULL,
@@ -113,7 +113,8 @@ typedef enum {
     CN_REPLY_NEIGHBOUR,
     CN_REPLY_NOT_ALLIED,
     CN_REPLY_CAMP_FULL,      /**< Allies have as many legions in the city, or on their way to it, as there is room for */
-    CN_REPLY_EMPIRE_QUOTA_EXCEEDED /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
+    CN_REPLY_EMPIRE_QUOTA_EXCEEDED, /**< the other cities were faster. CN_REPLY_QUOTA_EXCEEDED: this one has used up its part */
+    CN_REPLY_REALM_TOO_OLD   /**< The server is of an older version and does not know this. It was not sent */
 } cn_reply_code;
 
 typedef enum {

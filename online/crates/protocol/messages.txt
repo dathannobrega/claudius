@@ -1,0 +1,320 @@
+# Everything that travels between the games and the server, and since which version of the protocol.
+# Written by: UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages. See tests/messages.rs
+11 type AccountId = i64
+11 struct Alliance { id: AllianceId, name: String, founder: AccountId, members: Vec<AccountId> }
+11 type AllianceId = i64
+11 struct Away { city: CityId, since: Option<Millis>, tick: u32, population: i32, treasury: i32, missed: Vec<Missed> }
+11 struct Battle { id: BattleId, march: MarchId, attacker: AccountId, defender: AccountId, city: CityId, started: Millis, ends: Millis, outcome: Option<BattleOutcome>, helpers: Vec<Helper> }
+11 type BattleId = i64
+11 struct BattleOutcome { attacker_won: bool, reason: i32, attacker_losses: i32, defender_losses: i32, ally_losses: i32, buildings_destroyed: i32, loot: Vec<(Resource,i32)> }
+11 struct Blockade { id: BlockadeId, port: CityId, from: CityId, soldiers: i32, started: Millis, ends: Millis }
+11 BlockadeEnd::TimeOver
+11 BlockadeEnd::Recalled
+11 BlockadeEnd::Broken
+11 BlockadeEnd::Defeated
+11 BlockadeEnd::Shielded
+11 type BlockadeId = i64
+11 struct City { id: CityId, slot: SlotId, name: String, owner: AccountId, owner_name: String, population: i32, online: bool, shield_until: Option<Millis>, siege_window_start: u16, siege_window_minutes: u16, truce_until: Option<Millis>, blockade_soldiers: i32, neighbour: u8, allied_legions: i32, allied_soldiers: i32 }
+11 type CityId = i64
+11 ClientMessage::Hello(Hello)
+11 ClientMessage::Auth { signature: ([u8;32],[u8;32]) }
+11 ClientMessage::FoundCity { request: u32, slot: SlotId, name: String }
+11 ClientMessage::EnterCity { request: u32, city: CityId }
+11 ClientMessage::LeaveCity
+11 ClientMessage::Command { seq: u32, input: SimInput }
+11 ClientMessage::Resync
+11 ClientMessage::HashReport { tick: u32, hash: u64 }
+11 ClientMessage::PlaceOrder { request: u32, city: CityId, side: Side, resource: Resource, quantity: i32, unit_price: i32 }
+11 ClientMessage::CancelOrder { request: u32, order: OrderId }
+11 ClientMessage::TradeWithRome { request: u32, city: CityId, side: Side, resource: Resource, quantity: i32 }
+11 ClientMessage::SendMarch { request: u32, from: CityId, to: CityId, formations: Vec<i32>, demand: Option<Resource> }
+11 ClientMessage::RecallMarch { request: u32, march: MarchId }
+11 ClientMessage::EnterBattle { request: u32, battle: BattleId }
+11 ClientMessage::SetSiegeWindow { request: u32, city: CityId, start_minute: u16 }
+11 ClientMessage::Chat { text: String }
+11 ClientMessage::Ping { nonce: u32 }
+11 ClientMessage::SendFleet { request: u32, from: CityId, to: CityId, formations: Vec<i32>, mission: Mission }
+11 ClientMessage::Society { request: u32, what: SocietyRequest }
+11 ClientMessage::Goals { request: u32, what: GoalRequest }
+11 ClientMessage::Reinforce { request: u32, from: CityId, to: CityId, formations: Vec<i32> }
+11 ClientMessage::Works { request: u32, what: WorkRequest }
+11 CloseReason::Left
+11 CloseReason::Besieged(BattleId)
+11 CloseReason::BattleOver
+11 CloseReason::ServerError
+11 CloseReason::Idle
+11 Conversation::Alliance
+11 Conversation::Player(AccountId)
+11 struct Garrison { legions: i32, soldiers: i32, towers: i32, has_walls: bool, loot: i32 }
+11 GoalNotice::SeasonOver { number: i32 }
+11 GoalNotice::Fulfilled { city: CityId, request: RomanRequest, paid: i32 }
+11 GoalNotice::Title { season: i32, ranking: Ranking, place: u8 }
+11 GoalRequest::Exchange { id: RequestId }
+11 GoalRequest::Rankings
+11 GoalRequest::HallOfFame
+11 GoalUpdate::Season { number: i32, ends: Millis }
+11 GoalUpdate::Requests { city: CityId, requests: Vec<RomanRequest>, next: Option<Millis>, exchange: Millis, paid: i32, most: i32 }
+11 GoalUpdate::Glory { season: i64, total: i64 }
+11 GoalUpdate::Titles(Vec<Title>)
+11 GoalUpdate::Ranking { ranking: Ranking, top: Vec<Standing>, place: i32, value: i64 }
+11 GoalUpdate::HallOfFame(Vec<Title>)
+11 GoodbyeReason::ProtocolMismatch
+11 GoodbyeReason::SimulationMismatch
+11 GoodbyeReason::BadSignature
+11 GoodbyeReason::NameInvalid
+11 GoodbyeReason::NameTaken
+11 GoodbyeReason::ServerFull
+11 GoodbyeReason::Replaced
+11 GoodbyeReason::TooSlow
+11 GoodbyeReason::Misbehaving
+11 GoodbyeReason::ShuttingDown
+11 struct Hello { protocol: u16, sim_build: String, public_key: [u8;32], name: String }
+11 HelpEnd::Recalled
+11 HelpEnd::SentHome
+11 HelpEnd::NoAlliance
+11 struct Helper { account: AccountId, from: CityId, first_slot: i32, legions: i32, soldiers: i32, losses: i32 }
+11 struct LastTrade { resource: Resource, unit_price: i32, at: Millis }
+11 const MAX_ARGS = 16
+11 const MAX_BULK_FRAME = 8*1024*1024
+11 const MAX_CHAT = 300
+11 const MAX_FRAME = 256*1024
+11 const MAX_NAME = 32
+11 const MAX_RESOURCES = 64
+11 struct March { id: MarchId, owner: AccountId, from: CityId, to: CityId, state: MarchState, soldiers: i32, departed: Millis, arrives: Millis, demand: Option<Resource>, mission: Mission }
+11 type MarchId = i64
+11 MarchState::Mobilizing
+11 MarchState::Marching
+11 MarchState::Waiting
+11 MarchState::Fighting(BattleId)
+11 MarchState::Returning
+11 MarchState::Stationed { until: Millis }
+11 MarchState::Camped
+11 struct Message { id: MessageId, with: Conversation, author: AccountId, text: String, at: Millis }
+11 type MessageId = i64
+11 type Millis = i64
+11 struct Missed { kind: MissedKind, city: CityId, resource: Resource, battle: BattleId, times: i32, quantity: i64, denarii: i64 }
+11 MissedKind::Bought
+11 MissedKind::Sold
+11 MissedKind::NoMoney
+11 MissedKind::NoGoods
+11 MissedKind::WarehousesFull
+11 MissedKind::TributePaid
+11 MissedKind::TributeReceived
+11 MissedKind::AttackWon
+11 MissedKind::AttackLost
+11 MissedKind::DefenceWon
+11 MissedKind::DefenceLost
+11 MissedKind::ArmyTooSmall
+11 MissedKind::FleetUnpaid
+11 MissedKind::PortClosed
+11 MissedKind::ClosedPort
+11 MissedKind::CargoTaken
+11 MissedKind::SeaBattleWon
+11 MissedKind::SeaBattleLost
+11 MissedKind::RequestFulfilled
+11 MissedKind::Title
+11 MissedKind::GoodsReceived
+11 MissedKind::PeaceEnding
+11 MissedKind::HelpWon
+11 MissedKind::HelpLost
+11 MissedKind::StageBuilt
+11 MissedKind::CargoSacked
+11 MissedKind::SackedCargo
+11 Mission::Siege
+11 Mission::Blockade
+11 Mission::Escort
+11 Mission::Reinforce
+11 struct Monument { season: i32, kind: WorkKind, place: String, x: u16, y: u16, stages_done: u8, stages: u8, builders: Vec<String> }
+11 struct News { id: NewsId, resource: Resource, percent: i32, starts: Millis, ends: Millis }
+11 type NewsId = i64
+11 Notice::ArmyApproaching { march: MarchId, city: CityId, arrives: Millis, soldiers: i32, mission: Mission }
+11 Notice::SiegeStarted { battle: BattleId, city: CityId }
+11 Notice::BattleOver { battle: BattleId, city: CityId, outcome: BattleOutcome }
+11 Notice::TradeDone { city: CityId, side: Side, resource: Resource, quantity: i32, unit_price: i32 }
+11 Notice::WarehousesFull { city: CityId, resource: Resource, waiting: i32 }
+11 Notice::ServerRestart { at: Millis }
+11 Notice::TradeFailed { city: CityId, side: Side, resource: Resource, quantity: i32, reason: RequestError }
+11 Notice::ArmyTooSmall { march: MarchId, city: CityId, soldiers: i32, needed: i32 }
+11 Notice::FleetUnpaid { march: MarchId, city: CityId, denarii: i32 }
+11 Notice::BlockadeStarted { blockade: BlockadeId, port: CityId, ends: Millis, soldiers: i32 }
+11 Notice::BlockadeOver { blockade: BlockadeId, port: CityId, reason: BlockadeEnd, captured: i32 }
+11 Notice::CargoHeld { port: CityId, resource: Resource, held: i32, captured: i32, until: Millis }
+11 Notice::SeaBattle { port: CityId, won: bool, losses: i32, enemy_losses: i32 }
+11 Notice::Goals(GoalNotice)
+11 Notice::Society(SocietyNotice)
+11 Notice::HelpComing { march: MarchId, from: CityId, city: CityId, soldiers: i32, arrives: Millis }
+11 Notice::HelpArrived { march: MarchId, from: CityId, city: CityId, soldiers: i32, battle: Option<BattleId> }
+11 Notice::HelpLeft { march: MarchId, from: CityId, city: CityId, soldiers: i32, reason: HelpEnd }
+11 Notice::GarrisonChanged { march: MarchId, city: CityId, allied_soldiers: i32 }
+11 Notice::HelpFought { battle: BattleId, city: CityId, won: bool, soldiers: i32, losses: i32 }
+11 Notice::Works(WorkNotice)
+11 Notice::CargoLost { city: CityId, resource: Resource, lost: i32, left: i32 }
+11 Notice::CargoSacked { battle: BattleId, city: CityId, lost: i32, taken: i32 }
+11 struct Order { id: OrderId, city: CityId, side: Side, resource: Resource, remaining: i32, unit_price: i32 }
+11 type OrderId = i64
+11 struct Outside { city: CityId, resource: Resource, loads: i32, loses: i32, loses_at: Option<Millis> }
+11 struct Price { resource: Resource, points: Vec<PricePoint> }
+11 struct PricePoint { at: Millis, sells_at: i32, buys_at: i32 }
+11 struct Proposal { id: ProposalId, from: AccountId, to: AccountId, alliance: Option<AllianceId>, at: Millis }
+11 type ProposalId = i64
+11 Ranking::People
+11 Ranking::Trade
+11 Ranking::Culture
+11 Ranking::War
+11 Ranking::Glory
+11 Ranking::Builders
+11 ReplyValue::Done
+11 ReplyValue::CityFounded(CityId)
+11 ReplyValue::OrderPlaced(OrderId)
+11 ReplyValue::MarchSent(MarchId)
+11 RequestError::NotFound
+11 RequestError::NotYours
+11 RequestError::Taken
+11 RequestError::Invalid
+11 RequestError::NoMoney
+11 RequestError::NoGoods
+11 RequestError::QuotaExceeded
+11 RequestError::LimitReached
+11 RequestError::RateLimited
+11 RequestError::Shielded
+11 RequestError::Besieged
+11 RequestError::NoLegions
+11 RequestError::Cooldown
+11 RequestError::NotInCity
+11 RequestError::Refused
+11 RequestError::Internal
+11 RequestError::NoCoast
+11 RequestError::Truce
+11 RequestError::AtPeace
+11 RequestError::Neighbour
+11 RequestError::NotAllied
+11 RequestError::CampFull
+11 RequestError::EmpireQuotaExceeded
+11 type RequestId = i64
+11 RequestKind::People
+11 RequestKind::Food
+11 RequestKind::Sell
+11 RequestKind::Buy
+11 RequestKind::Legions
+11 RequestKind::Culture
+11 RequestKind::Prosperity
+11 RequestKind::Partners
+11 RequestKind::Victory
+11 RequestKind::Taxes
+11 type Resource = u8
+11 struct RomanRequest { id: RequestId, kind: RequestKind, resource: Resource, target: i32, progress: i32, denarii: i32, glory: i32, step: u8 }
+11 struct RomeQuota { resource: Resource, buys_at: i32, sells_at: i32, buys_left: i32, sells_left: i32, renews: Millis, city_buys: i32, city_sells: i32, lowest_price: i32, highest_price: i32, hidden_above: i32 }
+11 struct RomeUsed { city: CityId, resource: Resource, bought: i32, sold: i32, renews: Millis }
+11 ServerMessage::Challenge { nonce: [u8;32], protocol: u16 }
+11 ServerMessage::Welcome(Welcome)
+11 ServerMessage::Goodbye { reason: GoodbyeReason, detail: String }
+11 ServerMessage::Reply { request: u32, result: Result<ReplyValue,RequestError> }
+11 ServerMessage::SnapshotComing { stream: StreamKey, tick: u32, bulk: u32 }
+11 ServerMessage::Turn(Turn)
+11 ServerMessage::CommandRefused { seq: u32, reason: RequestError }
+11 ServerMessage::StreamClosed { stream: StreamKey, reason: CloseReason }
+11 ServerMessage::World(Vec<WorldUpdate>)
+11 ServerMessage::Notice(Notice)
+11 ServerMessage::Away(Away)
+11 ServerMessage::Chat { from: String, text: String, at: Millis }
+11 ServerMessage::Pong { nonce: u32, server_time: Millis }
+11 struct Shipment { id: ShipmentId, from: Option<CityId>, to: Option<CityId>, resource: Resource, quantity: i32, by_sea: bool, departed: Millis, arrives: Millis, held_until: Option<Millis> }
+11 type ShipmentId = i64
+11 Side::Buy
+11 Side::Sell
+11 struct SimEvent { tick: u32, seq: u32, kind: u16, args: Vec<i32> }
+11 struct SimInput { kind: u16, faction: u8, args: Vec<i32> }
+11 struct Slot { id: SlotId, name: String, x: u16, y: u16, produces: Vec<Resource>, coastal: bool, city: Option<CityId> }
+11 type SlotId = i32
+11 SocietyNotice::PactOffered { proposal: ProposalId, by: AccountId }
+11 SocietyNotice::PactMade { with: AccountId }
+11 SocietyNotice::PactEnding { with: AccountId, ends: Millis }
+11 SocietyNotice::PactOver { with: AccountId }
+11 SocietyNotice::Invited { proposal: ProposalId, by: AccountId, alliance: AllianceId }
+11 SocietyNotice::Declined { by: AccountId }
+11 SocietyNotice::MemberJoined { account: AccountId }
+11 SocietyNotice::MemberLeft { account: AccountId }
+11 SocietyNotice::Removed { alliance: String }
+11 SocietyNotice::Founder
+11 SocietyNotice::Message { with: Conversation, by: AccountId }
+11 SocietyNotice::GoodsLeft { from: CityId, to: CityId, resource: Resource, quantity: i32, arrives: Millis }
+11 SocietyNotice::GoodsArrived { from: CityId, to: CityId, resource: Resource, quantity: i32 }
+11 SocietyNotice::GoodsMissing { from: CityId, to: CityId, resource: Resource }
+11 SocietyRequest::OfferPact { to: AccountId }
+11 SocietyRequest::EndPact { with: AccountId }
+11 SocietyRequest::Answer { proposal: ProposalId, accept: bool }
+11 SocietyRequest::Withdraw { proposal: ProposalId }
+11 SocietyRequest::FoundAlliance { name: String }
+11 SocietyRequest::Invite { to: AccountId }
+11 SocietyRequest::LeaveAlliance
+11 SocietyRequest::RemoveMember { account: AccountId }
+11 SocietyRequest::SendMessage { to: Conversation, text: String }
+11 SocietyRequest::ReadMessages { with: Conversation, known: MessageId }
+11 SocietyRequest::Silence { account: AccountId, silent: bool }
+11 SocietyRequest::SendGoods { from: CityId, to: CityId, resource: Resource, quantity: i32 }
+11 struct SocietyRules { notice: Millis, max_members: i32, goods: i32, goods_to_allies: i32, largest_shipment: i32 }
+11 SocietyUpdate::Rules(SocietyRules)
+11 SocietyUpdate::Pact { with: AccountId, ends: Option<Millis> }
+11 SocietyUpdate::PactGone { with: AccountId }
+11 SocietyUpdate::Proposal(Proposal)
+11 SocietyUpdate::ProposalGone(ProposalId)
+11 SocietyUpdate::Alliance(Alliance)
+11 SocietyUpdate::AllianceGone(AllianceId)
+11 SocietyUpdate::Conversation { with: Conversation, unread: i32, last: Millis }
+11 SocietyUpdate::Message(Message)
+11 SocietyUpdate::History(Vec<Message>)
+11 SocietyUpdate::Silenced { account: AccountId, name: String, silent: bool }
+11 SocietyUpdate::GoodsSent { day_ends: Millis, loads: i32, to_allies: i32 }
+11 struct Standing { account: AccountId, name: String, value: i64 }
+11 StreamKey::City(CityId)
+11 StreamKey::Battle(BattleId)
+11 struct Title { season: i32, ranking: Ranking, place: u8, account: AccountId, name: String, value: i64 }
+11 struct Tribute { id: TributeId, from: CityId, to: CityId, resource: Resource, percent: i32, months: i32, until: Millis }
+11 type TributeId = i64
+11 struct Turn { from: u32, until: u32, inputs: Vec<TurnInput>, hash: Option<(u32,u64)> }
+11 struct TurnInput { tick: u32, input: SimInput, own_seq: Option<u32> }
+11 struct Welcome { account: AccountId, name: String, server_name: String, server_time: Millis, cities: Vec<CityId> }
+11 struct Work { season: i32, kind: WorkKind, place: String, x: u16, y: u16, stage: u8, stages: u8, opens: Millis, limited_until: Millis, ends: Millis, needs: Vec<WorkNeed>, builders: Vec<Standing> }
+11 struct WorkBoon { kind: WorkKind, percent: i32, until: Millis }
+11 WorkKind::Lighthouse
+11 WorkKind::Road
+11 struct WorkNeed { resource: Resource, asked: i32, given: i32, most: i32 }
+11 WorkNotice::StageBegins { kind: WorkKind, place: String, stage: u8, stages: u8 }
+11 WorkNotice::StageDone { kind: WorkKind, place: String, stage: u8, stages: u8, percent: i32, until: Millis }
+11 WorkNotice::Given { city: CityId, resource: Resource, quantity: i32, glory: i32 }
+11 WorkNotice::Missing { city: CityId, resource: Resource }
+11 WorkRequest::Give { city: CityId, resource: Resource, quantity: i32 }
+11 struct WorkShare { resource: Resource, given: i32, on_way: i32 }
+11 WorkUpdate::Work(Work)
+11 WorkUpdate::NoWork
+11 WorkUpdate::Mine { shares: Vec<WorkShare>, value: i64, builder_from: i64, boons: Vec<WorkBoon>, stage_percent: i32 }
+11 WorkUpdate::Monuments(Vec<Monument>)
+11 WorldUpdate::Slot(Slot)
+11 WorldUpdate::City(City)
+11 WorldUpdate::Order(Order)
+11 WorldUpdate::OrderGone(OrderId)
+11 WorldUpdate::Shipment(Shipment)
+11 WorldUpdate::ShipmentGone(ShipmentId)
+11 WorldUpdate::March(March)
+11 WorldUpdate::MarchGone(MarchId)
+11 WorldUpdate::Battle(Battle)
+11 WorldUpdate::BattleGone(BattleId)
+11 WorldUpdate::Rome(RomeQuota)
+11 WorldUpdate::Escrow { city: CityId, denarii: i64 }
+11 WorldUpdate::SyncDone
+11 WorldUpdate::Tribute(Tribute)
+11 WorldUpdate::TributeGone(TributeId)
+11 WorldUpdate::Blockade(Blockade)
+11 WorldUpdate::BlockadeGone(BlockadeId)
+11 WorldUpdate::FleetCosts { blockade: i32, escort: i32 }
+11 WorldUpdate::Goals(GoalUpdate)
+11 WorldUpdate::Society(SocietyUpdate)
+11 WorldUpdate::Garrisons(Vec<Garrison>)
+11 WorldUpdate::RomeUsed(RomeUsed)
+11 WorldUpdate::Works(WorkUpdate)
+11 WorldUpdate::Price(Price)
+11 WorldUpdate::LastTrade(LastTrade)
+11 WorldUpdate::News(News)
+11 WorldUpdate::NewsGone(NewsId)
+11 WorldUpdate::Outside(Outside)
+11 WorldUpdate::OutsideTotal { city: CityId, loads: i32 }

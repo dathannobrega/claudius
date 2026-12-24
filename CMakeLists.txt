@@ -597,6 +597,7 @@ set(ONLINE_FILES
     ${PROJECT_SOURCE_DIR}/src/online/economy.c
     ${PROJECT_SOURCE_DIR}/src/online/portable_math.c
     ${PROJECT_SOURCE_DIR}/src/online/presentation.c
+    ${PROJECT_SOURCE_DIR}/src/online/query/room.c
     ${PROJECT_SOURCE_DIR}/src/online/extra_state.c
     ${PROJECT_SOURCE_DIR}/src/online/founding.c
     ${PROJECT_SOURCE_DIR}/src/online/land.c

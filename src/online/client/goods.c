@@ -5,6 +5,7 @@
 #include "online/client/notices.h"
 #include "online/client/session.h"
 #include "online/client/text.h"
+#include "online/query/room.h"
 #include "online/sim.h"
 #include "window/online/outside_view.h"
 

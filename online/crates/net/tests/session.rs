@@ -127,6 +127,37 @@ async fn refusals_at_the_door_are_explained() {
     assert!(accepting.await.is_err(), "it must not try again by itself");
 }
 
+/// The new version of a game comes out before the server is updated. The next version of these tests brings the great works.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_is_not_asked_for_what_it_does_not_know() {
+    let server = Server::start(Limits::default()).await;
+    let future = Dialect::of_the_future(&[("ClientMessage", "Works")]);
+    let dir = TempDir::new();
+    let mut player = Player::who_speaks(&dir, future);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::login(&server).await;
+    assert_eq!(guest.hello.protocol, PROTOCOL_VERSION + 1);
+    player.state(State::Online).await;
+
+    let gift = player.client.give_to_work(1, 7, 10);
+    assert_eq!(player.reply(gift).await, (ReplyCode::RealmTooOld, 0));
+    let order = player.client.cancel_order(5);
+    // this is the first thing that the server hears
+    let ClientMessage::CancelOrder { order: 5, .. } = guest.next().await else { panic!("something else came") };
+    guest.reply(order, Ok(ReplyValue::Done));
+    assert_eq!(player.reply(order).await, (ReplyCode::Ok, 0));
+
+    // it needs something that this server does not have
+    let mut demanding = future;
+    demanding.oldest = PROTOCOL_VERSION + 1;
+    let dir = TempDir::new();
+    let mut player = Player::who_speaks(&dir, demanding);
+    player.client.connect(&invitation(&server), "Marcus");
+    let _guest = Guest::greet(&server, PROTOCOL_VERSION).await;
+    player.state(State::Failed).await;
+    assert_eq!(player.client.error(), ErrorCode::UpdateNeeded);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_empire_is_shown_when_complete_and_follows_the_updates() {
     let server = Server::start(Limits::default()).await;

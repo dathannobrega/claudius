@@ -7,9 +7,28 @@
    a program that runs can replace itself on the three systems.
 3. It creates the release `online-NUMBER`, where the number is that of commits. `claudius-update.txt` says what is in it: number,
    protocol, simulation, and the size and SHA-256 of each package.
-4. **If the simulation and the protocol are those of the last release**, it becomes the last one, and the games of the players offer
-   it the next time that they open. **If not, it waits as a pre-release**: a game can only enter a server with its own simulation,
-   so whoever took it would stay outside until the server is updated.
+4. **If nobody would stay outside**, it becomes the last one, and the games of the players offer it the next time that they open.
+   **If somebody would, it waits as a pre-release** for an update day.
+
+Nobody stays outside when both of these are true, see "What has to be the same" in `ARCHITECTURE.md`:
+
+- **The simulation is that of the last release.** A game can only enter a server with its own.
+- **Every server and every game since the last update day understand this release.** The realm is not updated with each release, so it
+  may still be of any of them. The manifest remembers in `realm` the protocol of the first one, and each release copies it. The
+  oldest protocol that the new game talks to (`oldest`) must not be newer than that.
+
+So new screens, texts and messages reach the players by themselves, before or after the realm is updated. A new game in an older realm
+does not ask for what that one does not know, and says so if the player does. An older game in a new realm does not hear of what
+it does not know. Only a new simulation, or a change of a message that already exists, needs an update day.
+
+The release fails, and nothing is published, if the messages are not those that the version of the protocol promises
+(`.ci_scripts/messages_check.sh`; the tests of a pull request look too). `.ci_scripts/release_test.sh` goes through all these cases.
+
+## The realm between update days
+
+`claudius-server-debian-x64.tar.gz` of any release after the last update day can be installed at any time, in the same way. Nobody has to
+do anything in the games, those that are connected come back by themselves. It only has to come from a release that is published
+as the last one or was, and never from a pre-release.
 
 ## Update day: a new simulation
 

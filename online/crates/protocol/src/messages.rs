@@ -33,6 +33,8 @@ pub fn is_valid_name(name: &str) -> bool {
 // ---------------------------------------------------------------- client -> server
 
 /// First message of a connection. The account is the public key; there is no password.
+///
+/// It never changes, and neither does [`ServerMessage::Goodbye`]: whoever is too old has to hear that, and not that it misbehaves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u16,
@@ -183,6 +185,8 @@ pub enum Side {
 pub enum ServerMessage {
     Challenge {
         nonce: [u8; 32],
+        /// Of the server. The game knows from it what it cannot ask for.
+        protocol: u16,
     },
     Welcome(Welcome),
     /// The connection ends after this message.

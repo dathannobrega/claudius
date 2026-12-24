@@ -25,6 +25,17 @@ jobs:
       - uses: actions/checkout@v6
       - run: test/translation/check.sh
 
+  # before something reaches the players that throws their games out
+  messages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: .ci_scripts/release_test.sh
+      - run: |
+          page="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/claudius-update.txt"
+          curl -fsSL --retry 3 "$page" -o last.txt || touch last.txt
+          .ci_scripts/messages_check.sh last.txt
+
   tests:
     runs-on: ubuntu-24.04
     services:
