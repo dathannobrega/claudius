@@ -59,7 +59,7 @@ int figure_is_herd(const figure *f) { return 0; }
 figure_category figure_get_category(const figure *f) { return figure_properties_for_type(f->type)->category; }
 int map_figure_foreach_until(int grid_offset, int (*callback)(figure *f)) { return callback(&figures[SOLDIER]); }
 
-int war_blow_damage(const figure *target, int damage) { return damage; }
+int war_blow_damage(const figure *f, const figure *target, int damage) { return damage; }
 int war_missile_damage(const figure *missile, const figure *target, int damage) { return damage; }
 int war_first_image_of_blow(const figure *f, int offset) { return offset; }
 int war_can_catch(const figure *f, const figure *opponent) { return 1; }
