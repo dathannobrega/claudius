@@ -104,6 +104,10 @@ fn types_are_those_of_the_headers() {
     compare!(all, CnPricePoint = "cn_price_point" { at, sells_at, buys_at });
     compare!(all, CnNews = "cn_news" { id, resource, percent, starts, ends });
     compare!(all, CnOutside = "cn_outside" { city, resource, loads, loses, loses_at });
+    compare!(all, CnTradeRule = "cn_trade_rule" {
+        city, resource, side, unit_price, amount, state, loads, denarii
+    });
+    compare!(all, CnRuleLimits = "cn_rule_limits" { city, budget, is_paused, spent, treasury });
     compare!(all, CnGoals = "cn_goals" { season, ends, season_glory, total_glory });
     compare!(all, CnRomanRequest = "cn_roman_request" {
         id, city, kind, resource, target, progress, denarii, glory, step
@@ -212,6 +216,13 @@ fn types_are_those_of_the_headers() {
         CN_HELP_END_RECALLED = HelpEndCode::Recalled,
         CN_HELP_END_SENT_HOME = HelpEndCode::SentHome,
         CN_HELP_END_NO_ALLIANCE = HelpEndCode::NoAlliance,
+        CN_RULE_NEW = RuleState::New,
+        CN_RULE_TRADING = RuleState::Trading,
+        CN_RULE_WAITING = RuleState::Waiting,
+        CN_RULE_SATISFIED = RuleState::Satisfied,
+        CN_RULE_NO_MONEY = RuleState::NoMoney,
+        CN_RULE_NO_BUDGET = RuleState::NoBudget,
+        CN_RULE_NO_ROOM = RuleState::NoRoom,
         CN_MISSED_BOUGHT = MissedKind::Bought,
         CN_MISSED_SOLD = MissedKind::Sold,
         CN_MISSED_NO_MONEY = MissedKind::NoMoney,

@@ -58,7 +58,7 @@ impl Presence {
 }
 
 impl Stage {
-    fn is_watched(&self) -> bool {
+    pub(super) fn is_watched(&self) -> bool {
         !self.watchers.is_empty() || !self.joining.is_empty()
     }
 

@@ -4,7 +4,7 @@ mod script;
 
 use claudius_net::abi::{
     BlockadeEndCode, CloseCode, ErrorCode, EventType, GoalEvent, HelpEndCode, HelpEvent, MissionCode, PeaceCode,
-    ReplyCode, SocietyNoticeCode, State, WorkEvent,
+    ReplyCode, SocietyNoticeCode, State, WorkEvent, SIDE_BUY, SIDE_SELL,
 };
 use claudius_net::Client;
 use claudius_protocol::*;
@@ -273,6 +273,57 @@ async fn what_goods_cost_and_what_waits_outside() {
     ]);
     player.poll_for(100).await;
     assert_eq!((player.client.news().len(), player.client.outside().len()), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_that_buy_and_sell_by_themselves() {
+    let server = Server::start(Limits::default()).await;
+    let dir = TempDir::new();
+    let mut player = Player::new(&dir);
+    player.client.connect(&invitation(&server), "Marcus");
+    let mut guest = Guest::enter(&server).await;
+    let rule = TradeRule { resource: 7, side: Side::Sell, unit_price: 70, amount: 10 };
+    let status = RuleStatus { city: 10, rule, state: RuleState::Trading, loads: 32, denarii: 5790 };
+    let limits = RuleLimits { city: 10, budget: 6000, is_paused: false, spent: 1850, treasury: 500 };
+    let order = |id| Order { id, city: 10, side: Side::Sell, resource: 7, remaining: 10, unit_price: 70 };
+    guest.world(vec![
+        WorldUpdate::Order(order(3)),
+        WorldUpdate::Order(order(4)),
+        WorldUpdate::TradeRules(RuleUpdate::Rule(status)),
+        WorldUpdate::TradeRules(RuleUpdate::Limits(limits)),
+        WorldUpdate::TradeRules(RuleUpdate::Order(4)),
+        WorldUpdate::SyncDone,
+    ]);
+    player.state(State::Online).await;
+    player.until(EventType::WorldChanged).await;
+    let known = player.client.trade_rules()[0];
+    assert_eq!((known.city, known.resource, known.side, known.unit_price, known.amount), (10, 7, SIDE_SELL, 70, 10));
+    assert_eq!((known.state, known.loads, known.denarii), (RuleState::Trading as i32, 32, 5790));
+    let known = player.client.rule_limits(10).unwrap();
+    assert_eq!((known.budget, known.is_paused, known.spent, known.treasury), (6000, 0, 1850, 500));
+    assert_eq!((player.client.is_of_rule(3), player.client.is_of_rule(4)), (false, true));
+
+    let asked = [
+        player.client.set_trade_rule(10, SIDE_BUY, 7, 62, 40),
+        player.client.remove_trade_rule(10, 7),
+        player.client.limit_trade_rules(10, 2000, true),
+    ];
+    let rule = TradeRule { resource: 7, side: Side::Buy, unit_price: 62, amount: 40 };
+    let expected = [
+        RuleRequest::Set { city: 10, rule },
+        RuleRequest::Remove { city: 10, resource: 7 },
+        RuleRequest::Limit { city: 10, budget: 2000, is_paused: true },
+    ];
+    for (asked, expected) in asked.into_iter().zip(expected) {
+        assert_eq!(guest.next().await, ClientMessage::TradeRules { request: asked as u32, what: expected });
+    }
+    // neither a good that does not exist nor a side
+    for asked in [player.client.set_trade_rule(10, 5, 7, 62, 40), player.client.remove_trade_rule(10, 99)] {
+        assert_eq!(player.reply(asked).await.0, ReplyCode::Invalid);
+    }
+    guest.world(vec![WorldUpdate::OrderGone(4), WorldUpdate::TradeRules(RuleUpdate::Gone { city: 10, resource: 7 })]);
+    player.poll_for(100).await;
+    assert!(player.client.trade_rules().is_empty() && !player.client.is_of_rule(4));
 }
 
 #[tokio::test(flavor = "multi_thread")]

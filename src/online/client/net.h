@@ -366,6 +366,38 @@ typedef struct {
     int64_t loses_at;        /**< 0 while no time passes for them: without the governor in his city */
 } cn_outside;
 
+/** What a rule found when the last month of its city ended */
+typedef enum {
+    CN_RULE_NEW = 0,         /**< it begins with the next month */
+    CN_RULE_TRADING,         /**< somebody agrees with its price */
+    CN_RULE_WAITING,         /**< nobody does now, or not for all */
+    CN_RULE_SATISFIED,       /**< nothing is above what it keeps, or the city has or will have what it wants */
+    CN_RULE_NO_MONEY,        /**< the treasury would have less than cn_rule_limits.treasury */
+    CN_RULE_NO_BUDGET,       /**< see cn_rule_limits.budget */
+    CN_RULE_NO_ROOM          /**< loads of this good wait outside of the walls */
+} cn_rule_state;
+
+/** With which a city of the player buys or sells by itself, month after month. A good has one at the most */
+typedef struct {
+    int64_t city;
+    int32_t resource;
+    int32_t side;
+    int32_t unit_price;      /**< it never sells for less, nor buys for more */
+    int32_t amount;          /**< loads that it does not sell, or up to which it buys */
+    int32_t state;           /**< cn_rule_state */
+    int32_t loads;           /**< that it traded in the last hour */
+    int64_t denarii;
+} cn_trade_rule;
+
+/** Of all the rules of a city */
+typedef struct {
+    int64_t city;
+    int32_t budget;          /**< denarii in an hour */
+    int32_t is_paused;
+    int64_t spent;           /**< in the last hour */
+    int32_t treasury;        /**< that they leave in the city */
+} cn_rule_limits;
+
 /** What defends the cities that the server governs, and what whoever takes one for the first time wins */
 typedef struct {
     int32_t legions, soldiers; /**< soldiers of all the legions together */
@@ -451,6 +483,13 @@ int cn_news_count(void);
 int cn_news_get(int index, cn_news *out);
 int cn_outside_count(void);
 int cn_outside_get(int index, cn_outside *out);
+int cn_trade_rule_count(void);
+/** Sorted by city and resource */
+int cn_trade_rule_get(int index, cn_trade_rule *out);
+/** @return 0 if the city never had a rule */
+int cn_rule_limits_get(int64_t city, cn_rule_limits *out);
+/** @return whether a rule of the player placed this order. Without it, the rule places another one the next month */
+int cn_order_is_of_rule(int64_t order);
 /** @return denarii for each legion of a fleet with this cn_mission */
 int32_t cn_fleet_cost(int32_t mission);
 /** @param strength cn_city.neighbour. @return 0 for the city of a player */
@@ -465,6 +504,11 @@ int cn_missed_get(int index, cn_missed *out);
 int cn_found_city(int32_t slot, const char *name);
 int cn_place_order(int64_t city, int32_t side, int32_t resource, int32_t quantity, int32_t unit_price);
 int cn_cancel_order(int64_t order);
+/** Instead of the one that the city had for the same good */
+int cn_set_trade_rule(int64_t city, int32_t side, int32_t resource, int32_t unit_price, int32_t amount);
+int cn_remove_trade_rule(int64_t city, int32_t resource);
+/** @param budget Denarii that all the rules of the city may spend in an hour */
+int cn_limit_trade_rules(int64_t city, int32_t budget, int32_t is_paused);
 int cn_trade_with_rome(int64_t city, int32_t side, int32_t resource, int32_t quantity);
 /** @param demand What the war is for: a resource that the land of the other city produces, or 0 to want only the loot */
 int cn_send_march(int64_t from, int64_t to, const int32_t *formations, int32_t count, int32_t demand);

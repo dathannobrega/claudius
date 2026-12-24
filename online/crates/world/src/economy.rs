@@ -14,6 +14,7 @@ mod offers;
 mod orders;
 mod outside;
 mod rome;
+mod rules;
 mod shipments;
 #[cfg(test)]
 mod tests;
@@ -32,9 +33,10 @@ use std::sync::OnceLock;
 use tokio_postgres::Row;
 
 pub use audit::{audit, Audit};
-pub use config::{EconomyConfig, OutsideConfig, Quota, RomeConfig, TributeConfig};
+pub use config::{EconomyConfig, OutsideConfig, Quota, RomeConfig, RulesConfig, TributeConfig};
 pub use goods::{part, worth as goods_worth, Good, DENARII, GOODS};
 pub use offers::{offer, withdraw as withdraw_offers, Offer};
+pub use rules::{follow as follow_rules, is_idle as are_rules_idle, question as rules_question, Stock};
 pub use shipments::{distance, travel_time};
 
 /// The most that the simulation moves at once, `MAX_AMOUNT` in `src/online/economy.c`.
@@ -51,7 +53,7 @@ pub fn config() -> &'static EconomyConfig {
     CONFIG.get_or_init(EconomyConfig::default)
 }
 
-/// `PlaceOrder`, `CancelOrder` and `TradeWithRome`. On a refusal the caller drops the unit.
+/// `PlaceOrder`, `CancelOrder`, `TradeWithRome` and `TradeRules`. On a refusal the caller drops the unit.
 pub async fn handle_request(
     unit: &mut Unit,
     account: AccountId,
@@ -65,6 +67,7 @@ pub async fn handle_request(
         ClientMessage::TradeWithRome { city, side, resource, quantity, .. } => {
             rome::trade(unit, account, city, side, resource, quantity).await
         }
+        ClientMessage::TradeRules { what, .. } => rules::handle_request(unit, account, what).await,
         _ => Ok(Err(RequestError::Invalid)),
     }
 }
@@ -138,7 +141,8 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
                    exists (select 1 from orders where is_open and expires <= $1),
                    not exists (select 1 from rome_quotas where renews > $1),
                    exists (select 1 from gifts where has_left and day < $1 / 86400000),
-                   exists (select 1 from gates where told > 0 and counted <= $1 - 60000)";
+                   exists (select 1 from gates where told > 0 and counted <= $1 - 60000),
+                   exists (select 1 from trade_rule_deals where at <= $1 - 2 * 3600000)";
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&unit.now()]).await?;
     if row.get(0) {
         shipments::arrive(unit).await?;
@@ -164,6 +168,9 @@ pub async fn on_timer(unit: &mut Unit) -> Result<()> {
     if row.get(7) {
         outside::count(unit).await?;
     }
+    if row.get(8) {
+        rules::forget(unit).await?;
+    }
     Ok(())
 }
 
@@ -180,6 +187,7 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
     updates.extend(shipments::snapshot(unit, account).await?);
     updates.extend(tribute::snapshot(unit).await?);
     updates.extend(outside::snapshot(unit, account).await?);
+    updates.extend(rules::snapshot(unit, account).await?);
     Ok(updates)
 }
 
@@ -307,6 +315,8 @@ struct Place {
     owner: AccountId,
     position: (i16, i16),
     is_coastal: bool,
+    /// The server governs it.
+    is_neighbour: bool,
     closed: Option<Closed>,
     /// Less time for the goods of its governor, in percent, by land and by sea. See [`crate::works`].
     faster: [i32; 2],
@@ -328,7 +338,7 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
         return Ok(Places::new());
     }
     let sql = format!(
-        "select c.id, c.owner, s.x, s.y, s.coastal, b.id, b.owner, b.ends, {}
+        "select c.id, c.owner, s.x, s.y, s.coastal, b.id, b.owner, b.ends, {}, c.neighbour > 0
          from cities c join slots s on s.id = c.slot
          left join blockades b on b.port = c.id and b.finished is null
          where c.id = any($1)",
@@ -341,6 +351,7 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
         owner: row.get(1),
         position: (row.get(2), row.get(3)),
         is_coastal: row.get(4),
+        is_neighbour: row.get(10),
         closed: closed(row),
         faster: [row.get(8), row.get(9)],
     };
@@ -349,7 +360,7 @@ async fn places(unit: &Unit, cities: &[CityId]) -> Result<Places> {
 
 /// Rome has its harbour in Ostia.
 fn place_of(rome: &RomeConfig) -> Place {
-    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true, closed: None, faster: [0; 2] }
+    Place { owner: 0, position: (rome.x, rome.y), is_coastal: true, is_neighbour: false, closed: None, faster: [0; 2] }
 }
 
 fn resource_of(row: &Row, column: usize) -> Result<Resource> {

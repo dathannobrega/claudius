@@ -9,8 +9,8 @@ use anyhow::{bail, ensure, Context, Result};
 use claudius_ipc::{Request, Response, Summary};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    CityId, ClientMessage, Notice, OrderId, ReplyValue, Resource, Shipment, Side, SimInput, StreamKey, WorldUpdate,
-    TICKS_PER_MONTH,
+    CityId, ClientMessage, Notice, OrderId, ReplyValue, Resource, RuleRequest, RuleState, RuleStatus, RuleUpdate,
+    Shipment, Side, SimInput, StreamKey, TradeRule, WorldUpdate, TICKS_PER_MONTH,
 };
 use claudius_world::economy;
 use claudius_world::stage::snapshot::Snapshot;
@@ -126,6 +126,21 @@ impl Town {
         let reply = self.client.request(trade).await?;
         ensure!(reply == Ok(ReplyValue::Done), "trade with Rome: {reply:?}");
         Ok(())
+    }
+
+    async fn follow_rule(&mut self, what: RuleRequest) -> Result<()> {
+        let reply = self.client.request(|request| ClientMessage::TradeRules { request, what }).await?;
+        ensure!(reply == Ok(ReplyValue::Done), "{what:?}: {reply:?}");
+        Ok(())
+    }
+
+    /// The newest that the server said of its only rule.
+    fn rule(&self) -> Option<RuleStatus> {
+        let status = |update: &WorldUpdate| match update {
+            WorldUpdate::TradeRules(RuleUpdate::Rule(status)) if status.city == self.city => Some(*status),
+            _ => None,
+        };
+        self.client.other_updates.iter().rev().find_map(status)
     }
 
     fn arrived(&self, is_it: impl Fn(&Shipment) -> bool) -> Option<Shipment> {
@@ -310,6 +325,86 @@ async fn two_real_cities_trade() -> Result<()> {
         assert!(books.is_empty());
         assert_eq!(!replay.tribute.is_empty(), has_paid_tribute);
         assert!(replay.denarii != 0 && replay.inputs.contains_key(&SYS_IMPORT), "it did not trade");
+    }
+    Ok(())
+}
+
+/// Nobody gives an order after the rules are made, and the server crashes meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_real_cities_trade_by_their_rules() -> Result<()> {
+    let game = real_game_as(true, 2, |_| {}).await;
+    let mut seller = Town::found(&game, "Ferraria", 1, grown_city(3, &[])?).await?;
+    let mut buyer = Town::found(&game, "Roma", 2, grown_city(4, &[])?).await?;
+    game.stop().await;
+    let has = seller.grow(&game).await?;
+    let wants = buyer.grow(&game).await?;
+    keep_the_journal(&game).await?;
+    game.start_again().await;
+    seller.return_to(&game).await?;
+    buyer.return_to(&game).await?;
+
+    let stored = |summary: &Summary, resource: Resource| summary.stored[usize::from(resource)];
+    let goods = (1..=19u8).max_by_key(|resource| stored(&has, *resource)).context("nothing to sell")?;
+    let (kept, wanted) = (stored(&has, goods) / 2, stored(&wants, goods) + 20);
+    println!("goods {goods}: {} in one city and {} in the other", stored(&has, goods), stored(&wants, goods));
+    ensure!(stored(&has, goods) >= 12, "too little to sell");
+    let rule = |city, side, unit_price, amount| RuleRequest::Set {
+        city,
+        rule: TradeRule { resource: goods, side, unit_price, amount },
+    };
+    seller.follow_rule(rule(seller.city, Side::Sell, 50, kept)).await?;
+    buyer.follow_rule(rule(buyer.city, Side::Buy, 60, wanted)).await?;
+    ensure!(seller.rule().is_some_and(|status| status.state == RuleState::New), "{:?}", seller.rule());
+
+    let from = seller.city;
+    buyer.receive("bought by a rule", |shipment| shipment.from == Some(from)).await?;
+    let has_sold = |client: &TestClient| {
+        let sold = |update: &WorldUpdate| matches!(update, WorldUpdate::TradeRules(RuleUpdate::Rule(status)) if status.loads > 0);
+        client.other_updates.iter().any(sold)
+    };
+    seller.client.until("what it sold", has_sold).await?;
+    game.crash().await;
+    game.start_again().await;
+    seller.return_to(&game).await?;
+    buyer.return_to(&game).await?;
+    for town in [&mut seller, &mut buyer] {
+        town.client.follow(4 * TICKS_PER_MONTH).await?;
+        println!("{}: {:?}", town.player.name, town.rule());
+        let made = town.rule().context("the rule is gone")?;
+        ensure!(made.loads > 0 && made.denarii >= i64::from(made.loads) * 50, "{made:?}");
+    }
+
+    // everything that waits in the market comes home, and nothing more is sold
+    for town in [&mut seller, &mut buyer] {
+        town.follow_rule(RuleRequest::Limit { city: town.city, budget: 6000, is_paused: true }).await?;
+    }
+    let on_the_way = "select (select count(*) from crossings) + (select count(*) from shipments)
+                           + (select count(*) from inbox) + (select count(*) from orders)";
+    game.eventually(on_the_way, 0).await?;
+    for town in [&mut seller, &mut buyer] {
+        town.client.follow(TICKS_PER_MONTH).await?;
+        ensure!(town.client.mirror.mismatched.is_empty() && town.client.mirror.matched > 0, "the copies are different");
+        let is_trade = |notice: &&Notice| matches!(notice, Notice::TradeDone { .. });
+        ensure!(town.client.notices.iter().find(is_trade).is_none(), "a rule makes noise: {:?}", town.client.notices);
+    }
+    game.stop().await;
+    assert_eq!(game.count(on_the_way).await, 0);
+    assert_eq!(game.count("select count(*) from failed_events").await, 0);
+    assert_eq!(game.count("select count(*) from test_journal where quarantined").await, 0);
+
+    let audit = economy::audit(&mut game.database.client().await).await?;
+    assert_eq!(audit.problems, [""; 0]);
+    assert!(audit.held.values().all(|held| *held == 0));
+    for (town, sign) in [(&seller, -1), (&buyer, 1)] {
+        let replay = Replay::of(&game, town).await?;
+        println!("{}: {replay:?}", town.player.name);
+        let sql = "select commodity, balance from ledger_accounts where kind = 0 and city = $1 and balance <> 0";
+        let rows = game.db.query(sql, &[&town.city]).await?;
+        let books: BTreeMap<i16, i64> = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
+        let traded = replay.stored.get(&i16::from(goods)).copied().unwrap_or(0);
+        assert_eq!(books.get(&0), Some(&(replay.denarii + replay.waiting)));
+        assert_eq!(books.get(&i16::from(goods)), Some(&traded));
+        assert!(traded * sign > 0 && replay.denarii * sign < 0, "it did not trade");
     }
     Ok(())
 }

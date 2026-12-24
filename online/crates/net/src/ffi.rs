@@ -293,6 +293,20 @@ list!(cn_missed_count, cn_missed_get, CnMissed, missed);
 list!(cn_price_count, cn_price_get, CnPrice, prices);
 list!(cn_news_count, cn_news_get, CnNews, news);
 list!(cn_outside_count, cn_outside_get, CnOutside, outside);
+list!(cn_trade_rule_count, cn_trade_rule_get, CnTradeRule, trade_rules);
+
+/// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_rule_limits_get(city: i64, out: *mut CnRuleLimits) -> c_int {
+    let limits = with(None, |library| library.client.rule_limits(city));
+    unsafe { write(out, limits) }
+}
+
+#[no_mangle]
+pub extern "C" fn cn_order_is_of_rule(order: i64) -> c_int {
+    with(0, |library| library.client.is_of_rule(order).into())
+}
 
 /// # Safety
 /// `out` must be NULL or valid for writing.
@@ -350,6 +364,21 @@ pub extern "C" fn cn_place_order(city: i64, side: i32, resource: i32, quantity: 
 #[no_mangle]
 pub extern "C" fn cn_cancel_order(order: i64) -> c_int {
     with(0, |library| library.client.cancel_order(order))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_set_trade_rule(city: i64, side: i32, resource: i32, unit_price: i32, amount: i32) -> c_int {
+    with(0, |library| library.client.set_trade_rule(city, side, resource, unit_price, amount))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_remove_trade_rule(city: i64, resource: i32) -> c_int {
+    with(0, |library| library.client.remove_trade_rule(city, resource))
+}
+
+#[no_mangle]
+pub extern "C" fn cn_limit_trade_rules(city: i64, budget: i32, is_paused: i32) -> c_int {
+    with(0, |library| library.client.limit_trade_rules(city, budget, is_paused != 0))
 }
 
 #[no_mangle]

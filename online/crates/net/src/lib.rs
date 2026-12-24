@@ -19,6 +19,7 @@ mod playback;
 mod queue;
 mod society;
 mod text;
+mod trade_rules;
 mod works;
 mod world;
 

@@ -1,8 +1,8 @@
 use crate::codec::{Limits, Validate};
 use crate::sim::SimInput;
 use crate::{
-    GoalNotice, GoalRequest, GoalUpdate, Resource, SocietyNotice, SocietyRequest, SocietyUpdate, WorkNotice,
-    WorkRequest, WorkUpdate,
+    GoalNotice, GoalRequest, GoalUpdate, Resource, RuleRequest, RuleUpdate, SocietyNotice, SocietyRequest,
+    SocietyUpdate, WorkNotice, WorkRequest, WorkUpdate,
 };
 use serde::{Deserialize, Serialize};
 
@@ -156,6 +156,11 @@ pub enum ClientMessage {
     Works {
         request: u32,
         what: WorkRequest,
+    },
+    /// Rules with which a city buys and sells by itself. The answer is `Done`.
+    TradeRules {
+        request: u32,
+        what: RuleRequest,
     },
 }
 
@@ -400,6 +405,7 @@ pub enum WorldUpdate {
         city: CityId,
         loads: i32,
     },
+    TradeRules(RuleUpdate),
 }
 
 /// What the cities that the server governs ask and pay for a good.

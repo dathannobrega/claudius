@@ -3,13 +3,13 @@
 //! `CLAUDIUS_FUZZ_SEED` repeats one run and `CLAUDIUS_FUZZ_STEPS` makes it longer.
 
 use super::scene::{self, Scene};
-use crate::economy::{self, config, goods};
+use crate::economy::{self, config, goods, Stock};
 use crate::empire::{Outgoing, Unit};
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
     ref_args, ref_from_args, AccountId, CityId, ClientMessage, LastTrade, Notice, Order, OrderId, Outside, Resource,
-    RomeQuota, RomeUsed, Shipment, ShipmentId, Side, SimEvent, SimInput, SocietyNotice, SocietyUpdate, StreamKey,
-    Tribute, TributeId, WorldUpdate,
+    RomeQuota, RomeUsed, RuleLimits, RuleRequest, RuleStatus, RuleUpdate, Shipment, ShipmentId, Side, SimEvent,
+    SimInput, SocietyNotice, SocietyUpdate, StreamKey, TradeRule, Tribute, TributeId, WorldUpdate,
 };
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -114,6 +114,11 @@ struct View {
     last_trades: BTreeMap<Resource, LastTrade>,
     outside: BTreeMap<(CityId, Resource), Outside>,
     outside_of: BTreeMap<CityId, i32>,
+    /// Without the sums of the last hour: nobody is told when that hour is over.
+    rules: BTreeMap<(CityId, Resource), RuleStatus>,
+    limits: BTreeMap<CityId, RuleLimits>,
+    /// Orders of his rules in the market.
+    by_rule: BTreeSet<OrderId>,
 }
 
 impl View {
@@ -122,6 +127,7 @@ impl View {
             WorldUpdate::Order(order) => drop(self.orders.insert(order.id, order)),
             WorldUpdate::OrderGone(id) => {
                 self.orders.remove(&id).unwrap_or_else(|| panic!("nobody told about the order {id}"));
+                self.by_rule.remove(&id);
             }
             WorldUpdate::Escrow { city, denarii: 0 } => drop(self.escrow.remove(&city)),
             WorldUpdate::Escrow { city, denarii } => drop(self.escrow.insert(city, denarii)),
@@ -145,6 +151,20 @@ impl View {
             },
             WorldUpdate::OutsideTotal { city, loads: 0 } => drop(self.outside_of.remove(&city)),
             WorldUpdate::OutsideTotal { city, loads } => drop(self.outside_of.insert(city, loads)),
+            WorldUpdate::TradeRules(RuleUpdate::Rule(rule)) => {
+                let rule = RuleStatus { loads: 0, denarii: 0, ..rule };
+                self.rules.insert((rule.city, rule.rule.resource), rule);
+            }
+            WorldUpdate::TradeRules(RuleUpdate::Gone { city, resource }) => {
+                self.rules.remove(&(city, resource)).expect("nobody told about the rule");
+            }
+            WorldUpdate::TradeRules(RuleUpdate::Limits(limits)) => {
+                self.limits.insert(limits.city, RuleLimits { spent: 0, ..limits });
+            }
+            WorldUpdate::TradeRules(RuleUpdate::Order(id)) => {
+                assert!(self.orders.contains_key(&id), "the order {id} of a rule comes from nowhere");
+                self.by_rule.insert(id);
+            }
             // what a player has given today, see src/society/tests
             WorldUpdate::Society(SocietyUpdate::GoodsSent { .. }) => {}
             other => panic!("the economy does not publish {other:?}"),
@@ -168,6 +188,10 @@ struct Count {
     held: u32,
     /// That left, and that arrived.
     gifts: [u32; 2],
+    /// Months in which the rules of a city did something, orders of rules that entered the market, and what they traded.
+    rules: u32,
+    lots: u32,
+    ruled: i64,
     /// Loads that waited outside: those that were lost, those of a siege, and those that the winner could carry.
     spoiled: i32,
     sacked: [i32; 2],
@@ -231,11 +255,17 @@ impl World {
             });
         }
         let mut given = BTreeMap::new();
+        // everybody knows this about his cities since he connected
+        let mut views: HashMap<AccountId, View> = cities.iter().map(|city| (city.owner, View::default())).collect();
+        let unit = scene.unit().await;
+        for (&account, view) in &mut views {
+            economy::snapshot(&unit, account).await.unwrap().iter().for_each(|update| view.apply(update));
+        }
+        drop(unit);
         for city in &cities {
             given.insert((city.id, goods::DENARII), city.treasury);
             given.extend(city.stored.iter().map(|(resource, loads)| ((city.id, *resource), *loads)));
         }
-        let views = cities.iter().map(|city| (city.owner, View::default())).collect();
         World {
             scene,
             random,
@@ -336,7 +366,20 @@ impl World {
             resource = self.random.random();
         }
         let price = goods::find(resource).map_or(10, |good| good.price);
-        let message = match self.random.random_range(0..10) {
+        let message = match self.random.random_range(0..13) {
+            10.. => {
+                let unit_price = price * self.random.random_range(60..=140) / 100;
+                let rule = TradeRule { resource, side, unit_price, amount: self.random.random_range(0..150) };
+                let what = match self.random.random_range(0..12) {
+                    0 => RuleRequest::Remove { city, resource },
+                    1..=2 => {
+                        let (budget, is_paused) = (self.random.random_range(0..20_000), self.random.random_ratio(1, 3));
+                        RuleRequest::Limit { city, budget, is_paused }
+                    }
+                    _ => RuleRequest::Set { city, rule },
+                };
+                ClientMessage::TradeRules { request: 1, what }
+            }
             0..6 => ClientMessage::PlaceOrder {
                 request: 1,
                 city,
@@ -374,6 +417,74 @@ impl World {
             Ok(_) if matches!(end, End::Commit) => unit.commit().await.unwrap(),
             Ok(_) => {}
             Err(_) => self.count.refused += 1,
+        }
+    }
+
+    /// A month ends in a city: it says what it has, after everything that happened before.
+    async fn month(&mut self, index: usize) {
+        while !self.cities[index].events.is_empty() {
+            self.hear(index).await;
+        }
+        self.listen();
+        let city = &self.cities[index];
+        let (id, owner) = (city.id, city.owner);
+        if city.asleep {
+            return;
+        }
+        let mut stored = vec![0; 22];
+        for (&resource, &loads) in &city.stored {
+            stored[usize::from(resource)] = loads as i32;
+        }
+        let stock = Stock { treasury: city.treasury as i32, stored };
+        let asked = "select coalesce(max(id), 0) from orders";
+        let last: OrderId = self.scene.client.query_one(asked, &[]).await.unwrap().get(0);
+        let end = self.fate();
+        let known = self.unit(&end, async |unit: &mut Unit| economy::follow_rules(unit, id, &stock, &[]).await).await;
+        let Some(known) = known else { return assert_eq!(self.listen(), [], "nothing was committed") };
+        let notices = self.listen();
+        // another city of the same governor may have ordered it by hand
+        let is_noise = |notice: &Notice| matches!(notice, Notice::TradeDone { city, .. } if *city == id);
+        assert!(!notices.iter().any(|(_, notice)| is_noise(notice)), "a rule makes noise: {notices:?}");
+        for update in known {
+            if let RuleUpdate::Rule(status) = update {
+                self.count.ruled += i64::from(status.loads);
+            }
+        }
+        // it only asked for what the city can give, and what it may spend
+        let sql = "select o.is_sell, o.resource, o.remaining, r.amount,
+                       (select coalesce(sum(amount), 0) from crossings c
+                        where c.city = $1 and c.resource = o.resource and c.purpose <> 2)::bigint,
+                       (select coalesce(sum(quantity), 0) from shipments s
+                        where s.destination = $1 and s.resource = o.resource)::bigint
+                           + (select coalesce(sum(remaining), 0) from orders b
+                              where b.city = $1 and b.resource = o.resource and not b.is_sell and not b.is_cancelled)
+                   from orders o join trade_rules r on r.city = o.city and r.resource = o.resource
+                   where o.city = $1 and o.id > $2 and o.by_rule and not o.is_open and not o.is_cancelled";
+        let rows = self.scene.client.query(sql, &[&id, &last]).await.unwrap();
+        self.count.rules += u32::from(!rows.is_empty());
+        let mut buys = false;
+        for row in &rows {
+            let (resource, quantity, amount): (i16, i32, i32) = (row.get(1), row.get(2), row.get(3));
+            let (leaving, coming): (i64, i64) = (row.get(4), row.get(5));
+            let inside = i64::from(stock.stored[resource as usize]) - leaving;
+            if row.get(0) {
+                assert!(inside >= amount.into(), "it sells what it keeps: {quantity} of {resource}");
+            } else {
+                buys = true;
+                assert!(inside + coming <= amount.into(), "it buys too much: {quantity} of {resource}");
+            }
+        }
+        if buys {
+            let sql = "select (select coalesce(sum(amount), 0) from crossings
+                               where city = $1 and resource = 0 and purpose <> 2)::bigint,
+                           (select coalesce(sum(denarii), 0) from trade_rule_deals
+                            where city = $1 and not is_sell and at > $2)::bigint
+                               + (select coalesce(sum(remaining::bigint * unit_price), 0) from orders
+                                  where city = $1 and by_rule and not is_sell and not is_cancelled)::bigint";
+            let row = self.scene.client.query_one(sql, &[&id, &(self.scene.now - 3_600_000)]).await.unwrap();
+            let (owed, spent): (i64, i64) = (row.get(0), row.get(1));
+            assert!(owed + i64::from(config().rules.treasury) <= stock.treasury.into(), "a rule makes debts");
+            assert!(spent <= self.views[&owner].limits[&id].budget.into(), "a rule spends too much");
         }
     }
 
@@ -428,8 +539,9 @@ impl World {
         let id = self.cities[index].id;
         let Some(event) = self.cities[index].events.front().cloned() else { return };
         let end = self.fate();
-        let book = self.book();
-        let incoming = self.incoming(id, &event).await;
+        let mut book = self.book();
+        let ruled: BTreeSet<OrderId> = self.views.values().flat_map(|view| view.by_rule.iter().copied()).collect();
+        let incoming = self.incoming(id, &event, &mut book).await;
         let rome = self.rome_after(&event).await;
         if self.unit(&end, async |unit: &mut Unit| economy::on_event(unit, id, &event).await).await.is_none() {
             assert_eq!(self.listen(), [], "nothing was committed");
@@ -438,7 +550,8 @@ impl World {
         self.cities[index].events.pop_front();
         let notices = self.listen();
         if let Some(incoming) = incoming {
-            self.check_trades(book, incoming, &notices);
+            self.count.lots += u32::from(incoming.1);
+            self.check_trades(book, incoming, &ruled, &notices);
         }
         if let Some(expected) = rome {
             let seen = self.views.values().map(|view| &view.rome[&expected.resource]);
@@ -466,23 +579,47 @@ impl World {
         first.orders.iter().filter(|(id, _)| is_public(id)).map(|(id, order)| (*id, order.clone())).collect()
     }
 
-    /// The order that enters the market with this event, if any.
-    async fn incoming(&self, city: CityId, event: &SimEvent) -> Option<Order> {
+    /// The order that enters the market with this event, if any, and whether it is of a rule. In that case it takes with it
+    /// what the rule had there.
+    async fn incoming(
+        &self,
+        city: CityId,
+        event: &SimEvent,
+        book: &mut BTreeMap<OrderId, Order>,
+    ) -> Option<(Order, bool)> {
         let given = match event.kind {
             EVT_TREASURY_DEBITED => event.args[3],
             EVT_EXPORTED => event.args[4],
             _ => return None,
         };
-        let sql = "select o.id from crossings c join orders o on o.id = c.subject
+        let sql = "select o.id, o.by_rule, o.is_sell, o.resource, o.remaining, o.unit_price
+                   from crossings c join orders o on o.id = c.subject
                    where c.ref = $1 and c.purpose = 0 and not o.is_cancelled";
         let reference = ref_from_args(event.args[0], event.args[1]);
-        let id: OrderId = self.scene.client.query_opt(sql, &[&reference]).await.unwrap()?.get(0);
+        let row = self.scene.client.query_opt(sql, &[&reference]).await.unwrap()?;
+        let (id, by_rule): (OrderId, bool) = (row.get(0), row.get(1));
         let owner = self.cities.iter().find(|known| known.id == city)?.owner;
-        let mut order = self.views[&owner].orders[&id].clone();
-        if order.side == Side::Sell {
+        let side = if row.get(2) { Side::Sell } else { Side::Buy };
+        let resource = row.get::<_, i16>(3) as Resource;
+        let mut order = Order { id, city, side, resource, remaining: row.get(4), unit_price: row.get(5) };
+        assert_eq!(self.views[&owner].orders.get(&id), (!by_rule).then_some(&order), "who knows about it");
+        if side == Side::Sell {
             order.remaining = given;
         }
-        (given > 0).then_some(order)
+        if given == 0 {
+            return None;
+        }
+        if by_rule {
+            let known = &self.views[&owner].by_rule;
+            let lot = book
+                .values()
+                .find(|lot| (lot.city, lot.side, lot.resource) == (city, side, resource) && known.contains(&lot.id));
+            if let Some(lot) = lot.map(|lot| lot.id).and_then(|id| book.remove(&id)) {
+                assert_eq!(lot.unit_price, order.unit_price);
+                order.remaining += lot.remaining;
+            }
+        }
+        Some((order, by_rule))
     }
 
     /// What Rome has left after the answer of a city: what it did not trade is free again, but only in the same period.
@@ -511,7 +648,13 @@ impl World {
     }
 
     /// The same rules, load by load and without any cleverness.
-    fn check_trades(&self, mut book: BTreeMap<OrderId, Order>, mut incoming: Order, notices: &[(AccountId, Notice)]) {
+    fn check_trades(
+        &self,
+        mut book: BTreeMap<OrderId, Order>,
+        (mut incoming, by_rule): (Order, bool),
+        ruled: &BTreeSet<OrderId>,
+        notices: &[(AccountId, Notice)],
+    ) {
         let mut expected: BTreeMap<(CityId, bool, i32), i32> = BTreeMap::new();
         while incoming.remaining > 0 {
             let is_buy = incoming.side == Side::Buy;
@@ -527,13 +670,21 @@ impl World {
             let rank = |order: &&Order| (if is_buy { order.unit_price } else { -order.unit_price }, order.id);
             let Some(best) = book.values().filter(acceptable).min_by_key(rank).cloned() else { break };
             incoming.remaining -= 1;
-            *expected.entry((best.city, !is_buy, best.unit_price)).or_default() += 1;
-            *expected.entry((incoming.city, is_buy, best.unit_price)).or_default() += 1;
+            // nobody hears what a rule does
+            if !ruled.contains(&best.id) {
+                *expected.entry((best.city, !is_buy, best.unit_price)).or_default() += 1;
+            }
+            if !by_rule {
+                *expected.entry((incoming.city, is_buy, best.unit_price)).or_default() += 1;
+            }
             let left = book.get_mut(&best.id).unwrap();
             left.remaining -= 1;
             if left.remaining == 0 {
                 book.remove(&best.id);
             }
+        }
+        if by_rule {
+            incoming.remaining = incoming.remaining.min(config().rules.lot);
         }
         if incoming.remaining > 0 {
             book.insert(incoming.id, incoming.clone());
@@ -685,6 +836,9 @@ impl World {
                 let goods = view.outside.values().filter(|outside| outside.city == *city);
                 assert_eq!(goods.map(|outside| outside.loads).sum::<i32>(), *total, "outside of the city {city}");
             }
+            assert!(view.rules.keys().all(|(city, _)| owned(city)), "a rule of somebody else");
+            assert!(view.limits.keys().all(owned), "limits of somebody else");
+            assert!(view.by_rule.iter().all(|id| owned(&view.orders[id].city)), "an order of a rule of somebody else");
             for city in self.cities.iter().filter(|city| city.owner != account) {
                 assert!(!view.escrow.contains_key(&city.id), "a secret of {}", city.id);
                 assert!(view.rome_used.values().all(|used| used.city != city.id), "a secret of {}", city.id);
@@ -697,7 +851,8 @@ impl World {
         match self.random.random_range(0..100) {
             0..30 => self.request().await,
             30..33 => self.give().await,
-            33..55 => self.simulate(index).await,
+            33..43 => self.month(index).await,
+            43..55 => self.simulate(index).await,
             55..85 => {
                 for _ in 0..self.random.random_range(1..4) {
                     self.hear(index).await;
@@ -736,6 +891,15 @@ impl World {
         for city in &mut self.cities {
             (city.capacity, city.asleep, city.besieged) = (i64::MAX, false, false);
         }
+        for city in &self.cities {
+            let rules = self.views[&city.owner].rules.keys().filter(|(id, _)| *id == city.id);
+            for &(city_id, resource) in rules {
+                let what = RuleRequest::Remove { city: city_id, resource };
+                let request = ClientMessage::TradeRules { request: 1, what };
+                assert!(self.scene.request(city.owner, request).await.is_ok());
+            }
+        }
+        self.listen();
         for round in 0.. {
             let sql = "select (select count(*) from orders) + (select count(*) from shipments)
                            + (select count(*) from crossings) + (select count(*) from gates)
@@ -805,6 +969,8 @@ async fn run(default_seed: u64) {
         assert!(requests > 1000 && refused < requests / 2 && trades > 300, "nothing happened");
         assert!(failed > 5 && crashes > 100 && repeated > 50 && wars > 30, "everything went well");
         let Count { blockades, late_trades, captured, held, gifts, .. } = world.count;
+        let Count { rules, lots, ruled, .. } = world.count;
+        assert!(rules > 30 && lots > 30 && ruled > 100, "the rules did nothing");
         assert!(blockades > 10 && late_trades > 0 && captured > 0 && held > 5, "the sea was calm");
         assert!(gifts[0] > 20 && gifts[1] > 20 && gifts[1] <= gifts[0], "nobody helps anybody");
         let Count { spoiled, sacked, .. } = world.count;

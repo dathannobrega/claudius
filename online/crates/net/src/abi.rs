@@ -523,6 +523,30 @@ pub struct CnOutside {
     pub loses_at: i64,
 }
 
+/// `cn_rule_state` is `RuleState` of the protocol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnTradeRule {
+    pub city: i64,
+    pub resource: i32,
+    pub side: i32,
+    pub unit_price: i32,
+    pub amount: i32,
+    pub state: i32,
+    pub loads: i32,
+    pub denarii: i64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CnRuleLimits {
+    pub city: i64,
+    pub budget: i32,
+    pub is_paused: i32,
+    pub spent: i64,
+    pub treasury: i32,
+}
+
 /// `cn_missed_kind` is `MissedKind` of the protocol.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

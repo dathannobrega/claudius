@@ -3,9 +3,9 @@
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
     CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPrice, CnPricePoint,
-    CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnSociety, CnStanding, CnStats,
-    CnTitle, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, MissionCode,
-    ReplyCode, State, SIDE_BUY, SIDE_SELL,
+    CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnRuleLimits, CnShipment, CnSlot, CnSociety, CnStanding,
+    CnStats, CnTitle, CnTradeRule, CnTribute, CnWork, CnWorkBoon, CnWorkNeed, ErrorCode, EventType, HelpEndCode,
+    HelpEvent, MissionCode, ReplyCode, State, SIDE_BUY, SIDE_SELL,
 };
 use crate::address::Address;
 use crate::clock::Clock;
@@ -672,6 +672,19 @@ impl Client {
         self.world.market.goods_outside()
     }
 
+    pub fn trade_rules(&self) -> &[CnTradeRule] {
+        self.world.trade_rules.rules()
+    }
+
+    pub fn rule_limits(&self, city: CityId) -> Option<CnRuleLimits> {
+        self.world.trade_rules.limits_of(city)
+    }
+
+    /// Whether an order of the market was placed by a rule of the player.
+    pub fn is_of_rule(&self, order: OrderId) -> bool {
+        self.world.trade_rules.placed(order)
+    }
+
     pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
         self.world.garrison(strength)
     }
@@ -778,6 +791,28 @@ impl Client {
 
     pub fn cancel_order(&mut self, order: OrderId) -> i32 {
         self.ask(Some(()), |request, ()| ClientMessage::CancelOrder { request, order })
+    }
+
+    pub fn set_trade_rule(&mut self, city: CityId, side: i32, resource: i32, unit_price: i32, amount: i32) -> i32 {
+        self.ask(goods(side, resource), |request, (side, resource)| {
+            let rule = TradeRule { resource, side, unit_price, amount };
+            ClientMessage::TradeRules { request, what: RuleRequest::Set { city, rule } }
+        })
+    }
+
+    pub fn remove_trade_rule(&mut self, city: CityId, resource: i32) -> i32 {
+        self.ask(self::resource(resource), |request, resource| ClientMessage::TradeRules {
+            request,
+            what: RuleRequest::Remove { city, resource },
+        })
+    }
+
+    /// `budget` is what all the rules of the city may spend in an hour.
+    pub fn limit_trade_rules(&mut self, city: CityId, budget: i32, is_paused: bool) -> i32 {
+        self.ask(Some(()), |request, ()| ClientMessage::TradeRules {
+            request,
+            what: RuleRequest::Limit { city, budget, is_paused },
+        })
     }
 
     pub fn trade_with_rome(&mut self, city: CityId, side: i32, resource: i32, quantity: i32) -> i32 {

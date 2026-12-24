@@ -63,7 +63,8 @@ impl Rules for EmpireRules {
             match request {
                 ClientMessage::PlaceOrder { .. }
                 | ClientMessage::CancelOrder { .. }
-                | ClientMessage::TradeWithRome { .. } => economy::handle_request(unit, account, request).await,
+                | ClientMessage::TradeWithRome { .. }
+                | ClientMessage::TradeRules { .. } => economy::handle_request(unit, account, request).await,
                 ClientMessage::Society { what, .. } => society::handle_request(unit, account, what).await,
                 ClientMessage::Goals { what, .. } => goals::handle_request(unit, account, *what).await,
                 ClientMessage::Works { what, .. } => works::handle_request(unit, account, *what).await,

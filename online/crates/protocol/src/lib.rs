@@ -8,6 +8,7 @@ mod goals;
 mod messages;
 mod sim;
 mod society;
+mod trade_rules;
 mod works;
 
 pub use codec::{decode, encode, frame, CodecError, FrameDecoder, MAX_BULK_FRAME, MAX_FRAME};
@@ -15,6 +16,7 @@ pub use goals::*;
 pub use messages::*;
 pub use sim::{kinds, ref_args, ref_from_args, SimEvent, SimInput, MAX_ARGS};
 pub use society::*;
+pub use trade_rules::*;
 pub use works::*;
 
 /// Bumped on any change of the messages. Client and server must match exactly.

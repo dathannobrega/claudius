@@ -6,6 +6,7 @@ mod everything;
 mod market;
 mod outside;
 mod rome;
+mod rules;
 mod scene;
 mod speed;
 mod war;

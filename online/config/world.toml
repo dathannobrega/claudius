@@ -140,6 +140,12 @@ fruit = { buys = 60, sells = 100 }
 meat = { buys = 60, sells = 100 }
 fish = { buys = 60, sells = 100 }
 
+# What a city buys and sells by itself, as its governor told it in the trade advisor
+[economy.rules]
+lot = 10                     # loads that a rule leaves in the market at the most, filled up again every month
+budget = 6000                # denarii that the rules of a city spend in an hour, until its governor says something else
+treasury = 500               # that they always leave to the city, for the wages of the next month
+
 # Goods that do not fit in a city wait outside of its walls, in carts. The city takes them in as soon as there is room, and
 # whatever its governor sells, gives away or builds with leaves from there first
 [economy.outside]
