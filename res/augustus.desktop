@@ -3,8 +3,8 @@
 Type=Application
 Version=1.0
 Exec=augustus
-Icon=com.github.keriew.augustus
-Name=Augustus
-GenericName=Roman city management game
-Comment=Open Source re-implementation of Caesar 3.
+Icon=io.github.dathannobrega.claudius
+Name=Claudius
+GenericName=Online Roman city builder
+Comment=A persistent online empire of Roman cities. Needs the original Caesar 3.
 Categories=Game;Simulation;

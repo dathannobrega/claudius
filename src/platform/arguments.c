@@ -147,7 +147,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         if (add_blank_line) {
             print_log("");
         }
-        print_log("Usage: julius [ARGS] [DATA_DIR]");
+        print_log("Usage: augustus [ARGS] [DATA_DIR]");
         print_log("ARGS may be:");
         print_log("--display-scale NUMBER");
         print_log("          Scales the display by a factor of NUMBER. Number can be between 0.5 and 5");

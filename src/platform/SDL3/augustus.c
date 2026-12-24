@@ -629,7 +629,7 @@ static int pre_init(const char *custom_data_dir)
             SDL_Log("%s: directory not found", custom_data_dir);
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
                 "Error",
-                "Augustus requires the original files from Caesar 3.\n\n"
+                "Claudius requires the original files from Caesar 3.\n\n"
                 "Please enter the proper directory or copy the files to the selected directory.",
                 NULL);
             return 0;
@@ -680,8 +680,8 @@ static int pre_init(const char *custom_data_dir)
         }
     } else {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
-            "Augustus requires the original files from Caesar 3 to run.",
-            "Please move the Augustus executable to the directory containing an existing "
+            "Claudius requires the original files from Caesar 3 to run.",
+            "Please move the Claudius executable to the directory containing an existing "
             "Caesar 3 installation, or run:\naugustus path-to-c3-directory",
             NULL);
     }
@@ -694,7 +694,7 @@ static void setup(const augustus_args *args)
     system_setup_crash_handler();
     platform_log_setup();
 
-    SDL_Log("Augustus version %s, %s build", system_version(), system_architecture());
+    SDL_Log("Claudius version %s, %s build", system_version(), system_architecture());
     SDL_Log("Running on: %s", system_OS());
 
     if (!init_sdl(args->enable_joysticks)) {

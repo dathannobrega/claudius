@@ -18,7 +18,7 @@ case "$BUILD_TARGET" in
 	make -j4
 	make install
 	echo "Creating disk image"
-	hdiutil create -volname Augustus -srcfolder augustus.app -ov -format UDZO augustus.dmg
+	hdiutil create -volname Claudius -srcfolder augustus.app -ov -format UDZO augustus.dmg
 	if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]
 	then
 		zip -r augustus.zip augustus.dmg maps manual
@@ -31,7 +31,7 @@ case "$BUILD_TARGET" in
 	xcodebuild clean build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO -scheme augustus
 	;;
 "flatpak")
-	flatpak-builder repo res/com.github.keriew.augustus.json --install-deps-from=flathub --keep-build-dirs
+	flatpak-builder repo res/io.github.dathannobrega.claudius.json --install-deps-from=flathub --keep-build-dirs
 	cp .flatpak-builder/build/augustus/res/version.txt res/version.txt
 	;;
 "appimage")

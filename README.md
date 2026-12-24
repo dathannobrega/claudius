@@ -1,82 +1,120 @@
-# Augustus ![](res/julius_48.png)
+<p align="center">
+  <img src="docs/images/claudius.jpg" alt="Claudius" width="100%">
+</p>
 
-[![Github Actions](https://github.com/Keriew/augustus/workflows/Build%20Augustus/badge.svg)](https://github.com/Keriew/Augustus/actions)
+<h3 align="center">One empire. Every city has a governor.</h3>
 
- **💬 Join the Augustus Community - players, mapmakers, and developers**  
-[![Discord](https://img.shields.io/badge/Discord-TheZakhcolytes-5865F2?logo=discord&logoColor=white)](https://discord.gg/GamerZakh)  
-kindly hosted by GamerZakh.
+<p align="center">
+  A persistent online world for <em>Caesar III</em>: your city goes on in an empire shared with other players,<br>
+  where you trade, make alliances, march and build together.
+</p>
 
- **📜 Share Maps, Campaigns and Scenarios**  
-[![AugustusScernarios](https://augustus.josecadete.net/badge/c3-heaven.svg)](https://caesar3.heavengames.com/downloads/lister.php?&category=augustus_scen&start=0&s=dls&o=d)  
-Download Julius and Augustus scenarios, create your own and share with others! 
+<p align="center">
+  <a href="https://github.com/dathannobrega/claudius/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dathannobrega/claudius?label=download&color=54163a"></a>
+  <a href="https://github.com/dathannobrega/claudius/actions/workflows/online.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/dathannobrega/claudius/online.yml?branch=master&label=tests"></a>
+  <a href="LICENSE.txt"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-b8863b"></a>
+</p>
 
-| Platform | Latest release | Unstable build |
-|----------|----------------|----------------|
-| Windows - 64 bit| Next release! |[![Download](https://augustus.josecadete.net/badge/development/windows-64bit.svg)](https://augustus.josecadete.net/download/latest/development/windows-64bit)   [(Download development assets)](https://augustus.josecadete.net/download/latest/development/assets)
-| Windows - 32 bit  | [![Download](https://augustus.josecadete.net/badge/release/windows.svg)](https://augustus.josecadete.net/download/latest/release/windows)|[![Download](https://augustus.josecadete.net/badge/development/windows.svg)](https://augustus.josecadete.net/download/latest/development/windows)
-| Linux AppImage | [![Download](https://augustus.josecadete.net/badge/release/linux-appimage.svg)](https://augustus.josecadete.net/download/latest/release/linux-appimage) | [![Download](https://augustus.josecadete.net/badge/development/linux-appimage.svg)](https://augustus.josecadete.net/download/latest/development/linux-appimage)
-| Linux Flatpak | Next release! | [![Download](https://augustus.josecadete.net/badge/development/linux-flatpak.svg)](https://augustus.josecadete.net/download/latest/development/linux-flatpak)
-| Mac | [![Download](https://augustus.josecadete.net/badge/release/mac.svg)](https://augustus.josecadete.net/download/latest/release/mac) | [![Download](https://augustus.josecadete.net/badge/development/mac.svg)](https://augustus.josecadete.net/download/latest/development/mac) |
-| PS Vita | [![Download](https://augustus.josecadete.net/badge/release/vita.svg)](https://augustus.josecadete.net/download/latest/release/vita)| [![Download](https://augustus.josecadete.net/badge/development/vita.svg)](https://augustus.josecadete.net/download/latest/development/vita) |
-| Switch |  [![Download](https://augustus.josecadete.net/badge/release/switch.svg)](https://augustus.josecadete.net/download/latest/release/switch) | [![Download](https://augustus.josecadete.net/badge/development/switch.svg)](https://augustus.josecadete.net/download/latest/development/switch) |
-| Android APK |  [![Download](https://augustus.josecadete.net/badge/release/android.svg)](https://augustus.josecadete.net/download/latest/release/android) | [![Download](https://augustus.josecadete.net/badge/development/android.svg)](https://augustus.josecadete.net/download/latest/development/android) |
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#what-you-do-in-it">The game</a> ·
+  <a href="#run-your-own-empire">Run a server</a> ·
+  <a href="#build-it">Build it</a> ·
+  <a href="README.pt-BR.md">Português</a>
+</p>
 
+---
 
-Alternatively, you can [**try Augustus in your browser**](https://augustus.josecadete.net/play/). Note that you'll still need to provide a valid Caesar 3 installation folder.
+## Download
 
+| System | Package |
+| --- | --- |
+| **Windows** 10 or later, 64 bits | [claudius-windows-x64.zip](https://github.com/dathannobrega/claudius/releases/latest/download/claudius-windows-x64.zip) |
+| **macOS**, Intel or Apple silicon | [claudius-macos.dmg](https://github.com/dathannobrega/claudius/releases/latest/download/claudius-macos.dmg) |
+| **Linux** 64 bits | [claudius-linux-x64.AppImage](https://github.com/dathannobrega/claudius/releases/latest/download/claudius-linux-x64.AppImage) |
 
-Augustus is a fork of the Julius project that intends to incorporate gameplay changes.
-=======
-The aim of this project is to provide enhanced, customizable gameplay to Caesar 3 using project Julius UI enhancements.
+**You need your own copy of Caesar III** ([GOG](https://www.gog.com/game/caesar_3), [Steam](https://store.steampowered.com/app/517790/Caesar_3/)
+or the old CD). Claudius has none of its files.
 
-Augustus is able to load Caesar 3 and Julius saves, however saves made with Augustus **will not work** outside Augustus.
+1. Open Claudius and choose the folder where Caesar III is.
+2. In the menu, enter **Online empire**, write the address of a server and your name as governor.
+3. Choose a place on the map and found your city.
 
-Gameplay enhancements include:
-- Roadblocks
-- Market special orders
-- Global labour pool
-- Partial warehouse storage
-- Increased game limits
-- Zoom controls
-- And more!
+There is no password: your computer keeps a key that is yours. From then on the game offers each new version by itself.
+More in [Running Claudius](doc/RUNNING.md).
 
-Because of gameplay changes and additions, save files from Augustus are NOT compatible with Caesar 3 or Julius. Augustus is able to load Caesar 3 save files, but not the other way around. If you want vanilla experience with visual and UI improvements, or want to use save files in base Caesar 3, check [Julius](https://github.com/bvschaik/julius).
+## What you do in it
 
-Augustus, like Julius, requires the original assets (graphics, sounds, etc) from Caesar 3 to run. Augustus optionally [supports the high-quality MP3 files](https://github.com/bvschaik/julius/wiki/MP3-Support) once provided on the Sierra website.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/empire.jpg" alt="Map of the empire with cities, ships and armies on their way"></td>
+    <td width="50%"><img src="docs/images/market.jpg" alt="The market, with offers of other governors"></td>
+  </tr>
+  <tr>
+    <td><strong>An empire that goes on.</strong> Goods and armies take real time to cross the map. When you come back, the game tells you what happened.</td>
+    <td><strong>A market made by players.</strong> No land produces everything. Give orders by hand, or rules so that your city buys and sells by itself.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/siege.jpg" alt="Legions defending a city in a siege"></td>
+    <td><img src="docs/images/rankings.jpg" alt="Ranking of governors in the season"></td>
+  </tr>
+  <tr>
+    <td><strong>Sieges in the streets.</strong> The battle is in the real city, both sides command it, and officers defend it if you are away. You choose the hours when a siege may begin, and no city is ever deleted.</td>
+    <td><strong>Reasons to come back.</strong> Requests of Rome, seasons with titles, and a great work that is too large for one city.</td>
+  </tr>
+</table>
 
-[![](doc/main-image.png)](https://github.com/user-attachments/assets/5027579d-4277-4b1f-9eca-297a04cb1c79)
+And also: blockades and escorts at sea, tributes, alliances that send legions to each other, pacts, messages and gifts, and cities
+governed by Rome so that nobody plays alone. The online empire is in English, Spanish and Portuguese.
 
-## Running the game
+The game for one player is still there: missions, custom campaigns and the map editor.
 
-First, download the game for your platform from the list above.
+## Run your own empire
 
-Alternatively, you can build Augustus yourself. Check [Building Julius](doc/BUILDING.md)
-for details.
+A server is one program and a PostgreSQL database. With Docker:
 
-Then you can either copy the game to the Caesar 3 folder, or run the game from an independent
-folder, in which case the game will ask you to point to the Caesar 3 folder.
+```sh
+git clone https://github.com/dathannobrega/claudius && cd claudius
+echo "CLAUDIUS_DB_PASSWORD=$(openssl rand -hex 24)" > online/deploy/.env
+docker compose -f online/deploy/compose.yaml up -d --build
+docker compose -f online/deploy/compose.yaml logs world
+```
 
-Note that you must have permission to write in the game data directory as the saves will be
-stored there. Also, your game must be patched to 1.0.1.0 to use Augustus. If Augustus tells you that
-you are missing it, you can [download the update here](https://github.com/bvschaik/julius/wiki/Patches).
+Open the port **29073, in UDP and TCP**. The log shows the fingerprint of the server, which each player is asked to confirm the first
+time. The server does not need the files of Caesar III.
 
-See [Running Julius](https://github.com/bvschaik/julius/wiki/Running-Julius) for further instructions and startup options.
+For Debian there is a package, `claudius-server-debian-x64.tar.gz`, with an [installer](online/deploy/debian/install.sh) that also
+updates and makes a copy of the database first. The rules of your empire are in [`world.toml`](online/config/world.toml).
 
-The options of the game choose the language of the texts that Augustus adds, whatever the language of your Caesar 3 is. See
-[The language of the game](docs/online/LANGUAGES.md).
+## Build it
 
-## Manual
+The game is in C with SDL, and the server and the network in Rust. You need CMake, SDL2, SDL2_mixer and Rust 1.90 or later:
 
-Augustus changes are explained in detail in the comprehensive manual. Below you can find the links to the manual in a few language versions.
+```sh
+git clone --recursive https://github.com/dathannobrega/claudius && cd claudius
+cmake -S . -B build && cmake --build build -j
+```
 
-| Language | Manual |
-|----------|--------|
-|English   |[Download](https://github.com/Keriew/augustus/raw/master/res/manual/augustus_manual_en_4_0.pdf)|
-|Chinese   |[Download](https://github.com/Keriew/augustus/raw/master/res/translated_manuals/augustus_manual_chinese_3.0.pdf)|
-|French   |[Download](https://github.com/Keriew/augustus/raw/master/res/translated_manuals/augustus_manual_fr_4_0.pdf)|
-|Polish   |[Download](https://github.com/Keriew/augustus/raw/master/res/translated_manuals/augustus_manual_polish_3.0.pdf)|
-|Russian   |[Download](https://github.com/Keriew/augustus/raw/master/res/translated_manuals/augustus_manual_russian_3.0.pdf)|
+| To know about | Read |
+| --- | --- |
+| Compiling and its options | [doc/BUILDING.md](doc/BUILDING.md) |
+| How client, server and simulation fit together | [docs/online/ARCHITECTURE.md](docs/online/ARCHITECTURE.md) |
+| Prices, wages and what a city needs | [docs/online/ECONOMY.md](docs/online/ECONOMY.md) |
+| Windows of the online game | [docs/online/INTERFACE.md](docs/online/INTERFACE.md) |
+| How a version reaches the players | [docs/online/RELEASES.md](docs/online/RELEASES.md) |
+| Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-## Bugs
+## Where it comes from
 
-See the list of [Bugs & idiosyncrasies](https://github.com/bvschaik/julius/wiki/Caesar-3-bugs) to find out more about some known bugs.
+Claudius is a project of its own, and it stands on the work of others. Its engine comes from
+[Augustus](https://github.com/Keriew/augustus) by Keriew, José Cadete and many contributors, which comes from
+[Julius](https://github.com/bvschaik/julius) by Bianca van Schaik. The history of this repository keeps each of their commits. The
+online empire, its server and its network were added here from 2026 on. Neither project is responsible for Claudius: please bring its
+problems here, not to them.
+
+## License
+
+The code is under the [GNU AGPL 3.0](LICENSE.txt): whoever runs a changed server for others has to offer them its source. The pictures
+and sounds in `res/assets` are under [CC BY-SA 3.0](res/assets/LICENSE).
+
+Caesar III is a trademark of its owners. Claudius is not made, sponsored nor approved by them, and does not include their files.

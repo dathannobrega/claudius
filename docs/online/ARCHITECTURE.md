@@ -1,12 +1,13 @@
 # Claudius Online — architecture
 
-A persistent empire where every city is a real Augustus city. This branch is the upstream `Keriew/augustus` plus the online
-layer. Nothing of the previous `src/network` and `src/multiplayer` code is reused.
+A persistent empire where every city is a real city of the game. The engine comes from
+[Augustus](https://github.com/Keriew/augustus), and the online layer is ours. Nothing of the previous `src/network` and
+`src/multiplayer` code is reused.
 
 ```
  desktop client                               server (Linux)
  ┌───────────────────────────┐               ┌──────────────────────────────────────────────┐
- │ Augustus UI (C, SDL)      │               │ claudius-world (Rust, tokio)                 │
+ │ Game (C, SDL)             │               │ claudius-world (Rust, tokio)                 │
  │   │ command_send()        │               │  sessions · market · marches · supervisor    │
  │ src/online/sim.c  ◄─ same C code ─►       │   │ stdin/stdout, postcard     │ SQL         │
  │   │                       │               │ claudius-sim-worker × N        Postgres      │
@@ -543,7 +544,7 @@ their numbers in `[society]`. The simulation knows nothing about them. Only who 
 
 - The texts of the original game have the language of its files, and `locale_last_determined_language()` tells it: what corrects those
   files goes on asking that. The setting `ui_text_language` (empty, `en`, `es` or `pt`) only decides which table `translation_load()`
-  takes, and `translation_language()` tells it. Without a choice nothing is different from Augustus. The choice is only offered when
+  takes, and `translation_language()` tells it. Without a choice the texts follow the Caesar III of the player. The choice is only offered when
   the original texts have the western encoding, because the fonts have the letters of one encoding.
 - `game_choose_text_language()` changes it at once, also in a city that is being played: it loads the texts and what points to them,
   and never what the simulation reads.
