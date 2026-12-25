@@ -25,7 +25,7 @@ pub use works::*;
 
 /// Version of the messages. It grows by one when something is added to those of the last release, always at the end of an enum, and
 /// `UPDATE_MESSAGES=1 cargo test -p claudius-protocol --test messages` writes down what came with it.
-pub const PROTOCOL_VERSION: u16 = 11;
+pub const PROTOCOL_VERSION: u16 = 12;
 
 /// The oldest version, of a game or of a server, that the other side still talks to. What an older one does not know is not sent to
 /// it, see [`Dialect`]. Only if something that already exists has to change this grows too, and then the players and the server have

@@ -426,6 +426,14 @@ pub unsafe extern "C" fn cn_garrison_get(strength: i32, out: *mut CnGarrison) ->
 }
 
 /// # Safety
+/// `out` must be NULL or valid for writing.
+#[no_mangle]
+pub unsafe extern "C" fn cn_loot_left_get(city: i64, out: *mut CnLootLeft) -> c_int {
+    let left = with(None, |library| library.client.loot_left(city));
+    unsafe { write(out, left) }
+}
+
+/// # Safety
 /// `formations` must be NULL or point to `count` numbers.
 #[no_mangle]
 pub unsafe extern "C" fn cn_reinforce(from: i64, to: i64, formations: *const i32, count: i32) -> c_int {

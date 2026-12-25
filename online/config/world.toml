@@ -280,6 +280,21 @@ buys_at_percent = 90
 buyers = 4
 # After losing a siege. Then it is whole again
 shield = 28800               # 8 hours
+# After a victory `war.loot.repeated_percent` of its loot is left for the same player, whatever it was worth then. It would take
+# so long to grow from nothing to all of it, and does so evenly. The player always sees what it is worth
+loot_recovery = 1209600      # 14 days
+
+# Whoever beat one of them may be besieged by it. The army is its garrison, and the siege a small one: nothing is taken, there is no
+# tribute, and nobody gets a shield. It never comes for a city with a shield, nor for one with fewer people than
+# `war.shield.min_population`, nor for whoever never attacked them
+[neighbours.revenge]
+chance = 50                  # percent, after each victory over one of them. 0: they never do it
+rest = 172800                # 48 hours between one and the next against the same player
+delay = 28800                # 8 hours from the victory until they come, at least. Then they wait for the hours of siege
+warning = 14400              # the player sees them 4 hours before
+battle_duration = 300        # 5 minutes. Not more than that of [war]
+damage_cap_percent = 3
+prize_percent = 25           # of the whole loot of the neighbour, if the city resists and none of them goes home
 
 # When a period begins, the prices of a good go a part of the way to those that its trade in the last one deserves. They are
 # percentages of the prices of the traders of the original game
@@ -334,7 +349,7 @@ meat = { buys = 200, sells = 300 }
 fish = { buys = 200, sells = 300 }
 
 # What defends a city of each strength, from 1 on, and what whoever beats it takes: denarii, and goods of its land that are worth
-# so many. For the next victories of the same player `war.loot.repeated_percent` applies. A legion has 16 soldiers at the most.
+# so many. For the same player it is less after a victory, and grows back: see `loot_recovery`. A legion has 16 soldiers at the most.
 [[neighbours.strength]]      # 1: for one good legion of a beginner
 population = 300
 legions = 1

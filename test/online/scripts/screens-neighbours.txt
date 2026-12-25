@@ -71,3 +71,18 @@ wait 900
 shot neighbour-offer
 press close
 wait_window empire
+fake prize
+wait 700
+shot neighbour-prize
+# what the governor missed: a siege that was resisted, and another one with a prize
+fake away
+wait_window away 20000
+wait 500
+move 500 430
+wheel -8
+wait 300
+wheel -8
+wait 300
+shot neighbour-prize-away
+press close
+wait_window empire

@@ -1,9 +1,9 @@
 //! The empire as the server tells it, in lists for the game to read by index.
 
 use crate::abi::{
-    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnHelper, CnMarch, CnMessage, CnOrder,
-    CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode, FACTION_ALLY,
-    FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
+    CnAlliance, CnBattle, CnBlockade, CnCity, CnGarrison, CnGovernor, CnHelper, CnLootLeft, CnMarch, CnMessage,
+    CnOrder, CnRomePart, CnRomeQuota, CnShipment, CnSlot, CnTitle, CnTribute, MarchStateCode, MissionCode,
+    FACTION_ALLY, FACTION_ATTACKER, FACTION_CITY, FACTION_NONE, NAME_SIZE, SIDE_BUY, SIDE_SELL,
 };
 use crate::client::Event;
 use crate::goals::Goals;
@@ -70,6 +70,8 @@ pub struct World {
     fleet_costs: [i32; 2],
     /// Of the cities that the server governs, by strength from 1 on.
     garrisons: Vec<Garrison>,
+    /// Of those that the player has beaten.
+    loot_left: BTreeMap<CityId, LootLeft>,
     pub market: Market,
     pub trade_rules: TradeRules,
     pub goals: Goals,
@@ -105,6 +107,7 @@ impl World {
             blockades: Table::new(MAX_PLACES),
             fleet_costs: [0; 2],
             garrisons: Vec::new(),
+            loot_left: BTreeMap::new(),
             market: Market::default(),
             trade_rules: TradeRules::default(),
             goals: Goals::new(account),
@@ -178,6 +181,11 @@ impl World {
                 garrisons.truncate(MAX_STRENGTHS);
                 garrisons.shrink_to_fit();
                 self.garrisons = garrisons;
+            }
+            WorldUpdate::LootLeft(left) => {
+                if self.loot_left.len() < MAX_PLACES || self.loot_left.contains_key(&left.city) {
+                    self.loot_left.insert(left.city, left);
+                }
             }
             WorldUpdate::Price(price) => self.market.price(price),
             WorldUpdate::LastTrade(last) => self.market.last_trade(last),
@@ -378,6 +386,16 @@ impl World {
     pub fn garrison(&self, strength: i32) -> Option<CnGarrison> {
         let index = usize::try_from(strength).ok()?.checked_sub(1)?;
         self.garrisons.get(index).map(c_garrison)
+    }
+
+    /// What the next victory over this city gives, if that is less than the whole loot.
+    pub fn loot_left(&self, city: CityId, now: Millis) -> Option<CnLootLeft> {
+        let left = self.loot_left.get(&city).filter(|left| now < left.whole_at)?;
+        let whole = self.garrison(self.cities.items.get(&city)?.neighbour.into())?.loot;
+        // it grows evenly, and the clock of the player may be a bit behind
+        let (time, all) = ((now - left.at).max(0) as f64, (left.whole_at - left.at).max(1) as f64);
+        let loot = f64::from(left.loot) + f64::from(whole.saturating_sub(left.loot).max(0)) * time / all;
+        Some(CnLootLeft { loot: loot as i32, whole, whole_at: left.whole_at })
     }
 }
 
@@ -753,6 +771,14 @@ mod tests {
         let expected = CnGarrison { legions: 2, soldiers: 32, towers: 2, has_walls: 1, loot: 9000 };
         assert_eq!(world.garrison(2), Some(expected));
         assert_eq!([i32::MIN, -1, 0, 9, i32::MAX].map(|strength| world.garrison(strength)), [None; 5]);
+
+        assert_eq!(world.loot_left(12, 0), None, "nobody was there");
+        let WorldUpdate::City(governed) = city(12, 0, "Tarentum") else { unreachable!() };
+        world.apply(WorldUpdate::City(City { neighbour: 2, ..governed }));
+        world.apply(WorldUpdate::LootLeft(LootLeft { city: 12, loot: 3000, at: 1000, whole_at: 7000 }));
+        let left = |now| world.loot_left(12, now).map(|left| (left.loot, left.whole, left.whole_at));
+        assert_eq!([0, 1000, 4000].map(left), [(3000, 9000, 7000), (3000, 9000, 7000), (6000, 9000, 7000)].map(Some));
+        assert_eq!([left(7000), world.loot_left(11, 1000).map(|_| (0, 0, 0))], [None; 2]);
     }
 
     #[test]

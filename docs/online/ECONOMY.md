@@ -12,6 +12,8 @@ the game, 90 months. Difficulty 2, wages of 30 and taxes of 8 % unless it says s
 | Neighbours buy | up to 118,000 per hour, all 20 together, at [80 to 106 % of the price](#prices), and up to 15 less for a large order | their quota of each hour |
 | Rome buys | at 50 % (80 % with a single city of players) | 2 to 60 loads per good and hour, twice as much for a single city |
 | The mint | 500 for a load of gold, that costs 350 | the gold: 33 loads per hour of two mines, 16,500 Dn |
+| [Loot of the neighbours](#loot-of-the-neighbours) | 4,000 to 24,000 for a victory, half of it goods | half is left after each one, and it is whole again after 14 days |
+| Whoever resists their revenge | up to a quarter of that loot, for the soldiers that fell | one every 48 hours |
 | Requests of Rome | 1,000 to 2,000 per day | 12,000 in 7 days |
 | A new city, and its rescue | 7,500 at the start, 4,500 the first time it is in debt | once |
 | Agreement with Rome | the whole debt leaves the treasury | only beyond 5,000 of debt, and it is paid back: a quarter of the profit of each year |
@@ -111,6 +113,26 @@ the same model:
 - **Nobody earns by moving goods in a circle**, not even who makes a price go up and down: at the best moment it costs a seventh of what was
   spent. The server checks its numbers for that when it starts.
 - To give single players less, raise `sells_at_least` and lower `buys_at_most` in `[neighbours.prices]`.
+
+### Loot of the neighbours
+
+What a neighbour gives to the same player is halved by each victory, and grows back in 14 days (`loot_recovery`). Before that it was
+halved for good, so a city that was beaten a few times was worth nothing for ever. [How it works](ARCHITECTURE.md#neighbours).
+
+- Denarii and goods per player and week, with one or three sieges a day, computed with the 20 neighbours and their shields:
+
+| Players | Before | Now |
+| --- | --- | --- |
+| 3 | 103,000 / 129,000 | 101,000 / 143,000 |
+| 10 | 94,000 / 140,000 | 101,000 / 156,000 |
+| 100 | 33,000 / 34,000 | 34,000 / 35,000 |
+
+- **So it is not a new source of denarii**, only one that does not dry up. The shields of the neighbours are what limits it when there
+  are many players.
+- Going to the same one every day does not pay: 4,000, 2,286, 1,429, 1,000, 786 and 679, against 4,000, 2,000, 1,000, 500 and 250.
+- **Revenge is no danger for a city with soldiers.** Out of all the sieges that were simulated, the ten men of the smallest ones win 62 % against
+  a city without legions and none against one legion. The 64 of the strongest win 75, 44, 25 and 12 % against none, one, two
+  and three. A lost one destroys less than 1 % of the city, 2.9 % at the worst.
 
 ### What does not fit
 

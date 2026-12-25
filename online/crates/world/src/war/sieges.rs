@@ -1,8 +1,8 @@
 //! Battles, from the arrival of an army to what the empire makes of the outcome.
 
-use super::config::{millis, LootConfig};
+use super::config::{millis, ticks, LootConfig};
 use super::marches::{self, Army, State};
-use super::{cities, config, reinforcements, sea};
+use super::{cities, config, reinforcements, revenge, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
 use crate::goals::{self, Deed};
@@ -31,11 +31,11 @@ const OVER: i16 = 2;
 
 pub struct Siege {
     pub id: BattleId,
-    march: MarchId,
+    pub march: MarchId,
     pub city: CityId,
     pub origin: CityId,
     pub attacker: AccountId,
-    defender: AccountId,
+    pub defender: AccountId,
     state: i16,
     started: Millis,
     ends: Millis,
@@ -183,7 +183,12 @@ pub async fn arrive(unit: &mut Unit, army: &mut Army) -> Result<()> {
 async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<()> {
     let (now, config) = (unit.now(), config());
     let id = unit.next_ref().await?;
-    let ends = now + millis(config.battle_duration);
+    let small = &neighbours::config().revenge;
+    let (duration, damage_cap) = match army.is_revenge {
+        true => (small.battle_duration, small.damage_cap_percent),
+        false => (config.battle_duration, config.damage_cap_percent),
+    };
+    let ends = now + millis(duration);
     let sql = "insert into battles (id, march, city, origin, attacker, defender, started, ends, look_at)
                values ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
     let look_at = ends + millis(config.battle_patience);
@@ -195,7 +200,7 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
 
     // whoever comes to play takes the place of the AI
     let [low, high] = ref_args(id);
-    let args = [low, high, config.battle_ticks(), config.damage_cap_percent, CONTROL_AI, CONTROL_AI];
+    let args = [low, high, ticks(duration), damage_cap, CONTROL_AI, CONTROL_AI];
     siege.push(unit, &SimInput::new(SYS_BATTLE_BEGIN, FACTION_CITY, args)).await?;
     // those of this moment: they stay the same until the battle is over
     let mut inputs = config.numbers_of(id);
@@ -219,7 +224,7 @@ async fn begin(unit: &mut Unit, army: &mut Army, city: &cities::City) -> Result<
     if reinforcements::join_all(unit, &siege).await? {
         publish(unit, id).await?;
     }
-    if city.is_neighbour {
+    if city.is_neighbour || army.is_revenge {
         return Ok(());
     }
     // it may have won another shield while its army was on the road
@@ -272,7 +277,7 @@ pub async fn on_ended(unit: &mut Unit, battle: BattleId, winner: i32, reason: i3
                        coalesce((select population from cities where id = $2), 0),
                        coalesce((select population from cities where id = $3), 0),
                        (select count(*) from battles where attacker = $4 and city = $3 and attacker_won and finished > $5),
-                       exists (select 1 from cities where id = $3 and neighbour > 0)
+                       exists (select 1 from cities where id = $3 and neighbour > 0), m.is_revenge
                    from marches m where m.id = $1";
         let recently = unit.now() - millis(config().loot.repeated_within);
         let args: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
@@ -280,10 +285,10 @@ pub async fn on_ended(unit: &mut Unit, battle: BattleId, winner: i32, reason: i3
         let row = unit.db().query_one(&unit.prepare(sql).await?, &args).await?;
         if row.get(4) {
             // its town was made for this battle, so what the simulation has in it says nothing
-            for (resource, amount) in neighbours::loot(unit, siege.city, row.get(3)).await? {
+            for (resource, amount) in neighbours::loot(unit, siege.city, siege.attacker).await? {
                 on_loot(unit, battle, resource.into(), amount).await?;
             }
-        } else {
+        } else if !row.get::<_, bool>(5) {
             let (goods, denarii) = loot_percent(&config().loot, row.get(0), row.get(1), row.get(2), row.get(3));
             (siege.goods_percent, siege.denarii_percent) = (goods, denarii);
         }
@@ -321,7 +326,8 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     if !has_winner {
         tracing::warn!(battle, "a battle without a winner, the city keeps everything");
     }
-    let demand = marches::load(unit, siege.march).await?.context("a battle without an army")?.demand;
+    let army = marches::load(unit, siege.march).await?.context("a battle without an army")?;
+    let (demand, is_revenge) = (army.demand, army.is_revenge);
 
     let sql = "select coalesce(sum(alive), 0)::int from legions where march = $1 and state = 1";
     let count_soldiers = unit.prepare(sql).await?;
@@ -338,13 +344,15 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     let row = unit.db().query_one(&unit.prepare(sql).await?, &[&battle, &i16::from(FACTION_CITY)]).await?;
     siege.outcome.defender_losses = row.get(0);
     siege.outcome.ally_losses = reinforcements::bury(unit, &siege).await?;
-    close(unit, &mut siege).await?;
+    let has_resisted = is_revenge && has_winner && !siege.outcome.attacker_won;
+    let prize = if has_resisted { revenge::prize(unit, &siege).await? } else { 0 };
+    close(unit, &mut siege, prize).await?;
     reinforcements::disband(unit, &siege).await?;
     reinforcements::thank(unit, &siege, has_winner).await?;
 
     let Siege { city, origin, .. } = siege;
     let is_neighbour = cities::find(unit, city).await?.is_some_and(|city| city.is_neighbour);
-    if siege.outcome.attacker_won {
+    if siege.outcome.attacker_won && !is_revenge {
         let is_money = |entry: &&(Resource, i32)| entry.0 == 0;
         let denarii = siege.outcome.loot.iter().find(is_money).map_or(0, |entry| entry.1);
         let goods: Vec<_> = siege.outcome.loot.iter().filter(|entry| !is_money(entry)).copied().collect();
@@ -353,8 +361,14 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
     if is_neighbour {
         if siege.outcome.attacker_won {
             cities::protect(unit, city, neighbours::config().shield).await?;
+            let left = neighbours::loot_left(unit, siege.attacker, Some(city)).await?;
+            left.into_iter().for_each(|update| unit.publish_to(siege.attacker, update));
+            revenge::on_defeat(unit, &siege).await?;
         }
         // and if it won, it is there for the next one. It has no other business with anybody
+    } else if is_revenge {
+        // no shield either: nobody may hide from the players behind a small siege
+        revenge::pay(unit, &siege, prize).await?;
     } else if siege.outcome.attacker_won {
         let merit = siege.goods_percent * 100 / config().loot.goods_percent.max(1);
         economy::sack(unit, battle, city, origin, after, merit).await?;
@@ -387,7 +401,8 @@ pub async fn on_finished(unit: &mut Unit, battle: BattleId) -> Result<()> {
 }
 
 /// The battle is over for the empire, and everybody hears how it was.
-async fn close(unit: &mut Unit, siege: &mut Siege) -> Result<()> {
+/// `prize` is what a city gets that resisted.
+async fn close(unit: &mut Unit, siege: &mut Siege, prize: i32) -> Result<()> {
     let now = unit.now();
     let sql =
         "update battles set state = 2, finished = $2, ends = least(ends, $2), look_at = null, attacker_losses = $3,
@@ -408,7 +423,10 @@ async fn close(unit: &mut Unit, siege: &mut Siege) -> Result<()> {
             (false, false) => (MissedKind::DefenceWon, siege.origin, outcome.defender_losses),
             (false, true) => (MissedKind::DefenceLost, siege.origin, outcome.defender_losses),
         };
-        let denarii = outcome.loot.iter().find(|entry| entry.0 == 0).map_or(0, |entry| entry.1.into());
+        let denarii = match kind {
+            MissedKind::DefenceWon => prize.into(),
+            _ => outcome.loot.iter().find(|entry| entry.0 == 0).map_or(0, |entry| entry.1.into()),
+        };
         let (resource, times, quantity) = (0, 1, fallen.into());
         unit.remember(account, Missed { kind, city: other, resource, battle, times, quantity, denarii });
     }
@@ -477,7 +495,7 @@ async fn abandon(unit: &mut Unit, mut siege: Siege) -> Result<()> {
         loot: Vec::new(),
     };
     siege.helpers.iter_mut().for_each(|helper| helper.losses = 0);
-    close(unit, &mut siege).await?;
+    close(unit, &mut siege, 0).await?;
     reinforcements::disband(unit, &siege).await?;
     retreat(unit, &siege).await
 }

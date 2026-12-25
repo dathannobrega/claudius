@@ -31,6 +31,10 @@ pub fn fast_config(database: &TestDatabase, fake_worker: &str) -> Config {
     simulation.parallel_starts = 3;
     // they only come where there is a lot of room, as in the real atlas
     config.neighbours.settling = Duration::from_secs(2);
+    let revenge = &mut config.neighbours.revenge;
+    (revenge.chance, revenge.rest) = (100, Duration::ZERO);
+    // the winner is at home by then
+    (revenge.delay, revenge.warning) = (Duration::from_secs(10), Duration::from_secs(5));
     // the first server of the process decides for the others: `economy::configure`
     let economy = &mut config.economy;
     economy.land_crossing = Duration::from_secs(4);

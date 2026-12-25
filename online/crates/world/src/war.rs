@@ -2,15 +2,16 @@
 //!
 //! An army leaves its city, crosses the empire, waits for the hours in which the city can be besieged, fights on a copy of
 //! it and comes back. Or it goes to a port, to close it or to keep it open, or to the city of an ally, to help to defend it.
-//! All the state is in the tables of `migrations/0003_war.sql`, `0005_sea.sql` and `0010_reinforcements.sql`, every change of
-//! it is one [`Unit`], and at every moment either the timer or an answer of a city moves it on. A city or a battle that does not answer is asked
-//! again and, in the end, given up: nobody stays on the road, nor besieged, for ever.
+//! All the state is in the tables of `migrations/0003_war.sql`, `0005_sea.sql`, `0010_reinforcements.sql` and `0016_revenge.sql`,
+//! every change of it is one [`Unit`], and at every moment either the timer or an answer of a city moves it on. A city or a battle
+//! that does not answer is asked again and, in the end, given up: nobody stays on the road, nor besieged, for ever.
 
 mod audit;
 mod cities;
 mod config;
 mod marches;
 mod reinforcements;
+mod revenge;
 mod sea;
 mod sieges;
 #[cfg(test)]
@@ -32,6 +33,8 @@ pub use audit::audit;
 pub use cities::window_minutes;
 pub use config::{LootConfig, ReinforcementsConfig, SeaConfig, ShieldConfig, WarConfig};
 pub use marches::on_unpaid;
+#[cfg(test)]
+pub use revenge::send as send_revenge;
 pub use sieges::merit;
 
 static CONFIG: OnceLock<WarConfig> = OnceLock::new();
@@ -120,6 +123,7 @@ pub async fn snapshot(unit: &Unit, account: AccountId) -> Result<Vec<WorldUpdate
     updates.push(WorldUpdate::FleetCosts { blockade: sea.blockade_cost, escort: sea.escort_cost });
     updates.extend(marches::snapshot(unit, account).await?);
     updates.push(neighbours::garrisons());
+    updates.extend(neighbours::loot_left(unit, account, None).await?);
     Ok(updates)
 }
 

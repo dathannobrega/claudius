@@ -10,10 +10,14 @@ use claudius_protocol::{
 use claudius_transport::{Connection, Incoming};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Longer than anything should take, also on a machine that is busy with other things.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Whoever says nothing for long is thrown out, and in a city that is besieged there is nothing to say. The game does the same.
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+const STILL_HERE: u32 = u32::MAX;
 
 /// The connection ended while waiting for something.
 #[derive(Debug, thiserror::Error)]
@@ -239,6 +243,7 @@ impl Player {
             pongs: Vec::new(),
             goodbye: None,
             next_number: 1,
+            pinged: Instant::now(),
         };
         client.send(&ClientMessage::Hello(self.hello()));
         loop {
@@ -277,6 +282,7 @@ pub struct TestClient {
     pub pongs: Vec<u32>,
     pub goodbye: Option<GoodbyeReason>,
     next_number: u32,
+    pinged: Instant,
 }
 
 impl TestClient {
@@ -308,8 +314,19 @@ impl TestClient {
 
     /// Handles the next message and returns it. `None` when the connection is over. Fails if the server breaks a rule.
     pub async fn receive(&mut self) -> Result<Option<ServerMessage>> {
-        let incoming = tokio::time::timeout(PATIENCE, self.connection.receiver.recv());
-        let message = match incoming.await.context("the server says nothing")? {
+        let mut quiet = Duration::ZERO;
+        let incoming = loop {
+            if self.pinged.elapsed() >= PING_INTERVAL {
+                self.pinged = Instant::now();
+                self.send(&ClientMessage::Ping { nonce: STILL_HERE });
+            }
+            match tokio::time::timeout(PING_INTERVAL, self.connection.receiver.recv()).await {
+                Ok(incoming) => break incoming,
+                Err(_) => quiet += PING_INTERVAL,
+            }
+            ensure!(quiet < PATIENCE, "the server says nothing");
+        };
+        let message = match incoming {
             None => return Ok(None),
             Some(Incoming::Bulk { id, data }) => {
                 for (tick, hash) in self.mirror.on_bulk(id, &data).await? {
@@ -353,7 +370,11 @@ impl TestClient {
             ServerMessage::Notice(notice) => self.notices.push(notice),
             ServerMessage::Away(away) => self.away.push(away),
             ServerMessage::Chat { from, text, .. } => self.chat.push((from, text)),
-            ServerMessage::Pong { nonce, .. } => self.pongs.push(nonce),
+            ServerMessage::Pong { nonce, .. } => {
+                if nonce != STILL_HERE {
+                    self.pongs.push(nonce);
+                }
+            }
             ServerMessage::Challenge { .. } | ServerMessage::Welcome(_) => {}
         }
         Ok(Some(message))
@@ -361,7 +382,7 @@ impl TestClient {
 
     /// Handles messages until something is true.
     pub async fn until(&mut self, what: &str, mut done: impl FnMut(&TestClient) -> bool) -> Result<()> {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         while !done(self) {
             ensure!(started.elapsed() < PATIENCE, "waiting for {what}: too long");
             let message = self.receive().await.with_context(|| format!("waiting for {what}"))?;

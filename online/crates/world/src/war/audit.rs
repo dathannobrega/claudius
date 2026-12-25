@@ -40,6 +40,19 @@ const CHECKS: &[(&str, &str)] = &[
              or (l.state = 0 and m.state not in (0, 4))",
     ),
     (
+        "an army for a revenge that has nobody behind it, or that a city of the server sent for something else",
+        "select format('march %s from %s to %s in the state %s', m.id, m.origin, m.target, m.state)
+         from marches m left join cities c on c.id = m.origin
+         where m.is_revenge <> (coalesce(c.neighbour, 0) > 0) or (m.is_revenge and (m.mission <> 0 or m.state not in (1, 2, 3, 5)))",
+    ),
+    (
+        "a revenge that did more than it may",
+        "select format('battle %s: loot %s, %s goods, %s denarii', b.id, (select count(*) from battle_loot l where l.battle = b.id),
+                       b.goods_percent, b.denarii_percent)
+         from battles b join marches m on m.id = b.march and m.is_revenge
+         where b.goods_percent > 0 or b.denarii_percent > 0 or exists (select 1 from battle_loot l where l.battle = b.id)",
+    ),
+    (
         // one that is still called does not count: if it left late with an army that was given up, its city says that it is out
         "a legion is in two armies",
         "select format('formation %s of the city %s: %s times', l.formation, m.origin, count(*))

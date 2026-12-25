@@ -76,6 +76,7 @@
 11 HelpEnd::NoAlliance
 11 struct Helper { account: AccountId, from: CityId, first_slot: i32, legions: i32, soldiers: i32, losses: i32 }
 11 struct LastTrade { resource: Resource, unit_price: i32, at: Millis }
+12 struct LootLeft { city: CityId, loot: i32, at: Millis, whole_at: Millis }
 11 const MAX_ARGS = 16
 11 const MAX_BULK_FRAME = 8*1024*1024
 11 const MAX_CHAT = 300
@@ -165,6 +166,7 @@
 11 Notice::Works(WorkNotice)
 11 Notice::CargoLost { city: CityId, resource: Resource, lost: i32, left: i32 }
 11 Notice::CargoSacked { battle: BattleId, city: CityId, lost: i32, taken: i32 }
+12 Notice::Prize { battle: BattleId, city: CityId, denarii: i32 }
 11 struct Order { id: OrderId, city: CityId, side: Side, resource: Resource, remaining: i32, unit_price: i32 }
 11 type OrderId = i64
 11 struct Outside { city: CityId, resource: Resource, loads: i32, loses: i32, loses_at: Option<Millis> }
@@ -371,3 +373,4 @@
 11 WorldUpdate::OutsideTotal { city: CityId, loads: i32 }
 11 WorldUpdate::TradeRules(RuleUpdate)
 11 WorldUpdate::Panel(SealedPanel)
+12 WorldUpdate::LootLeft(LootLeft)

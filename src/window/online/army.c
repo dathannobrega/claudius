@@ -248,8 +248,12 @@ static void layout_neighbour(const online_city *city, int x, int y)
         y += ui_text_lines(online_text(garrison.has_walls ? TR_ONLINE_NEIGHBOUR_DEFENDED : TR_ONLINE_NEIGHBOUR_OPEN,
             online_text_number(garrison.soldiers), online_text_number(garrison.towers), 0), x, y, TEXT_WIDTH,
             FONT_NORMAL_BLACK, 0) + 10;
-        y += ui_text_lines(online_text(TR_ONLINE_NEIGHBOUR_REWARD, online_text_number(garrison.loot), 0, 0), x, y,
-            TEXT_WIDTH, FONT_NORMAL_BLACK, 0) + 10;
+        cn_loot_left left;
+        const uint8_t *reward = cn_loot_left_get(city->net.id, &left) ?
+            online_text(TR_ONLINE_NEIGHBOUR_REWARD_LEFT, online_text_number(left.loot), online_text_number(left.whole),
+                online_text_until(left.whole_at)) :
+            online_text(TR_ONLINE_NEIGHBOUR_REWARD, online_text_number(garrison.loot), 0, 0);
+        y += ui_text_lines(reward, x, y, TEXT_WIDTH, FONT_NORMAL_BLACK, 0) + 10;
     }
     ui_text_lines(translation_for(TR_ONLINE_NEIGHBOUR_NO_WAR), x, y, TEXT_WIDTH, FONT_NORMAL_BROWN, 0);
 }

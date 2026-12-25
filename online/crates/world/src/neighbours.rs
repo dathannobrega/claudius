@@ -5,6 +5,7 @@
 //! simulation, the empire answers for it. Only a battle needs a real town, and [`raise_town`] makes it.
 
 mod config;
+mod loot;
 mod places;
 mod prices;
 #[cfg(test)]
@@ -12,14 +13,14 @@ mod tests;
 mod town;
 mod trade;
 
-use crate::economy;
 use crate::empire::Unit;
 use crate::{atlas, war};
 use anyhow::{Context, Result};
-use claudius_protocol::{CityId, Garrison, Resource, SlotId, WorldUpdate};
+use claudius_protocol::{CityId, Garrison, SlotId, WorldUpdate};
 use std::sync::OnceLock;
 
-pub use config::{NeighboursConfig, PricesConfig, Strength};
+pub use config::{NeighboursConfig, PricesConfig, RevengeConfig, Strength};
+pub use loot::{loot, loot_left};
 pub use prices::snapshot;
 pub use town::raise as raise_town;
 
@@ -116,22 +117,6 @@ pub async fn make_way(unit: &mut Unit, slot: SlotId) -> Result<()> {
     unit.db().execute(&unit.prepare(sql).await?, &[&city, &other]).await?;
     tracing::info!(city, slot, other, "a neighbour makes way for a player");
     arrive(unit, city, other).await
-}
-
-/// What the winner of a siege takes from a neighbour, denarii included as the resource 0. `victories` are those that he has
-/// had against it lately.
-pub async fn loot(unit: &Unit, city: CityId, victories: i64) -> Result<Vec<(Resource, i32)>> {
-    let sql = "select c.neighbour, s.produces from cities c join slots s on s.id = c.slot where c.id = $1";
-    let row = unit.db().query_one(&unit.prepare(sql).await?, &[&city]).await?;
-    let lands: Vec<i16> = row.get(1);
-    let part = (f64::from(war::config().loot.repeated_percent) / 100.0).powi(victories.min(100) as i32);
-    let strength = config().strength(row.get(0));
-    let of = |denarii: i32| (f64::from(denarii) * part) as i32;
-    let mut loot = vec![(0, of(strength.loot_denarii))];
-    let goods: Vec<Resource> = lands.into_iter().filter_map(|id| id.try_into().ok()).collect();
-    loot.extend(economy::goods_worth(&goods, of(strength.loot_goods)));
-    loot.retain(|(_, amount)| *amount > 0);
-    Ok(loot)
 }
 
 /// What everybody may know about the garrisons, by strength.
