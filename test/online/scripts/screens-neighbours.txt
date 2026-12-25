@@ -79,7 +79,9 @@ fake away
 wait_window away 20000
 wait 500
 move 500 430
-wheel -7
+wheel -8
+wait 300
+wheel -8
 wait 300
 shot neighbour-prize-away
 press close
