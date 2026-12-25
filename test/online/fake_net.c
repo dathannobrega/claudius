@@ -257,6 +257,19 @@ int cn_garrison_get(int32_t strength, cn_garrison *out)
     return 1;
 }
 
+int cn_loot_left_get(int64_t city, cn_loot_left *out)
+{
+    // only the strong ones were beaten, two days ago
+    for (int i = 0; i < net.num_cities; i++) {
+        if (net.cities[i].id == city && net.cities[i].neighbour == 3) {
+            cn_loot_left left = { 15429, 24000, cn_server_time() + 5 * 24 * 3600000LL };
+            *out = left;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void make_neighbour(cn_city *city, int strength)
 {
     city->neighbour = strength;
@@ -823,6 +836,10 @@ void fake_net_command(const char *command)
         event->city = own->id;
         event->time = march->arrives;
         event->value = march->soldiers;
+    } else if (strcmp(command, "prize") == 0 && own) {
+        cn_event *event = push_event(CN_EVENT_PRIZE);
+        event->city = own->id;
+        event->value = 1890;
     } else if (strcmp(command, "siege") == 0 && own) {
         cn_battle *battle = begin_battle(own->id, SIM_FACTION_CITY);
         cn_march *march = add_march(foreign_city()->id, own->id, 0, CN_MARCH_FIGHTING, 64, 20, 0);
@@ -864,6 +881,7 @@ void fake_net_command(const char *command)
             { CN_MISSED_TRIBUTE_RECEIVED, RESOURCE_IRON, own->id, 0, 2, 17, 0 },
             { CN_MISSED_ATTACK_WON, 0, net.cities[8].id, 901, 1, 12, 830 },
             { CN_MISSED_DEFENCE_WON, 0, foreign_city()->id, 902, 1, 5, 0 },
+            { CN_MISSED_DEFENCE_WON, 0, net.cities[6].id, 906, 1, 4, 1890 },
             { CN_MISSED_DEFENCE_LOST, 0, net.cities[9].id, 903, 1, 31, 1240 },
             { CN_MISSED_ARMY_TOO_SMALL, 0, foreign_city()->id, 0, 1, 7, 0 },
             { CN_MISSED_FLEET_UNPAID, 0, foreign_city()->id, 0, 1, 0, 750 },

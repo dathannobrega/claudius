@@ -40,6 +40,8 @@ One word for one thing, in every text that a player reads. Whoever adds a text w
 | breach | brecha | brecha | A hole in a wall |
 | center | centro | centro | What the attackers have to hold |
 | loot | botín | saque | What the winner takes at once |
+| revenge | venganza | vingança | The siege of a city that the server governs against whoever beat it |
+| prize | premio | prêmio | What a city gets that resists a revenge |
 | tribute | tributo | tributo | The part of the production that the loser gives for some years |
 | march | marcha | marcha | An army or a fleet on its way |
 | turn back | dar media vuelta | dar meia-volta | |

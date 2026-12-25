@@ -2,7 +2,7 @@
 //! whatever leaves a city comes back to it once, with those who are still alive.
 
 use super::config::{millis, MAX_LEGIONS};
-use super::{cities, config, reinforcements, sea};
+use super::{cities, config, reinforcements, revenge, sea};
 use crate::economy;
 use crate::empire::{Delivery, Unit};
 use crate::society;
@@ -33,9 +33,9 @@ pub enum State {
 
 /// What a legion is doing, `legions.state`.
 const LEAVING: i16 = 0;
-const AWAY: i16 = 1;
+pub const AWAY: i16 = 1;
 const ENTERING: i16 = 2;
-const OVER: i16 = 3;
+pub const OVER: i16 = 3;
 
 #[derive(Clone, Debug)]
 pub struct Army {
@@ -61,12 +61,14 @@ pub struct Army {
     pub defender: Option<AccountId>,
     /// The server governs the target.
     is_against_neighbour: bool,
+    /// The server governs the city that sent it, see `revenge.rs`.
+    pub is_revenge: bool,
 }
 
 const COLUMNS: &str = "m.id, m.owner, m.origin, m.target, m.demand, m.state, m.journey, m.departed, m.arrives, m.due,
     m.detect_at, m.waiting_since, soldiers_of(m), coalesce(m.helps, (select b.id from battles b where b.march = m.id)),
     (select c.owner from cities c where c.id = m.target and c.owner <> m.owner), m.mission, m.needed,
-    exists (select 1 from cities c where c.id = m.target and c.neighbour > 0)";
+    exists (select 1 from cities c where c.id = m.target and c.neighbour > 0), m.is_revenge";
 
 fn army(row: &Row) -> Result<Army> {
     let state = match row.get::<_, i16>(5) {
@@ -107,6 +109,7 @@ fn army(row: &Row) -> Result<Army> {
         battle: row.get(13),
         defender: row.get(14),
         is_against_neighbour: row.get(17),
+        is_revenge: row.get(18),
     })
 }
 
@@ -211,6 +214,9 @@ impl Army {
 
     /// The survivors begin the way back.
     pub async fn retreat(&mut self, unit: &mut Unit) -> Result<()> {
+        if self.is_revenge {
+            return revenge::disperse(unit, self).await;
+        }
         self.send_dead_home(unit).await?;
         match self.soldiers {
             0 => self.finish(unit).await,
@@ -220,6 +226,9 @@ impl Army {
 
     /// Turns the army around. The players see it as far from home as it is.
     pub async fn go_home(&mut self, unit: &mut Unit, time: Millis) -> Result<()> {
+        if self.is_revenge {
+            return revenge::disperse(unit, self).await;
+        }
         let was_seen = self.is_seen();
         self.state = State::Returning;
         self.arrives = unit.now() + time;
@@ -314,7 +323,7 @@ impl Army {
             State::Camped | State::Fighting | State::Returning | State::Over => return Ok(false),
         };
         self.go_home(unit, time).await?;
-        if time == 0 {
+        if time == 0 && self.state == State::Returning {
             self.enter(unit).await?;
         }
         Ok(true)

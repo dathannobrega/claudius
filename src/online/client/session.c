@@ -573,6 +573,10 @@ static void handle_event(const cn_event *event)
                 data.report_to_show = event->id;
             }
             break;
+        case CN_EVENT_PRIZE:
+            online_notices_add(ONLINE_NOTICE_GOOD, online_text(TR_ONLINE_NEIGHBOUR_PRIZE, city,
+                online_text_number(event->value), 0));
+            break;
         case CN_EVENT_TRADE_DONE:
         {
             translation_key key = event->side ? TR_ONLINE_TRADE_SOLD : TR_ONLINE_TRADE_BOUGHT;

@@ -1,4 +1,5 @@
 mod day;
+mod revenge;
 
 use super::{config, loot, on_timer};
 use crate::economy::{self, GOODS};
@@ -7,7 +8,7 @@ use crate::testing::{self, TestDatabase};
 use crate::war;
 use claudius_protocol::kinds::*;
 use claudius_protocol::{
-    ref_args, AccountId, BattleId, CityId, ClientMessage, MarchState, Millis, Mission, Notice, ReplyValue,
+    ref_args, AccountId, BattleId, CityId, ClientMessage, LootLeft, MarchState, Millis, Mission, Notice, ReplyValue,
     RequestError, Resource, Side, SimEvent, SimInput, SlotId, StreamKey, WorldUpdate,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -468,6 +469,15 @@ async fn end(scene: &mut Scene, (_, from): Governor, battle: BattleId, winner: u
     }
 }
 
+/// What this player hears about the loot when he connects.
+async fn loot_left(scene: &Scene, account: AccountId) -> Vec<LootLeft> {
+    let left = |update| match update {
+        WorldUpdate::LootLeft(left) => Some(left),
+        _ => None,
+    };
+    war::snapshot(&scene.unit().await, account).await.unwrap().into_iter().filter_map(left).collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_siege_of_a_neighbour() {
     let mut scene = Scene::new(100).await;
@@ -495,6 +505,7 @@ async fn a_siege_of_a_neighbour() {
     }
 
     let mut takings = Vec::new();
+    let (mut denarii, mut told) = (Vec::new(), Vec::new());
     for victory in 0..3 {
         scene.outgoing();
         let battle = attack(&mut scene, governor, target).await;
@@ -509,6 +520,7 @@ async fn a_siege_of_a_neighbour() {
             _ => GOODS.iter().find(|good| good.id == *resource).unwrap().price * amount,
         };
         takings.push(outcome.loot.iter().map(worth).sum::<i32>());
+        denarii.push(outcome.loot[0].1);
         assert!(outcome.loot.len() > 3 || victory > 0, "{outcome:?}");
         let income = scene.inbox(StreamKey::City(governor.1)).await;
         assert!(income.iter().all(|input| input.kind != SYS_LEGION_RETURN), "{income:?}");
@@ -518,11 +530,30 @@ async fn a_siege_of_a_neighbour() {
         assert_eq!(scene.number("select count(*) from marches where state <> 5").await, 0);
         scene.check().await;
         scene.after(8 * HOUR, 300).await;
+        told.push(loot_left(&scene, governor.0).await);
+        assert_eq!(loot_left(&scene, victim.0).await, [], "it is his affair alone");
     }
+    // it takes less each time, and some of it grows back in between
     let strength = config().strength(1);
     let most = strength.loot_denarii + strength.loot_goods;
     assert!((most * 9 / 10..=most).contains(&takings[0]), "{takings:?}");
-    assert!((most * 4 / 10..=most / 2).contains(&takings[1]) && takings[2] <= most / 4, "{takings:?}");
+    for victory in 1..3 {
+        let [left] = told[victory - 1][..] else { panic!("{told:?}") };
+        assert_eq!(left.city, target);
+        // the army needs some hours more, and half of it are denarii
+        assert!((left.loot..left.loot + 60).contains(&(2 * denarii[victory])), "{denarii:?} {told:?}");
+    }
+    let whole = strength.loot_denarii;
+    assert!(denarii[0] == whole && denarii[1] > whole / 2 && denarii[2] > whole / 4, "{denarii:?}");
+    assert!(takings.is_sorted_by(|before, after| before > after), "{takings:?}");
+    let whole_at = told[2][0].whole_at;
+    assert!((9 * 24 * HOUR..14 * 24 * HOUR).contains(&((whole_at - scene.now) / 1000)), "{told:?}");
+    let now = std::mem::replace(&mut scene.now, whole_at);
+    assert_eq!(loot_left(&scene, governor.0).await, []);
+    let loot = loot(&scene.unit().await, target, governor.0).await.unwrap();
+    assert_eq!(loot[0], (0, strength.loot_denarii));
+    scene.now = now;
+    assert_eq!(scene.number("select count(*) from marches where is_revenge").await, 0, "his city is protected");
 
     // it won this time, and it is there for the next one
     let battle = attack(&mut scene, governor, target).await;
@@ -561,7 +592,7 @@ async fn the_loot_is_of_its_land() {
         .await
         .unwrap()
     {
-        let loot = loot(&unit, row.get(0), 0).await.unwrap();
+        let loot = loot(&unit, row.get(0), 0).await.unwrap(); // somebody who has never been there
         let goods: BTreeSet<i16> = loot.iter().map(|(resource, _)| i16::from(*resource)).collect();
         let mut expected: BTreeSet<i16> = row.get::<_, Vec<i16>>(1).into_iter().collect();
         expected.insert(0);

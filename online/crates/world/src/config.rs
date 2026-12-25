@@ -286,6 +286,7 @@ impl Config {
         self.war.check()?;
         self.neighbours.check()?;
         self.neighbours.prices.check_with(&self.economy.rome)?;
+        self.neighbours.revenge.check_with(&self.war)?;
         self.goals.check()?;
         self.society.check()?;
         self.works.check()?;

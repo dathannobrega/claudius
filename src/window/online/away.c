@@ -89,7 +89,8 @@ static const uint8_t *describe(const cn_missed *missed, const uint8_t **details)
             *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
             return online_text(TR_ONLINE_MISSED_ATTACK_LOST, city, 0, 0);
         case CN_MISSED_DEFENCE_WON:
-            *details = online_text(TR_ONLINE_MISSED_FALLEN, quantity, 0, 0);
+            *details = online_text(missed->denarii ? TR_ONLINE_MISSED_FALLEN_PRIZE : TR_ONLINE_MISSED_FALLEN, quantity,
+                denarii, 0);
             return online_text(TR_ONLINE_MISSED_DEFENCE_WON, city, 0, 0);
         case CN_MISSED_DEFENCE_LOST:
             *details = online_text(TR_ONLINE_MISSED_FALLEN_LOST, quantity, denarii, 0);

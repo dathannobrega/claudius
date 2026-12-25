@@ -87,7 +87,8 @@ typedef enum {
     CN_EVENT_CARGO_SACKED,     /**< somebody lost a siege, and all that waited outside. id: battle, city: the one that lost it,
                                     value: loads, extra: those that the winner took. The others burned */
     CN_EVENT_NEWS,             /**< a price will change. id, resource, value: percent of the usual price, time: from then on */
-    CN_EVENT_PANEL_IGNORED     /**< the server sent a panel that this game cannot show. text: why, in English, for the log */
+    CN_EVENT_PANEL_IGNORED,    /**< the server sent a panel that this game cannot show. text: why, in English, for the log */
+    CN_EVENT_PRIZE             /**< the own city resisted those who came for revenge. id: battle, city, value: denarii */
 } cn_event_type;
 
 typedef enum {
@@ -408,6 +409,13 @@ typedef struct {
     int32_t loot;            /**< denarii, with what the goods are worth */
 } cn_garrison;
 
+/** Of a city that the server governs and that the player has beaten not long ago */
+typedef struct {
+    int32_t loot;            /**< denarii that he would win now, with what the goods are worth. It grows all the time */
+    int32_t whole;           /**< cn_garrison.loot */
+    int64_t whole_at;        /**< when there will be all of it again */
+} cn_loot_left;
+
 typedef struct {
     int32_t rtt_ms;
     int32_t is_quic;         /**< 0 = fallback over TCP */
@@ -496,6 +504,8 @@ int cn_order_is_of_rule(int64_t order);
 int32_t cn_fleet_cost(int32_t mission);
 /** @param strength cn_city.neighbour. @return 0 for the city of a player */
 int cn_garrison_get(int32_t strength, cn_garrison *out);
+/** @return 0 if the player would win all the loot of its cn_garrison */
+int cn_loot_left_get(int64_t city, cn_loot_left *out);
 
 /** Of the last CN_EVENT_AWAY. @return 0 if there was none */
 int cn_away_get(cn_away *out);

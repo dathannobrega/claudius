@@ -7,7 +7,7 @@ use crate::war::{check_books, outcome, send, started, states, NOBODY_ON_THE_ROAD
 use crate::Game;
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::{
-    BattleId, BattleOutcome, CityId, ClientMessage, MarchState, RequestError, Side, StreamKey, WorldUpdate,
+    BattleId, BattleOutcome, CityId, ClientMessage, MarchState, Notice, RequestError, Side, StreamKey, WorldUpdate,
 };
 use claudius_world::neighbours;
 use claudius_world::replay::replay;
@@ -25,8 +25,8 @@ async fn defenders(game: &Game, battle: BattleId) -> Result<i32> {
     Ok(soldiers(zstd::decode_all(row.get::<_, &[u8]>(0))?).await?.values().sum())
 }
 
-/// One siege, from the order to the last soldier in his fort.
-async fn siege(game: &Game, town: &mut Town, to: CityId, legion: i32) -> Result<(BattleId, BattleOutcome)> {
+/// One siege, from the order until the soldiers are at home.
+async fn siege(town: &mut Town, to: CityId, legion: i32) -> Result<(BattleId, BattleOutcome)> {
     town.client.notices.clear();
     town.client.other_updates.clear();
     let begun = Instant::now();
@@ -45,8 +45,40 @@ async fn siege(game: &Game, town: &mut Town, to: CityId, legion: i32) -> Result<
     town.client.until("the way back", |client| client.other_updates.contains(&gone)).await?;
     let journey = [MarchState::Mobilizing, MarchState::Marching, MarchState::Fighting(battle), MarchState::Returning];
     assert_eq!(states(&town.client, march), journey);
-    game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
     Ok((battle, result))
+}
+
+/// Its people come while the soldiers are resting, and the city is ready for them.
+async fn revenge(game: &Game, town: &mut Town, from: CityId) -> Result<BattleId> {
+    // the ten that come do not all go home
+    let is_prize = |notice: &Notice| matches!(notice, Notice::Prize { .. });
+    town.client.until("the prize", |client| client.notices.iter().any(is_prize)).await?;
+    game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
+    let strength = neighbours::config().strength(1);
+    let row = &game.db.query("select id, origin from marches where is_revenge", &[]).await?[..];
+    let [row] = row else { panic!("{} armies", row.len()) };
+    assert_eq!(row.get::<_, CityId>(1), from);
+    let march: i64 = row.get(0);
+    let notices = &town.client.notices;
+    let approaches = |notice: &Notice| {
+        matches!(notice, Notice::ArmyApproaching { march: id, city, .. }
+        if (*id, *city) == (march, town.city))
+    };
+    assert_eq!(notices.iter().filter(|notice| approaches(notice)).count(), 1, "{notices:?}");
+    let row = game.db.query_one("select id, ends - started from battles where march = $1", &[&march]).await?;
+    let battle: BattleId = row.get(0);
+    let over = notices.iter().find_map(|notice| match notice {
+        Notice::BattleOver { battle: id, outcome, .. } if *id == battle => Some(outcome),
+        _ => None,
+    });
+    let outcome = over.context("nobody told how it ended")?;
+    println!("the revenge: {outcome:?}");
+    assert!(!outcome.attacker_won && outcome.loot.is_empty(), "ten angry men against five legions: {outcome:?}");
+    let whole = (strength.loot_denarii + strength.loot_goods) * neighbours::config().revenge.prize_percent / 100;
+    let denarii = whole * outcome.attacker_losses / (strength.legions * strength.soldiers);
+    assert!(notices.contains(&Notice::Prize { battle, city: town.city, denarii }), "{denarii}: {notices:?}");
+    town.client.enter(StreamKey::City(town.city)).await?;
+    Ok(battle)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -81,7 +113,8 @@ async fn a_real_siege_of_a_neighbour() -> Result<()> {
     game.db.execute(set, &[&town.city]).await?;
     let refused = send(&mut town.client, town.city, neighbour, &[INFANTRY], Some(goods)).await.unwrap_err();
     assert_eq!(refused.to_string(), format!("Err({:?})", RequestError::Neighbour));
-    let (first, won) = siege(&game, &mut town, neighbour, LEGIONARIES).await?;
+    let (first, won) = siege(&mut town, neighbour, LEGIONARIES).await?;
+    game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
     assert!(won.attacker_won, "{won:?}");
     let strength = neighbours::config().strength(1);
     let garrison = strength.legions * strength.soldiers;
@@ -100,10 +133,11 @@ async fn a_real_siege_of_a_neighbour() -> Result<()> {
 
     // later it is whole again, and gives less to the same player
     game.db.execute("update cities set shield_until = now() where id = $1", &[&neighbour]).await?;
-    let (second, won) = siege(&game, &mut town, neighbour, INFANTRY).await?;
+    let (second, won) = siege(&mut town, neighbour, INFANTRY).await?;
     assert_eq!(defenders(&game, second).await?, garrison);
     assert!(won.attacker_won, "{won:?}");
     assert!((1..strength.loot_denarii * 2 / 3).contains(&denarii(&won)), "{won:?}");
+    game.eventually(NOBODY_ON_THE_ROAD, 0).await?;
     for battle in [first, second] {
         let replay = replay(&game.config, battle).await?;
         assert!(replay.matches(), "{replay:?}");
@@ -118,8 +152,28 @@ async fn a_real_siege_of_a_neighbour() -> Result<()> {
     check_books(&game).await?;
     assert_eq!(game.count("select count(*) from test_journal where quarantined").await, 0);
     // the books of the empire say the same as the city
-    let replay = Replay::of(&game, &town).await?;
+    let history = Replay::of(&game, &town).await?;
     let sql = format!("select balance from ledger_accounts where kind = 0 and city = {} and commodity = 0", town.city);
-    assert_eq!(game.count(&sql).await, replay.denarii + replay.waiting);
+    assert_eq!(game.count(&sql).await, history.denarii + history.waiting);
+
+    // nobody came while it was protected. Now nothing protects the winner. A city that was besieged goes on from the end of
+    // the battle, which its own journal does not tell: that is why this comes after the replay
+    assert_eq!(game.count("select count(*) from marches where is_revenge").await, 0);
+    game.start_again().await;
+    town.return_to(&game).await?;
+    game.db.execute("update cities set shield_until = null where id in ($1, $2)", &[&town.city, &neighbour]).await?;
+    let (third, won) = siege(&mut town, neighbour, LEGIONARIES).await?;
+    assert!(won.attacker_won, "{won:?}");
+    let last = revenge(&game, &mut town, neighbour).await?;
+    for battle in [third, last] {
+        let replay = replay(&game.config, battle).await?;
+        assert!(replay.matches(), "{replay:?}");
+    }
+    town.client.follow(1000).await?;
+    let mirror = &town.client.mirror;
+    ensure!(mirror.mismatched.is_empty() && mirror.matched > 0, "the copies are different after the siege");
+    game.stop().await;
+    check_books(&game).await?;
+    assert_eq!(game.count("select count(*) from test_journal where quarantined").await, 0);
     Ok(())
 }

@@ -84,6 +84,7 @@ pub enum EventType {
     CargoSacked,
     News,
     PanelIgnored,
+    Prize,
 }
 
 #[repr(i32)]
@@ -753,6 +754,14 @@ pub struct CnGarrison {
     pub towers: i32,
     pub has_walls: i32,
     pub loot: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CnLootLeft {
+    pub loot: i32,
+    pub whole: i32,
+    pub whole_at: i64,
 }
 
 /// `sim_input`

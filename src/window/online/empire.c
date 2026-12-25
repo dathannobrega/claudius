@@ -1158,6 +1158,11 @@ static int garrison_rows(const online_city *city, int y)
         online_text_number(garrison.legions), online_text_number(garrison.soldiers), 0), y);
     y = row(TR_ONLINE_NEIGHBOUR_WALLS, garrison.has_walls ? online_text(TR_ONLINE_NEIGHBOUR_TOWERS,
         online_text_number(garrison.towers), 0, 0) : translation_for(TR_ONLINE_NEIGHBOUR_NO_WALLS), y);
+    cn_loot_left left;
+    if (cn_loot_left_get(city->net.id, &left)) {
+        return row(TR_ONLINE_NEIGHBOUR_LOOT, online_text(TR_ONLINE_NEIGHBOUR_LOOT_LEFT, online_text_number(left.loot),
+            online_text_number(left.whole), 0), y);
+    }
     return row(TR_ONLINE_NEIGHBOUR_LOOT, online_text(TR_ONLINE_NEIGHBOUR_LOOT_WORTH,
         online_text_number(garrison.loot), 0, 0), y);
 }

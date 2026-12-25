@@ -136,6 +136,7 @@ fn types_are_those_of_the_headers() {
         goods_left, goods_left_to_allies, largest_shipment
     });
     compare!(all, CnGarrison = "cn_garrison" { legions, soldiers, towers, has_walls, loot });
+    compare!(all, CnLootLeft = "cn_loot_left" { loot, whole, whole_at });
     compare!(all, CnStats = "cn_stats" { rtt_ms, is_quic, buffered_ticks, desyncs });
     compare!(all, RawInput = "sim_input" { kind as type, faction, argc, args });
     compare_values!(
@@ -212,6 +213,7 @@ fn types_are_those_of_the_headers() {
         CN_EVENT_CARGO_SACKED = EventType::CargoSacked,
         CN_EVENT_NEWS = EventType::News,
         CN_EVENT_PANEL_IGNORED = EventType::PanelIgnored,
+        CN_EVENT_PRIZE = EventType::Prize,
         CN_MAX_PANELS = MAX_PANELS,
         CN_MAX_PANEL_PARTS = MAX_PANEL_PARTS,
         CN_MAX_PANEL_BUTTONS = MAX_PANEL_BUTTONS,

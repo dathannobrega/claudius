@@ -227,9 +227,14 @@ const MAX_SOLDIERS: i32 = 16;
 /// Legions of one city that can be out, `WAR_MAX_MARCHES` in `src/online/war_internal.h`.
 const MAX_LEGIONS_OUT: u32 = 32;
 
+/// Of the simulation.
+pub fn ticks(time: Duration) -> i32 {
+    (time.as_secs_f64() * f64::from(TICKS_PER_SECOND)) as i32
+}
+
 impl WarConfig {
     pub fn battle_ticks(&self) -> i32 {
-        (self.battle_duration.as_secs_f64() * f64::from(TICKS_PER_SECOND)) as i32
+        ticks(self.battle_duration)
     }
 
     /// What a battle has to know before its first legion. Nothing if all the numbers are the usual ones.

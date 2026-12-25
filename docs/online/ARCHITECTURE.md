@@ -447,8 +447,23 @@ the players they are cities as any other, with a sign on the map. Everything is 
   shield, and there is no tribute (`RequestError::Neighbour`), blockade nor escort. When a battle opens, `raise_town` founds the
   land with its own seed, and `SIM_SYS_RAISE_TOWN` fills it with streets, houses, a garrison and walls, always the same ones.
   From there on it is a siege as any other, with replay and recovery, but the town is thrown away afterwards.
-- **Loot** is fixed: denarii, and goods of its land, both from the account of the city. It is less each time for the same
-  player, as `war.loot.repeated_percent` says. Whoever loses has a shield, and is whole again after it.
+- **Loot** (`neighbours/loot.rs`): denarii, and goods of its land, both from the account of the city. Whoever loses has a
+  shield, and is whole again after it, but not for the player who won: `war.loot.repeated_percent` of what the loot was worth is
+  left for him, and it grows back evenly, from nothing to all of it in `loot_recovery`. It is computed from the battles that he
+  won, so nothing else is stored. `WorldUpdate::LootLeft` tells only him, when he comes and after each victory.
+- **Revenge** (`war/revenge.rs`, `[neighbours.revenge]`). After a victory over a neighbour its garrison may march to the city
+  of the winner. Whoever never attacked one never sees such an army.
+  - It is decided in the unit that ends the battle. None comes if the city has a shield at that moment or few people, if another came in
+    the last `rest`, or if the neighbour already has one on the road. It arrives `delay` later at the earliest, within the hours of
+    siege, and turns back if the city has a shield by then.
+  - It is a march as any other (`marches.is_revenge`), secret until `warning` before it arrives, so allies can help and the governor can
+    command or leave it to the computer.
+  - The siege is shorter and its damage limited to a few percent. The army takes nothing, asks for no tribute, and there is no shield
+    afterwards: neither as a reward for losing nor as a price for having won.
+  - If the city resists it gets a prize in denarii, for those that fell, from the account of the neighbour (`Notice::Prize`).
+    It is not in the loot of the battle, because older games would say that it was lost.
+  - Survivors do not walk home, since nobody waits for them: the march is over.
+  - `claudius-world audit` checks that only neighbours take revenge and that they took nothing. `chance = 0` turns it off.
 - Everybody knows the garrisons (`WorldUpdate::Garrisons`), one for each strength. The numbers of the towns were measured with the
   computer on both sides: run `tests/towns.rs` again after changing the war or `town.c`.
 - They do not count as players: not for the quotas of Rome, nor for `populate.py`.

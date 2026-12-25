@@ -60,6 +60,7 @@ pub fn of(notice: &Notice) -> Option<Missed> {
         Notice::ArmyApproaching { .. }
         | Notice::SiegeStarted { .. }
         | Notice::BattleOver { .. }
+        | Notice::Prize { .. }
         | Notice::CargoHeld { .. }
         | Notice::BlockadeStarted { .. }
         | Notice::BlockadeOver { .. }

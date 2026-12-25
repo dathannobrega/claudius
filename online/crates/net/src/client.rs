@@ -2,7 +2,7 @@
 
 use crate::abi::{
     BlockadeEndCode, CloseCode, CnAlliance, CnAway, CnBattle, CnBlockade, CnCity, CnGarrison, CnGoals, CnGovernor,
-    CnHelper, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPanel, CnPanelButton,
+    CnHelper, CnLootLeft, CnMarch, CnMessage, CnMissed, CnMonument, CnNews, CnOrder, CnOutside, CnPanel, CnPanelButton,
     CnPanelPart, CnPrice, CnPricePoint, CnRequestsState, CnRomanRequest, CnRomePart, CnRomeQuota, CnRuleLimits,
     CnShipment, CnSlot, CnSociety, CnStanding, CnStats, CnTitle, CnTradeRule, CnTribute, CnWork, CnWorkBoon,
     CnWorkNeed, ErrorCode, EventType, HelpEndCode, HelpEvent, Language, MissionCode, ReplyCode, State, SIDE_BUY,
@@ -700,6 +700,12 @@ impl Client {
         self.world.garrison(strength)
     }
 
+    /// `None` if the next victory gives all the loot.
+    pub fn loot_left(&mut self, city: CityId) -> Option<CnLootLeft> {
+        let now = self.server_time();
+        self.world.loot_left(city, now)
+    }
+
     /// Denarii for each legion of a fleet, 0 if there is no such mission.
     pub fn fleet_cost(&self, mission: i32) -> i32 {
         fleet_mission(mission).map_or(0, |mission| self.world.fleet_cost(mission))
@@ -1146,6 +1152,9 @@ fn notice_event(notice: Notice) -> Option<Event> {
         }
         Notice::CargoSacked { battle, city, lost, taken } => {
             Event { id: battle, city, value: lost, extra: taken, ..Event::new(EventType::CargoSacked) }
+        }
+        Notice::Prize { battle, city, denarii } => {
+            Event { id: battle, city, value: denarii, ..Event::new(EventType::Prize) }
         }
         Notice::SeaBattle { port, won, losses, enemy_losses } => Event {
             city: port,

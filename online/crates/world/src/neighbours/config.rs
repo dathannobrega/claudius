@@ -1,5 +1,6 @@
 use crate::config::seconds;
 use crate::economy::{part, Quota, RomeConfig, GOODS};
+use crate::war::WarConfig;
 use anyhow::{ensure, Context, Result};
 use claudius_protocol::kinds::{MAX_TOWN_LEGIONS, MAX_TOWN_POPULATION, MAX_TOWN_TOWERS};
 use serde::{Deserialize, Serialize};
@@ -31,10 +32,38 @@ pub struct NeighboursConfig {
     /// After losing a siege.
     #[serde(with = "seconds")]
     pub shield: Duration,
+    /// After a victory `war.loot.repeated_percent` of its loot is left for the same player. It would take so long to grow from
+    /// nothing to all of it, and does so evenly.
+    #[serde(with = "seconds")]
+    pub loot_recovery: Duration,
+    pub revenge: RevengeConfig,
     /// Loads of all of them together in each period.
     pub goods: BTreeMap<String, Quota>,
     /// What the strengths mean, from 1 on.
     pub strength: Vec<Strength>,
+}
+
+/// `[neighbours.revenge]`: whoever beat a neighbour may be besieged by it. The army is its garrison, and the siege a small one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RevengeConfig {
+    /// In percent, after each victory over a neighbour. 0: they never do it.
+    pub chance: i32,
+    /// Between one and the next against the same player.
+    #[serde(with = "seconds")]
+    pub rest: Duration,
+    /// From the victory until they come, at least. Then they wait for the hours of siege of the city.
+    #[serde(with = "seconds")]
+    pub delay: Duration,
+    /// The player sees them so long before they come.
+    #[serde(with = "seconds")]
+    pub warning: Duration,
+    /// As those of `[war]`.
+    #[serde(with = "seconds")]
+    pub battle_duration: Duration,
+    pub damage_cap_percent: i32,
+    /// Of the whole loot of the neighbour, for a city that resists and lets none of them go home.
+    pub prize_percent: i32,
 }
 
 /// `[neighbours.prices]`: percentages of what the traders of the original game ask. In each period the prices go a part of the
@@ -111,6 +140,47 @@ impl Default for PricesConfig {
 impl Default for NewsConfig {
     fn default() -> Self {
         NewsConfig { chance: 33, warning: 2, duration: 6, shortage: 140, shortage_of_food: 120, glut: 70 }
+    }
+}
+
+impl Default for RevengeConfig {
+    fn default() -> Self {
+        RevengeConfig {
+            chance: 50,
+            rest: Duration::from_secs(48 * 3600),
+            delay: Duration::from_secs(8 * 3600),
+            warning: Duration::from_secs(4 * 3600),
+            battle_duration: Duration::from_secs(300),
+            damage_cap_percent: 3,
+            prize_percent: 25,
+        }
+    }
+}
+
+impl RevengeConfig {
+    fn check(&self) -> Result<()> {
+        for (name, percent) in [
+            ("chance", self.chance),
+            ("damage_cap_percent", self.damage_cap_percent),
+            ("prize_percent", self.prize_percent),
+        ] {
+            ensure!((0..=100).contains(&percent), "neighbours.revenge.{name} is not a percentage");
+        }
+        ensure!(self.warning <= self.delay, "neighbours.revenge.warning: they come before that");
+        ensure!(
+            self.battle_duration >= Duration::from_secs(60),
+            "neighbours.revenge.battle_duration: a minute at least"
+        );
+        Ok(())
+    }
+
+    /// The war looks after a battle for as long as the longest one lasts.
+    pub fn check_with(&self, war: &WarConfig) -> Result<()> {
+        ensure!(
+            self.battle_duration <= war.battle_duration,
+            "neighbours.revenge.battle_duration: more than war.battle_duration"
+        );
+        Ok(())
     }
 }
 
@@ -197,6 +267,8 @@ impl Default for NeighboursConfig {
             prices: PricesConfig::default(),
             buyers: 4,
             shield: Duration::from_secs(8 * 3600),
+            loot_recovery: Duration::from_secs(14 * 24 * 3600),
+            revenge: RevengeConfig::default(),
             goods: GOODS.iter().map(|good| entry(good.name)).collect(),
             strength: vec![
                 strength(300, (1, 10), (false, 0), 2000, 2000),
@@ -221,6 +293,8 @@ impl NeighboursConfig {
         let prices = 0 < self.buys_at_percent && self.buys_at_percent < self.sells_at_percent;
         ensure!(prices && self.sells_at_percent <= 1000, "neighbours: they would trade with each other");
         self.prices.check()?;
+        ensure!(self.loot_recovery >= Duration::from_secs(1), "neighbours.loot_recovery must be at least 1 second");
+        self.revenge.check()?;
         for (name, quota) in &self.goods {
             GOODS
                 .iter()
@@ -275,6 +349,12 @@ mod tests {
         assert!(refuses(|config| config.goods.extend([("concrete".into(), Quota::default())])).contains("concrete"));
         assert!(refuses(|config| config.strength[0].soldiers = 17).contains("strength 1"));
         assert!(refuses(|config| config.strength[0].towers = 1).contains("walls"));
+        assert!(refuses(|config| config.loot_recovery = Duration::ZERO).contains("loot_recovery"));
+        assert!(refuses(|config| config.revenge.chance = 101).contains("chance"));
+        assert!(refuses(|config| config.revenge.warning = Duration::from_secs(9 * 3600)).contains("before that"));
+        assert!(refuses(|config| config.revenge.battle_duration = Duration::ZERO).contains("a minute"));
+        let long = RevengeConfig { battle_duration: Duration::from_secs(1201), ..Default::default() };
+        assert!(long.check().is_ok() && long.check_with(&WarConfig::default()).is_err());
         let one = NeighboursConfig { strength: NeighboursConfig::default().strength[..1].into(), ..Default::default() };
         assert_eq!(one.strength(3), &one.strength[0]);
     }

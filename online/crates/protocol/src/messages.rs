@@ -416,6 +416,8 @@ pub enum WorldUpdate {
     TradeRules(RuleUpdate),
     /// A window that the server describes. When connecting come all that there are.
     Panel(SealedPanel),
+    /// Only for whoever beat that city not long ago. Of the others every victory gives all the loot of its [`Garrison`].
+    LootLeft(LootLeft),
 }
 
 /// What the cities that the server governs ask and pay for a good.
@@ -515,6 +517,18 @@ pub struct Garrison {
     pub has_walls: bool,
     /// What the first victory of a player gives, in denarii.
     pub loot: i32,
+}
+
+/// What the next victory of the player over a city that the server governs gives. It grows evenly until it is all of the loot
+/// again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LootLeft {
+    pub city: CityId,
+    /// In denarii, at the moment `at`.
+    pub loot: i32,
+    pub at: Millis,
+    /// Then it is as if he had never been there.
+    pub whole_at: Millis,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -837,6 +851,12 @@ pub enum Notice {
         city: CityId,
         lost: i32,
         taken: i32,
+    },
+    /// `city` resisted the revenge of a city that the server governs, and gets what its soldiers left behind.
+    Prize {
+        battle: BattleId,
+        city: CityId,
+        denarii: i32,
     },
 }
 

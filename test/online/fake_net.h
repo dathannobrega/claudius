@@ -6,7 +6,7 @@
 /**
  * Makes something happen in the invented empire: "army", "army waits", "siege", "attack", "end won", "end lost",
  * "drop 3000", "resync", "full", "restart", "chat", "late 800", "hurry 1200" (ticks), "refuse", "refuse by the rules" (of
- * the game), "lost", "idle", "tribute", "away", "away quiet", "rome sold out" (to the others), "rome renews"; at sea:
+ * the game), "lost", "idle", "tribute", "prize", "away", "away quiet", "rome sold out" (to the others), "rome renews"; at sea:
  * "port NAME", "fleet", "closed", "open", "cargo", "close other", "escort", "truce"; among allies: "help coming",
  * "help here", "help there", "help siege", "help enters", "help news"; "attack 9" (legions); in a battle, for the first
  * legion of the player: "lose legion 1" (its next order), "refuse legion 1" (the same), "break 1", "curse 1"; "old version"
